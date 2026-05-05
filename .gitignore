@@ -1,0 +1,32 @@
+# Build output (when we eventually have one)
+/build/
+/out/
+/bin/
+
+# Decompiler / RE tool project files (large + high-churn when they appear)
+*.gpr
+*.rep/
+*.idb
+*.i64
+*.id0
+*.id1
+*.id2
+*.nam
+*.til
+*.bndb
+ghidra_*/
+.idea/
+
+# IDE / editor cruft
+.vs/
+.vscode/*.vcxproj.user
+*.suo
+*.user
+
+# OS junk
+Thumbs.db
+.DS_Store
+desktop.ini
+
+# Personal Claude overrides (project-scoped, never commit)
+.claude/settings.local.json
