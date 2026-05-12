@@ -3,10 +3,12 @@
 /out/
 /bin/
 
-# Decompiler / RE tool project files (large + high-churn when they appear)
+# Decompiler / RE tool project files
+# (idb is tracked — it's our annotated starting state; the .id0/.id1/.id2/.nam/.til
+# files are transient IDA working state when the database is open, regeneratable
+# from the idb on save, no point tracking)
 *.gpr
 *.rep/
-*.idb
 *.i64
 *.id0
 *.id1

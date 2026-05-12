@@ -41,6 +41,12 @@ A few facts worth keeping in mind that aren't obvious from listing files:
 - **FPK archives are the gating item for asset work.** Until the format is reversed, the game's data model can only be inferred from code. There may be community tools for this (Pirates! has had a modding scene); check before writing one from scratch.
 - **D3D9** is the rendering API (FX shaders confirm this). Keep it; it still works on Win11. Render-backend abstractions are a not-yet-decided question, not a default.
 - **Default target is 32-bit Windows**, matching the original. That keeps Miles/Bink/D3D9 ABI-compatible, makes 1:1 byte/behaviour comparison against `Pirates!.exe` straightforward, and avoids whole categories of pointer-size and FP-semantics divergence during decomp. 64-bit / cross-platform are *possible later moves*, not assumed goals — flag explicitly if the user signals that direction.
+- **Compiler choice is split by component:**
+  - Greenfield code, tooling, build scripts, anything standalone → **modern MSVC (VS2022)**. Modern C++, working tooling (ASAN, TTD, decent IntelliSense), targets 32-bit i386 fine.
+  - The hook DLL is a special case. Calling conventions, plain struct layouts, and vtable layouts for single/multiple inheritance are stable enough across MSVC 7.1↔2022 that simple hooks work fine. **STL ABI is not stable** — `std::string`, `std::vector`, `std::map` have different layouts. Exceptions and RTTI also don't survive a compiler mismatch.
+  - For hooks at clean C-style API surfaces (DirectInput, Win32 messages, D3D9, Miles, Bink) — modern MSVC is fine, no STL on the boundary.
+  - For hooks deep in the game's own C++ logic (UI, save/load, internal subsystems) — boundary types include STL. Two real options: write VS7.1-layout adapter structs (`vs7_string`, etc.) and never let real STL types cross, OR install **VS2003 specifically for the hook DLL**. The right call depends on volume of deep-hook work; defer the decision until we actually hit it.
+  - DON'T pretend "boundary discipline" makes STL on the seam go away — for hooks of existing C++ functions, the boundary types are dictated by the original's signatures, not by us.
 
 ## Build / run / test
 
