@@ -234,7 +234,7 @@ def main():
     if claims_path is None:                           # a table beside the source (tests/pilot), else the tree's
         claims_path = os.path.join(os.path.dirname(src), 'claims.tsv')
         if not os.path.exists(claims_path):
-            claims_path = os.path.join(paths.ROOT, 'checks', 'claims.tsv')
+            claims_path = os.path.join(paths.ROOT, 'checks', 'claims', stem + '.tsv')   # one table per source file
     claims = {}
     if os.path.exists(claims_path):
         for line in open(claims_path, encoding='utf-8'):

@@ -1,6 +1,6 @@
 """How much of the game band is claimed and what the gate says about it.
 
-Reads checks/claims.tsv, checks/known_different.tsv, the gate's results (results/gate/*.tsv)
+Reads checks/claims/*.tsv, checks/known_different.tsv, the gate's results (results/gate/*.tsv)
 and the function list of the game band (build/<target>/libmatch/owners.tsv).
 
 Usage: python tools/gate/progress.py
@@ -39,7 +39,10 @@ def main():
             band_end = allf[i]
             break
     game = {e: n for e, n in size.items() if band_end is None or e < band_end}
-    claims = {r[0]: int(r[1], 16) for r in rows(os.path.join(paths.ROOT, 'checks', 'claims.tsv'))}
+    claims = {}
+    for p in glob.glob(os.path.join(paths.ROOT, 'checks', 'claims', '*.tsv')):
+        for r in rows(p):
+            claims[r[0]] = int(r[1], 16)
     known = {r[0]: r[1] for r in rows(os.path.join(paths.ROOT, 'checks', 'known_different.tsv'))}
     verdict = {}
     for p in glob.glob(os.path.join(paths.RESULTS, 'gate', '*.tsv')):

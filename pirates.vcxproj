@@ -97,6 +97,7 @@
                  build, props; build\gamebryo\gamebryo.props says where the headers and libraries are)
          D3DX    Microsoft's redistributable d3dx9_43 (artifacts\extracted\dxsdk_d3dx), headers and import libraries
          Miles   9.3 (artifacts\extracted\miles-9.3)
+         Bink    the med2 project's binkw64 / binkw32 with their header (artifacts\extracted\bink-med2)
        The installed SDK comes first, so its d3d9.h and windows.h win. -->
   <Import Project="$(ProjectDir)build\gamebryo\gamebryo.props" Condition="'$(PiratesMatching)'!='true' And Exists('$(ProjectDir)build\gamebryo\gamebryo.props')" />
   <PropertyGroup Condition="'$(PiratesMatching)'!='true'">
@@ -108,9 +109,12 @@
     <PiratesMilesLib Condition="'$(Platform)'!='x64'">mss32.lib</PiratesMilesLib>
     <PiratesD3dx>$(ProjectDir)artifacts\extracted\dxsdk_d3dx\build\native\</PiratesD3dx>
     <PiratesMiles9>$(ProjectDir)artifacts\extracted\miles-9.3\</PiratesMiles9>
+    <PiratesBink>$(ProjectDir)artifacts\extracted\bink-med2\</PiratesBink>
+    <PiratesBinkLib Condition="'$(Platform)'=='x64'">binkw64.lib</PiratesBinkLib>
+    <PiratesBinkLib Condition="'$(Platform)'!='x64'">binkw32.lib</PiratesBinkLib>
     <!-- External: the game's warning level does not apply to the libraries' headers. -->
-    <IncludePath>$(IncludePath);$(PiratesGamebryo122Include);$(PiratesD3dx)include;$(PiratesMiles9)include</IncludePath>
-    <LibraryPath>$(LibraryPath);$(PiratesGamebryo122Lib)$(PiratesArch);$(PiratesD3dx)release\lib\$(PiratesArch);$(PiratesMiles9)lib\$(PiratesMilesArch)</LibraryPath>
+    <IncludePath>$(IncludePath);$(PiratesGamebryo122Include);$(PiratesD3dx)include;$(PiratesMiles9)include;$(PiratesBink)include</IncludePath>
+    <LibraryPath>$(LibraryPath);$(PiratesGamebryo122Lib)$(PiratesArch);$(PiratesD3dx)release\lib\$(PiratesArch);$(PiratesMiles9)lib\$(PiratesMilesArch);$(PiratesBink)lib\$(PiratesArch)</LibraryPath>
   </PropertyGroup>
 
   <!-- Both modes. -->
@@ -131,13 +135,10 @@
   <ItemDefinitionGroup Condition="'$(PiratesMatching)'!='true'">
     <ClCompile>
       <LanguageStandard>stdcpplatest</LanguageStandard>
-      <!-- /permissive, not /permissive-: the engine's container templates (NiTPointerMap.inl, NiTPointerAllocator.inl
-           and others) name members, static members and types of a dependent base class without qualifying them,
-           which only the permissive mode looks up; /Zc:twoPhase- alone leaves 20 errors and fixing them by hand
-           cascades through the allocators. Every game file includes those headers. The /Zc switches put back the
-           conformance that does not depend on that. -->
-      <ConformanceMode>false</ConformanceMode>
-      <AdditionalOptions>/permissive /Zc:__cplusplus /Zc:strictStrings /Zc:rvalueCast /Zc:ternary /utf-8 /Gw /Ob3 /d1trimfile:"$(ProjectDir)\" %(AdditionalOptions)</AdditionalOptions>
+      <!-- Strict conformance: the engine's headers are patched for it (port.patch qualifies the dependent-base
+           names in the container templates). The engine's own .cpp files are still built /permissive by port.py. -->
+      <ConformanceMode>true</ConformanceMode>
+      <AdditionalOptions>/Zc:__cplusplus /utf-8 /Gw /Ob3 /d1trimfile:"$(ProjectDir)\" %(AdditionalOptions)</AdditionalOptions>
       <WarningLevel>Level4</WarningLevel>
       <!-- as2's modern flag set (user, 2026-11-12: keep all of it; that it changes floating-point results and needs a
            2013+ CPU is accepted). The game band has 9 C++ exception frames in about 2,500 functions (NOTES.md), so
@@ -169,7 +170,7 @@
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <LinkTimeCodeGeneration>UseLinkTimeCodeGeneration</LinkTimeCodeGeneration>
       <LargeAddressAware>true</LargeAddressAware>
-      <AdditionalDependencies>$(PiratesGamebryo122Libs);d3dx9.lib;d3d9.lib;dxguid.lib;dinput8.lib;$(PiratesMilesLib);winmm.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>$(PiratesGamebryo122Libs);d3dx9.lib;d3d9.lib;dxguid.lib;dinput8.lib;$(PiratesMilesLib);$(PiratesBinkLib);winmm.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <!-- src/cpu_gate.cpp: checks the CPU for the AVX2 build's features before the CRT starts, then chains to
            WinMainCRTStartup. -->
       <EntryPointSymbol>CpuGate</EntryPointSymbol>
@@ -225,6 +226,7 @@
     <ItemGroup>
       <PiratesRuntime Include="$(PiratesD3dx)release\bin\$(PiratesArch)\D3DX9_43.dll" />
       <PiratesRuntime Include="$(PiratesMiles9)runtime\$(PiratesMilesArch)\*.dll" />
+      <PiratesRuntime Include="$(PiratesBink)runtime\$(PiratesArch)\*.dll" />
     </ItemGroup>
     <Copy SourceFiles="@(PiratesRuntime)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
   </Target>

@@ -61,6 +61,28 @@
  }
  //---------------------------------------------------------------------------
  void NiD3DDefaultShader::UseQuickDecals(bool bQuickDecals)
+--- a/CoreLibs/NiDX9Renderer/NiD3DShaderLibrary.h
++++ b/CoreLibs/NiDX9Renderer/NiD3DShaderLibrary.h
+@@ -35,7 +35,7 @@
+     static unsigned int GetVersionNumber(const char* pcVersionName);
+ 
+     virtual void SetRenderer(NiD3DRenderer* pkRenderer);
+-    NiD3DRenderer* NiD3DShaderLibrary::GetRenderer();
++    NiD3DRenderer* GetRenderer();
+ 
+     virtual NiShader* GetShader(NiRenderer* pkRenderer, char* pcName, 
+         unsigned int uiImplementation);
+--- a/CoreLibs/NiDX9Renderer/NiD3DShaderProgramFactory.h
++++ b/CoreLibs/NiDX9Renderer/NiD3DShaderProgramFactory.h
+@@ -106,7 +106,7 @@
+     void InsertPixelShaderIntoMap(NiD3DPixelShader* pkShader);
+     void RemovePixelShaderFromMap(const char* pcShaderName);
+ 
+-    static bool NiD3DShaderProgramFactory::ResolveShaderFileName(
++    static bool ResolveShaderFileName(
+         const char* pcOriginalName, char* pcTrueName);
+ 
+     static void _SDMInit();
 --- a/CoreLibs/NiDX9Renderer/NiD3DUtils.h
 +++ b/CoreLibs/NiDX9Renderer/NiD3DUtils.h
 @@ -15,16 +15,24 @@
@@ -160,6 +182,32 @@
              } \
              return pkObject->DynamicCast(pkRTTI); \
          } \
+--- a/CoreLibs/NiMain/NiTMap.inl
++++ b/CoreLibs/NiMain/NiTMap.inl
+@@ -18,13 +18,13 @@
+     // RemoveAll is called from here because it depends on virtual functions
+     // implemented in NiTAllocatorMap.  It will also be called in the 
+     // parent destructor, but the map will already be empty.
+-    RemoveAll();
++    this->RemoveAll();
+ }
+ //---------------------------------------------------------------------------
+ template <class TKEY, class TVAL> inline
+ NiTMapItem<TKEY, TVAL>* NiTMap<TKEY, TVAL>::NewItem()
+ {
+-    return (NiTMapItem<TKEY, TVAL>*)m_kAllocator.Allocate();
++    return (NiTMapItem<TKEY, TVAL>*)this->m_kAllocator.Allocate();
+ }
+ //---------------------------------------------------------------------------
+ template <class TKEY, class TVAL> inline
+@@ -33,6 +33,6 @@
+     // set key and val to zero so that if they are smart pointers
+     // their references will be decremented.
+     pkItem->m_val = 0;
+-    m_kAllocator.Deallocate(pkItem);
++    this->m_kAllocator.Deallocate(pkItem);
+ }
+ //---------------------------------------------------------------------------
 --- a/CoreLibs/NiMain/NiTMapBase.inl
 +++ b/CoreLibs/NiMain/NiTMapBase.inl
 @@ -171,7 +171,7 @@
@@ -171,6 +219,529 @@
  }
  //---------------------------------------------------------------------------
  template <class TheAllocator, class TKEY, class TVAL> inline
+--- a/CoreLibs/NiMain/NiTObjectAllocator.inl
++++ b/CoreLibs/NiMain/NiTObjectAllocator.inl
+@@ -17,16 +17,16 @@
+ void* NiTObjectAllocator<T>::Allocate()
+ {
+ #ifdef _DEBUG
+-    ms_uiAllocated++;
+-    if (ms_uiAllocated > ms_uiMaxAllocated)
+-        ms_uiMaxAllocated = ms_uiAllocated;
++    NiTAbstractPoolAllocator<T>::ms_uiAllocated++;
++    if (NiTAbstractPoolAllocator<T>::ms_uiAllocated > NiTAbstractPoolAllocator<T>::ms_uiMaxAllocated)
++        NiTAbstractPoolAllocator<T>::ms_uiMaxAllocated = NiTAbstractPoolAllocator<T>::ms_uiAllocated;
+ #endif
+ 
+-    if (!ms_pkFreeMem)
+-        CreateFreeMem();
++    if (!NiTAbstractPoolAllocator<T>::ms_pkFreeMem)
++        NiTAbstractPoolAllocator<T>::CreateFreeMem();
+ 
+-    AllocNode* pTmp = ms_pkFreeMem;
+-    ms_pkFreeMem = ms_pkFreeMem->m_pkNext;
++    typename NiTAbstractPoolAllocator<T>::AllocNode* pTmp = NiTAbstractPoolAllocator<T>::ms_pkFreeMem;
++    NiTAbstractPoolAllocator<T>::ms_pkFreeMem = NiTAbstractPoolAllocator<T>::ms_pkFreeMem->m_pkNext;
+     pTmp->m_pkNext = 0;
+     pTmp->m_pkData = 0;
+     return pTmp;
+@@ -36,16 +36,16 @@
+ void NiTObjectAllocator<T>::Deallocate (void* pkDel) 
+ {
+ #ifdef _DEBUG
+-    ms_uiAllocated--;
++    NiTAbstractPoolAllocator<T>::ms_uiAllocated--;
+ #endif
+ 
+     // Node being freed - Just set the freepointer
+     // here and the next to the previous free
+     // In debug, memset(0).
+-    AllocNode* pDel = (AllocNode*)pkDel;
++    typename NiTAbstractPoolAllocator<T>::AllocNode* pDel = (typename NiTAbstractPoolAllocator<T>::AllocNode*)pkDel;
+ 
+     //pDel->m_pkData = 0;
+-    pDel->m_pkNext = ms_pkFreeMem;
+-    ms_pkFreeMem = pDel;
++    pDel->m_pkNext = NiTAbstractPoolAllocator<T>::ms_pkFreeMem;
++    NiTAbstractPoolAllocator<T>::ms_pkFreeMem = pDel;
+ }
+ //---------------------------------------------------------------------------
+--- a/CoreLibs/NiMain/NiTObjectList.inl
++++ b/CoreLibs/NiMain/NiTObjectList.inl
+@@ -18,7 +18,7 @@
+     // RemoveAll is called from here because it depends on virtual functions
+     // implemented in NiTAllocatorMap.  It will also be called in the 
+     // parent destructor, but the map will already be empty.
+-    RemoveAll();
++    this->RemoveAll();
+ }
+ //---------------------------------------------------------------------------
+ template <class T> inline
+@@ -27,7 +27,7 @@
+     NiTListItem<T>* pkNode;
+     pkNode = (NiTListItem<T>*) NewItem();
+     
+-    AddNodeHead(pkNode);
++    this->AddNodeHead(pkNode);
+ 
+     return &pkNode->m_element;
+ }
+@@ -38,7 +38,7 @@
+     NiTListItem<T>* pkNode;
+     pkNode = (NiTListItem<T>*) NewItem();
+ 
+-    AddNodeTail(pkNode);
++    this->AddNodeTail(pkNode);
+ 
+     return &pkNode->m_element;
+ }
+@@ -50,7 +50,7 @@
+     NiTListItem<T>* pkNode;
+     pkNode = (NiTListItem<T>*) NewItem();
+ 
+-    kNewIterator = AddNodeBefore(kPos,pkNode);
++    kNewIterator = this->AddNodeBefore(kPos,pkNode);
+ 
+     return &pkNode->m_element;
+ }
+@@ -62,7 +62,7 @@
+     NiTListItem<T>* pkNode;
+     pkNode = (NiTListItem<T>*) NewItem();
+ 
+-    kNewIterator = AddNodeAfter(kPos,pkNode);
++    kNewIterator = this->AddNodeAfter(kPos,pkNode);
+ 
+     return &pkNode->m_element;
+ }
+@@ -73,7 +73,7 @@
+     NiTListItem<T>* pkNode;
+     pkNode = (NiTListItem<T>*) NewItem();
+ 
+-    AddNodeBefore(kPos,pkNode);
++    this->AddNodeBefore(kPos,pkNode);
+ 
+     return &pkNode->m_element;
+ }
+@@ -84,20 +84,20 @@
+     NiTListItem<T>* pkNode;
+     pkNode = (NiTListItem<T>*) NewItem();
+     
+-    AddNodeAfter(kPos,pkNode);
++    this->AddNodeAfter(kPos,pkNode);
+ 
+     return &pkNode->m_element;
+ }//---------------------------------------------------------------------------
+ template <class T> inline
+ T* NiTObjectList<T>::GetHead() const
+ {
+-    return m_pkHead ? &m_pkHead->m_element : NULL;
++    return this->m_pkHead ? &this->m_pkHead->m_element : NULL;
+ }
+ //---------------------------------------------------------------------------
+ template <class T> inline
+ T* NiTObjectList<T>::GetTail() const
+ {
+-    return m_pkTail ? &m_pkTail->m_element : NULL;
++    return this->m_pkTail ? &this->m_pkTail->m_element : NULL;
+ }
+ //---------------------------------------------------------------------------
+ template <class T> inline
+@@ -134,39 +134,39 @@
+ template <class T> inline
+ void NiTObjectList<T>::RemoveHead()
+ {
+-    assert(m_pkHead);
+-
+-    NiTListItem<T>* pkNode = m_pkHead;
+-
+-    m_pkHead = m_pkHead->m_pkNext;
+-    
+-    if (m_pkHead)
+-        m_pkHead->m_pkPrev = 0;
++    assert(this->m_pkHead);
++
++    NiTListItem<T>* pkNode = this->m_pkHead;
++
++    this->m_pkHead = this->m_pkHead->m_pkNext;
++    
++    if (this->m_pkHead)
++        this->m_pkHead->m_pkPrev = 0;
+     else
+-        m_pkTail = 0;
++        this->m_pkTail = 0;
+     
+     DeleteItem(pkNode);
+ 
+-    m_kAllocator.m_uiCount--;
++    this->m_kAllocator.m_uiCount--;
+ }
+ //---------------------------------------------------------------------------
+ template <class T> inline
+ void NiTObjectList<T>::RemoveTail()
+ {
+-    assert(m_pkTail);
+-    
+-    NiTListItem<T>* pkNode = m_pkTail;
+-
+-    m_pkTail = m_pkTail->m_pkPrev;
+-    
+-    if (m_pkTail)
+-        m_pkTail->m_pkNext = 0;
++    assert(this->m_pkTail);
++    
++    NiTListItem<T>* pkNode = this->m_pkTail;
++
++    this->m_pkTail = this->m_pkTail->m_pkPrev;
++    
++    if (this->m_pkTail)
++        this->m_pkTail->m_pkNext = 0;
+     else
+-        m_pkHead = 0;
++        this->m_pkHead = 0;
+     
+     DeleteItem(pkNode);
+ 
+-    m_kAllocator.m_uiCount--;
++    this->m_kAllocator.m_uiCount--;
+ }
+ //---------------------------------------------------------------------------
+ template <class T> inline
+@@ -176,13 +176,13 @@
+ 
+     assert(pkNode);
+ 
+-    if (pkNode == m_pkHead)
++    if (pkNode == this->m_pkHead)
+     {
+         kPos = pkNode->m_pkNext; // kPos points to new head
+         RemoveHead();
+         
+     }
+-    else if (pkNode == m_pkTail)
++    else if (pkNode == this->m_pkTail)
+     {
+         kPos = 0; // kPos has walked off end of list
+         RemoveTail();
+@@ -201,7 +201,7 @@
+         
+         DeleteItem(pkNode);
+     
+-        m_kAllocator.m_uiCount--;
++        this->m_kAllocator.m_uiCount--;
+     }
+ }
+ //---------------------------------------------------------------------------
+@@ -218,7 +218,7 @@
+     NiTListIterator kStart) const
+ {
+     if (kStart == 0)
+-        kStart = GetHeadPos();
++        kStart = this->GetHeadPos();
+     
+     while (kStart)
+     {
+@@ -232,12 +232,12 @@
+ template <class T> inline
+ NiTListItem<T>* NiTObjectList<T>::NewItem()
+ {
+-    return (NiTListItem<T>*)m_kAllocator.Allocate();
++    return (NiTListItem<T>*)this->m_kAllocator.Allocate();
+ }
+ //---------------------------------------------------------------------------
+ template <class T> inline
+ void NiTObjectList<T>::DeleteItem(NiTListItem<T>* pkItem)
+ {
+-    m_kAllocator.Deallocate(pkItem);
+-}
+-//---------------------------------------------------------------------------
++    this->m_kAllocator.Deallocate(pkItem);
++}
++//---------------------------------------------------------------------------
+--- a/CoreLibs/NiMain/NiTPointerAllocator.inl
++++ b/CoreLibs/NiMain/NiTPointerAllocator.inl
+@@ -17,41 +17,41 @@
+ template <class T> inline
+ void* NiTPointerAllocator<T>::Allocate()
+ {
+-    ms_kCriticalSection.Lock();
++    NiTAbstractPoolAllocator<T>::ms_kCriticalSection.Lock();
+ #ifdef _DEBUG
+-    ms_uiAllocated++;
+-    if (ms_uiAllocated > ms_uiMaxAllocated)
+-        ms_uiMaxAllocated = ms_uiAllocated;
++    NiTAbstractPoolAllocator<T>::ms_uiAllocated++;
++    if (NiTAbstractPoolAllocator<T>::ms_uiAllocated > NiTAbstractPoolAllocator<T>::ms_uiMaxAllocated)
++        NiTAbstractPoolAllocator<T>::ms_uiMaxAllocated = NiTAbstractPoolAllocator<T>::ms_uiAllocated;
+ #endif
+ 
+-    if (!ms_pkFreeMem)
+-        CreateFreeMem();
++    if (!NiTAbstractPoolAllocator<T>::ms_pkFreeMem)
++        NiTAbstractPoolAllocator<T>::CreateFreeMem();
+ 
+-    AllocNode* pTmp = ms_pkFreeMem;
+-    ms_pkFreeMem = ms_pkFreeMem->m_pkNext;
++    typename NiTAbstractPoolAllocator<T>::AllocNode* pTmp = NiTAbstractPoolAllocator<T>::ms_pkFreeMem;
++    NiTAbstractPoolAllocator<T>::ms_pkFreeMem = NiTAbstractPoolAllocator<T>::ms_pkFreeMem->m_pkNext;
+     pTmp->m_element = 0;
+     pTmp->m_pkNext = 0;
+     pTmp->m_pkData = 0;
+-    ms_kCriticalSection.Unlock();
++    NiTAbstractPoolAllocator<T>::ms_kCriticalSection.Unlock();
+     return pTmp;
+ } 
+ //---------------------------------------------------------------------------
+ template <class T> inline
+ void NiTPointerAllocator<T>::Deallocate (void* pkDel) 
+ {
+-    ms_kCriticalSection.Lock();
++    NiTAbstractPoolAllocator<T>::ms_kCriticalSection.Lock();
+ #ifdef _DEBUG
+-    ms_uiAllocated--;
++    NiTAbstractPoolAllocator<T>::ms_uiAllocated--;
+ #endif
+ 
+     // Node being freed - Just set the freepointer
+     // here and the next to the previous free
+     // In debug, memset(0).
+-    AllocNode* pDel = (AllocNode*)pkDel;
++    typename NiTAbstractPoolAllocator<T>::AllocNode* pDel = (typename NiTAbstractPoolAllocator<T>::AllocNode*)pkDel;
+ 
+     pDel->m_pkData = 0;
+-    pDel->m_pkNext = ms_pkFreeMem;
+-    ms_pkFreeMem = pDel;
+-    ms_kCriticalSection.Unlock();
++    pDel->m_pkNext = NiTAbstractPoolAllocator<T>::ms_pkFreeMem;
++    NiTAbstractPoolAllocator<T>::ms_pkFreeMem = pDel;
++    NiTAbstractPoolAllocator<T>::ms_kCriticalSection.Unlock();
+ }
+ //---------------------------------------------------------------------------
+\ No newline at end of file
+--- a/CoreLibs/NiMain/NiTPointerListBase.inl
++++ b/CoreLibs/NiMain/NiTPointerListBase.inl
+@@ -19,32 +19,32 @@
+     // implemented in the derived class.
+     // It will also be called in the parent destructor, 
+     // but the map will already be empty.
+-    RemoveAll();
++    this->RemoveAll();
+ }
+ //---------------------------------------------------------------------------
+ template <class TheAllocator, class T> inline
+ NiTListItem<T>* NiTPointerListBase<TheAllocator,T>::NewItem()
+ {
+-    return (NiTListItem<T>*)m_kAllocator.Allocate();
++    return (NiTListItem<T>*)this->m_kAllocator.Allocate();
+ }
+ //---------------------------------------------------------------------------
+ template <class TheAllocator, class T> inline
+ void NiTPointerListBase<TheAllocator,T>::DeleteItem(NiTListItem<T>* pkItem)
+ {
+     pkItem->m_element = 0;
+-    m_kAllocator.Deallocate(pkItem);
++    this->m_kAllocator.Deallocate(pkItem);
+ }
+ //---------------------------------------------------------------------------
+ template <class TheAllocator, class T> inline
+ const T& NiTPointerListBase<TheAllocator,T>::GetHead() const
+ {
+-    return m_pkHead->m_element;
++    return this->m_pkHead->m_element;
+ }
+ //---------------------------------------------------------------------------
+ template <class TheAllocator, class T> inline
+ const T& NiTPointerListBase<TheAllocator,T>::GetTail() const
+ {
+-    return m_pkTail->m_element;
++    return this->m_pkTail->m_element;
+ }
+ //---------------------------------------------------------------------------
+ template <class TheAllocator, class T> inline
+@@ -81,22 +81,22 @@
+ template <class TheAllocator, class T> inline
+ T NiTPointerListBase<TheAllocator,T>::RemoveHead()
+ {
+-    assert(m_pkHead);
+-
+-    NiTListItem<T>* pkNode = m_pkHead;
+-
+-    m_pkHead = m_pkHead->m_pkNext;
+-    
+-    if (m_pkHead)
+-        m_pkHead->m_pkPrev = 0;
++    assert(this->m_pkHead);
++
++    NiTListItem<T>* pkNode = this->m_pkHead;
++
++    this->m_pkHead = this->m_pkHead->m_pkNext;
++    
++    if (this->m_pkHead)
++        this->m_pkHead->m_pkPrev = 0;
+     else
+-        m_pkTail = 0;
++        this->m_pkTail = 0;
+     
+     T element = pkNode->m_element;
+     
+     DeleteItem(pkNode);
+ 
+-    m_kAllocator.m_uiCount--;
++    this->m_kAllocator.m_uiCount--;
+ 
+     return element;
+ }
+@@ -104,22 +104,22 @@
+ template <class TheAllocator, class T> inline
+ T NiTPointerListBase<TheAllocator,T>::RemoveTail()
+ {
+-    assert(m_pkTail);
+-    
+-    NiTListItem<T>* pkNode = m_pkTail;
+-
+-    m_pkTail = m_pkTail->m_pkPrev;
+-    
+-    if (m_pkTail)
+-        m_pkTail->m_pkNext = 0;
++    assert(this->m_pkTail);
++    
++    NiTListItem<T>* pkNode = this->m_pkTail;
++
++    this->m_pkTail = this->m_pkTail->m_pkPrev;
++    
++    if (this->m_pkTail)
++        this->m_pkTail->m_pkNext = 0;
+     else
+-        m_pkHead = 0;
++        this->m_pkHead = 0;
+     
+     T element = pkNode->m_element;
+     
+     DeleteItem(pkNode);
+ 
+-    m_kAllocator.m_uiCount--;
++    this->m_kAllocator.m_uiCount--;
+     
+     return element;
+ }
+@@ -131,12 +131,12 @@
+ 
+     assert(pkNode);
+ 
+-    if (pkNode == m_pkHead)
++    if (pkNode == this->m_pkHead)
+     {
+         kPos = pkNode->m_pkNext; // kPos points to new head
+         return RemoveHead();
+     }
+-    if (pkNode == m_pkTail)
++    if (pkNode == this->m_pkTail)
+     {
+         kPos = 0; // kPos has walked off end of list
+         return RemoveTail();
+@@ -156,7 +156,7 @@
+     
+     DeleteItem(pkNode);
+     
+-    m_kAllocator.m_uiCount--;
++    this->m_kAllocator.m_uiCount--;
+     
+     return element;
+ }
+@@ -170,7 +170,7 @@
+ 
+     pkNode->m_element = element;
+ 
+-    return AddNodeAfter(kPos,pkNode);
++    return this->AddNodeAfter(kPos,pkNode);
+ }
+ //---------------------------------------------------------------------------
+ template <class TheAllocator, class T> inline
+@@ -182,7 +182,7 @@
+ 
+     pkNode->m_element = element;
+ 
+-    return AddNodeBefore(kPos,pkNode);
++    return this->AddNodeBefore(kPos,pkNode);
+ }
+ //---------------------------------------------------------------------------
+ template <class TheAllocator, class T> inline
+@@ -193,7 +193,7 @@
+ 
+     pkNode->m_element = element;
+     
+-    AddNodeHead(pkNode);
++    this->AddNodeHead(pkNode);
+ }
+ //---------------------------------------------------------------------------
+ template <class TheAllocator, class T> inline
+@@ -204,7 +204,7 @@
+ 
+     pkNode->m_element = element;
+ 
+-    AddNodeTail(pkNode);
++    this->AddNodeTail(pkNode);
+ }
+ //---------------------------------------------------------------------------
+ template <class TheAllocator, class T> inline
+@@ -220,7 +220,7 @@
+     FindPos(const T& element, NiTListIterator kStart) const
+ {
+     if (kStart == 0)
+-        kStart = GetHeadPos();
++        kStart = this->GetHeadPos();
+     
+     while (kStart)
+     {
+--- a/CoreLibs/NiMain/NiTPointerMap.inl
++++ b/CoreLibs/NiMain/NiTPointerMap.inl
+@@ -19,13 +19,13 @@
+     // RemoveAll is called from here because it depends on virtual functions
+     // implemented in NiTAllocatorMap.  It will also be called in the 
+     // parent destructor, but the map will already be empty.
+-    RemoveAll();
++    this->RemoveAll();
+ }
+ //---------------------------------------------------------------------------
+ template <class TKEY, class TVAL> inline
+ NiTMapItem<TKEY, TVAL>* NiTPointerMap<TKEY, TVAL>::NewItem()
+ {
+-    return (NiTMapItem<TKEY, TVAL>*)m_kAllocator.Allocate();
++    return (NiTMapItem<TKEY, TVAL>*)this->m_kAllocator.Allocate();
+ }
+ //---------------------------------------------------------------------------
+ template <class TKEY, class TVAL> inline
+@@ -34,6 +34,6 @@
+     // set key and val to zero so that if they are smart pointers
+     // their references will be decremented.
+     pkItem->m_val = 0;
+-    m_kAllocator.Deallocate(pkItem);
++    this->m_kAllocator.Deallocate(pkItem);
+ }
+ //---------------------------------------------------------------------------
+\ No newline at end of file
+--- a/CoreLibs/NiMain/NiTStringMap.inl
++++ b/CoreLibs/NiMain/NiTStringMap.inl
+@@ -40,9 +40,9 @@
+ {
+     if (m_bCopy)
+     {
+-        for (unsigned int i = 0; i < m_uiHashSize; i++) 
++        for (unsigned int i = 0; i < this->m_uiHashSize; i++) 
+         {
+-            NiTMapItem<const char*, TVAL>* pkItem = m_ppkHashTable[i];
++            NiTMapItem<const char*, TVAL>* pkItem = this->m_ppkHashTable[i];
+             while (pkItem) 
+             {
+                 NiTMapItem<const char*, TVAL>* pkSave = pkItem;
+@@ -62,7 +62,7 @@
+     while (*pKey)
+         uiHash = (uiHash << 5) + uiHash + *pKey++;
+ 
+-    return uiHash % m_uiHashSize;
++    return uiHash % this->m_uiHashSize;
+ }
+ //---------------------------------------------------------------------------
+ template <class TPARENT, class TVAL>  inline
 --- a/CoreLibs/NiMain/NiTextureAccumulator.inl
 +++ b/CoreLibs/NiMain/NiTextureAccumulator.inl
 @@ -38,6 +38,6 @@
@@ -368,3 +939,14 @@
                  NiPoint3 kTangent;
                  NiMatrixTimesPoint(kTangent, kXform.m_Rotate, 
                      (pkSrcTangent[usVert]));
+--- a/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectFactory.h
++++ b/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectFactory.h
+@@ -66,7 +66,7 @@
+     virtual void InsertD3DXEffectFileIntoMap(NiD3DXEffectFile* pkEffectFile);
+     virtual void RemoveD3DXEffectFileFromMap(const char* pcName);
+ 
+-    static bool NiD3DXEffectFactory::ResolveD3DXEffectFileName(
++    static bool ResolveD3DXEffectFileName(
+         const char* pcOriginalName, char* pcTrueName);
+ 
+     static void SetD3DRenderer(NiD3DRenderer* pkD3DRenderer);

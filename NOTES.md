@@ -469,3 +469,43 @@ Changes to the gate that this forced:
 
 What `match` does not prove: the order of operations between calls, and anything the constants, callees and field
 offsets do not distinguish (a comparison the wrong way round, say). Similarity is the only signal for those.
+
+### Bink and Miles in the modern build
+
+**Bink.** The game imports ten functions from `binkw32.dll`: `BinkOpen`, `BinkClose`, `BinkDoFrame`, `BinkNextFrame`,
+`BinkWait`, `BinkCopyToBuffer`, `BinkGetError`, `BinkSetVolume`, `BinkSetSoundSystem`, `BinkOpenDirectSound`. All ten
+are in the med2 project's newer Bink header with the same shapes, so nothing changes at the call sites. Copied to
+`artifacts/extracted/bink-med2` from `D:\vault\med2_upgrade_n\external\bink` (header, `binkw64.lib`, `binkw32.lib`),
+`binkw64.dll` from its `bin\tools`, `binkw32.dll` from `D:\vault\Med2_upgrade\bin` (not checked that this DLL is the
+build the x86 import library was made for). `pirates64.exe` / `pirates32.exe` link it and start. No movie has played.
+
+**Miles.** The game imports 71 functions from `mss32.dll` (6.6a). 39 exist under the same name in 9.3's `mss.h`; 32
+do not (signatures of the 39 not yet compared one by one):
+- the whole 3D-provider API, 28 functions: `AIL_enumerate_3D_providers`, `AIL_open_3D_provider` / `close`,
+  `AIL_open_3D_listener` / `close`, `AIL_allocate_3D_sample_handle` / `release`, `AIL_set_3D_sample_file`,
+  `AIL_start_3D_sample` / `stop` / `resume` / `end`, `AIL_3D_sample_status` / `volume` / `playback_rate` / `offset` /
+  `loop_count` and their setters, `AIL_set_3D_position` / `orientation` / `velocity_vector`,
+  `AIL_set_3D_sample_distances` / `cone`, `AIL_register_3D_EOS_callback`. In 9.3 a 3D sound is an ordinary `HSAMPLE`
+  (`AIL_set_sample_3D_position`, `_distances`, `_cone`, `_orientation`, `_velocity_vector`) and the listener belongs
+  to the driver (`AIL_set_listener_3D_position(HDIGDRIVER, ...)`); the three `AIL_set_3D_*_factor` calls take the
+  driver where 6.6 took the provider.
+- stream volume and rate: `AIL_stream_volume_pan`, `AIL_set_stream_volume_pan`, `AIL_stream_playback_rate`,
+  `AIL_set_stream_playback_rate`. In 9.3: `AIL_stream_sample_handle(stream)` and the sample calls.
+- `AIL_get_DirectSound_info` (the game hands Miles' DirectSound object to Bink through it): gone. 9.3 has
+  `AIL_platform_property`; the Bink header has `BinkOpenMiles` and `BinkOpenXAudio2`.
+Decided (user, 2026-11-12): this is done with `#ifdef PIRATES_MODERN` at the call sites when the audio code is
+transcribed, not with an adapter layer.
+
+**The reference for the Miles work is med2's port**, `D:\vault\med2_upgrade_n\src\game\sound2_impl.inl` (same
+`mss64.dll`, 9.3b), not the header diff above. What it shows that the header does not:
+- one `HSAMPLE` pool for 2D and 3D: raise it before opening the driver (`AIL_set_preference(DIG_MIXER_CHANNELS, 96)`),
+  the old 3D provider had its own pool; streams take handles from it too;
+- **after `AIL_open_digital_driver`, call `AIL_set_speaker_configuration(dig, NULL, 0, 1.0f)`**: 9.3 leaves
+  `falloff_power` at 0 and divides by its square root, so every 3D sound is silent (line 1056);
+- a sample becomes 3D by being given a position (`AIL_set_sample_3D_position`); `AIL_set_sample_3D_distances(S, max,
+  min, 1)` takes max first; the listener calls take the `HDIGDRIVER`; rolloff and doppler factors take the driver;
+- streams: `AIL_stream_sample_handle(stream)` then sample calls;
+- Bink: `BinkSoundUseMiles(dig)` in place of handing over a DirectSound object (`binkvideosprite.cpp:60`);
+- gone with no replacement: `AIL_set_3D_provider_preference`, `AIL_set_filter_preference`,
+  `AIL_set_digital_master_room_type` (room type is per driver and bus: `AIL_set_room_type`);
+- 9.3 keeps advancing a sample at volume 0, so no minimum-volume floor is needed.

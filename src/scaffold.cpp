@@ -8,6 +8,9 @@
 #include <NiCollision.h>
 #include <NiDX9Renderer.h>
 #include <mss.h>
+#ifdef PIRATES_MODERN
+#include <bink.h>
+#endif
 
 int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
 {
@@ -26,6 +29,9 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int)
     if (GetTickCount() == 0)
     {
         AIL_startup();
+#ifdef PIRATES_MODERN
+        BinkClose(BinkOpen("", 0));
+#endif
         NiDX9Renderer::Create(0, 0, (NiDX9Renderer::FlagType)0, 0, 0);
     }
     return 0;

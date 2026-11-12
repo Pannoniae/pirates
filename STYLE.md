@@ -25,7 +25,7 @@ decompiler: inventing structure and names is fine where the result is what a pro
   of time.
 - One class or small family per header, named after it. Each file includes what it uses.
 - Every new `.cpp` gets a line in `pirates.vcxproj`.
-- **No addresses or offsets in `src/`.** Which original function a symbol is: `checks/claims.tsv`. Layout facts:
+- **No addresses or offsets in `src/`.** Which original function a symbol is: `checks/claims/<File>.tsv`. Layout facts:
   `static_assert`-style size and offset checks under `checks/layout/`. Evidence and reasoning: `NOTES.md`.
 - The generated headers `build/idb/idb_types.h` / `idb_globals.h` are a quarry. A struct moves into a real header
   under `src/` when the first file that uses it lands, with every member typed and named, and stops being taken
@@ -33,7 +33,7 @@ decompiler: inventing structure and names is fine where the result is what a pro
 
 ## Done, for a function
 
-A function is done when it has a row in `checks/claims.tsv` and `tools/gate/tucheck.py` reports it `identical` or
+A function is done when it has a row in `checks/claims/<File>.tsv` and `tools/gate/tucheck.py` reports it `identical` or
 `match`, or it is listed in `checks/known_different.tsv` with a category and a reason. Anything else is open.
 `python tools/gate/progress.py` counts. The whole game is done when the `/GL` build of the tree runs and compares
 with the original; that comparison does not exist yet.
