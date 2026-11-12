@@ -16,7 +16,7 @@ char FUN_004f4e80();
 unsigned long FUN_004f4ea0(stream* this_, int pBuffer, unsigned long byteCount);  // __thiscall
 bool AssetExists(char* psFilePath);
 void* FUN_004f4f50(char* psFilePath, eFileFlags fileFlags);
-int CopyFile(char* psSrcPath, char* psDestPath, bool bOverwrite);
+int CopyFileTo(char* psSrcPath, char* psDestPath, bool bOverwrite);
 unsigned int FUN_004f5290(unsigned int a1, unsigned int a2);
 int FUN_004f5330(unsigned int a1);
 char FUN_004f53b0();

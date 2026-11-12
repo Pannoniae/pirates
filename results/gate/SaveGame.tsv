@@ -1,0 +1,11 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+?CopySavedGame@@YA_NPAD0_N@Z	1d10	open	0.343	145/152	-CopyFile -WordWrap +ShowTransientPopupMessage +CopyFileA	~-0x20	-g_strBuffer -NoticeText -g_transientMessageLife
+?GetSaveFilePath@@YAPAPAUstring@@PADPAPAU1@@Z	1c10	open	0.510	107/93		+0xfffffff8	
+?LoadChampions@@YA_NPADPAHPAXPAUstringp@@H@Z	2650	match	0.338	100/95			
+?LoadOrSaveChampions@@YAXPAHPAXPAUstringp@@H@Z	25b0	match	0.560	66/59			
+?LoadOrSaveGameCore@@YA_NH@Z	14a0	open	0.675	549/532		+0xffffffff	
+?LoadOrSaveStrings@@YA_NPAUstringp@@H@Z	1260	match	0.277	216/195			
+?LoadSavedGame@@YA_NPAHPADH_N0@Z	22e0	match	0.509	228/220		~-0x64	
+?ResetPlayer@@YAX_NW4eResetPlayer@@@Z	1000	match	0.850	154/152			
+?SaveChampions@@YA_NPADHPAXPAUstringp@@H@Z	2770	match	0.357	94/91			
+?SaveGame@@YA_NPAD0_N@Z	1ee0	match	0.499	326/323			

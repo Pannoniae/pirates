@@ -1,0 +1,6 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+?AddLogEvent@@YAHDHHH@Z	3a970	match	0.337	43/46			
+?DescribeLogEvent@@YAXH@Z	3aa10	match	0.260	1020/1044		~+0xd ~+0x15 ~+0x1d ~+0x2b	
+?DrawHudTextRight@@YAXPBDHHHPAX@Z	3a940	match	0.857	18/17			
+?FormatLogbookEntry@@YAXHHHHPAH@Z	3b8e0	open	0.260	1417/1501		+0xffffffe2 ~+0xd ~+0x15 ~+0x1d ~+0x2b	
+?ShowLogbookPage@@YAXHPADHHH@Z	3ca20	inlined	0.504	283/285	+ReleaseLogbookLines	~+0x4b	

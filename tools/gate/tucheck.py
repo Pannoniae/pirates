@@ -14,12 +14,24 @@ Per function (a claim: decorated symbol -> rva in the target, in the claims file
     sim      similarity of the two instruction streams with every address field masked
              (tools/map/fnmap.py's signature); 1.000 means the same instructions
     ins      instruction counts, ours / original
-    calls    callees only the original has (-) and only ours has (+), by name
-    consts   immediate constants only one side has
-    globals  named globals only one side refers to
+    calls    callees only the original has (-) and only ours has (+)
+    consts   immediate constants of 0x100 and above only one side has
+    globals  globals only one side refers to; `~name+off`: a field of a shared global only one side
+             addresses directly (shown, does not decide)
+
+Both sides are reduced to addresses before comparing: our object's symbols are looked up in the
+project's names (the Ghidra facts, checks/names/*.tsv, checks/claims/*.tsv), so a global or a callee
+is the same thing whatever either side calls it. A symbol of ours with no address on record is
+listed as `?name`: give it one in checks/names/<unit>.tsv (rva, kind data|func, name). Compared as
+sets, not counts (the original merges identical tails; a switch is lowered differently), and
+string literals, floating-point constants and vtables are left out. Small constants are shown
+(`~`) but do not decide the verdict: `imul x, 0x1c` against `lea` / `shl` is the compiler's choice.
 
     verdict  identical   sim == 1
-             match       no difference in calls, constants or globals
+             match       no difference in calls, constants >= 0x100 or globals
+             inlined     the only differences: callees ours has and the original does not (helpers it
+                         inlined) and globals only the original touches (what those helpers touch).
+                         Not proven: the lead checks these against the helpers' bodies.
              open        anything else
 
 Output: the table on stdout and results/gate/<file stem>.tsv. --diff prints both instruction
@@ -38,11 +50,18 @@ from capstone import x86 as cx
 CFLAGS = ['/nologo', '/c', '/O2', '/Gy', '/MD', '/GR-', '/W3', '/DWIN32', '/DNDEBUG', '/D_WINDOWS', '/D_DX9']
 
 
+OPERATORS = {'??2@': 'operator_new', '??3@': 'operator_delete', '??_U@': 'operator_new', '??_V@': 'operator_delete',
+             'operator_new[]': 'operator_new', 'operator_delete[]': 'operator_delete'}   # scalar and array forms: one family
+
+
 def short(name):
     """A decorated or namespaced name -> the part two tools can agree on."""
     n = name
     if n.startswith('__imp_'):
         n = n[6:]
+    for k, v in OPERATORS.items():
+        if n.startswith(k) or n == v:
+            return v
     if n.startswith('?'):
         m = re.match(r'\?+([^@?]+)@(?:([^@]+)@)?', n)
         if m:
@@ -69,6 +88,13 @@ class Names(dict):
                 return nm
         return None
 
+    def size(self, rva):
+        import bisect
+        i = bisect.bisect_right(self.items, (rva, 1 << 40, '')) - 1
+        if i >= 0 and self.items[i][0] == rva:
+            return self.items[i][1]
+        return 4
+
     def offset(self, rva):
         """How far rva is into the named data item that holds it (0 when it is a symbol of its own)."""
         import bisect
@@ -78,6 +104,42 @@ class Names(dict):
             if a <= rva < a + n:
                 return rva - a
         return 0
+
+
+class Resolver:
+    """Our object's symbol names -> rva in the target."""
+
+    def __init__(self, names):
+        self.by = {}
+        for rva, nm in dict.items(names):
+            self.by.setdefault(short(nm), rva)
+            self.by.setdefault(nm.split('::')[-1], rva)
+        for a, n, nm in names.items:
+            self.by[nm] = a
+        import glob
+        for path in glob.glob(os.path.join(paths.ROOT, 'checks', 'names', '*.tsv')):
+            for line in open(path, encoding='utf-8', errors='replace'):
+                r = line.rstrip('\n').split('\t')
+                if not line.startswith('#') and len(r) >= 3 and r[0] and r[1] in ('func', 'data', 'proto'):
+                    try:
+                        self.by[r[2]] = int(r[0], 16)
+                    except ValueError:
+                        pass
+        for path in glob.glob(os.path.join(paths.ROOT, 'checks', 'claims', '*.tsv')) + \
+                glob.glob(os.path.join(paths.ROOT, 'tests', 'pilot', 'claims.tsv')):
+            for line in open(path, encoding='utf-8', errors='replace'):
+                r = line.rstrip('\n').split('\t')
+                if not line.startswith('#') and len(r) >= 2:
+                    try:
+                        self.by[short(r[0])] = int(r[1], 16)
+                        self.by[r[0]] = int(r[1], 16)
+                    except ValueError:
+                        pass
+
+    def __call__(self, name):
+        if name in self.by:
+            return self.by[name]
+        return self.by.get(short(name))
 
 
 def gkey(name, off):
@@ -129,8 +191,8 @@ class Obj:
                 self.funcs[n] = (data[v:end], {o - v: x for o, x in rel.items() if v <= o < end})
 
 
-def stream(code, rel, md):
-    """-> [(masked bytes, text)], callee names, constants, global names for our function."""
+def stream(code, rel, md, res):
+    """-> [(masked bytes, text)], callees, constants, globals for our function (keys: rva, or '?name')."""
     toks, calls, consts, globs = [], collections.Counter(), collections.Counter(), collections.Counter()
     p = 0
     for ins in md.disasm(code, 0):
@@ -144,14 +206,16 @@ def stream(code, rel, md):
                 raw[o:o + 4] = b'\0\0\0\0'
                 hit = True
                 name, typ = r
-                if typ == 0x14 and ins.mnemonic in ('call', 'jmp'):
+                a = res(name)
+                if (typ == 0x14 and ins.mnemonic in ('call', 'jmp')) or ins.mnemonic == 'call':
+                    sn = short(name)
+                    calls[sn if sn in OPERATORS.values() or a is None or name.startswith('__imp_') else a] += 1
+                    text = '%s %s' % (ins.mnemonic, sn)
+                elif name.startswith('__imp_'):
                     calls[short(name)] += 1
-                    text = '%s %s' % (ins.mnemonic, short(name))
-                elif ins.mnemonic == 'call':
-                    calls[short(name)] += 1
-                    text = 'call [%s]' % short(name)
-                elif not name.startswith(('$', '__real', '??_C')):
-                    globs[gkey(short(name), addend)] += 1
+                    text += ' ; import ' + short(name)
+                elif not name.startswith(('$', '__real', '??_C', '??_7', '__fltused')):
+                    globs[(a + addend) if a is not None else '?' + gkey(short(name), addend)] += 1
                     text += ' ; ' + gkey(short(name), addend)
         if not hit:
             for op in ins.operands:
@@ -178,20 +242,26 @@ def original(im, rva, names, md):
         ins = next(md.disasm(im.text[p - im.lo:p - im.lo + 16], im.base + p, 1))
         text = '%s %s' % (ins.mnemonic, ins.op_str)
         refs = d[2]
-        ext = [(k, v) for k, v, _ in refs if not (f.s <= v < f.e)]
+        ext = [(k, v) for k, v, o in refs if not (f.s <= v < f.e)
+               and not (k == 'a' and o == ins.encoding.imm_offset and ins.mnemonic in ('or', 'and', 'test', 'xor'))]
         for k, v in ext:
             nm = names.get(v)
             if nm is None or nm.startswith(('DAT_', 'PTR_')):
                 nm = names.inside(v) or nm            # an address inside a named array or struct
-            if k == 'c':
-                calls[short(nm) if nm else '%x' % v] += 1
-                text = '%s %s' % (ins.mnemonic, short(nm) if nm else '%x' % v)
-            elif ins.mnemonic == 'call':
-                calls[short(nm) if nm else '%x' % v] += 1
-                text = 'call [%s]' % (short(nm) if nm else '%x' % v)
-            elif nm and not nm.startswith(('DAT_', 'PTR_', 's_', 'FLOAT_', 'DOUBLE_', 'u_', 'LAB_', 'switchD')):
-                globs[gkey(short(nm), names.offset(v))] += 1
-                text += ' ; ' + gkey(short(nm), names.offset(v))
+            sn = short(nm) if nm else '%x' % v
+            if v in im.iat:
+                calls[short(im.iat[v])] += 1
+                text += ' ; import ' + im.iat[v]
+                continue
+            if k == 'c' or ins.mnemonic == 'call':
+                imported = nm is not None and ('.DLL::' in nm.upper() or nm.startswith(('__imp_', 'PTR_')) or v >= im.rdata[0])
+                if imported:
+                    sn = short(re.sub(r'^PTR_', '', nm).rsplit('_', 1)[0] if nm.startswith('PTR_') else nm)
+                calls[sn if sn in OPERATORS.values() or imported else v] += 1
+                text = '%s %s' % (ins.mnemonic, sn)
+            elif not (im.rdata[0] <= v < im.rdata[1]):       # .rdata: string literals, float constants, vtables
+                globs[v] += 1
+                text += ' ; ' + gkey(sn, names.offset(v))
         if not ext:
             for op in ins.operands:
                 if op.type == cx.X86_OP_IMM and ins.mnemonic not in ('call', 'jmp') and not ins.mnemonic.startswith('j') \
@@ -202,13 +272,11 @@ def original(im, rva, names, md):
     return toks, calls, consts, globs
 
 
-def delta(a, b):
-    """ours a, original b -> '-x +y' text of what differs."""
-    out = []
-    for k in sorted((b - a), key=str):
-        out.append('-%s' % (('%#x' % k) if isinstance(k, int) else k))
-    for k in sorted((a - b), key=str):
-        out.append('+%s' % (('%#x' % k) if isinstance(k, int) else k))
+def delta(a, b, show=None):
+    """ours a, original b (collections of keys) -> '-x +y' text of what only one side has."""
+    a, b = set(a), set(b)
+    show = show or (lambda k: ('%#x' % k) if isinstance(k, int) else k)
+    out = ['-%s' % show(k) for k in sorted(b - a, key=str)] + ['+%s' % show(k) for k in sorted(a - b, key=str)]
     return ' '.join(out)
 
 
@@ -270,6 +338,13 @@ def main():
         if not line.startswith('#') and len(r) >= 4 and r[3] and int(r[1], 16) > 1:
             names.items.append((int(r[0], 16), int(r[1], 16), r[3]))
     names.items.sort()
+    res = Resolver(names)
+    rd = [x for x in im.pe.secs if x.name == '.rdata'][0]
+    im.rdata = (rd.va, rd.va + rd.vsize)
+    im.iat = {}
+    for dll, _first, ents in im.pe.imports():
+        for hint, name, slot in ents:
+            im.iat[slot] = name or ('%s#%d' % (dll, hint))
 
     rows = []
     for sym in sorted(o.funcs):
@@ -279,15 +354,63 @@ def main():
                 rows.append((sym, None, 'unclaimed', '', '', '', '', ''))
             continue
         rva = claims[sym]
-        ours = stream(code, rel, md)
+        ours = stream(code, rel, md, res)
         orig = original(im, rva, names, md)
         if orig is None:
             rows.append((sym, rva, 'no function at rva', '', '', '', '', ''))
             continue
         ta, tb = [t for t, _ in ours[0]], [t for t, _ in orig[0]]
         sim = 1.0 if ta == tb else difflib.SequenceMatcher(None, ta, tb, autojunk=False).ratio()
-        dc, dk, dg = delta(ours[1], orig[1]), delta(ours[2], orig[2]), delta(ours[3], orig[3])
+        def fname(k):
+            if not isinstance(k, int):
+                return k
+            nm = names.get(k)
+            return short(nm) if nm else '%x' % k
+
+        def gname(k):
+            if not isinstance(k, int):
+                return k
+            nm = names.get(k)
+            if nm is None or nm.startswith(('DAT_', 'PTR_')):
+                nm = names.inside(k) or nm
+            return gkey(short(nm), names.offset(k)) if nm else '%x' % k
+
+        big = lambda c: [k for k in c if k >= 0x100]
+        small = lambda c: [k for k in c if k < 0x100]
+        # Globals decide by item (which variable), not by offset: the original addresses a field absolutely
+        # where ours goes through a register, and the reverse. An address just past an item's end is also taken
+        # as the next item (`arr[count - 1]` compiles to the neighbour's address). Offsets that only one side
+        # has are still shown, marked ~, for the reader.
+        def items(c):
+            out = {}
+            for k in c:
+                if isinstance(k, int):
+                    b = k - names.offset(k)
+                    out.setdefault(b, set()).add(k)
+                else:
+                    out.setdefault(k, set()).add(k)
+            return out
+
+        def near(b, other):
+            return isinstance(b, int) and any(isinstance(o, int) and 0 < abs(o - x) <= 0x40 for o in other for x in (b, b + names.size(b)))
+
+        io, ig = items(ours[3]), items(orig[3])
+        only_o = [b for b in io if b not in ig and not near(b, ig)]
+        only_g = [b for b in ig if b not in io and not near(b, io)]
+        dg = ' '.join(['-%s' % gname(b) for b in sorted(only_g, key=str)] + ['+%s' % gname(b) for b in sorted(only_o, key=str)])
+        soft = delta([k for b in io if b in ig for k in io[b]], [k for b in ig if b in io for k in ig[b]], gname)
+        dc = delta(ours[1], orig[1], fname)
+        dk = delta(big(ours[2]), big(orig[2]))
+        ds = delta(small(ours[2]), small(orig[2]))
         verdict = 'identical' if sim == 1.0 else ('match' if not (dc or dk or dg) else 'open')
+        hard_g = ' '.join(['-%s' % gname(b) for b in only_g] + ['+%s' % gname(b) for b in only_o])
+        if verdict == 'open' and dc and all(x.startswith('+') for x in dc.split()) and not dk \
+                and all(x.startswith('-') for x in hard_g.split()):
+            verdict = 'inlined'       # ours calls helpers the original has inlined; what they touch shows as -globals
+        if ds:
+            dk = (dk + ' ~' + ds.replace(' ', ' ~')).strip()
+        if soft:
+            dg = (dg + ' ~' + soft.replace(' ', ' ~')).strip()
         rows.append((sym, rva, verdict, '%.3f' % sim, '%d/%d' % (len(ta), len(tb)), dc, dk, dg))
         if diff and diff in sym:
             xa, xb = [x for _, x in ours[0]], [x for _, x in orig[0]]

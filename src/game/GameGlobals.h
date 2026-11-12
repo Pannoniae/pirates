@@ -206,8 +206,8 @@ extern stringp g_evilNames[3];
 extern stringp g_criminalNames[5];
 extern char g_unkCannonBallArr[576];
 extern stringp g_shipNames[960];
-extern stringp g_playerShipNames;
-extern stringp g_cityNames;
+extern stringp g_playerShipNames[8];
+extern stringp g_cityNames[128];
 extern struct1 g_struct1;
 extern int g_mouseDown;
 extern LARGE_INTEGER g_qpCounter;
@@ -216,3 +216,7 @@ extern int g_lastSystemTicksMs;
 extern int g_bLastSystemTicksMsInitialized;
 extern int g_lastWatchdogTime;
 extern int g_bWatchdogInitialized;
+
+// Added by the lead from the first wave's reports (rva 460b68: the live city table; the database had only its
+// first field as a symbol).
+extern cityStats g_cityStats[128];

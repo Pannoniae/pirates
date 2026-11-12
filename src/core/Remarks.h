@@ -45,7 +45,7 @@ int FUN_004f8a00(void* lpBuffer);  // __stdcall
 char FUN_004f8a90();
 void OutputDebugStringF(char* psFormat, ...);
 int FUN_004f8b80(char* Format, ...);
-void OutputDebugString(const char* lpOutputString);
+void WriteDebugString(const char* lpOutputString);
 bool OutputRemarksF2(char* psFormat, ...);
 char FUN_004f8c10();
 int FUN_004f8c70(char* a, char* b);

@@ -1,0 +1,10 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+?CalculateWindSpeed@@YAHHHH@Z	5fa70	open	0.433	52/105	-FUN_004985e0 -FUN_004a14b0 +GetRoughDistanceFromComponents	-0x3f800000 -0x2af8 ~-0x0 ~-0x1 ~-0x2e ~-0x5 ~-0x3c ~-0x41 ~-0x61	-DAT_008c8240 -g_emptyStr -DAT_008e67b4 -INT_008ecd78
+?DoShipBattle@@YAXH@Z	5e700	open	0.345	1126/1329	-Update -AddCityFavorAndUpdateLog -GetClosestCityEx -MoveShip +ApplyAttackDiplomacy +PassTimeAtSea +PleaseNearestPirateHaven +RecordTopPirateDefeated +ShowCenteredMessage	-0x400 -0x80008000 -0x1f4 +0x80000 +0x3e7 ~-0x5c ~+0xc8	-g_oldEventLog +aEmpty2 ~-ShipNationality+4 ~-g_ships+6 ~-g_ships+26 ~-g_ships+28 ~-g_ships+38 ~-ship_record+3e ~-ship_record+40 ~-g_ships+2302 ~-g_unkCityTimes+22 ~+g_ships+2300 ~+g_unkCityTimes+20 ~+g_unkCapturedStock+4 ~+g_unkCapturedStock+8 ~+g_unkCapturedStock+c ~+g_unkCapturedStock+10 ~+g_unkCapturedStock+14
+?GetCityAtPosition@@YAHHH@Z	5fc70	match	0.381	21/21			
+?GetClosestCity@@YAHHHHHH@Z	5fcb0	inlined	0.304	53/59	+GetRoughDistanceFromComponents		
+?GetClosestCityEx@@YAHHHHHHH@Z	5fee0	open	0.248	49/169	+GetRoughDistanceFromComponents	~-0x80 ~-0x2 ~-0x4 ~+0x20	+g_villainQuests
+?GetClosestCityMed@@YAHHHHHH@Z	5fd40	open	0.261	46/153	+GetRoughDistanceFromComponents	~-0x80 ~-0x2 ~-0x4 ~-0x40 ~+0x10 ~+0x20	+g_avgMajorCityWealthLevel
+?GetOverallCityAnger@@YAHH@Z	5e6b0	match	0.978	23/22			
+?ResetStormPositions@@YAXXZ	5fbf0	identical	1.000	33/33			
+?ShowTransientPopupMessage@@YAXXZ	600a0	identical	1.000	13/13			

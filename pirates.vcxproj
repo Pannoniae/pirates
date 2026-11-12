@@ -205,6 +205,11 @@
   <!-- New items go as self-closing lines between items. -->
   <ItemGroup>
     <ClCompile Include="src\scaffold.cpp" />
+    <ClCompile Include="src\game\CityQueries.cpp" />
+    <ClCompile Include="src\game\EventLog.cpp" />
+    <ClCompile Include="src\game\GameState.cpp" />
+    <ClCompile Include="src\game\MonthlyUpdate.cpp" />
+    <ClCompile Include="src\game\SaveGame.cpp" />
   </ItemGroup>
   <!-- Matching only: stands in for the evaluation libraries' time lock (src/platform/EvalTimelock.cpp). -->
   <ItemGroup Condition="'$(PiratesMatching)'=='true'">
