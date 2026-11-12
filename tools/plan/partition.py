@@ -117,13 +117,81 @@ def main():
     for lo, hi, _, _ in spans:
         cover[lo + 1] += 1
         cover[hi + 1] -= 1
-    acc, cuts = 0, []
-    for i in range(1, len(fns)):
-        acc += cover[i]
-        if acc == 0:
-            cuts.append(i)
+    # Cores: maximal runs of functions that some span holds together. What lies between two cores has no
+    # evidence of its own: each such function goes to the core it has more to do with (calls in either
+    # direction, shared data), so a boundary falls where the functions stop leaning left and start leaning right.
+    acc, covered = 0, [False] * len(fns)
+    for i in range(len(fns)):
+        acc += cover[i + 1]
+        covered[i] = acc > 0                          # True: no boundary between i and i + 1
+    core_of = [None] * len(fns)
+    ncore, i = 0, 0
+    while i < len(fns):
+        if covered[i] or (i > 0 and covered[i - 1]):
+            j = i
+            while j < len(fns) and covered[j]:
+                j += 1
+            for k in range(i, min(j + 1, len(fns))):
+                core_of[k] = ncore
+            ncore += 1
+            i = j + 1
+        else:
+            i += 1
+    rel = collections.defaultdict(collections.Counter)      # function index -> other function index -> weight
+    for s in fns:
+        for k, v in im.fns[s].refs:
+            if k == 'c' and v in idx and v != s:
+                rel[idx[s]][idx[v]] += 2
+                rel[idx[v]][idx[s]] += 2
+    for v, us in users.items():
+        if da.va <= v < da.va + da.vsize and 2 <= len(us) <= 6:
+            for a in us:
+                for b in us:
+                    if a != b:
+                        rel[a][b] += 1
+    cuts = []
+    i = 0
+    while i < len(fns):
+        if core_of[i] is not None:
+            i += 1
+            continue
+        j = i
+        while j < len(fns) and core_of[j] is None:
+            j += 1
+        # gap i..j-1 between a core ending at i-1 and one starting at j
+        left = set(k for k in range(max(0, i - 400), i) if core_of[k] is not None and core_of[k] == core_of[i - 1]) if i > 0 else set()
+        right = set(k for k in range(j, min(len(fns), j + 400)) if core_of[k] == core_of[j]) if j < len(fns) else set()
+        gap = list(range(i, j))
+        score = []                                    # > 0 leans left, < 0 leans right
+        for k in gap:
+            l = sum(w for o, w in rel[k].items() if o in left or (i <= o < k))
+            r = sum(w for o, w in rel[k].items() if o in right or (k < o < j))
+            score.append(l - r)
+        # the cut that leaves most left-leaning weight on the left and right-leaning on the right
+        best, bc, run = 0, 0, 0
+        tot = sum(-x for x in score if x < 0)
+        for c in range(len(gap) + 1):
+            val = run + tot
+            if val > best or c == 0:
+                best, bc = val, c
+            if c < len(gap):
+                run += score[c] if score[c] > 0 else 0
+                tot -= -score[c] if score[c] < 0 else 0
+        if not left:
+            bc = 0
+        if not right:
+            bc = len(gap)
+        if 0 < i + bc < len(fns):
+            cuts.append(i + bc)
+        i = j
+    # two cores that touch with no gap between them
+    for k in range(1, len(fns)):
+        if core_of[k] is not None and core_of[k - 1] is not None and core_of[k] != core_of[k - 1]:
+            cuts.append(k)
+    cuts = sorted(set(cuts))
     bounds = [0] + cuts + [len(fns)]
     units = [fns[a:b] for a, b in zip(bounds, bounds[1:])]
+    print('cores %d (functions in a core: %d of %d)' % (ncore, sum(1 for c in core_of if c is not None), len(fns)))
     sz = sorted(sum(size[s] for s in u) for u in units)
     kinds = collections.Counter(k for _, _, k, _ in spans)
     print('game functions %d; spans: %s (window %d)' % (len(fns), ', '.join('%s %d' % kv for kv in kinds.items()), SPAN))

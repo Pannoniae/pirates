@@ -214,6 +214,8 @@ def stream(code, rel, md, res):
                 elif name.startswith('__imp_'):
                     calls[short(name)] += 1
                     text += ' ; import ' + short(name)
+                elif a is not None and res.rdata[0] <= a < res.rdata[1]:
+                    pass                              # a vtable or constant named as data: the original side drops .rdata too
                 elif not name.startswith(('$', '__real', '??_C', '??_7', '__fltused')):
                     globs[(a + addend) if a is not None else '?' + gkey(short(name), addend)] += 1
                     text += ' ; ' + gkey(short(name), addend)
@@ -341,6 +343,7 @@ def main():
     res = Resolver(names)
     rd = [x for x in im.pe.secs if x.name == '.rdata'][0]
     im.rdata = (rd.va, rd.va + rd.vsize)
+    res.rdata = im.rdata
     im.iat = {}
     for dll, _first, ents in im.pe.imports():
         for hint, name, slot in ents:

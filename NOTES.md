@@ -509,3 +509,31 @@ transcribed, not with an adapter layer.
 - gone with no replacement: `AIL_set_3D_provider_preference`, `AIL_set_filter_preference`,
   `AIL_set_digital_master_room_type` (room type is per driver and bus: `AIL_set_room_type`);
 - 9.3 keeps advancing a sample at volume 0, so no minimum-volume floor is needed.
+
+## 2026-11-12 (night): the game's engine is not exactly the SDK's 1.1.2
+
+Found by the u015 worker (a virtual `AttachChild` call at vtable +0x70 where the SDK headers give +0x6c) and
+checked against the image:
+
+- `NiNode`'s vtable in the image (RVA 0x2C0BD8) has 33 slots. Slot 27 (+0x6c), between `UpdateWorldBound` and
+  `AttachChild`, is the function at RVA 0xDB0A0, **which is in the game band**, not in any SDK library. The same
+  function sits in 23 vtables (the node family). The SDK's `NiNode.h` has no virtual there. So the engine the game
+  was linked with had at least one virtual added to the node classes, implemented in the game's own code.
+- Fuzzy library match (`build/tmp/vtshift.py`): of 10,854 code sections of 24+ bytes in the nine libraries, 6,378 are
+  in the image byte for byte, **95 only with bytes that are exactly 4 higher** (0x68 -> 0x6c, 0x6c -> 0x70, but also
+  0x4c -> 0x50, 0x50 -> 0x54 and small values), 4,381 not found or different otherwise (unused code is in that
+  number too, so it bounds nothing). The 4-byte shifts are not all at one offset, so "one added virtual at slot 27"
+  does not explain all of them. Not resolved: whether it is several added virtuals, an added data member, or both.
+- This is where part of the 2,148 unmatched functions inside the library bands comes from (LEDGER work queue).
+
+What it means, as far as established:
+- Firaxis built Gamebryo from source with their own changes. The evaluation SDK's libraries are close to that
+  engine, not the same.
+- Source transcribed against the stock 1.1.2 headers is self-consistent with the stock libraries, but a virtual
+  call on a node past that slot compiles to an offset 4 lower than the original's. The gate does not flag it (a
+  small constant).
+- The function at 0xDB0A0 has to exist as a virtual of the node classes. The modern build can have it (the engine
+  is built from our patched 1.2.2 source). The matching build links prebuilt libraries and cannot, so as it stands
+  the matching build can serve as the per-function oracle but cannot become the complete, running game.
+- To do: read 0xDB0A0 and its callers; list every engine class whose vtable in the image has more slots than the
+  SDK's; decide what the matching build is for in the light of that.
