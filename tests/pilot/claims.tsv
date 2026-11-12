@@ -1,0 +1,2 @@
+#symbol	rva	note
+?GetCrewHappiness@@YAHXZ	4810	gog; IDA: int __cdecl()

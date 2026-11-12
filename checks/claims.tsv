@@ -1,0 +1,5 @@
+# Which original function each function in src/ is. tools/gate/tucheck.py compares a function with the original
+# only when it has a row here; tools/gate/progress.py counts from this file.
+# symbol: the decorated name as the object file has it (tucheck prints the ones without a row as "unclaimed").
+# rva: in the target image (gog), hex.
+# symbol	rva	file (under src/)

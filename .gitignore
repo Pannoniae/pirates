@@ -1,4 +1,10 @@
-# Build output (when we eventually have one)
+__pycache__/
+*.pyc
+
+# Acquired inputs (SDKs, toolchains, archives)
+/artifacts/
+
+# Build output and everything regenerable (the Ghidra project lives in build/ghidra)
 /build/
 /out/
 /bin/
@@ -24,6 +30,7 @@ ghidra_*/
 .vscode/*.vcxproj.user
 *.suo
 *.user
+pirates.user.props
 
 # OS junk
 Thumbs.db

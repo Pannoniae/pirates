@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The reconstructed game sources: one project, one tree (src/), two ways to build it. The shape is the as2 project's.
+
+  By default this builds with the installed toolset and modern flags (C++ latest, /permissive-, LTCG), Win32 or x64,
+  for the game people run. /p:PiratesMatching=true builds Release|Win32 with the extracted VS .NET 2003 compiler
+  (cl 13.10.3077 / link 7.10.3077), the February 2003 Platform SDK, the DirectX Summer 2004 SDK and the Gamebryo 1.1.2
+  libraries: the original's toolchain and inputs, and the oracle while functions are transcribed. Its flags
+  (/O2 /GL /MD /GR-) are a starting guess, not yet measured against the game's code (NOTES.md).
+
+  The artifacts\ paths below repeat config.toml's [toolchain] entries; MSBuild cannot read that file.
+
+  In matching mode cl warns D9002 and link warns LNK4044 about switches the current MSBuild targets add; both tools
+  ignore what they do not know.
+-->
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>17.0</VCProjectVersion>
+    <ProjectGuid>{B7A4D1E2-3C5F-4A68-9D20-71E6C8F2A3B1}</ProjectGuid>
+    <RootNamespace>pirates</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <PlatformToolset>$(DefaultPlatformToolset)</PlatformToolset>
+    <CharacterSet>MultiByte</CharacterSet>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+  </PropertyGroup>
+  <PropertyGroup Label="Configuration" Condition="'$(PiratesMatching)'!='true'">
+    <EnableUnitySupport>true</EnableUnitySupport>
+  </PropertyGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)pirates.configurations.props" />
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+
+  <PropertyGroup>
+    <!-- Matching and modern objects never share a folder. -->
+    <PiratesFlavor Condition="'$(PiratesMatching)'=='true'">Matching</PiratesFlavor>
+    <OutDir>$(ProjectDir)build\msbuild\$(Platform)\$(Configuration)$(PiratesFlavor)\</OutDir>
+    <IntDir>$(ProjectDir)build\msbuild\$(Platform)\$(Configuration)$(PiratesFlavor)\obj\</IntDir>
+    <!-- The matching build is the original exe; the modern one gets its own name (a working name, not a decision). -->
+    <TargetName Condition="'$(PiratesMatching)'=='true'">Pirates!</TargetName>
+    <TargetName Condition="'$(PiratesMatching)'!='true' And '$(Platform)'=='x64'">pirates64</TargetName>
+    <TargetName Condition="'$(PiratesMatching)'!='true' And '$(Platform)'!='x64'">pirates32</TargetName>
+
+    <PiratesGamebryo>$(ProjectDir)artifacts\extracted\gamebryo_1.1.2_eval\SDK\Win32\</PiratesGamebryo>
+    <PiratesDxSdk>$(ProjectDir)artifacts\extracted\dxsdk_sum2004\x\</PiratesDxSdk>
+    <PiratesMiles>$(ProjectDir)milessrc\</PiratesMiles>
+  </PropertyGroup>
+
+  <!-- Running: the exe stays in OutDir and runs with the game directory as its working directory. PiratesGameDir comes
+       from the untracked pirates.user.props (copy pirates.user.props.example). -->
+  <Import Project="$(MSBuildThisFileDirectory)pirates.user.props" Condition="Exists('$(MSBuildThisFileDirectory)pirates.user.props')" />
+  <PropertyGroup Condition="'$(PiratesGameDir)'!=''">
+    <DebuggerFlavor>WindowsLocalDebugger</DebuggerFlavor>
+    <LocalDebuggerWorkingDirectory>$(PiratesGameDir)</LocalDebuggerWorkingDirectory>
+  </PropertyGroup>
+
+  <!-- Matching: the extracted VS .NET 2003 in place of the installed toolset, with INCLUDE and LIB in
+       tools/toolchain/vc71.py's order. Common7\IDE holds mspdb71.dll and msobj71.dll (/GL needs the latter). -->
+  <PropertyGroup Condition="'$(PiratesMatching)'=='true'">
+    <PiratesVs2003>$(ProjectDir)artifacts\toolchain\vs2003\</PiratesVs2003>
+    <PiratesPsdk>$(ProjectDir)artifacts\extracted\psdk_feb2003_core\common\</PiratesPsdk>
+    <!-- First on PATH: cl.exe / link.exe stand-ins that turn MSBuild's UTF-16 response files into the ANSI ones these
+         tools read, then run the real tool (tools\toolchain\vc71shim.cs; the PiratesVc71Shim target builds it). -->
+    <PiratesShimDir>$(ProjectDir)build\vc71shim\</PiratesShimDir>
+    <ExecutablePath>$(PiratesShimDir);$(PiratesVs2003)Vc7\bin;$(PiratesVs2003)Common7\IDE;$(ExecutablePath)</ExecutablePath>
+    <IncludePath>$(PiratesGamebryo)Include;$(PiratesDxSdk)Include;$(PiratesVs2003)Vc7\include;$(PiratesPsdk)include;$(PiratesMiles)include</IncludePath>
+    <LibraryPath>$(PiratesGamebryo)Lib\VC71\ReleaseLib;$(PiratesDxSdk)Lib;$(PiratesVs2003)Vc7\lib;$(PiratesPsdk)Lib;$(PiratesMiles)lib</LibraryPath>
+    <GenerateManifest>false</GenerateManifest>
+  </PropertyGroup>
+  <!-- Modern: the installed SDK first, so its d3d9.h and windows.h win; the old SDKs after it for what only they have
+       (d3dx9.h, the Gamebryo and Miles headers). -->
+  <PropertyGroup Condition="'$(PiratesMatching)'!='true'">
+    <IncludePath>$(IncludePath);$(PiratesGamebryo)Include;$(PiratesDxSdk)Include;$(PiratesMiles)include</IncludePath>
+  </PropertyGroup>
+
+  <!-- Both modes. -->
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(ProjectDir)src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <Optimization>MaxSpeed</Optimization>
+      <RuntimeTypeInfo>false</RuntimeTypeInfo>
+      <PreprocessorDefinitions>$(PiratesConfigDefine);WIN32;_WINDOWS;_DX9;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+    </Link>
+  </ItemDefinitionGroup>
+
+  <!-- Modern (default). PIRATES_BUGFIX (fixes) and PIRATES_MODERN (new behaviour) mark what is not the original's
+       (STYLE.md); the matching build and the gate never define them. -->
+  <ItemDefinitionGroup Condition="'$(PiratesMatching)'!='true'">
+    <ClCompile>
+      <LanguageStandard>stdcpplatest</LanguageStandard>
+      <ConformanceMode>true</ConformanceMode>
+      <!-- /Zc:twoPhase-: VC7.1 had no two-phase lookup and the Gamebryo 1.1.2 headers rely on that (NiTPointerMap.inl
+           and others name base-class members of a dependent base without this->). -->
+      <AdditionalOptions>/Zc:__cplusplus /Zc:twoPhase- /utf-8 /Gw /Ob3 /d1trimfile:"$(ProjectDir)\" %(AdditionalOptions)</AdditionalOptions>
+      <WarningLevel>Level4</WarningLevel>
+      <!-- as2's modern flag set (user, 2026-11-12: keep all of it; that it changes floating-point results and needs a
+           2013+ CPU is accepted). The game band has 9 C++ exception frames in about 2,500 functions (NOTES.md), so
+           exceptions off follows as2 here too. -->
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <FloatingPointModel>Fast</FloatingPointModel>
+      <EnableEnhancedInstructionSet>AdvancedVectorExtensions2</EnableEnhancedInstructionSet>
+      <ExceptionHandling>false</ExceptionHandling>
+      <BufferSecurityCheck>false</BufferSecurityCheck>
+      <SDLCheck>false</SDLCheck>
+      <ControlFlowGuard>false</ControlFlowGuard>
+      <OmitFramePointers>true</OmitFramePointers>
+      <InlineFunctionExpansion>AnySuitable</InlineFunctionExpansion>
+      <StringPooling>true</StringPooling>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <PreprocessorDefinitions>PIRATES_BUGFIX;PIRATES_MODERN;_HAS_EXCEPTIONS=0;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <!-- Unity files of at most 32 sources, one directory each, built in parallel. File-scope static names must be
+           unique across translation units. -->
+      <MaxFilesInUnityFile>32</MaxFilesInUnityFile>
+      <CombineFilesOnlyFromTheSameFolder>true</CombineFilesOnlyFromTheSameFolder>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <ObjectFileName>$(IntDir)%(RelativeDir)</ObjectFileName>
+    </ClCompile>
+    <Link>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <OptimizeReferences>true</OptimizeReferences>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <LinkTimeCodeGeneration>UseLinkTimeCodeGeneration</LinkTimeCodeGeneration>
+      <LargeAddressAware>true</LargeAddressAware>
+      <!-- src/cpu_gate.cpp: checks the CPU for the AVX2 build's features before the CRT starts, then chains to
+           WinMainCRTStartup. -->
+      <EntryPointSymbol>CpuGate</EntryPointSymbol>
+    </Link>
+  </ItemDefinitionGroup>
+
+  <!-- Matching (/p:PiratesMatching=true): the original's toolchain; flags as in tools/toolchain/smoke.py. The
+       libraries are the ones the game's image was linked from (LEDGER.md); the DLL CRT is msvcr71 / msvcp71. -->
+  <ItemDefinitionGroup Condition="'$(PiratesMatching)'=='true'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
+      <WholeProgramOptimization>true</WholeProgramOptimization>
+      <ConformanceMode>false</ConformanceMode>
+      <SDLCheck>false</SDLCheck>
+      <DiagnosticsFormat>Classic</DiagnosticsFormat>
+      <SupportJustMyCode>false</SupportJustMyCode>
+      <DebugInformationFormat>None</DebugInformationFormat>
+      <MultiProcessorCompilation>false</MultiProcessorCompilation>
+    </ClCompile>
+    <Link>
+      <GenerateDebugInformation>false</GenerateDebugInformation>
+      <LinkTimeCodeGeneration>UseLinkTimeCodeGeneration</LinkTimeCodeGeneration>
+      <OptimizeReferences>true</OptimizeReferences>
+      <GenerateMapFile>true</GenerateMapFile>
+      <!-- The targets default to /SAFESEH; the Summer 2004 d3dx9.lib has MASM objects without the tables (LNK2026). -->
+      <ImageHasSafeExceptionHandlers>false</ImageHasSafeExceptionHandlers>
+      <AdditionalDependencies>NiMain.lib;NiAnimation.lib;NiCollision.lib;NiDX9Renderer.lib;NiSystem.lib;d3dx9.lib;d3d9.lib;dxguid.lib;dinput8.lib;mss.lib;kernel32.lib;user32.lib;gdi32.lib;advapi32.lib;winmm.lib;ole32.lib</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+
+  <!-- New items go as self-closing lines between items. -->
+  <ItemGroup>
+    <ClCompile Include="src\scaffold.cpp" />
+  </ItemGroup>
+  <!-- Modern only: the entry point that checks the CPU. No /arch:AVX2, not in a unity file (src/cpu_gate.cpp). -->
+  <ItemGroup Condition="'$(PiratesMatching)'!='true'">
+    <ClCompile Include="src\cpu_gate.cpp">
+      <EnableEnhancedInstructionSet>NotSet</EnableEnhancedInstructionSet>
+      <IncludeInUnityFile>false</IncludeInUnityFile>
+    </ClCompile>
+  </ItemGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)pirates.configurations.targets" />
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+
+  <Target Name="PiratesVc71Shim" BeforeTargets="ClCompile" Condition="'$(PiratesMatching)'=='true'"
+          Inputs="$(ProjectDir)tools\toolchain\vc71shim.cs" Outputs="$(PiratesShimDir)cl.exe;$(PiratesShimDir)link.exe">
+    <MakeDir Directories="$(PiratesShimDir)" />
+    <Exec Command="&quot;$(SystemRoot)\Microsoft.NET\Framework\v4.0.30319\csc.exe&quot; /nologo /optimize /out:&quot;$(PiratesShimDir)cl.exe&quot; &quot;$(ProjectDir)tools\toolchain\vc71shim.cs&quot;" />
+    <Copy SourceFiles="$(PiratesShimDir)cl.exe" DestinationFiles="$(PiratesShimDir)link.exe" />
+  </Target>
+</Project>

@@ -1,0 +1,5 @@
+# Names that went into src/ without evidence a reader could check: named from one body or one caller, carried
+# over from the IDA database unverified, or contradicted by code read since. A name proven by a string, an RTTI
+# name or a data table does not belong here. Strike a row when the evidence turns up (say what in the commit) or
+# when the name is replaced.
+# name	file	why it is provisional

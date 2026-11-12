@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copy to pirates.user.props (untracked) and point PiratesGameDir at your Pirates! install. pirates.vcxproj then
+     debugs the built exe with that directory as its working directory. -->
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <PiratesGameDir>D:\games\Sid Meier's Pirates\</PiratesGameDir>
+  </PropertyGroup>
+</Project>

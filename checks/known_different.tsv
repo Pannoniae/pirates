@@ -1,0 +1,8 @@
+# Functions accepted although the gate does not report them identical or match.
+# category:
+#   convention   the original takes or returns something in a register only whole-program optimisation produces;
+#                the callees, constants and globals agree and the difference is the prologue and argument access
+#   inlined      the original has a callee inlined (or not) differently from the single-file compile
+#   source       rewritten for readability or the port after it passed
+#   unexplained  resisted every attempt; NOTES.md says what was tried
+# symbol	category	reason
