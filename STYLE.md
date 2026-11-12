@@ -25,11 +25,15 @@ decompiler: inventing structure and names is fine where the result is what a pro
   of time.
 - One class or small family per header, named after it. Each file includes what it uses.
 - Every new `.cpp` gets a line in `pirates.vcxproj`.
+- `checks/units.tsv` says which file each address range of the original goes to. Every unit has a header from the
+  start (`tools/plan/headers.py` seeds it from the prototypes on record, marked "Provisional"), so a file calls
+  into another unit by including its header, like any other tree. `game/GameTypes.h` and `game/GameGlobals.h` hold
+  the shared data structs and globals and are changed by the lead only.
+- A placeholder name (`FUN_004600d0`) is allowed in exactly one place: a provisional header, for a function nobody
+  has named yet, and in calls to it from other units until its unit is written. It is not a name; it goes away
+  when the unit lands.
 - **No addresses or offsets in `src/`.** Which original function a symbol is: `checks/claims/<File>.tsv`. Layout facts:
   `static_assert`-style size and offset checks under `checks/layout/`. Evidence and reasoning: `NOTES.md`.
-- The generated headers `build/idb/idb_types.h` / `idb_globals.h` are a quarry. A struct moves into a real header
-  under `src/` when the first file that uses it lands, with every member typed and named, and stops being taken
-  from the generated one.
 
 ## Done, for a function
 
