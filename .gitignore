@@ -4,6 +4,10 @@ __pycache__/
 # Acquired inputs (SDKs, toolchains, archives)
 /artifacts/
 
+# The game's pack archives: over GitHub's 100 MB file limit, and anyone's own install has them.
+# tools/fpk/unfpk.py reads them from here.
+/Assets/*.FPK
+
 # Build output and everything regenerable (the Ghidra project lives in build/ghidra)
 /build/
 /out/
