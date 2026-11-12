@@ -10,7 +10,7 @@ archives stays visible; the index records every entry.
 
     python tools/fpk/unfpk.py [--list] [archive ...]     default: Assets/*.FPK
 
-Output: build/assets/<archive stem>/<name>, build/assets/index.tsv
+Output: unpacked/<archive stem>/<name>, unpacked/index.tsv (config.toml [paths] unpacked; tracked in git)
         (archive, name, length, offset, checksum, tag)
 """
 import glob, os, struct, sys
@@ -40,7 +40,7 @@ def main():
     listing = '--list' in sys.argv
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     archives = args or sorted(glob.glob(os.path.join(paths.ROOT, 'Assets', '*.FPK')))
-    outroot = os.path.join(paths.BUILD, 'assets')
+    outroot = paths.UNPACKED
     os.makedirs(outroot, exist_ok=True)
     seen, total, nbytes = {}, 0, 0
     with open(os.path.join(outroot, 'index.tsv'), 'w') as idx:

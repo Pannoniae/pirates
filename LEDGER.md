@@ -65,7 +65,7 @@ Working on a function: `python tools/ghidra/decomp.py <rva|name> [--asm]`, then
 | Toolchain | cl 13.10.3077 / link 7.10.3077 at `artifacts/toolchain/vs2003`, with the Platform SDK Feb 2003, the DirectX Summer 2004 SDK, the Gamebryo 1.1.2 SDK and Miles on INCLUDE / LIB (`tools/toolchain/vc71.py`). `tools/toolchain/smoke.py` compiles `/GL`, links `/LTCG` against NiMain, NiAnimation, NiCollision, NiDX9Renderer, d3dx9 and mss |
 | Function map | `tools/map/fnmap.py` -> `build/map`: 10,762 pairs between the two compiles, 10,621 instruction-identical; 11,811 data addresses. The game band differs in 36 functions |
 | Build | `pirates.sln` / `pirates.vcxproj` (as2's shape), `build.py`. Matching: cl 13.10 `/GL` + link 7.10 `/LTCG` through MSBuild, builds. Modern (as2's flag set, x64): stops in the Gamebryo 1.1.2 headers |
-| Game data | `tools/fpk/unfpk.py` -> `build/assets`: 15,116 files, 847 MB, no name in two archives. 8,610 `.kf`, 3,344 `.dds`, 1,249 `.nif`, 1,180 `.kfm`, and the text / ini / csv tables |
+| Game data | `tools/fpk/unfpk.py` -> `unpacked/` (tracked in git; the FPK archives themselves are not): 15,116 files, 847 MB, no name in two archives. 8,610 `.kf`, 3,344 `.dds`, 1,249 `.nif`, 1,180 `.kfm`, and the text / ini / csv tables |
 | Prior work, surveyed | PEMF: about 1,300 distinct addresses, `src/core/game.h` (97 KB of structs), `docs/GAME_API.md`; GOG build. pvp: the ship battle on retail 1.02, a dozen functions and the ship table layout. Pirates-Unbound: widescreen patches, Steam / GOG build. nicolas-found42: Ghidra output for all 8,181 functions of the GOG build with placeholder names, generated C++ candidates (6 of 7,862 byte-matched), 562 vtable records; no names |
 
 ## Open

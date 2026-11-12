@@ -32,6 +32,7 @@ SRC = _abs(CFG['paths']['src'])
 BUILD = _abs(CFG['paths']['build'])
 RESULTS = _abs(CFG['paths']['results'])
 ARTIFACTS = _abs(CFG['paths']['artifacts'])
+UNPACKED = _abs(CFG['paths'].get('unpacked', 'unpacked'))
 # Everything derived from one target's image sits under build/<target>/, so the two
 # compiles can be analysed side by side.
 TBUILD = os.path.join(BUILD, TARGET)

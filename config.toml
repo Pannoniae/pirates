@@ -51,3 +51,4 @@ src       = "src"         # the reconstructed source
 build     = "build"       # everything regenerable
 results   = "results"     # machine-readable scores; NOTES.md quotes these
 artifacts = "artifacts"   # acquired inputs, not in git
+unpacked  = "unpacked"    # the FPK archives' contents (tools/fpk/unfpk.py), tracked in git
