@@ -52,6 +52,11 @@ def main():
     for t in types:
         if t['kind'] in ('struct', 'union', 'enum') and t['members'] and t['name'] not in sdk \
                 and not t['name'].startswith(('_', 'tag', '$')) and re.match(r'^[A-Za-z]\w*$', t['name']):
+            # IDA's stand-ins for Windows macro groups (MACRO_NULL { NULL }, GENERIC_READ, ...): their members
+            # are macros in the real headers. The game's own enumerators have lower-case letters (SF_Unknown11).
+            if t['kind'] == 'enum' and (t['name'].startswith('MACRO_')
+                                        or all(re.match(r'^[A-Z0-9_]+$', m['name']) for m in t['members'])):
+                continue
             own[t['name']] = t
     out = []
     emitted, active = set(), set()

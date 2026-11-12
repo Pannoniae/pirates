@@ -449,3 +449,23 @@ the 3.2.0.661 source-only archive (archive.org `gamebryo`, 64 MB, flattened into
   allocators); `/Zc:twoPhase-` does not cover it. `/Zc:strictStrings /Zc:rvalueCast /Zc:ternary` are put back.
 - Result: `pirates64.exe` and `pirates32.exe` link against the nine libraries, d3dx9 and Miles 9.3 and run the
   placeholder (NiInit, a node, `Update`, a D3DX call, NiShutdown), exit 0. Nothing has drawn or loaded a file.
+
+### Second pilot: `GetShipName` (gog 0x13080), `tests/pilot/shipname.cpp`
+
+IDA: `void __usercall(signed int shipIndex@<eax>)`; it calls `string_set`, itself `__usercall` (`eax`, `ebx`), three
+times. Written with two small static helpers and ordinary signatures. cl 13.10 `/O2` without `/GL` gives 95 instructions
+against the original's 91, similarity 0.699: the same three inlined copies of the tail, the same registers for the
+arithmetic, and every difference is at the calls (`push` / `add esp, 8` against `mov eax` / `mov ebx`) or the store
+order after them. Verdict `match`.
+
+Changes to the gate that this forced:
+- constants on instructions that adjust `esp` are not compared (the clean-up after a `__cdecl` call is the convention);
+- file-static helpers are not listed as unclaimed;
+- globals are compared with their fixed offset (`g_ships+2e`), ours from the relocation's addend and the original's from
+  the address inside the named data item. Writing `targetShip` where the original writes `nameIndex` then shows as
+  `-g_ships+2e +g_ships+8` and the verdict is `open`. Before this the wrong field passed as `match`.
+- `tools/types/mkheader.py` no longer emits IDA's stand-ins for Windows macro groups (`MACRO_NULL { NULL }`,
+  `GENERIC_READ`): `NULL = 0` inside an enum does not survive `<stdlib.h>`. 187 types now.
+
+What `match` does not prove: the order of operations between calls, and anything the constants, callees and field
+offsets do not distinguish (a comparison the wrong way round, say). Similarity is the only signal for those.

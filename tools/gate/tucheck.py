@@ -69,6 +69,21 @@ class Names(dict):
                 return nm
         return None
 
+    def offset(self, rva):
+        """How far rva is into the named data item that holds it (0 when it is a symbol of its own)."""
+        import bisect
+        i = bisect.bisect_right(self.items, (rva, 1 << 40, '')) - 1
+        if i >= 0:
+            a, n, nm = self.items[i]
+            if a <= rva < a + n:
+                return rva - a
+        return 0
+
+
+def gkey(name, off):
+    """A global and the fixed offset into it: which field, not only which variable."""
+    return '%s+%x' % (name, off) if off else name
+
 
 class Obj:
     """The code of an i386 COFF object: per function, bytes and relocations with symbol names."""
@@ -94,6 +109,7 @@ class Obj:
                 self.syms.append(None)
             i += 1 + naux
         self.funcs = {}
+        self.static = set()                           # file-local functions: helpers, no claim expected
         for s in range(nsec):
             h = 20 + 40 * s
             _vsz, _va, rawsz, rawptr, relptr, _ln, nrel, _nln, chars = struct.unpack_from('<IIIIIIHHI', d, h + 8)
@@ -106,6 +122,8 @@ class Obj:
                 rel[off] = (self.syms[si][0], typ)
             here = sorted((v, n) for (n, v, sec, typ, cls) in (x for x in self.syms if x)
                           if sec == s + 1 and typ == 0x20)
+            self.static.update(n for (n, v, sec, typ, cls) in (x for x in self.syms if x)
+                               if sec == s + 1 and typ == 0x20 and cls == 3)
             for k, (v, n) in enumerate(here):
                 end = here[k + 1][0] if k + 1 < len(here) else rawsz
                 self.funcs[n] = (data[v:end], {o - v: x for o, x in rel.items() if v <= o < end})
@@ -122,6 +140,7 @@ def stream(code, rel, md):
         for o in range(len(raw)):
             r = rel.get(ins.address + o)
             if r:
+                addend = struct.unpack_from('<i', bytes(raw[o:o + 4]).ljust(4, b'\0'))[0]
                 raw[o:o + 4] = b'\0\0\0\0'
                 hit = True
                 name, typ = r
@@ -132,11 +151,12 @@ def stream(code, rel, md):
                     calls[short(name)] += 1
                     text = 'call [%s]' % short(name)
                 elif not name.startswith(('$', '__real', '??_C')):
-                    globs[short(name)] += 1
-                    text += ' ; ' + short(name)
+                    globs[gkey(short(name), addend)] += 1
+                    text += ' ; ' + gkey(short(name), addend)
         if not hit:
             for op in ins.operands:
-                if op.type == cx.X86_OP_IMM and ins.mnemonic not in ('call', 'jmp') and not ins.mnemonic.startswith('j'):
+                if op.type == cx.X86_OP_IMM and ins.mnemonic not in ('call', 'jmp') and not ins.mnemonic.startswith('j') \
+                        and not ins.op_str.startswith('esp'):      # stack clean-up after a call: the convention, not the code
                     consts[op.imm & 0xffffffff] += 1
         toks.append((bytes(raw), text))
     while toks and toks[-1][0] in fnmap.PAD:
@@ -170,11 +190,12 @@ def original(im, rva, names, md):
                 calls[short(nm) if nm else '%x' % v] += 1
                 text = 'call [%s]' % (short(nm) if nm else '%x' % v)
             elif nm and not nm.startswith(('DAT_', 'PTR_', 's_', 'FLOAT_', 'DOUBLE_', 'u_', 'LAB_', 'switchD')):
-                globs[short(nm)] += 1
-                text += ' ; ' + short(nm)
+                globs[gkey(short(nm), names.offset(v))] += 1
+                text += ' ; ' + gkey(short(nm), names.offset(v))
         if not ext:
             for op in ins.operands:
-                if op.type == cx.X86_OP_IMM and ins.mnemonic not in ('call', 'jmp') and not ins.mnemonic.startswith('j'):
+                if op.type == cx.X86_OP_IMM and ins.mnemonic not in ('call', 'jmp') and not ins.mnemonic.startswith('j') \
+                        and not ins.op_str.startswith('esp'):      # stack clean-up after a call: the convention, not the code
                     consts[op.imm & 0xffffffff] += 1
         toks.append((tok, text))
         p += d[0]
@@ -254,7 +275,8 @@ def main():
     for sym in sorted(o.funcs):
         code, rel = o.funcs[sym]
         if sym not in claims:
-            rows.append((sym, None, 'unclaimed', '', '', '', '', ''))
+            if sym not in o.static:
+                rows.append((sym, None, 'unclaimed', '', '', '', '', ''))
             continue
         rva = claims[sym]
         ours = stream(code, rel, md)
