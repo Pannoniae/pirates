@@ -42,6 +42,9 @@ vs2003 = "artifacts/toolchain/vs2003"
 psdk     = "artifacts/extracted/psdk_feb2003_core/common"
 dxsdk    = "artifacts/extracted/dxsdk_sum2004/x"
 gamebryo = "artifacts/extracted/gamebryo_1.1.2_eval/SDK/Win32"
+# For the modern build only: Microsoft's redistributable D3DX (NuGet Microsoft.DXSDK.D3DX 9.29.952.8, the June
+# 2010 d3dx9_43): headers, x86 and x64 import libraries, and the DLL. The Summer 2004 static D3DX has no x64 build.
+d3dx     = "artifacts/extracted/dxsdk_d3dx/build/native"
 # Ghidra 12.1.3, driven from CPython via PyGhidra. Shared with the ck2 project's install.
 ghidra = 'D:\vault\ck2\artifacts\extracted\ghidra_12.1.3_PUBLIC'
 ghidra_heap = "8G"

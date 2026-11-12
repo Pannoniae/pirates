@@ -1,0 +1,2 @@
+# The engine port is a patch against CRLF sources: its bytes must not be normalised.
+third_party/**/*.patch -text

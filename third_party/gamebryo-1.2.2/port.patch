@@ -1,0 +1,370 @@
+--- a/CoreLibs/NiAnimation/NiAnimationKey.inl
++++ b/CoreLibs/NiAnimation/NiAnimationKey.inl
+@@ -38,7 +38,7 @@
+ inline NiAnimationKey* NiAnimationKey::GetKeyAt(unsigned int uiIndex,
+     unsigned char ucKeySize) const
+ {
+-    return (NiAnimationKey*) ((unsigned int) this + uiIndex * ucKeySize);
++    return (NiAnimationKey*) ((size_t) this + uiIndex * ucKeySize);
+ }
+ //---------------------------------------------------------------------------
+ inline NiAnimationKey::CreateFunction NiAnimationKey::GetCreateFunction(
+--- a/CoreLibs/NiCollision/NiCollisionData.cpp
++++ b/CoreLibs/NiCollision/NiCollisionData.cpp
+@@ -584,7 +584,7 @@
+     // older Nif files.
+ 
+     // Data is interpreted as (this, propagatemode, bool, kstream).
+-    unsigned int* puiArray = (unsigned int*)pkData;
++    size_t* puiArray = (size_t*)pkData;
+     SetSceneGraphObject((NiAVObject*)puiArray[0]);
+ 
+     // The m_ePropagateMode member no longer exist as it's functionality has
+@@ -598,7 +598,7 @@
+ 	// the convert function.
+     SetPropagationMode((PropagationMode)puiArray[1]); 
+ 
+-    unsigned int uiCreateABVFromStream = puiArray[2];
++    unsigned int uiCreateABVFromStream = (unsigned int)puiArray[2];
+ 
+     if (uiCreateABVFromStream)
+     {
+--- a/CoreLibs/NiDX9Renderer/NiD3DDefaultShader.cpp
++++ b/CoreLibs/NiDX9Renderer/NiD3DDefaultShader.cpp
+@@ -38,15 +38,15 @@
+     m_pkLastState(NULL)
+ {
+     m_apfnDynEffectPackers[NiTextureEffect::WORLD_PARALLEL] = 
+-        PackWorldParallelEffect;
++        &NiD3DDefaultShader::PackWorldParallelEffect;
+     m_apfnDynEffectPackers[NiTextureEffect::WORLD_PERSPECTIVE] = 
+-        PackWorldPerspectiveEffect;
++        &NiD3DDefaultShader::PackWorldPerspectiveEffect;
+     m_apfnDynEffectPackers[NiTextureEffect::SPHERE_MAP] = 
+-        PackWorldSphereEffect;
++        &NiD3DDefaultShader::PackWorldSphereEffect;
+     m_apfnDynEffectPackers[NiTextureEffect::SPECULAR_CUBE_MAP] = 
+-        PackSpecularCubeEffect;
++        &NiD3DDefaultShader::PackSpecularCubeEffect;
+     m_apfnDynEffectPackers[NiTextureEffect::DIFFUSE_CUBE_MAP] = 
+-        PackDiffuseCubeEffect;
++        &NiD3DDefaultShader::PackDiffuseCubeEffect;
+ }
+ //---------------------------------------------------------------------------
+ NiD3DDefaultShader::~NiD3DDefaultShader()
+@@ -1852,7 +1852,7 @@
+ void NiD3DDefaultShader::UseWorldSpaceSphereMaps(bool bWorldSpace)
+ {
+     m_apfnDynEffectPackers[NiTextureEffect::SPHERE_MAP]
+-        = (bWorldSpace ? PackWorldSphereEffect : PackCameraSphereEffect);
++        = (bWorldSpace ? &NiD3DDefaultShader::PackWorldSphereEffect : &NiD3DDefaultShader::PackCameraSphereEffect);
+ }
+ //---------------------------------------------------------------------------
+ void NiD3DDefaultShader::UseQuickDecals(bool bQuickDecals)
+--- a/CoreLibs/NiDX9Renderer/NiD3DUtils.h
++++ b/CoreLibs/NiDX9Renderer/NiD3DUtils.h
+@@ -15,16 +15,24 @@
+ #define NID3DUTILS_H
+ 
+ #include <NiOS.h>
++#if !defined(_M_IX86)
++#include <xmmintrin.h>
++#endif
+ 
+ //  The NiD3DUtils file contains some common functions which can be used
+ //  in numerous places throughout the renderer.
+ //---------------------------------------------------------------------------
+ static inline int FastFloatToInt(float fValue)
+ {
++#if defined(_M_IX86)
+     int iValue;
+     _asm fld fValue
+     _asm fistp iValue
+     return iValue;
++#else
++    // fistp rounds in the current mode (to nearest); so does cvtss2si.
++    return _mm_cvtss_si32(_mm_set_ss(fValue));
++#endif
+ }
+ //---------------------------------------------------------------------------
+ static inline DWORD F2DW(float fValue) 
+--- a/CoreLibs/NiDX9Renderer/NiDX9LightManager.cpp
++++ b/CoreLibs/NiDX9Renderer/NiDX9LightManager.cpp
+@@ -30,7 +30,6 @@
+     = (float)(sqrt(FLT_MAX));
+ 
+ //---------------------------------------------------------------------------
+-NiImplementRootSmartPointers(NiDX9LightManager);
+ //---------------------------------------------------------------------------
+ NiDX9LightManager::LightEntry::LightEntry(const NiLight& kLight) :
+     m_uiRevID(0), // rev ID's start at 1, so this will always cause an update
+--- a/CoreLibs/NiDX9Renderer/NiDX9Renderer.inl
++++ b/CoreLibs/NiDX9Renderer/NiDX9Renderer.inl
+@@ -347,14 +347,14 @@
+     switch (m_eDevType)
+     {
+     case D3DDEVTYPE_HAL:
+-        return "HAL";
++        return (char*)"HAL";
+     case D3DDEVTYPE_REF:
+-        return "REF";
++        return (char*)"REF";
+     case D3DDEVTYPE_SW:
+-        return "SW";
+-    }
+-
+-    return "???";
++        return (char*)"SW";
++    }
++
++    return (char*)"???";
+ }
+ //---------------------------------------------------------------------------
+ inline char* NiDX9Renderer::GetBehaviorString()
+--- a/CoreLibs/NiMain/NiAVObject.cpp
++++ b/CoreLibs/NiMain/NiAVObject.cpp
+@@ -659,11 +659,11 @@
+             {
+                 m_spCollisionObject = (NiCollisionObject*)pkObj;
+ 
+-                unsigned int kArray[4];
+-                kArray[0] = (unsigned int)this;
++                size_t kArray[4];
++                kArray[0] = (size_t)this;
+                 kArray[1] = usPropagationBits;
+                 kArray[2] = bABV;
+-                kArray[3] = (unsigned int)&kStream;           
++                kArray[3] = (size_t)&kStream;           
+                 m_spCollisionObject->Initialize((void*)kArray);               
+             }
+         }
+--- a/CoreLibs/NiMain/NiObjectGroup.inl
++++ b/CoreLibs/NiMain/NiObjectGroup.inl
+@@ -16,7 +16,7 @@
+ inline void* NiObjectGroup::Allocate(unsigned int uiBytes)
+ {
+     void* pvMem = m_pvFree;
+-    m_pvFree = (void*)(((unsigned int)m_pvFree) + uiBytes);
++    m_pvFree = (void*)(((size_t)m_pvFree) + uiBytes);
+     m_uiRefCount++;
+     return pvMem;
+ }
+--- a/CoreLibs/NiMain/NiRTTI.h
++++ b/CoreLibs/NiMain/NiRTTI.h
+@@ -76,7 +76,7 @@
+         { \
+             if (!pkObject) \
+             { \
+-                return false; \
++                return 0; \
+             } \
+             return pkObject->DynamicCast(pkRTTI); \
+         } \
+--- a/CoreLibs/NiMain/NiTMapBase.inl
++++ b/CoreLibs/NiMain/NiTMapBase.inl
+@@ -171,7 +171,7 @@
+     // Modular arithmetic is used for building key.  If a different scheme
+     // is preferred, this member function is virtual, so you can derive a
+     // class and implement your own.
+-    return (unsigned int) key % m_uiHashSize;
++    return (unsigned int)(size_t) key % m_uiHashSize;
+ }
+ //---------------------------------------------------------------------------
+ template <class TheAllocator, class TKEY, class TVAL> inline
+--- a/CoreLibs/NiMain/NiTextureAccumulator.inl
++++ b/CoreLibs/NiMain/NiTextureAccumulator.inl
+@@ -38,6 +38,6 @@
+ //---------------------------------------------------------------------------
+ inline unsigned int NiTextureAccumulator::HashID(NiTexture* pkTex)
+ {
+-    return (unsigned int)pkTex % m_uiHashSlots;
++    return (unsigned int)(size_t)pkTex % m_uiHashSlots;
+ }
+ //---------------------------------------------------------------------------
+--- a/CoreLibs/NiMain/Win32/NiMath.inl
++++ b/CoreLibs/NiMain/Win32/NiMath.inl
+@@ -94,6 +94,7 @@
+ //---------------------------------------------------------------------------
+ inline void NiSinCos (float fRadians, float& fSin, float& fCos)
+ {
++#if defined(_M_IX86)
+     float s, c;
+     __asm fld fRadians
+     __asm fsincos
+@@ -102,6 +103,10 @@
+ 
+     fSin = s;
+     fCos = c;
++#else
++    fSin = float(sin(fRadians));
++    fCos = float(cos(fRadians));
++#endif
+ }
+ //---------------------------------------------------------------------------
+ inline float NiSqr (float fValue)
+--- a/CoreLibs/NiMain/Win32/NiPoint3_Win32.cpp
++++ b/CoreLibs/NiMain/Win32/NiPoint3_Win32.cpp
+@@ -89,7 +89,7 @@
+         pkV->y *= fLeng; 
+         pkV->z *= fLeng;
+ 
+-        pkV = (NiPoint3*) ((unsigned int) pkV + uiStride);
++        pkV = (NiPoint3*) ((size_t) pkV + uiStride);
+     }
+ }
+ //---------------------------------------------------------------------------
+--- a/CoreLibs/NiMain/Win32/NiProcessor.cpp
++++ b/CoreLibs/NiMain/Win32/NiProcessor.cpp
+@@ -25,6 +25,7 @@
+     NiProcessorSpecificCode::ms_pPointsTransform 
+         = NiProcessorSpecificCode::TransformPointsBasic;
+ 
++#if defined(_M_IX86)
+ #pragma optimize("w",on)
+ 
+ //---------------------------------------------------------------------------
+@@ -189,6 +190,7 @@
+ }
+ }
+ #pragma optimize("",off)
++#endif // _M_IX86: the two functions above are x87 assembly
+ 
+ //---------------------------------------------------------------------------
+ NiProcessorSpecificCode::ProcessorID 
+@@ -211,6 +213,11 @@
+ {
+     ms_bIDSet = true;
+     
++#if !defined(_M_IX86)
++    // Every x64 processor has SSE; the x87 assembly paths do not exist in this build, and
++    // OptimizeMainEngineForProcessor leaves the C++ transform functions in place.
++    ms_eProcessorID = NI_PENTIUM_III;
++#else
+     NiOutputDebugString("Gamebryo WARNING: "
+         "Processor detection code: benign first-chance exception possible\n");
+ 
+@@ -312,6 +319,7 @@
+     }
+ 
+     ms_eProcessorID = NI_PENTIUM_III;
++#endif
+ }
+ //---------------------------------------------------------------------------
+ const char* NiProcessorSpecificCode::GetIdentityString()
+@@ -342,8 +350,10 @@
+         case NI_PENTIUM_II:
+         case NI_PENTIUM_III:
+         case NI_3DNOW:
++#if defined(_M_IX86)
+             SetPointTransformFunction(NiTransformPointsPentium);
+             SetVectorTransformFunction(NiTransformVectorsPentium);
++#endif
+             break;
+     };
+ }
+--- a/CoreLibs/NiMain/Win32/NiSkinInstance_Win32.cpp
++++ b/CoreLibs/NiMain/Win32/NiSkinInstance_Win32.cpp
+@@ -55,7 +55,7 @@
+             for (i = 0; i < uiVertices; i++)
+             {
+                 *pkV = NiPoint3::ZERO;
+-                pkV = (NiPoint3*) ((unsigned int) pkV + uiStride);
++                pkV = (NiPoint3*) ((size_t) pkV + uiStride);
+             }
+         }
+         
+@@ -77,7 +77,7 @@
+                 unsigned short usVert = pkBoneVertData[j].m_usVert;
+                 assert(usVert < uiVertices);
+                 const float fWeight = (pkBoneVertData[j].m_fWeight);
+-                pkV = (NiPoint3*) ((unsigned int) pkDstVertex + usVert *
++                pkV = (NiPoint3*) ((size_t) pkDstVertex + usVert *
+                     uiStride);
+ 
+                 NiPoint3 kVertex;
+@@ -86,6 +86,7 @@
+ 
+                 // the following assembly is to perform: *pkV += fWeight*kVertex;
+ 
++#if defined(_M_IX86)
+                 NiPoint3* pkVertex = &kVertex;
+ 
+ __asm
+@@ -113,6 +114,9 @@
+     fstp DWORD PTR [eax+4];     z+w*v.z
+     fstp DWORD PTR [eax+8];     
+ }
++#else
++                *pkV += fWeight * kVertex;
++#endif
+ 
+             }
+         }
+@@ -137,9 +141,9 @@
+             for (i = 0; i < uiVertices; i++)
+             {
+                 *pkV = NiPoint3::ZERO;
+-                pkV = (NiPoint3*) ((unsigned int) pkV + uiStride);
++                pkV = (NiPoint3*) ((size_t) pkV + uiStride);
+                 *pkN = NiPoint3::ZERO;
+-                pkN = (NiPoint3*) ((unsigned int) pkN + uiStride);
++                pkN = (NiPoint3*) ((size_t) pkN + uiStride);
+             }
+         }
+         
+@@ -163,11 +167,11 @@
+                 float fWeight = pkBoneVertData[j].m_fWeight;
+              
+                 unsigned int uiOffset = usVert * uiStride;
+-                pkV = (NiPoint3*) ((unsigned int) pkDstVertex + uiOffset);
++                pkV = (NiPoint3*) ((size_t) pkDstVertex + uiOffset);
+                 NiPoint3 kVertex;
+                 NiMatrixTimesPointPlusPoint(kVertex, kScaledRotate,
+                     (pkSrcVertex[usVert]), kXform.m_Translate);
+-                pkN = (NiPoint3*) ((unsigned int) pkDstNormal + uiOffset);
++                pkN = (NiPoint3*) ((size_t) pkDstNormal + uiOffset);
+                 NiPoint3 kNormal;
+                 NiMatrixTimesPoint(kNormal, kXform.m_Rotate, 
+                     (pkSrcNormal[usVert]));
+@@ -208,13 +212,13 @@
+             for (i = 0; i < uiVertices; i++)
+             {
+                 *pkV = NiPoint3::ZERO;
+-                pkV = (NiPoint3*) ((unsigned int) pkV + uiStride);
++                pkV = (NiPoint3*) ((size_t) pkV + uiStride);
+                 *pkN = NiPoint3::ZERO;
+-                pkN = (NiPoint3*) ((unsigned int) pkN + uiStride);
++                pkN = (NiPoint3*) ((size_t) pkN + uiStride);
+                 *pkB = NiPoint3::ZERO;
+-                pkB = (NiPoint3*) ((unsigned int) pkB + uiStride);
++                pkB = (NiPoint3*) ((size_t) pkB + uiStride);
+                 *pkT = NiPoint3::ZERO;
+-                pkT = (NiPoint3*) ((unsigned int) pkT + uiStride);
++                pkT = (NiPoint3*) ((size_t) pkT + uiStride);
+             }
+         }
+         
+@@ -238,19 +242,19 @@
+                 float fWeight = pkBoneVertData[j].m_fWeight;
+              
+                 unsigned int uiOffset = usVert * uiStride;
+-                pkV = (NiPoint3*) ((unsigned int) pkDstVertex + uiOffset);
++                pkV = (NiPoint3*) ((size_t) pkDstVertex + uiOffset);
+                 NiPoint3 kVertex;
+                 NiMatrixTimesPointPlusPoint(kVertex, kScaledRotate,
+                     (pkSrcVertex[usVert]), kXform.m_Translate);
+-                pkN = (NiPoint3*) ((unsigned int) pkDstNormal + uiOffset);
++                pkN = (NiPoint3*) ((size_t) pkDstNormal + uiOffset);
+                 NiPoint3 kNormal;
+                 NiMatrixTimesPoint(kNormal, kXform.m_Rotate, 
+                     (pkSrcNormal[usVert]));
+-                pkB = (NiPoint3*) ((unsigned int) pkDstBinormal + uiOffset);
++                pkB = (NiPoint3*) ((size_t) pkDstBinormal + uiOffset);
+                 NiPoint3 kBinormal;
+                 NiMatrixTimesPoint(kBinormal, kXform.m_Rotate, 
+                     (pkSrcBinormal[usVert]));
+-                pkT = (NiPoint3*) ((unsigned int) pkDstTangent + uiOffset);
++                pkT = (NiPoint3*) ((size_t) pkDstTangent + uiOffset);
+                 NiPoint3 kTangent;
+                 NiMatrixTimesPoint(kTangent, kXform.m_Rotate, 
+                     (pkSrcTangent[usVert]));

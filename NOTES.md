@@ -397,3 +397,55 @@ No `/GS`, frame pointers omitted, no `/arch`, no `/QIfist`. Nothing contradicts 
 - By byte pattern (`push -1; push handler; mov eax, fs:[0]`):
   9 frame setups below RVA 0x134410 against 80 in the library bands, among about 2,570
   functions. The pattern is one prologue shape only, so 9 is a lower bound.
+
+### The time lock
+
+`NiSystem.obj` in the evaluation `NiSystem.lib` has a static initialiser, `dummy = NiInitTimeLock()`; the function is in
+`timelock.obj`, with `NiSystemTimelock.obj` (`ReadNDLDevLock`, which reads an `ndldevlock` environment variable,
+`NormalizeExpireTime`, `DialogBoxExit`) behind it. The result is stored and never read. `src/platform/EvalTimelock.cpp`
+defines `int NiInitTimeLock()` in the matching build; the linker then takes neither library object (the map file has
+`?NiInitTimeLock@@YAHXZ` from `EvalTimelock.obj` and no `sucExpired` or `DialogBoxExit`). `Pirates!.exe` (the placeholder)
+runs and exits 0.
+
+### Gamebryo for the modern build: 1.2.2, ported
+
+What is on hand: the 1.1.2 evaluation SDK (binary, x86 VC7.1) and the 1.2.2 build 6 source (dated 2006-06-19; the
+archive.org uploader took it from a studio's repository, without the installer). Also fetched to measure against:
+the 3.2.0.661 source-only archive (archive.org `gamebryo`, 64 MB, flattened into one directory).
+
+- **1.2.2 is complete for the game's libraries.** The nine VC7.1 projects (NiSystem, NiMain, NiAnimation, NiCollision,
+  NiParticle, NiDX9Renderer, NSBShaderLib, NiBinaryShaderLib, NiD3DXEffectShaderLib) list 1,263 files; none is missing.
+- **It reads the game's data.** NIF / KF versions in `unpacked/`: 10.1.0.0 x 9,652, 10.0.1.0 x 200, 4.2.2.0 x 5,
+  4.2.1.0 x 2; 1.2.2's minimum is 3.3.0.11 and it has `NiOldAnimationConverter`. The 1,180 `.kfm` are "KFM File
+  Version 1.0", which `NiKFMTool` loads as an old version. 3.2's minimum NIF version is 10.1.0.114: it rejects them.
+- **The engine API the game uses** (direct calls from the game band to matched library functions): 212 functions,
+  1,444 sites; 129 are `Class::Method` of 40 `Ni` classes. Not in 1.2.2: `NiKFMTool::GetEventCodes`,
+  `GetNumTransTextKeyPairs`, `GetTransDuration`, `GetTransTextKeyPair`, `GetTransType`, `StreamFile` (1.2.2 has
+  `GetTransition` returning a `Transition`, and `LoadFile`), `NiControllerManager::SetGlobalTransform`,
+  `NiTimeController::FindHighestPriority`, `NiShaderFactory::SetShaderProgramFileDirectory` (1.2.2:
+  `AddProgramDirectory`). About 15 call sites. In 3.2, by the same search: up to 46 functions and about 275 sites,
+  4 classes with no file (`NiScreenPolygon`, `NiBltSource`, `NiRendererExtraData`, `NiDX8Renderer`), 144 of 650
+  1.1.2 headers gone against 7 in 1.2.2. The search is by identifier in the class's files, so it is an upper bound.
+- **The port** (`tools/gamebryo/port.py`; the patch `third_party/gamebryo-1.2.2/port.patch`, 15 files):
+  - inline x87 assembly, kept for x86 and given a C++ path otherwise: `FastFloatToInt` (`_mm_cvtss_si32`, which
+    rounds to nearest as `fistp` does), `NiSinCos`, the two Pentium transform routines and the CPUID code in
+    `NiProcessor.cpp` (x64 reports `NI_PENTIUM_III` and keeps the C++ transforms), one weighted add in
+    `NiSkinInstance_Win32.cpp`;
+  - pointer arithmetic done in `unsigned int` (`NiSkinInstance_Win32.cpp`, `NiPoint3_Win32.cpp`, `NiObjectGroup.inl`,
+    `NiAnimationKey.inl`), pointer hashing (`NiTMapBase.inl`, `NiTextureAccumulator.inl`), and two pointers passed
+    through an `unsigned int[4]` (`NiAVObject.cpp` -> `NiCollisionData::Initialize`);
+  - six pointers to member functions without `&Class::` (`NiD3DDefaultShader.cpp`), a use of a macro that no longer
+    exists (`NiDX9LightManager.cpp`), `return false` from `DynamicCast` (`NiRTTI.h`), string literals returned as
+    `char*` (`NiDX9Renderer.inl`).
+  - `check` compiles everything with C4311 / C4312 / C4302 as errors: 0 sites, x64. **That finds explicit casts
+    only.** A pointer stored through a 32-bit field without a cast is not found by it.
+- **A measuring mistake on the way:** the first probe ran with `/W0`, which silences the truncation warnings even with
+  `/we`, and passed relative paths that cl could not open; it reported 0 errors twice when nothing had been checked.
+  The check now fails when cl fails without a parsed error.
+- Compiled against d3dx9_43's headers (NuGet `Microsoft.DXSDK.D3DX` 9.29.952.8, sha1 `b4a86540...`), since that is
+  the D3DX the modern build links; the Summer 2004 static D3DX has no x64 build.
+- Game code in the modern build is `/permissive`: under `/permissive-` the engine's container templates fail on
+  unqualified members, static members and types of dependent bases (20 errors at first, more behind them in the
+  allocators); `/Zc:twoPhase-` does not cover it. `/Zc:strictStrings /Zc:rvalueCast /Zc:ternary` are put back.
+- Result: `pirates64.exe` and `pirates32.exe` link against the nine libraries, d3dx9 and Miles 9.3 and run the
+  placeholder (NiInit, a node, `Update`, a D3DX call, NiShutdown), exit 0. Nothing has drawn or loaded a file.

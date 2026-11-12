@@ -27,6 +27,7 @@ VS2003 = _abs(CFG['toolchain']['vs2003'])
 PSDK = _abs(CFG['toolchain']['psdk'])
 DXSDK = _abs(CFG['toolchain']['dxsdk'])
 GAMEBRYO = _abs(CFG['toolchain']['gamebryo'])
+D3DX = _abs(CFG['toolchain']['d3dx'])
 
 SRC = _abs(CFG['paths']['src'])
 BUILD = _abs(CFG['paths']['build'])

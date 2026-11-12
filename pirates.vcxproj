@@ -92,10 +92,25 @@
     <LibraryPath>$(PiratesGamebryo)Lib\VC71\ReleaseLib;$(PiratesDxSdk)Lib;$(PiratesVs2003)Vc7\lib;$(PiratesPsdk)Lib;$(PiratesMiles)lib</LibraryPath>
     <GenerateManifest>false</GenerateManifest>
   </PropertyGroup>
-  <!-- Modern: the installed SDK first, so its d3d9.h and windows.h win; the old SDKs after it for what only they have
-       (d3dx9.h, the Gamebryo and Miles headers). -->
+  <!-- Modern: a different set of libraries, because the original's exist only for x86 and VC7.1.
+         engine  Gamebryo 1.2.2 built from source with the installed compiler (tools/gamebryo/port.py: prepare,
+                 build, props; build\gamebryo\gamebryo.props says where the headers and libraries are)
+         D3DX    Microsoft's redistributable d3dx9_43 (artifacts\extracted\dxsdk_d3dx), headers and import libraries
+         Miles   9.3 (artifacts\extracted\miles-9.3)
+       The installed SDK comes first, so its d3d9.h and windows.h win. -->
+  <Import Project="$(ProjectDir)build\gamebryo\gamebryo.props" Condition="'$(PiratesMatching)'!='true' And Exists('$(ProjectDir)build\gamebryo\gamebryo.props')" />
   <PropertyGroup Condition="'$(PiratesMatching)'!='true'">
-    <IncludePath>$(IncludePath);$(PiratesGamebryo)Include;$(PiratesDxSdk)Include;$(PiratesMiles)include</IncludePath>
+    <PiratesArch Condition="'$(Platform)'=='x64'">x64</PiratesArch>
+    <PiratesArch Condition="'$(Platform)'!='x64'">x86</PiratesArch>
+    <PiratesMilesArch Condition="'$(Platform)'=='x64'">win64</PiratesMilesArch>
+    <PiratesMilesArch Condition="'$(Platform)'!='x64'">win32</PiratesMilesArch>
+    <PiratesMilesLib Condition="'$(Platform)'=='x64'">mss64.lib</PiratesMilesLib>
+    <PiratesMilesLib Condition="'$(Platform)'!='x64'">mss32.lib</PiratesMilesLib>
+    <PiratesD3dx>$(ProjectDir)artifacts\extracted\dxsdk_d3dx\build\native\</PiratesD3dx>
+    <PiratesMiles9>$(ProjectDir)artifacts\extracted\miles-9.3\</PiratesMiles9>
+    <!-- External: the game's warning level does not apply to the libraries' headers. -->
+    <IncludePath>$(IncludePath);$(PiratesGamebryo122Include);$(PiratesD3dx)include;$(PiratesMiles9)include</IncludePath>
+    <LibraryPath>$(LibraryPath);$(PiratesGamebryo122Lib)$(PiratesArch);$(PiratesD3dx)release\lib\$(PiratesArch);$(PiratesMiles9)lib\$(PiratesMilesArch)</LibraryPath>
   </PropertyGroup>
 
   <!-- Both modes. -->
@@ -116,10 +131,13 @@
   <ItemDefinitionGroup Condition="'$(PiratesMatching)'!='true'">
     <ClCompile>
       <LanguageStandard>stdcpplatest</LanguageStandard>
-      <ConformanceMode>true</ConformanceMode>
-      <!-- /Zc:twoPhase-: VC7.1 had no two-phase lookup and the Gamebryo 1.1.2 headers rely on that (NiTPointerMap.inl
-           and others name base-class members of a dependent base without this->). -->
-      <AdditionalOptions>/Zc:__cplusplus /Zc:twoPhase- /utf-8 /Gw /Ob3 /d1trimfile:"$(ProjectDir)\" %(AdditionalOptions)</AdditionalOptions>
+      <!-- /permissive, not /permissive-: the engine's container templates (NiTPointerMap.inl, NiTPointerAllocator.inl
+           and others) name members, static members and types of a dependent base class without qualifying them,
+           which only the permissive mode looks up; /Zc:twoPhase- alone leaves 20 errors and fixing them by hand
+           cascades through the allocators. Every game file includes those headers. The /Zc switches put back the
+           conformance that does not depend on that. -->
+      <ConformanceMode>false</ConformanceMode>
+      <AdditionalOptions>/permissive /Zc:__cplusplus /Zc:strictStrings /Zc:rvalueCast /Zc:ternary /utf-8 /Gw /Ob3 /d1trimfile:"$(ProjectDir)\" %(AdditionalOptions)</AdditionalOptions>
       <WarningLevel>Level4</WarningLevel>
       <!-- as2's modern flag set (user, 2026-11-12: keep all of it; that it changes floating-point results and needs a
            2013+ CPU is accepted). The game band has 9 C++ exception frames in about 2,500 functions (NOTES.md), so
@@ -151,6 +169,7 @@
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <LinkTimeCodeGeneration>UseLinkTimeCodeGeneration</LinkTimeCodeGeneration>
       <LargeAddressAware>true</LargeAddressAware>
+      <AdditionalDependencies>$(PiratesGamebryo122Libs);d3dx9.lib;d3d9.lib;dxguid.lib;dinput8.lib;$(PiratesMilesLib);winmm.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <!-- src/cpu_gate.cpp: checks the CPU for the AVX2 build's features before the CRT starts, then chains to
            WinMainCRTStartup. -->
       <EntryPointSymbol>CpuGate</EntryPointSymbol>
@@ -186,6 +205,10 @@
   <ItemGroup>
     <ClCompile Include="src\scaffold.cpp" />
   </ItemGroup>
+  <!-- Matching only: stands in for the evaluation libraries' time lock (src/platform/EvalTimelock.cpp). -->
+  <ItemGroup Condition="'$(PiratesMatching)'=='true'">
+    <ClCompile Include="src\platform\EvalTimelock.cpp" />
+  </ItemGroup>
   <!-- Modern only: the entry point that checks the CPU. No /arch:AVX2, not in a unity file (src/cpu_gate.cpp). -->
   <ItemGroup Condition="'$(PiratesMatching)'!='true'">
     <ClCompile Include="src\cpu_gate.cpp">
@@ -196,6 +219,15 @@
 
   <Import Project="$(MSBuildThisFileDirectory)pirates.configurations.targets" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+
+  <!-- Modern: the DLLs the exe imports, next to it. -->
+  <Target Name="PiratesCopyRuntime" AfterTargets="Build" Condition="'$(PiratesMatching)'!='true'">
+    <ItemGroup>
+      <PiratesRuntime Include="$(PiratesD3dx)release\bin\$(PiratesArch)\D3DX9_43.dll" />
+      <PiratesRuntime Include="$(PiratesMiles9)runtime\$(PiratesMilesArch)\*.dll" />
+    </ItemGroup>
+    <Copy SourceFiles="@(PiratesRuntime)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
 
   <Target Name="PiratesVc71Shim" BeforeTargets="ClCompile" Condition="'$(PiratesMatching)'=='true'"
           Inputs="$(ProjectDir)tools\toolchain\vc71shim.cs" Outputs="$(PiratesShimDir)cl.exe;$(PiratesShimDir)link.exe">
