@@ -18,7 +18,10 @@ measurements in `NOTES.md`: grep them when you need something, do not read them 
 - `decomp.c`: the decompiler's C for each, under a header with its comments. Names, struct fields and enums in it come
   from an earlier researcher's database (Adam Milazzo's) and from other projects (lines starting `pemf:`, `pvp:`):
   usually right, sometimes not. They are readings, not facts.
-- `asm.txt`: the disassembly, each instruction annotated with what it refers to. **The disassembly is the truth.**
+- `asm.txt`: the disassembly, each instruction annotated with what it refers to (string and float constants are
+  shown by value). After a function's body there may be a block headed `; ---- ... not in the decompiler's body`:
+  switch-case bodies and other code the decompiler did not follow; it belongs to the function and `decomp.c` does
+  not have it. **The disassembly is the truth.**
   Where the decompiler's C is unclear, or wrong (it often is about signedness, operand order, which register carries
   an argument, and floating-point), read the instructions.
 - `callees.h`: what your functions use from outside the unit, as the project knows it: a guide, not a header.
@@ -38,6 +41,30 @@ comparisons (operand order and signedness as the instructions have them), stores
 programmer would have written (`STYLE.md`). The original was compiled as one whole program, so its functions take
 arguments in whatever registers the optimiser chose and callees are inlined freely: write ordinary signatures and
 ordinary helper functions; do not imitate register passing.
+
+**Lessons from the first wave (read these).**
+- The decompiler is wrong about calls that take an argument in a register. The text functions `struct1_setF` /
+  `struct1_appendF` take the text object in ESI (always `g_struct1`) and then a format and varargs on the stack:
+  `decomp.c` shows the format as the object and drops or reorders the rest. Read every such call's pushes in
+  `asm.txt`. Name tokens such as `@CITYNAME` take a 12-byte record (three pushes).
+- A global your code needs that `game/GameGlobals.h` does not declare, or declares with the wrong shape: declare it
+  in one block at the top of your `.cpp`, headed `// Not in GameGlobals.h yet (lead):`, one `extern` per line with
+  its rva in a comment, and give each a `data` row in `checks/names/uNNN.tsv`. Use the name the corpus has for it
+  if it has a real one; invent one only for `DAT_` / `INT_` / `PTR_` placeholders.
+- A small helper the original has inlined all over (random-below-n, push / pop screen state, string assign): if
+  another unit's header already has it, include and use it; otherwise write it as a file static with a name
+  unique to your file and list it in the report under "shared helpers".
+- Constants that look shared (counts of cities, fleet size, ticks per month): grep `src/` first; use an existing
+  one, do not define a second.
+- When another unit's prototype is wrong in a way that still compiles but changes what is passed (a float declared
+  int, a missing parameter): do not call it wrongly. Add a correct declaration of it in the lead block at the top
+  of your `.cpp` under a `// Wrong in <header> (lead):` comment, call that, and record a `proto` row.
+- `game/GameTypes.h` includes `<windows.h>`; Win32, Direct3D and the engine headers can be included normally.
+  `operator delete[]` needs `<new>` with this compiler. Use only `build/prep/uNNN/`, `docs/` and `src/` as sources of
+  names: `build/idb/*.tsv` is keyed to a different build's addresses.
+- Gate verdicts: `identical`, `match` and `inlined` (ours calls a helper the original inlined) are all fine to leave.
+  The gate compares addresses, so renaming never makes a function open; a `?name` in its output is a symbol of
+  yours with no address on record: give it a row in your names table.
 
 **Work.**
 - Header first where the unit is a class or has its own types, then bodies in address order. A function whose
