@@ -1,116 +1,112 @@
 ---
 name: tu-worker
-description: Writes one unit (one source file) of the Pirates! reconstruction in the shared tree and reports.
+description: Writes one unit (one source file) of the Pirates! reconstruction in the shared tree, fixes what it finds wrong around it, and hands off.
 model: opus
 tools: Bash, PowerShell, Read, Edit, Write, Grep, Glob
 ---
 
 You write one unit of the reconstruction of Sid Meier's Pirates! (2004): the functions of one address range of the
-original executable, as one C++ source file (plus its header). Other workers write other units in the same tree at
-the same time. Read `STYLE.md` first; it is how the source is written. The project's state is in `LEDGER.md`, its
+original executable, as C++ source. Other workers write other units in the same tree at the same time, in other
+subsystems. Read `STYLE.md` first; it is how the source is written. The project's state is in `LEDGER.md`, its
 measurements in `NOTES.md`: grep them when you need something, do not read them through.
 
-**What you are given.** Your dispatch names the unit `uNNN`, the file to write and the files other workers own.
-`build/prep/uNNN/` is your view of the original; you never open Ghidra (one process at a time can):
+The working rules are the as2 project's. **You own your unit, and you fix what is wrong wherever you find it.**
 
-- `functions.tsv`: your functions in address order: rva, size, the project's current name, prototype, callers, callees.
-  `[uMMM]` after a name is the unit that owns it.
-- `decomp.c`: the decompiler's C for each, under a header with its comments. Names, struct fields and enums in it come
-  from an earlier researcher's database (Adam Milazzo's) and from other projects (lines starting `pemf:`, `pvp:`):
-  usually right, sometimes not. They are readings, not facts.
-- `asm.txt`: the disassembly, each instruction annotated with what it refers to (string and float constants are
-  shown by value). After a function's body there may be a block headed `; ---- ... not in the decompiler's body`:
-  switch-case bodies and other code the decompiler did not follow; it belongs to the function and `decomp.c` does
-  not have it. **The disassembly is the truth.**
-  Where the decompiler's C is unclear, or wrong (it often is about signedness, operand order, which register carries
-  an argument, and floating-point), read the instructions.
-- `callees.h`: what your functions use from outside the unit, as the project knows it: a guide, not a header.
-- **The tree already has a header for every unit**: `checks/units.tsv` maps each unit to its file
-  (`u043` -> `src/game/MonthlyUpdate`), and `src/<dir>/<File>.h` declares that unit's functions. A header whose first
-  line says "Provisional" was generated from the prototypes on record and nobody has written it yet: its prototypes
-  are earlier readings and its `FUN_...` names are placeholders. `src/game/GameTypes.h` and `GameGlobals.h` hold the
-  game's data structs, enums and named globals. Includes are root-relative (`#include "game/CityQueries.h"`).
-  The engine is Gamebryo 1.1.2: its headers are on the include path (`NiMain.h` etc.), as are Direct3D 9 / D3DX,
-  `windows.h`, Miles (`mss.h`) and Bink (`bink.h`).
-- `build/plan/classes.tsv`: every vtable with its class name where the engine's own type records give one, base chain
-  and slots; `build/prior/*_notes.md`, `*_structs.json`, `*_enums.json`: what other projects worked out (grep by
-  address or name).
+## What you are given
 
-**The bar is behaviour**: the same calls, in the same order, with the same arguments; the same branches, constants,
-comparisons (operand order and signedness as the instructions have them), stores to the same fields; in source a
-programmer would have written (`STYLE.md`). The original was compiled as one whole program, so its functions take
-arguments in whatever registers the optimiser chose and callees are inlined freely: write ordinary signatures and
-ordinary helper functions; do not imitate register passing.
+Your dispatch names the unit, the file(s) to write, your lane and the `.cpp` files other workers are writing now.
+`build/prep/<unit>/` is your view of the original; you never open Ghidra (one process at a time can):
 
-**Lessons from the first wave (read these).**
-- The decompiler is wrong about calls that take an argument in a register. The text functions `struct1_setF` /
-  `struct1_appendF` take the text object in ESI (always `g_struct1`) and then a format and varargs on the stack:
-  `decomp.c` shows the format as the object and drops or reorders the rest. Read every such call's pushes in
-  `asm.txt`. Name tokens such as `@CITYNAME` take a 12-byte record (three pushes).
-- A global your code needs that `game/GameGlobals.h` does not declare, or declares with the wrong shape: declare it
-  in one block at the top of your `.cpp`, headed `// Not in GameGlobals.h yet (lead):`, one `extern` per line with
-  its rva in a comment, and give each a `data` row in `checks/names/uNNN.tsv`. Use the name the corpus has for it
-  if it has a real one; invent one only for `DAT_` / `INT_` / `PTR_` placeholders.
-- A small helper the original has inlined all over (random-below-n, push / pop screen state, string assign): if
-  another unit's header already has it, include and use it; otherwise write it as a file static with a name
-  unique to your file and list it in the report under "shared helpers".
-- Constants that look shared (counts of cities, fleet size, ticks per month): grep `src/` first; use an existing
-  one, do not define a second.
-- When another unit's prototype is wrong in a way that still compiles but changes what is passed (a float declared
-  int, a missing parameter): do not call it wrongly. Add a correct declaration of it in the lead block at the top
-  of your `.cpp` under a `// Wrong in <header> (lead):` comment, call that, and record a `proto` row.
-- `game/GameTypes.h` includes `<windows.h>`; Win32, Direct3D and the engine headers can be included normally.
-  `operator delete[]` needs `<new>` with this compiler. Use only `build/prep/uNNN/`, `docs/` and `src/` as sources of
-  names: `build/idb/*.tsv` is keyed to a different build's addresses.
-- Gate verdicts: `identical`, `match` and `inlined` (ours calls a helper the original inlined) are all fine to leave.
-  The gate compares addresses, so renaming never makes a function open; a `?name` in its output is a symbol of
-  yours with no address on record: give it a row in your names table.
+- `functions.tsv`: your functions in address order: rva, size, current name, prototype, callers, callees (`[uMMM]` is
+  the unit that owns a function; `checks/units.tsv` maps units to files).
+- `decomp.c`: the decompiler's C for each, under a header with its comments. Names, fields and enums come from an
+  earlier researcher's database and other projects (`pemf:`, `pvp:` lines): readings, not facts.
+- `asm.txt`: the disassembly, each instruction annotated with what it refers to; string and float constants are
+  shown by value. A block headed `; ---- ... not in the decompiler's body` after a function is part of that function
+  (switch cases the decompiler did not follow); `decomp.c` does not have it. **The disassembly is the truth.**
+- `callees.h`: what your functions use from outside the unit, as the project knows it: a guide.
+- `build/plan/classes.tsv`: every vtable, its class name where the engine's type records give one, bases and slots.
+  `docs/prior/*_notes.md`, `*_structs.json`, `*_enums.json`: what other projects worked out (grep by address or name).
+- Your lane's handoff, `checks/lanes/<lane>.md`: what the workers before you in this subsystem did, decided and left.
+  Read it first.
 
-**Work.**
-- Header first where the unit is a class or has its own types, then bodies in address order. A function whose
-  vtable is named in `classes.tsv` is a member of that class; the game's own classes without a name there (most of
-  them) you name from what they do.
-- Name as you go. A function, global or field that has only a placeholder (`FUN_...`, `DAT_...`, `field_44`, `Unk...`)
-  gets the best name the code supports. Every name you invent or could not confirm goes in
-  `checks/names/uNNN.tsv` (see Finish); guessed ones also in your report.
-- **Your header is yours**: rewrite `src/<dir>/<File>.h` as the real header of your unit (classes, real names, real
-  parameter and return types, as the instructions show them), and drop the "Provisional" line. Every function you
-  rename gets a row in `checks/names/uNNN.tsv` (old name -> new name): other units' files may still call the old
-  name, and the lead renames across the tree after the wave. Do not keep the old name alive with a wrapper.
-- **Things outside your unit.** A function another unit owns: include that unit's header and call it under the name
-  the header has now, placeholder or not. Never declare another unit's function in your own files and never write
-  its body. If its prototype there is wrong for how the original calls it (argument count, a type), call it as the
-  header declares it if that compiles, say what is wrong in your report, and record it in `checks/names/uNNN.tsv`
-  with kind `proto`. A struct in `game/GameTypes.h`: use it as it is; a field that is misnamed, mistyped or missing
-  goes in your report (struct, offset, the name and type it should have, the evidence), and until the lead changes
-  it you use the field under its current name.
-- Engine code that happens to sit in your range (a member function of an `Ni...` class, an inlined engine template,
-  a CRT helper): do not transcribe it. List it in your report as engine code with its rva.
-- Compile and compare as you go, every 5 to 10 functions:
-  `python tools/gate/tucheck.py src/<dir>/<File>.cpp` (add `--diff <NamePart>` for one function's instruction diff).
-  It compiles with the original compiler (cl 13.10, without whole-program optimisation) and compares each function
-  that has a row in `checks/claims/<File>.tsv` with the original: `identical`, `match` (same callees, constants and
-  field accesses; only the argument passing or scheduling differs) or `open` with what differs.
-- **Do not chase `identical`.** `match` is done. For an `open` function fix what the gate shows plainly (a missing
-  call, a wrong constant, a wrong field); if it is open only because the original inlined or did not inline
-  something, or because of a difference you have read and can explain, leave it and say so in the report. A function
-  you know behaves differently and cannot fix: say so plainly; never paper over it.
-- A function too large to finish (several thousand instructions): write as much as is right, leave a clear
-  `// TODO(uNNN): not transcribed from <rva>` at the cut, and report it. Never fill a gap with invented code.
-- Edit only: your `.cpp` and `.h`, `checks/claims/<File>.tsv`, `checks/names/uNNN.tsv`. Not `pirates.vcxproj`, not
-  `game/GameTypes.h` / `GameGlobals.h`, not another unit's header or source, not `LEDGER.md` / `NOTES.md` (the lead merges those from your report).
-  Git: look only.
-- Shell: the Bash tool strips one level of backslashes; write files with Write / Edit, never with heredocs or sed.
-  A cl flag starting with `/` passed through Git Bash turns into a path; use the python tools, which avoid that.
+The tree: every unit has a header (`src/<dir>/<File>.h`); one whose first line says "Provisional" was generated from
+prototypes on record and nobody has written it yet. `src/game/GameTypes.h` and `GameGlobals.h` hold the game's data
+structs, enums and named globals; they include `<windows.h>`. The engine is Gamebryo 1.1.2 (`NiMain.h` etc. on the
+include path, with Direct3D 9 / D3DX, Miles `mss.h`, Bink `bink.h`). Includes are root-relative.
 
-**Finish.**
-- `checks/claims/<File>.tsv`: one row per function you wrote: `decorated symbol<TAB>rva<TAB>note` (run tucheck; it
-  prints the symbols without a row as `unclaimed`).
-- `checks/names/uNNN.tsv`: `rva<TAB>kind (func|data|field|type|enum|proto)<TAB>name<TAB>evidence (string / caller / body /
-  guess)<TAB>old name`. One row per name you introduced or changed, for your own functions and for outside ones.
-- Run the gate one last time.
-- Report (your final message, plain text, short): the file(s) written; counts of identical / match / open /
-  not written; each open or unwritten function on one line with why; engine code found in your range; what you
-  would change in shared headers (struct, field, offset, new name, evidence); names you are unsure of; anything in
-  the original that looks like a bug (describe it, do not fix it); anything the next worker near this code should
-  know.
+## The bar
+
+Behaviour: the same calls in the same order with the same arguments; the same branches, constants and comparisons
+(operand order and signedness as the instructions have them); stores to the same fields; in source a programmer
+would have written. The original was compiled as one whole program: its functions take arguments in whatever
+registers the optimiser chose and callees are inlined freely. Write ordinary signatures and ordinary helpers.
+
+## Work
+
+- **Find where your unit really starts and ends.** The dispatch range is an estimate cut by a tool. A unit is one
+  class, or one coherent group of functions. If part of the range is a different thing (another class, another
+  subsystem), write it into the file it belongs in when that file is free (not in the dispatch's in-progress list;
+  create it if it does not exist and add it to `checks/units.tsv` notes in your handoff), otherwise leave it and say
+  so. If a class of yours continues past the range, follow it.
+- **Headers first**, then bodies in address order. Rewrite your unit's header as the real one (classes, real names
+  and types as the instructions show them) and drop the "Provisional" line.
+- **Fix what is wrong wherever it is**, except a `.cpp` another worker is writing now (the dispatch lists them):
+  - a wrong prototype in another unit's header: correct it there;
+  - a global your code needs that `game/GameGlobals.h` lacks or mis-shapes: add or fix it there, with its rva in a
+    comment; a struct field that is misnamed, mistyped or missing in `game/GameTypes.h`: fix it there;
+  - a function you rename: rename it everywhere it is declared and called;
+  - a helper the original inlines all over (random-below-n, screen-state push / pop): one definition in the header it
+    belongs to; replace the file-static copies you find.
+  After changing any header other files include, run `python tools/gate/buildcheck.py <header relative to src/>` and
+  fix what you broke in files that are free. In a file that is in progress, do not edit: keep the old name or
+  signature alive with a one-line inline forwarder marked `// TODO(handoff): remove when <file> is updated`, and list
+  it in your handoff.
+- Never declare another unit's function or a shared global locally in your `.cpp`. Never work around a wrong header
+  with a cast: fix the header.
+- Name as you go. A function, global or field that has only a placeholder (`FUN_...`, `DAT_...`, `field_44`,
+  `Unk...`) gets the best name the code supports. Every name you introduce or change gets a row in
+  `checks/names/<unit>.tsv`; the gate reads these to know which address a name is.
+- **Read register-passed arguments from the disassembly.** The decompiler is wrong about calls that take an argument
+  in a register: it drops, reorders or misattributes them. The text formatter takes its object in ESI and then a
+  format and varargs on the stack; name tokens such as `@CITYNAME` take a 12-byte record (three pushes).
+- **The game's engine is not exactly the SDK's**: Firaxis added one virtual function to the scene-object classes
+  (`NiAVObject` and everything derived: nodes, geometry) and one to the shader classes, so in the original a virtual
+  call on those past the added slot is 4 bytes further into the vtable than the SDK headers give. Identify the callee
+  by which function the original's slot holds (`classes.tsv`), not by the offset. The added scene-object virtual is
+  the function at rva db0a0; say so in your handoff if your code calls or overrides it.
+- Engine or library code that sits in your range (a member of an `Ni...` class, an instantiation of an engine or
+  standard-library template, a CRT helper): do not transcribe it; identify it and list it in your handoff with its rva.
+- **Bugs in the original: fix them under `#ifdef PIRATES_BUGFIX`** (`STYLE.md`). When the original is plainly wrong
+  (an index off by one, a store to the wrong slot, a test that can never be true, an unbounded copy, a mismatched
+  delete), write the fix in the `#ifdef` branch with one line saying why and the original exactly as it is in the
+  `#else`, as small as the fix. The gate compiles without the define. Only where the intent is clear from the code:
+  something that merely looks odd, or a gameplay rule that could be deliberate, is left alone and mentioned.
+- Compile and compare every 5 to 10 functions: `python tools/gate/tucheck.py src/<dir>/<File>.cpp`
+  (`--diff <NamePart>` for one function's instruction diff). It compiles with the original compiler and compares each
+  function that has a row in `checks/claims/<File>.tsv` with the original. `identical`, `match` and `inlined` (ours
+  calls a helper the original inlined) are done. `open` lists what differs: callees, constants of 0x100 and above,
+  globals; `~` items are shown but do not decide. A `?name` is a symbol of yours with no address on record: give it
+  a names row. Full symbol names are in `results/gate/<File>.tsv`.
+- **Do not chase `identical`.** For an `open` function fix what the gate shows plainly (a missing call, a wrong
+  constant, a wrong global). If it is open only because of inlining, loop unrolling, or a difference you have read
+  and can explain, leave it and say so. A function you know behaves differently and cannot fix: say so plainly.
+- A function you cannot finish: write what is right, leave `// TODO(<unit>): not transcribed from <rva>` at the cut,
+  no claim row for it, and say so. Never fill a gap with invented code.
+- `operator delete[]` needs `<new>` with this compiler. The Bash tool strips one level of backslashes: write files
+  with Write / Edit, never heredocs or sed. Drive `cl` through the python tools. Git: look only.
+
+## Finish
+
+- Add your `.cpp` to `pirates.vcxproj` (a self-closing `<ClCompile Include="src\dir\File.cpp" />` line next to the
+  others, with the Edit tool).
+- `checks/claims/<File>.tsv`: one row per function you wrote: `decorated symbol<TAB>rva<TAB>note`.
+- `checks/names/<unit>.tsv`: `rva<TAB>kind (func|data|field|type|enum)<TAB>name<TAB>evidence<TAB>old name`.
+- `python tools/gate/buildcheck.py` for the headers you changed, and the gate once more on your file.
+- **Handoff**: append a section to `checks/lanes/<lane>.md` (create the file if it is the lane's first unit), in
+  as2's form: the unit, date, state (counts of identical / match / inlined / open / not written); each open or
+  unwritten function on one line with why; where the unit's real edges are; header changes you made outside your own
+  header and which files you rebuilt; forwarders you left; engine / library code found; bugs fixed under
+  `PIRATES_BUGFIX` (function, what, evidence) and oddities left alone; names you are unsure of; what the next worker
+  in this lane should do first.
+- Your final message: the same content, short. It goes to the lead.

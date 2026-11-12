@@ -1,0 +1,47 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+??0?$BasicString@D@@QAE@XZ		unclaimed					
+??0BufferedStream@@QAE@PAVFileStream@@H@Z	f1700	open	0.689	27/34	-operator_delete	~-0x1 ~-0x4 ~+0x8	
+??0FileStream@@QAE@XZ		unclaimed					
+??0VirtualStream@@QAE@XZ		unclaimed					
+??1?$BasicString@D@@QAE@XZ		unclaimed					
+??1BufferedStream@@UAE@XZ		unclaimed					
+??1FileStream@@UAE@XZ		unclaimed					
+??1VirtualStream@@UAE@XZ		unclaimed					
+??Y?$BasicString@D@@QAEAAV0@ABV0@@Z		unclaimed					
+??_GBufferedStream@@UAEPAXI@Z	f1760	identical	1.000	20/20			
+??_GFileStream@@UAEPAXI@Z		unclaimed					
+??_GVirtualStream@@UAEPAXI@Z		unclaimed					
+?Append@?$BasicString@D@@QAEXPBDH@Z		unclaimed					
+?AppendChar@?$BasicString@D@@QAEAAV1@D@Z		unclaimed					
+?Close@FileStream@@UAEHXZ	f0dc0	inlined	0.586	49/50	+string_clear		
+?CopyFileOnDisk@@YAHPBD0_N@Z	f1370	match	0.923	14/12			
+?DoesPathExist@@YA_NPBD@Z	f1310	open	0.486	38/36		+0xfffffff8	
+?EmptyChars@?$BasicString@D@@SAPADXZ		unclaimed					
+?Flush@BufferedStream@@UAEXXZ	f17b0	match	0.000	1/5			
+?Free@?$BasicString@D@@QAEXXZ		unclaimed					
+?GetLength@FileStream@@UAEKXZ		unclaimed					
+?GetUserGameDirectory@@YA?AV?$BasicString@D@@XZ	f14a0	open	0.265	165/197	-string_resize +string_clear +FUN_004f1b70 +FUN_004f3050 +FUN_004f30a0	-0x11f +0xffffffff	~-g_emptysStr+4
+?Header@?$BasicString@D@@QBEPAUstring@@XZ		unclaimed					
+?IsOpen@FileStream@@UAE_NXZ		unclaimed					
+?Length@?$BasicString@D@@QBEHXZ		unclaimed					
+?MapIntoMemory@FileStream@@QAEHXZ	f0fd0	match	0.851	91/90			
+?Open@FileStream@@UAEHPBDW4eFileMode@@W4eFileFlags@@H@Z	f0e40	open	0.404	92/116	-string_set +stream_setFilePath	~-0x2f ~-0x5c	
+?OpenGamepads@@YA_NXZ	f02c0	open	0.657	34/36		~-0x4	+INT_008ca4c8
+?OpenWide@FileStream@@UAEHPBGW4eFileMode@@W4eFileFlags@@H@Z	f0f80	identical	1.000	24/24			
+?OutputFileIoRemarksF@@YA_NHPBDZZ	f0d80	match	0.186	20/23			
+?OutputGamepadRemarksF@@YA_NHPBDZZ	f0280	match	0.186	20/23			
+?PollGamepads@@YAXXZ	f0320	open	0.263	64/73	-FUN_004f0560	-0x190 ~-0x4 ~+0x0	+INT_008ca4c8
+?Read@FileStream@@UAEKPAXK@Z	f10f0	match	0.544	51/52			
+?ReadAllBytes@@YAPAKPBDW4eFileFlags@@@Z	f1390	open	0.533	93/91	-kGameAlloc +operator_new		
+?ReadGamepadState@@YA_NPAUGamepadState@@@Z	f0ba0	match	0.838	150/146			
+?ReadUnbuffered@FileStream@@QAEKPAXK@Z	f1170	match	0.424	16/17		~-0x4 ~+0x8	
+?Reset@VirtualStream@@QAEXHK@Z		unclaimed					
+?ReverseFind@?$BasicString@D@@QBEHDH@Z		unclaimed					
+?Seek@FileStream@@UAEKJK@Z	f1220	match	0.811	38/36			
+?SeekInMemory@FileStream@@QAEKJK@Z	f1280	match	0.246	34/31		~+0x8	
+?SetGamepadRumble@@YA_NHMM@Z	f0af0	match	0.591	44/44			
+?SetLength@FileStream@@UAEXK@Z	f12d0	identical	1.000	26/26			
+?SetPath@FileStream@@QAEXPBD@Z	f17c0	match	0.465	24/19		~-0x1c ~+0x4	
+?Unmap@FileStream@@QAEHXZ	f10a0	match	0.561	30/27			
+?UpdateGamepadChannels@@YAXXZ	f0420	open	0.449	93/94		~-0x6 ~+0x2 ~+0x5	+INT_008ca4c8
+?Write@FileStream@@UAEKPBXK@Z	f11a0	match	0.490	50/52			

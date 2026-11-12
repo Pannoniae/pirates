@@ -1,0 +1,27 @@
+#symbol	rva	note
+?OutputGamepadRemarksF@@YA_NHPBDZZ	f0280	file static; was OutputGamepadRemarksF2
+?OpenGamepads@@YA_NXZ	f02c0	was FUN_004f02c0
+?PollGamepads@@YAXXZ	f0320	was FUN_004f0320
+?UpdateGamepadChannels@@YAXXZ	f0420	was FUN_004f0420
+?SetGamepadRumble@@YA_NHMM@Z	f0af0	was FUN_004f0af0
+?ReadGamepadState@@YA_NPAUGamepadState@@@Z	f0ba0	file static; was FUN_004f0ba0
+?OutputFileIoRemarksF@@YA_NHPBDZZ	f0d80	file static; was OutputRemarksF
+?Close@FileStream@@UAEHXZ	f0dc0	was stream_close
+?Open@FileStream@@UAEHPBDW4eFileMode@@W4eFileFlags@@H@Z	f0e40	was stream_openFile
+?OpenWide@FileStream@@UAEHPBGW4eFileMode@@W4eFileFlags@@H@Z	f0f80	was FUN_004f0f80
+?MapIntoMemory@FileStream@@QAEHXZ	f0fd0	was FUN_004f0fd0
+?Unmap@FileStream@@QAEHXZ	f10a0	was FUN_004f10a0
+?Read@FileStream@@UAEKPAXK@Z	f10f0	was stream_read
+?ReadUnbuffered@FileStream@@QAEKPAXK@Z	f1170	was virtualStream_readFromFile
+?Write@FileStream@@UAEKPBXK@Z	f11a0	was stream_write
+?Seek@FileStream@@UAEKJK@Z	f1220	was FUN_004f1220
+?SeekInMemory@FileStream@@QAEKJK@Z	f1280	was FUN_004f1280
+?SetLength@FileStream@@UAEXK@Z	f12d0	was FUN_004f12d0
+?DoesPathExist@@YA_NPBD@Z	f1310
+?CopyFileOnDisk@@YAHPBD0_N@Z	f1370	was FUN_004f1370
+?ReadAllBytes@@YAPAKPBDW4eFileFlags@@@Z	f1390
+?GetUserGameDirectory@@YA?AV?$BasicString@D@@XZ	f14a0
+??0BufferedStream@@QAE@PAVFileStream@@H@Z	f1700	was virtualStream1_ctor; class declared in a lead block until VirtualStream.h has it
+??_GBufferedStream@@UAEPAXI@Z	f1760	was virtualStream1_dtor
+?Flush@BufferedStream@@UAEXXZ	f17b0	was virtualStream1_flush
+?SetPath@FileStream@@QAEXPBD@Z	f17c0	was stream_setFilePath

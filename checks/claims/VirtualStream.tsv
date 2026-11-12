@@ -1,0 +1,44 @@
+#symbol	rva	note
+??0AccessibilityKeys@@QAE@XZ	fcbe0	constructor of a global (dynamic initializer 2bb400 registers an atexit)
+?ClampPosition@BufferedStream@@AAEKJKK@Z	fcc90
+?AllocateBuffer@BufferedStream@@UAEPAXXZ	fcd30
+?FlushBuffer@BufferedStream@@AAEXXZ	fcd60
+?Read@BufferedStream@@UAEKPAXK@Z	fcdb0
+?Write@BufferedStream@@UAEKPBXK@Z	fceb0
+?Seek@BufferedStream@@UAEKJK@Z	fcf80
+?StringTable_Open@@YAHPBV?$BasicString@D@@PAUStringTable@@_N2@Z	fd020
+?StringTable_ReadHeader@@YAHPAUStringTable@@@Z	fd180
+?StringTable_ReadIndex@@YAHPAUStringTable@@@Z	fd260
+?StringTable_Close@@YAXPAUStringTable@@@Z	fd340
+?StringTable_Lookup@@YA_NPAUStringTable@@IPAV?$BasicString@D@@@Z	fd440
+?StringTable_ReadEntry@@YA_NPAUStringTable@@IPAV?$BasicString@D@@@Z	fd4c0
+?StringTable_GetFromBlock@@YA_NPAUStringTable@@IPAV?$BasicString@D@@@Z	fd5e0
+?StringTable_FillBlock@@YA_NPAUStringTable@@I@Z	fd630
+?SuspendStringTables@@YAXXZ	fd6c0
+?ResumeStringTables@@YAXXZ	fd730
+?StringTableCache_Find@@YA_NPAUStringTableCache@@IPAV?$BasicString@D@@@Z	fd7b0
+?StringTableCache_Insert@@YAXPAUStringTableCache@@IPBV?$BasicString@D@@@Z	fd810
+?AddFirstEmpty@?$NiTArray@PAUStringTable@@@@QAEIABQAUStringTable@@@Z	fd880	engine template (Gamebryo NiTArray.inl), instantiated from the header, not transcribed
+?StringTableCache_EvictOldest@@YAIPAUStringTableCache@@@Z	fda70
+?CheckSingleInstance@@YA_NPBD00PAPAX@Z	fdbe0
+?GetModuleVersion@@YAXPAUHINSTANCE__@@PAUFileVersion@@@Z	fdc60
+?GetFileVersion@@YAXPBDPAUFileVersion@@@Z	fdca0
+?OpenArchive@FpkArchive@@QAEHPBDPAUAssetMap@@_N@Z	fdf40
+?CloseArchive@FpkArchive@@QAEXXZ	fe030
+?ReadDirectory@FpkArchive@@QAEHPAUAssetMap@@_N@Z	fe080
+?ReadEntry@FpkArchive@@QAEKKPAUAssetEntry@@PAX@Z	fe190
+?AssetEntry_Seek@@YAIJKPAUAssetEntry@@@Z	fe220
+?Set@AssetEntry@@QAEXPAV?$BasicString@D@@PBDPBU_FILETIME@@I1@Z	fe2d0
+?HashName@AssetEntry@@QAEXXZ	fe360
+?ReadEntryHeader@FpkArchive@@QAE_NPAUAssetEntry@@@Z	fe3a0
+??0Crc32Table@@QAE@I@Z	fe510	constructor of a global (dynamic initializer 2bb8c0)
+?FileCopyJob_Construct@@YAPAUFileCopyJob@@PAU1@PAXPBD222_N@Z	fe5e0
+?FileCopyJob_Run@@YAXPAUFileCopyJob@@@Z	fe720
+?FileCopyJob_CopyMatching@@YAXPAUFileCopyJob@@PBD1@Z	fe7f0
+?FileCopyJob_CopyFile@@YAXPAUFileCopyJob@@PBDPBU_WIN32_FIND_DATAA@@@Z	fe9c0
+?IsFileCopyCurrent@@YA_NPBD0@Z	ff020
+?FileCopyJob_CreateDirs@@YAXPAUFileCopyJob@@PBD@Z	ff0d0
+?ProgressRoutine@@YGKT_LARGE_INTEGER@@000KKPAX11@Z	ff270
+?FileCopyJob_DeletingDtor@@YAPAUFileCopyJob@@PAU1@E@Z	ff290
+?FileCopyJob_Destruct@@YAXPAUFileCopyJob@@@Z	ff2b0
+?FileCopyJob_Finished@@YAXPAUFileCopyJob@@@Z	ff350

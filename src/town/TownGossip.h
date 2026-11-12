@@ -1,19 +1,43 @@
-// Provisional: seeded from the prototypes on record (tools/plan/headers.py), not yet written by its
-// unit's worker. Prototypes are earlier readings; FUN_ names are placeholders for functions nobody has named.
 #ifndef TOWN_TOWNGOSSIP_H
 #define TOWN_TOWNGOSSIP_H
 
 #include "game/GameTypes.h"
 
+// The people who can be picked in the tavern.
+enum eTavernSlot
+{
+    TS_Recruits = 0,
+    TS_MysteriousTraveler = 1,
+    TS_Barmaid = 2,
+    TS_Bartender = 3,
+};
+
+enum {
+    TAVERN_SLOT_COUNT = 4,
+};
+
+// What the tavern menu returns: TC_Person + slot for a person picked, TC_Leave to leave, TC_None while nothing has
+// been chosen.
+enum eTavernCommand
+{
+    TC_None = -1,
+    TC_Person = 0x200,
+    TC_Leave = 0x209,
+};
+
+// Rough (octagonal) distances: the larger axis delta plus half the smaller one, in lo units.
 int GetRoughDistanceBetweenCities(int cityIndex1, int cityIndex2);
 int GetRoughDistanceToCity(int cityIndex, int shipIndex);
 int GetRoughDistanceBetweenShips(int shipIndex1, int shipIndex2);
+
+// Gossip: each sets or appends its line in g_struct1 and returns 1 when it had something to say.
 int CommentAboutNearbyVillainQuests(int cityIndex);
 int CommentAboutDaughterOrUpgradeOrGoods(int cityIndex);
-bool CanTalkToPersonInBar(int a1);
-int FUN_004068f0(int a1, int* a2);
-unsigned int FUN_00406ab0(unsigned int a1);
-int FUN_00406ce0(int a1);
-unsigned int FUN_00406e80();
+
+bool CanTalkToPersonInBar(int slot);
+int HandleTavernMenuInput(int selected, int* pHovered);
+void HighlightTavernPerson(int previous, int current);
+int ChooseTavernPerson(int command);
+int GetRoomForMoreCrew();
 
 #endif

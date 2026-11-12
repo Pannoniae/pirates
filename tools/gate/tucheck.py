@@ -51,7 +51,8 @@ CFLAGS = ['/nologo', '/c', '/O2', '/Gy', '/MD', '/GR-', '/W3', '/DWIN32', '/DNDE
 
 
 OPERATORS = {'??2@': 'operator_new', '??3@': 'operator_delete', '??_U@': 'operator_new', '??_V@': 'operator_delete',
-             'operator_new[]': 'operator_new', 'operator_delete[]': 'operator_delete'}   # scalar and array forms: one family
+             'operator_new[]': 'operator_new', 'operator_delete[]': 'operator_delete',
+             'kGameAlloc': 'operator_new'}                # the facts' name for the operator new thunk at 133c9d   # scalar and array forms: one family
 
 
 def short(name):

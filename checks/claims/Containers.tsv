@@ -1,0 +1,52 @@
+#symbol	rva	note
+?ReadTextLines@@YAIPAUstruct2@@PAVTextFileStream@@_N@Z	fa6c0	was FUN_004fa6c0
+??_GThread@@UAEPAXI@Z	fa8b0	was FUN_004fa8b0
+??0Thread@@QAE@HI@Z	fa8e0	was FUN_004fa8e0
+?StopAndWait@Thread@@QAEXXZ	fa9f0	was FUN_004fa9f0
+?ExitIfCurrent@Thread@@QAEXXZ	faa90	was FUN_004faa90
+?Exit@Thread@@QAEXXZ	faab0	was FUN_004faab0
+?Idle@Thread@@SAXXZ	fab20	was FUN_004fab20
+?SetPriority@Thread@@QAEXH@Z	fab70	was FUN_004fab70
+?Wait@Thread@@QAEKPAXK@Z	fac10	was FUN_004fac10
+?Entry@Thread@@SGIPAX@Z	fac80	was FUN_004fac80
+??_GTlsSlot@@UAEPAXI@Z	fad30	was FUN_004fad30
+??_GMutex@@UAEPAXI@Z	fad60	was FUN_004fad60
+?Lock@Mutex@@QAEKXZ	fad90	was FUN_004fad90
+??0CsvTable@@QAE@HH_N@Z	fadc0	was FUN_004fadc0
+??_GCsvTable@@UAEPAXI@Z	fae40	was FUN_004fae40
+??1CsvTable@@UAE@XZ	fae60	was FUN_004fae60
+?Load@CsvTable@@QAE_NPBD@Z	faef0	was FUN_004faef0
+?Set@CsvTable@@QAE_NHHPBD@Z	fb190	was FUN_004fb190
+?Get@CsvTable@@QBEPBDHH@Z	fb1f0	was FUN_004fb1f0
+?LoadCueFile@CueList@@QAEHPBD@Z	fb210	was FUN_004fb210
+?LoadWaveCues@CueList@@QAEHPAD@Z	fb400	was FUN_004fb400
+?CompareCuePositions@@YAHPBX0@Z	fb620	was FUN_004fb620
+??0AssetMap@@QAE@I@Z	fb640	was FUN_004fb640
+?Clear@AssetMap@@QAEX_N@Z	fb6a0	was FUN_004fb6a0
+?Find@AssetMap@@QAEPAUAssetEntry@@PBD@Z	fb7c0	was FUN_004fb7c0
+?ScanFolder@AssetMap@@QAEHPBD_N0@Z	fb970	was FUN_004fb970
+?Add@AssetMap@@QAE_NPAUAssetEntry@@_N@Z	fbd10	was FUN_004fbd10
+??_G?$NiTListBase@V?$NiTPointerAllocator@I@@PAV?$BasicString@D@@@@MAEPAXI@Z	fbdf0	engine: Gamebryo NiTListBase deleting dtor, compiled from the SDK headers (not transcribed)
+??_G?$NiTMapBase@V?$NiTPointerAllocator@I@@IPAUAssetEntry@@@@UAEPAXI@Z	fbe10	engine: Gamebryo NiTMapBase deleting dtor, compiled from the SDK headers (not transcribed)
+??_G?$NiTPointerMap@IPAUAssetEntry@@@@UAEPAXI@Z	fbe50	engine: Gamebryo NiTPointerMap deleting dtor, compiled from the SDK headers (not transcribed)
+?FpkArchive_Destruct@@YAXPAUFpkArchive@@@Z	fbec0	was FUN_004fbec0
+?FpkArchive_Construct@@YAPAUFpkArchive@@PAU1@@Z	fbf10	was FUN_004fbf10
+?AddFolder@AssetMap@@QAEXPAV?$BasicString@D@@@Z	fbf80	was FUN_004fbf80
+?AssetEntry_Destruct@@YAXPAUAssetEntry@@@Z	fbfd0	was FUN_004fbfd0
+??_G?$NiTPointerList@PAV?$BasicString@D@@@@UAEPAXI@Z	fc050	engine: Gamebryo NiTPointerList deleting dtor, compiled from the SDK headers (not transcribed)
+??1?$NiTPointerList@PAV?$BasicString@D@@@@UAE@XZ	fc070	engine: Gamebryo NiTPointerList dtor, compiled from the SDK headers (not transcribed)
+?Mount@AssetIndex@@QAEXPBD000PAPAVThread@@@Z	fc0b0	was FUN_004fc0b0
+?UnmountAll@AssetIndex@@QAEXXZ	fc180	was FUN_004fc180
+?FpkArchive_DeletingDtor@@YAPAUFpkArchive@@PAU1@I@Z	fc300	was FUN_004fc300
+?ScanArchives@AssetIndex@@QAEXPBD0@Z	fc360	was FUN_004fc360
+?OpenArchive@AssetIndex@@QAEHPBD_N@Z	fc690	was FUN_004fc690
+?Refresh@AssetIndex@@QAEXPAUAssetEntry@@@Z	fc7a0	was FUN_004fc7a0
+?FindArchive@AssetIndex@@QAEPAUFpkArchive@@PAUAssetEntry@@@Z	fc970	was FUN_004fc970
+?AssetMissing@@YA_NPBD@Z	fca80	was FUN_004fca80
+?Create@AssetFile@@SAPAV1@PBDHI@Z	fcaa0	was FUN_004fcaa0
+??0AssetFile@@QAE@PBDHI@Z	fcae0	was FUN_004fcae0
+??_GAssetFile@@UAEPAXI@Z	fcb60	was FUN_004fcb60
+??BAssetFile@@UBE_NXZ	fcba0	was FUN_004fcba0
+?Seek@AssetFile@@UAEXHH@Z	fcbb0	was FUN_004fcbb0
+?Read@AssetFile@@UAEIPAXI@Z	fcbc0	was FUN_004fcbc0
+?Write@AssetFile@@UAEIPBXI@Z	fcbd0	was FUN_004fcbd0
