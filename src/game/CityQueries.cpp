@@ -17,6 +17,7 @@
 #include "quest/Missions.h"
 #include "render/HudDraw.h"
 #include "render/SceneLighting.h"
+#include "render/Water.h"
 #include "sailing/MoveShip.h"
 #include "sailing/OverworldHud.h"
 #include "scene/MaroonAndPrison.h"
@@ -25,37 +26,6 @@
 #include "town/TownGossip.h"
 #include "town/TownScene.h"
 #include "ui/MessageBox.h"
-
-// TODO(u042): globals and a type that game/GameGlobals.h does not have yet (listed in the u042 report).
-// They move there when the lead takes them; nothing here defines them.
-struct OverworldCamera {
-    unsigned char unk0[8];
-    void* pNode;  // NiAVObject*: the engine's headers do not compile beside game/GameTypes.h yet
-    unsigned char unkC[32];
-    float height;
-};
-extern cityStats g_cityStats[CITY_COUNT];
-extern signed char g_nationWarshipTypes[6][5];
-extern int g_screenId;
-extern int g_screenDepth;
-extern int g_screenStack[];
-extern int g_bUnkShipBattleStarted;
-extern int g_timeOfDay;
-extern int g_unkBattleWindReset;
-extern int g_bBattleActive;
-extern char g_bUnkPirateHunterActive;
-extern char g_bUnkHunterGoneCuePending;
-extern char g_bUnkHunterGoneCueFlag;
-extern char g_unkHunterGoneCue[];
-extern int g_unkPendingMessageKind;
-extern void* g_pssUnkPendingMessage;
-extern int g_bUnkAfterShipBattle;
-extern float g_unkMessageBoxAnchor;
-extern int g_unkBadBattleOutcomeTimer;
-extern int g_unkSpecialistChanceScale;
-extern int g_unkCapturedPrices[7];
-extern OverworldCamera* g_pOverworldCamera;
-extern char g_noticeText[];
 
 enum {
     CITY_FLAGS_UNREACHABLE = CF_Invisible | CF_UnkIgnored | CF_UnkWithoutPort,
@@ -67,43 +37,10 @@ static const stringp& CityName(int cityIndex)
     return g_cityNames[cityIndex];
 }
 
-static void PushScreenState(int screenId)
-{
-    g_screenStack[g_screenDepth] = g_screenId;
-    g_screenDepth++;
-    g_screenId = screenId;
-}
-
-static void PopScreenState()
-{
-    g_screenDepth--;
-    g_screenId = g_screenStack[g_screenDepth];
-}
-
 static void ShowCenteredMessage()
 {
     UnkShowMsgOrAskPlayer(g_windowWidth2 / 16, g_windowHeight2 / 16, aEmpty2, 0, (unsigned long)-1,
                           (void*)FUN_004862a0, 0, -1, 0, 0);
-}
-
-// The game's strings keep their length in a header in front of the characters.
-static void AssignString(void** pssDest, const char* src)
-{
-    int length = (int)strlen(src);
-    if (length < 0 || *pssDest == src) {
-        return;
-    }
-    if (length == 0) {
-        string* header = (string*)*pssDest - 1;
-        if (header->length != 0) {
-            *(char*)*pssDest = '\0';
-            header->length = 0;
-        }
-    } else {
-        string_setLength(pssDest, length);
-        memmove(*pssDest, src, length);
-        ((char*)*pssDest)[((string*)*pssDest - 1)->length] = '\0';
-    }
 }
 
 // Sinking or damaging a nation's ship: that nation and its friends are offended, its enemies pleased.
@@ -173,14 +110,14 @@ void DoShipBattle(int shipIndex)
     if (g_ships[shipIndex].type == -1) {
         return;
     }
-    struct1_setF(&g_struct1, "battle");
+    g_struct1.SetText("battle");
     SaveGame(g_strBuffer, 0, false);
     bool wasFlag6 = (g_gameFlags >> 6 & 1) != 0;
     g_bUnkShipBattleStarted = 1;
     int savedZoomLevel = g_unkZoomLevel;
     g_unkZoomLevel = 0;
     UnkResetDataBeforeShipBattle();
-    int savedCameraHeight = (int)g_pOverworldCamera->height;
+    int savedCameraHeight = (int)g_pWater->m_height;
     int nearestCity = GetClosestCity(g_playerXPosLo, g_playerYPosLo, ALL_NATIONS, 9999, CITY_FLAGS_UNREACHABLE);
     g_ships[0].speed /= 2;
     short escorted = g_ships[shipIndex].escortEscorting;
@@ -229,16 +166,15 @@ void DoShipBattle(int shipIndex)
             if (prison == -1) {
                 prison = GetClosestCity(g_playerXPosLo, g_playerYPosLo, ALL_NATIONS, 9999, CITY_FLAGS_UNREACHABLE);
             }
-            struct1_setF(&g_struct1, "You are captured and locked away in the @CITYNAME prison.\n", CityName(prison));
+            g_struct1.SetText("You are captured and locked away in the @CITYNAME prison.\n", CityName(prison));
             WordWrap(32, 0);
             FUN_004757c0(false);
             SpendTimeInPrison(prison);
             FUN_00475760(false);
         } else {
-            struct1_setF(&g_struct1,
-                         "You are captured and put ashore on a deserted island. Many months pass before you are "
+            g_struct1.SetText("You are captured and put ashore on a deserted island. Many months pass before you are "
                          "rescued by a passing pirate ship. ");
-            struct1_appendF(&g_struct1, "The men elect you as captain.\n");
+            g_struct1.AppendText("The men elect you as captain.\n");
             UnkDisplayMessage1(36);
             FUN_004a3db0(1);
             UnkOnDesertIsland(shipIndex);
@@ -247,7 +183,7 @@ void DoShipBattle(int shipIndex)
             PassTimeAtSea(shipIndex);
         }
         FUN_004add70(1200);
-        g_timeOfDay = 1200;
+        g_unkBattleTimeOfDay = 1200;
         break;
     case SBO_SunkShip: {
         int nation = enemy.nation;
@@ -287,9 +223,9 @@ void DoShipBattle(int shipIndex)
             && enemyCrew != 0) {
             int bit = 1 << specialist;
             if (!(g_player.specialists & bit) && enemy.nation != NAT_Indian) {
-                struct1_setF(&g_struct1, "One of the @NATIONALITY crewman is a skilled @SPEC who can @SPECED. ",
+                g_struct1.SetText("One of the @NATIONALITY crewman is a skilled @SPEC who can @SPECED. ",
                              enemy.nation, specialist, specialist);
-                struct1_appendF(&g_struct1, "He is quickly persuaded to join our crew.\n");
+                g_struct1.AppendText("He is quickly persuaded to join our crew.\n");
                 WordWrap(40, 0);
                 g_unkMessageBoxAnchor = -0.5f;
                 ShowCenteredMessage();
@@ -323,8 +259,7 @@ void DoShipBattle(int shipIndex)
         if (volunteers != 0 && volunteers >= g_player.crew / 10) {
             FUN_004867b0();
             FUN_00485380(bRichPrize + 10, -1, 0);
-            struct1_setF(&g_struct1,
-                         "Your courage has impressed the enemy; an eager group of @NUM sailors volunteer to join your "
+            g_struct1.SetText("Your courage has impressed the enemy; an eager group of @NUM sailors volunteer to join your "
                          "crew of @NUM.\n Welcome aboard lads.\n We've got enough men.\n",
                          volunteers, g_player.crew);
             WordWrap(40, 0);
@@ -522,10 +457,9 @@ void DoShipBattle(int shipIndex)
             continue;
         }
         if (g_strBuffer[0] == '\0') {
-            struct1_appendF(&g_struct1, "News of your victory spreads quickly...\n\n");
+            g_struct1.AppendText("News of your victory spreads quickly...\n\n");
         }
-        struct1_appendF(&g_struct1,
-                        "The @NATIONALITY Governor of @CITYNAME may be inclined to give you a promotion the next time "
+        g_struct1.AppendText("The @NATIONALITY Governor of @CITYNAME may be inclined to give you a promotion the next time "
                         "you're in town. \n",
                         nation, CityName(city));
         g_hintFlags |= hint;
@@ -533,11 +467,11 @@ void DoShipBattle(int shipIndex)
     if (g_strBuffer[0] != '\0') {
         WordWrap(40, 0);
         g_unkPendingMessageKind = 3;
-        AssignString(&g_pssUnkPendingMessage, g_strBuffer);
+        g_unkPendingMessage = g_strBuffer;
     }
     PopScreenState();
-    if (g_timeOfDay > 1200) {
-        g_timeOfDay = 2400 - g_timeOfDay;
+    if (g_unkBattleTimeOfDay > 1200) {
+        g_unkBattleTimeOfDay = 2400 - g_unkBattleTimeOfDay;
     }
     g_gameFlags &= ~GF_UnkLostMostRecentShipBattle;
     g_ships[0].speed = 0;
@@ -545,8 +479,8 @@ void DoShipBattle(int shipIndex)
     g_defaultWindFromHeading = 0x40000000;
     g_unkBattleWindReset = -1;
     float cameraHeight = (float)savedCameraHeight;
-    if (cameraHeight != g_pOverworldCamera->height) {
-        g_pOverworldCamera->height = cameraHeight;
+    if (cameraHeight != g_pWater->m_height) {
+        g_pWater->m_height = cameraHeight;
         // TODO(u042): not transcribed from 5f9b8: the node's local translation gets z = cameraHeight (x and y
         // kept), then pNode->Update(0.0f, false). Needs NiAVObject, whose headers clash with game/GameTypes.h.
     }
@@ -556,7 +490,7 @@ void DoShipBattle(int shipIndex)
         UnkPlaySound1((int)g_unkHunterGoneCue, -1, -1, 104, -1, -1, -1.0f);
         g_bUnkHunterGoneCuePending = 0;
     }
-    g_bUnkAfterShipBattle = 1;
+    g_framesToSkip = 1;
 }
 
 int CalculateWindSpeed(int xPosHi, int yPosHi, int bSetGlobalWind)
@@ -669,6 +603,12 @@ int GetClosestCityEx(int xPosLo, int yPosLo, int nationMask, int maxDistance, in
 void ShowTransientPopupMessage()
 {
     WordWrap(32, 0);
+#ifdef PIRATES_BUGFIX
+    // g_strBuffer holds up to 4095 characters, the notice 255.
+    strncpy(g_noticeText, g_strBuffer, sizeof(g_noticeText) - 1);
+    g_noticeText[sizeof(g_noticeText) - 1] = '\0';
+#else
     strcpy(g_noticeText, g_strBuffer);
+#endif
     g_transientMessageLife = 100;
 }

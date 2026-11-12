@@ -1,0 +1,88 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+??0?$BasicString@D@@QAE@XZ		unclaimed					
+??0?$NiPointer@VNiPalette@@@@QAE@PAVNiPalette@@@Z		unclaimed					
+??0?$NiPointer@VNiTexture@@@@QAE@PAVNiTexture@@@Z		unclaimed					
+??0AssetStream@@QAE@XZ		unclaimed					
+??0FileStream@@QAE@XZ		unclaimed					
+??0MapBitmap@@QAE@XZ		unclaimed					
+??0NiPoint3@@QAE@XZ		unclaimed					
+??0NiRefObject@@QAE@XZ		unclaimed					
+??0PathFinder@@QAE@XZ		unclaimed					
+??0SceneModel@@QAE@PBDIPAVNiNode@@HHHHIHHHH@Z		unclaimed					
+??0WaitCursor@@QAE@XZ		unclaimed					
+??0stringp@@QAE@XZ		unclaimed					
+??1?$BasicString@D@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiAVObject@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiD3DPass@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiD3DShaderConstantMapEntry@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiPalette@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenPolygon@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenTexture@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiTexture@@@@QAE@XZ		unclaimed					
+??1AssetStream@@UAE@XZ		unclaimed					
+??1FileStream@@UAE@XZ		unclaimed					
+??1MapBitmap@@QAE@XZ		unclaimed					
+??1NiRefObject@@UAE@XZ		unclaimed					
+??1WaitCursor@@QAE@XZ		unclaimed					
+??1stringp@@QAE@XZ		unclaimed					
+??4?$BasicString@D@@QAEAAV0@PBD@Z		unclaimed					
+??4?$NiPointer@VNiPalette@@@@QAEAAV0@PAVNiPalette@@@Z		unclaimed					
+??4?$NiPointer@VNiTexture@@@@QAEAAV0@PAVNiTexture@@@Z		unclaimed					
+??8?$NiPointer@VNiTexture@@@@QBE_NPAVNiTexture@@@Z		unclaimed					
+??B?$NiPointer@VNiPalette@@@@QBEPAVNiPalette@@XZ		unclaimed					
+??B?$NiPointer@VNiPixelData@@@@QBEPAVNiPixelData@@XZ		unclaimed					
+??B?$NiPointer@VNiTexture@@@@QBEPAVNiTexture@@XZ		unclaimed					
+??C?$NiPointer@VNiPalette@@@@QBEPAVNiPalette@@XZ		unclaimed					
+??_E?$NiPointer@VNiAVObject@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiD3DPass@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiD3DShaderConstantMapEntry@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenPolygon@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenTexture@@@@QAEPAXI@Z		unclaimed					
+??_GAssetStream@@UAEPAXI@Z		unclaimed					
+??_GFileStream@@UAEPAXI@Z		unclaimed					
+??_GNiRefObject@@UAEPAXI@Z		unclaimed					
+??_GSceneModel@@UAEPAXI@Z		unclaimed					
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
+?Assign@?$BasicString@D@@QAEXPBDH@Z		unclaimed					
+?DecRefCount@NiD3DPass@@QAEXXZ		unclaimed					
+?DecRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?DrawCityPrices@@YAXH@Z	456c0	open	0.682	147/152		-0x101	-DAT_008ce058 +DAT_008ce118
+?DrawCityRouteOverlay@@YAHPBUMapView@@@Z	45090	match	0.773	109/111			
+?DrawMapImage@@YAXHHHHHHHI@Z	458d0	open	0.391	252/367	-FUN_004fe190 -NiPixelData -Create -DynamicCast -stream_read -FUN_004f1220 -FUN -InterlockedDecrement -SetFilePointer +0NiPixelData +FUN_004f4de0 +FUN_004f4e80 +FUN_004f4ea0 +FUN_004fcaa0	-0xffffffff	
+?DrawMapRoutes@@YAHHPBUMapView@@@Z	45550	inlined	0.567	132/136	+GetRoughDistanceFromComponents	~+0x0	
+?DrawShipRouteOverlay@@YAHPBUMapView@@@Z	44b70	match	0.526	215/207			~-ShipNationality+4 ~-PlayerX+c ~-PlayerY+10 ~+g_ships
+?DynamicCast@NiObject@@QBEPAXPBVNiRTTI@@@Z		unclaimed					
+?DynamicCast@NiObject@@SAPAXPBVNiRTTI@@PBV1@@Z		unclaimed					
+?EmptyChars@?$BasicString@D@@SAPADXZ		unclaimed					
+?FillInMinDistanceToCoastMap@@YAXHHH@Z	44620	inlined	0.980	50/50	+FillInMinDistanceToCoastMap		
+?FindMapRoute@@YAXHHHHH@Z	45410	match	0.691	111/109			
+?FreeMapImages@@YAXXZ	49320	identical	1.000	38/38			
+?GetBaseRTTI@NiRTTI@@QBEPBV1@XZ		unclaimed					
+?GetCityDescription@@YAXH@Z	44830	match	0.624	180/176			
+?GetEntries@NiPalette@@QAEPAVPaletteEntry@1@XZ		unclaimed					
+?GetLength@FileStream@@UAEKXZ		unclaimed					
+?GetPixels@NiPixelData@@QAEPAEI@Z		unclaimed					
+?GetSourcePixelData@NiSourceTexture@@QAEPAVNiPixelData@@XZ		unclaimed					
+?Header@?$BasicString@D@@QBEPAUstring@@XZ		unclaimed					
+?HeadingToDegrees@@YAMH@Z		unclaimed					
+?IncRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?InitializeMinDistFromCoastMap@@YAXXZ	446c0	identical	1.000	55/55			
+?IsKindOf@NiObject@@QBE_NPBVNiRTTI@@@Z		unclaimed					
+?IsMapPointUnderPauseMenu@@YA_NHH@Z	44770	open	0.123	50/64		+0xfffffe27 +0xfffffea2	
+?IsOpen@FileStream@@UAE_NXZ		unclaimed					
+?Length@?$BasicString@D@@QBEHXZ		unclaimed					
+?LoadMapBitmapHeader@@YAXH@Z	45d40	open	0.696	179/226	-FUN_004fe190 -NiPalette -stream_read -FUN -InterlockedDecrement +0NiPalette +FUN_004f4ea0		
+?LoadMapLabels@@YAXXZ	460e0	open	0.585	47/59	-FUN_004fe190 -stream_read +FUN_004f4ea0		
+?MapPositionToScreen@@YA_NHHHHHPAH0@Z	44a90	open	0.491	84/87		+0xffffffd8 ~+0x0	
+?MapRouteCanStep@@YAHPAUPathNode@@0HPAXPAVPathFinder@@@Z		unclaimed					
+?MapRouteEstimate@@YAHHHHH@Z	45370	identical	1.000	16/16			
+?MapRouteStepCost@@YAHPAUPathNode@@0HPAXPAVPathFinder@@@Z	453b0	match	0.719	32/32			
+?MarkAsChanged@NiPixelData@@QAEXXZ		unclaimed					
+?ResetMapLabels@@YAXXZ	46050	match	0.824	34/34			
+?SetPalette@NiPixelData@@QAEXPAVNiPalette@@@Z		unclaimed					
+?SetStatic@NiSourceTexture@@QAEX_N@Z		unclaimed					
+?ShowCityRouteOnMap@@YAXPBDHH@Z	451f0	inlined	0.612	113/142	+GetRoughDistanceBetweenCities		
+?ShowShipRouteOnMap@@YAXPBDHH@Z	44e10	inlined	0.563	186/201	+GetRoughDistanceBetweenCities		~-PlayerX+c ~-PlayerY+10 ~-ship_record+3e ~-ship_record+40 ~-g_cityLocations+4 ~+g_ships
+?TextLength@?$BasicString@D@@SAHPBD@Z		unclaimed					
+?UnkPlaySound1@@YADHHHHHHM@Z		unclaimed					

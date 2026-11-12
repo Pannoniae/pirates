@@ -20,32 +20,6 @@
 #include "ui/FFont.h"
 #include "ui/Fonts.h"
 
-// Not in GameGlobals.h yet (lead):
-extern int kCursorX;                    // 4dc30c
-extern int kCursorY;                    // 4dc310
-extern int MOUSE_MODE;                  // 46c35c
-extern void* WorldLabelManager;         // 4c9dd8
-extern void* g_pCurrentFont;            // 4c9de0
-extern int g_tavernMenuCursorX;         // 32c644
-extern int g_tavernMenuCursorY;         // 32c640
-extern int g_tavernHighlightMask;       // 32c648
-extern int g_menuHighlightSound;        // 4c8278
-extern int g_townSceneModelChoice;      // 4beb04
-extern void* g_townSceneModel0;         // 4bec20
-extern void* g_townSceneModel1;         // 4bec1c
-extern void* g_fxLanternTemplate;       // 4caab8
-extern void* g_fxCandleTemplate;        // 4caabc
-
-// Wrong in render/ShipModelParts.h (lead): the effect `effect` attached at the model's dummy node
-// "dummy_<name>_<index>", or 0.
-void* FUN_004c1210(const char* name, int index, void* effect, void* model);
-// Wrong in platform/MovieAndGamepad.h (lead): queues a state change on an attached effect.
-void FUN_004ab0d0(void* effect, int state, int durationMs);
-// Wrong in render/EffectManager.h (lead): a scene model's root node.
-NiAVObject* FUN_004baaa0(void* model);
-// Wrong in town/TownScene.h (lead): plays a sound; the sixth argument is a float.
-unsigned int FUN_004889c0(int* sound, int a2, int a3, int a4, int a5, float a6, int a7);
-
 // A city within this rough distance counts as nearby for gossip.
 static const int s_gossipNearbyDistance = 154;
 static const int s_gossipDaysPerMonth = 30;
@@ -149,7 +123,7 @@ int CommentAboutNearbyVillainQuests(int cityIndex)
             name = &g_topPirateNames[villain];
             format = "The evil @TOP10 is on his way to @CITYNAME, he set sail from @CITYNAME @NUM days ago.\n";
         }
-        struct1_appendF(&g_struct1, (char*)format, *name, g_cityNames[cityIndex],
+        g_struct1.AppendText((char*)format, *name, g_cityNames[cityIndex],
                         g_cityNames[villainShip.startingCity], daysAgo);
         loggedCity = villainShip.startingCity;
     } else {
@@ -173,11 +147,11 @@ int CommentAboutNearbyVillainQuests(int cityIndex)
             format = "The evil @TOP10 was seen in @CITYNAME, but set sail @NUM days ago in the direction of "
                      "@CITYNAME.\n";
         }
-        struct1_appendF(&g_struct1, (char*)format, *name, g_cityNames[cityIndex], daysAgo,
+        g_struct1.AppendText((char*)format, *name, g_cityNames[cityIndex], daysAgo,
                         g_cityNames[villainShip.destinationCity]);
         loggedCity = villainShip.destinationCity;
     }
-    struct1_appendF(&g_struct1, " Hmmmm, I'll note that in my log.\n");
+    g_struct1.AppendText(" Hmmmm, I'll note that in my log.\n");
     int questIndex = g_missions[missionIndex].villainQuestIndex;
     AddLogEvent(LE_VillainSeenInCity, loggedCity, g_villainQuests[questIndex].villain, 0);
     if (questIndex > 0) {
@@ -250,7 +224,7 @@ int CommentAboutDaughterOrUpgradeOrGoods(int cityIndex)
                         break;
                 }
             }
-            struct1_setF(&g_struct1, (char*)format, good, g_cityNames[bestCity], g_cities[bestCity].goodPrices[good]);
+            g_struct1.SetText((char*)format, good, g_cityNames[bestCity], g_cities[bestCity].goodPrices[good]);
             return 1;
         }
         case 1: {
@@ -271,9 +245,9 @@ int CommentAboutDaughterOrUpgradeOrGoods(int cityIndex)
             if (bestCity == -1) {
                 break;
             }
-            struct1_setF(&g_struct1, "'The shipwright in @CITYNAME can upgrade your ship with @UPGRADE if you like. ",
+            g_struct1.SetText("'The shipwright in @CITYNAME can upgrade your ship with @UPGRADE if you like. ",
                          g_cityNames[bestCity], GossipUpgradeOfferedIn(bestCity));
-            struct1_appendF(&g_struct1, "Your ship will @UPGRADED.'\n", GossipUpgradeOfferedIn(bestCity));
+            g_struct1.AppendText("Your ship will @UPGRADED.'\n", GossipUpgradeOfferedIn(bestCity));
             return 1;
         }
         case 2: {
@@ -294,23 +268,19 @@ int CommentAboutDaughterOrUpgradeOrGoods(int cityIndex)
             }
             if (g_cities[bestCity].romanceProgress != RP_None) {
                 if (bestCity == cityIndex) {
-                    struct1_setF(&g_struct1,
-                                 "'I hear you've been introduced to the governor's daughter. Ain't she a real beauty!'");
+                    g_struct1.SetText("'I hear you've been introduced to the governor's daughter. Ain't she a real beauty!'");
                     return 1;
                 }
-                struct1_setF(&g_struct1,
-                             "'I hear you've been introduced to the governor of @CITYNAME's daughter? Ain't she a real "
+                g_struct1.SetText("'I hear you've been introduced to the governor of @CITYNAME's daughter? Ain't she a real "
                              "beauty!'",
                              g_cityNames[bestCity]);
                 return 1;
             }
             if (bestCity == cityIndex) {
-                struct1_setF(&g_struct1,
-                             "'Have you been introduced to the governor's daughter? They say she's a real beauty.'");
+                g_struct1.SetText("'Have you been introduced to the governor's daughter? They say she's a real beauty.'");
                 return 1;
             }
-            struct1_setF(&g_struct1,
-                         "'Have you been introduced to the governor of @CITYNAME's daughter? They say she's a real "
+            g_struct1.SetText("'Have you been introduced to the governor of @CITYNAME's daughter? They say she's a real "
                          "beauty.'",
                          g_cityNames[bestCity]);
             return 1;
@@ -399,7 +369,7 @@ int HandleTavernMenuInput(int selected, int* pHovered)
     return TC_None;
 }
 
-static void* TavernSceneModel()
+static SceneModel* TavernSceneModel()
 {
     switch (g_townSceneModelChoice) {
         case 0:
@@ -422,8 +392,8 @@ void HighlightTavernPerson(int previous, int current)
     if (current == previous) {
         return;
     }
-    void* lantern = g_fxLanternTemplate;
-    void* candle = g_fxCandleTemplate;
+    SceneModel* lantern = g_fxLanternTemplate;
+    SceneModel* candle = g_fxCandleTemplate;
     if (previous != -1) {
         void* fx = FUN_004c1210("fx_lantern", s_tavernLanternIndex[previous], lantern, TavernSceneModel());
         if (fx) {

@@ -1,0 +1,90 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+??0?$BasicString@D@@QAE@XZ		unclaimed					
+??0?$NiPointer@VNiCamera@@@@QAE@ABV0@@Z		unclaimed					
+??0NiPoint3@@QAE@MMM@Z		unclaimed					
+??0PediaTopic@@QAE@XZ		unclaimed					
+??1?$BasicString@D@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiAVObject@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiCamera@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiD3DPass@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiD3DShaderConstantMapEntry@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenPolygon@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenTexture@@@@QAE@XZ		unclaimed					
+??1PediaTopic@@QAE@XZ		unclaimed					
+??4?$BasicString@D@@QAEAAV0@ABV0@@Z		unclaimed					
+??4?$NiPointer@VFxScrollbar@@@@QAEAAV0@PAVFxScrollbar@@@Z		unclaimed					
+??4?$NiPointer@VNiCamera@@@@QAEAAV0@PAVNiCamera@@@Z		unclaimed					
+??4?$NiPointer@VNiNode@@@@QAEAAV0@PAVNiNode@@@Z		unclaimed					
+??4?$NiPointer@VNiRenderer@@@@QAEAAV0@PAVNiRenderer@@@Z		unclaimed					
+??4?$NiPointer@VSceneModel@@@@QAEAAV0@PAVSceneModel@@@Z		unclaimed					
+??9?$NiPointer@VFxScrollbar@@@@QBE_NPAVFxScrollbar@@@Z		unclaimed					
+??9?$NiPointer@VSceneModel@@@@QBE_NPAVSceneModel@@@Z		unclaimed					
+??B?$NiPointer@VFxScrollbar@@@@QBEPAVFxScrollbar@@XZ		unclaimed					
+??B?$NiPointer@VNiCamera@@@@QBEPAVNiCamera@@XZ		unclaimed					
+??C?$NiPointer@VFxScrollbar@@@@QBEPAVFxScrollbar@@XZ		unclaimed					
+??C?$NiPointer@VNiCamera@@@@QBEPAVNiCamera@@XZ		unclaimed					
+??C?$NiPointer@VSceneModel@@@@QBEPAVSceneModel@@XZ		unclaimed					
+??_E?$BasicString@D@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiAVObject@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiD3DPass@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiD3DShaderConstantMapEntry@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenPolygon@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenTexture@@@@QAEPAXI@Z		unclaimed					
+??_GPediaTopic@@QAEPAXI@Z		unclaimed					
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
+?Add@?$NiTArray@V?$BasicString@D@@@@QAEIABV?$BasicString@D@@@Z		unclaimed					
+?AddClickRegion@@YAXHHHHH@Z		unclaimed					
+?AddNavigationButtons@Pedia@@QAEXXZ	c8580	open	0.643	335/318	+AddClickRegion	+0x104 +0x118 ~-0x17 ~-0x2d ~-0x47	
+?AddScrollbar@Pedia@@QAEXXZ	c82b0	open	0.464	144/123	-FUN_00503730		
+?Append@?$BasicString@D@@QAEXPBDH@Z		unclaimed					
+?AppendChar@?$BasicString@D@@QAEAAV1@D@Z		unclaimed					
+?Assign@?$BasicString@D@@QAEXPBDH@Z		unclaimed					
+?BuildIndexPage@Pedia@@QAEXXZ	ca670	open	0.243	310/536	-string_resize +string_setS2 +string_setFromChar +string_setFromTrimmedSubstringS	-0xffffffe0 ~-0x4	~-g_emptysStr+4
+?CloseIndex@Pedia@@QAEXXZ	c9bc0	match	0.708	34/31			
+?DecRefCount@NiD3DPass@@QAEXXZ		unclaimed					
+?DecRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?EmptyChars@?$BasicString@D@@SAPADXZ		unclaimed					
+?Find@?$BasicString@D@@QBEHDH@Z		unclaimed					
+?Find@?$BasicString@D@@QBEHPBDH@Z		unclaimed					
+?FindOneOf@?$BasicString@D@@QBEHPBDH@Z		unclaimed					
+?GetLinesPerPage@Pedia@@QBEHXZ		unclaimed					
+?GetParent@NiAVObject@@QAEPAVNiNode@@XZ		unclaimed					
+?GetPediaPictureKind@@YAHABV?$BasicString@D@@@Z	c9560	match	0.772	94/90			
+?GetScrollLine@Pedia@@QAEHXZ	c7fd0	match	0.652	40/49		~-0x0	
+?GetScrollRange@Pedia@@QBEHXZ		unclaimed					
+?GetStep@FxScrollbar@@QBEHXZ		unclaimed					
+?GetStepX@FxDragWidget@@QBEHXZ		unclaimed					
+?GetStepY@FxDragWidget@@QBEHXZ		unclaimed					
+?GetTopicsPerColumn@Pedia@@QBEHXZ		unclaimed					
+?GetViewFrustum@NiCamera@@QBEABVNiFrustum@@XZ		unclaimed					
+?GetWorldTranslate@NiAVObject@@QBEABVNiPoint3@@XZ		unclaimed					
+?Header@?$BasicString@D@@QBEPAUstring@@XZ		unclaimed					
+?HidePauseMenuButton@@YAXPAVPauseMenu@@H@Z		unclaimed					
+?IncRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?LayOutIndex@Pedia@@QAEXXZ	c9c20	open	0.110	327/604	-MeasureText -string_resize +FUN_0042c590 +string_setS2 +string_setFromTrimmedSubstringS	-0x3ff -0xffffffe0 ~-0xa ~-0x43	-DAT_0086bb60 -kRegionX1 -DAT_0086be80 -kRegionX0 -kRegionId -kRegionN -WorldLabelManager -INT_008c9de0 -g_windowWidth -g_windowHeight ~-g_emptysStr+4
+?LayOutText@Pedia@@QAEXV?$BasicString@D@@@Z	c8aa0	open	0.128	363/402	-MeasureText -string_resize +FUN_004aef70 +string_clear	-0x3ff -0xffffffe0 ~-0x43 ~-0x8 ~+0x4	-g_windowWidth3 -WorldLabelManager -INT_008c9de0 -g_windowWidth
+?Length@?$BasicString@D@@QBEHXZ		unclaimed					
+?OpenIndex@Pedia@@QAEXXZ	c9b00	open	0.353	35/50	+FUN_004aefd0	-0x3ff ~-0xa ~-0x43 ~+0x0	-g_windowHeight3 -WorldLabelManager -INT_008c9de0 -g_windowWidth -g_windowHeight
+?PlacePicture@Pedia@@QAEXXZ	c84b0	match	0.439	53/61		~-0x0	
+?ReadPediaNumber@@YAHABV?$BasicString@D@@PAH1@Z	c9670	open	0.416	58/91	-string_clear -string_setLength -memmove	~-0x0	
+?ReadPicture@Pedia@@QAEXABV?$BasicString@D@@PAH1@Z	c8fc0	open	0.324	409/411	-timeGetTime +FUN_0042c4b0	~-0x10 ~+0xc ~+0x9	-g_lastSystemTicksMs -g_bLastSystemTicksMsInitialized
+?RemoveAll@?$NiTArray@V?$BasicString@D@@@@QAEXXZ		unclaimed					
+?RemoveNavigationButtons@@YAXXZ	c8a10	match	0.355	32/30		~+0x0	
+?RemoveScrollbar@Pedia@@QAEXXZ	c8440	match	0.651	42/41			
+?RemoveTags@@YAXPAV?$BasicString@D@@@Z	c9770	open	0.342	145/147	-string_resize +string_clear	-0xffffffe0 ~-0x4	
+?Run@Pedia@@QAEXXZ	c9930	open	0.296	41/67	-string_setLength -memmove +string_setS2		-g_emptysStr -g_emptyStr
+?RunIndex@Pedia@@QAEXXZ	c9a10	open	0.458	50/68	-map_strint_lookup -GetRawInput -sprintf +GetInputWithMap1		-g_inputMap1
+?Set@PediaLink@@QAEXV?$BasicString@D@@H@Z		unclaimed					
+?SetAt@?$NiTArray@V?$BasicString@D@@@@QAEXIABV?$BasicString@D@@@Z		unclaimed					
+?SetAtGrow@?$NiTArray@V?$BasicString@D@@@@QAEIIABV?$BasicString@D@@@Z		unclaimed					
+?SetRenderer@NiCamera@@QAEXPAVNiRenderer@@@Z		unclaimed					
+?SetRotate@NiAVObject@@QAEXABVNiMatrix3@@@Z		unclaimed					
+?SetScene@NiCamera@@QAEXPAVNiNode@@@Z		unclaimed					
+?SetSize@?$NiTArray@V?$BasicString@D@@@@QAEXI@Z		unclaimed					
+?SetStep@FxScrollbar@@QAEXH@Z		unclaimed					
+?SetStepCount@FxScrollbar@@QAEXH@Z		unclaimed					
+?SetTranslate@NiAVObject@@QAEXABVNiPoint3@@@Z		unclaimed					
+?SetUpPictureCamera@Pedia@@QAEXXZ	c8070	match	0.642	176/176		~-0x4	
+?SetViewFrustum@NiCamera@@QAEXABVNiFrustum@@@Z		unclaimed					
+?SortTopics@Pedia@@QAEXXZ	ca490	open	0.255	113/161	-operator_delete +string_setS2 +string_clear +FUN_004c58c0	~-0x1 ~-0x4	

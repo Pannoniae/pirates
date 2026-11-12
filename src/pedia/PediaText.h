@@ -5,7 +5,6 @@
 
 #include "game/GameTypes.h"
 
-char FUN_004c5b10();
 int FUN_004c5c50(void* Src, int a2, int a3);  // __thiscall
 int FUN_004c5d60(char* Str1, void* Dst, int a3);  // __thiscall
 char FUN_004c5fa0();

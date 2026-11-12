@@ -3,33 +3,37 @@
 #ifndef TERRAIN_LANDSCAPESHADER_H
 #define TERRAIN_LANDSCAPESHADER_H
 
-#include "game/GameTypes.h"
+#include <NiExtraData.h>
 
-char FUN_004ea8b0();
-char FUN_004ea8f0();
-int FUN_004ea9a0();
+#include "game/GameTypes.h"
+#include "terrain/LandscapeTypes.h"
+#include "terrain/Terrain.h"
+
+// Members declared in terrain/Terrain.h: Terrain::IsSurfaceType and the virtual overrides (slots 1, 4, 5,
+// 8, 9).
+
+// Reads the terrain node's "LM_SHADER" extra data and sets the shader's texture transform.
+void FUN_004ea9a0(Terrain* terrain);
 char FUN_004eaae0();
 char FUN_004eaf80();
 char FUN_004eb1d0();
-int FUN_004eb5b0();
-int FUN_004ebe80(char* Format, int a2);
-char FUN_004ebf70();
-char FUN_004ec000();
-char FUN_004ec0a0();
-int FUN_004ec140(float a1);  // __stdcall
-int FUN_004ec170(float a1);  // __stdcall
-char FUN_004ec1a0();
-char FUN_004ec1c0();
-int FUN_004ec270();
-int FUN_004ec790();
-char FUN_004ece40();
+void FUN_004eb5b0(Terrain* terrain);
+// Loads the caustic textures: format with one %d, count of them (g_causticTextures).
+void LoadCausticImages(const char* format, int count);
+void FUN_004ebf70();
+void FUN_004ec000(Terrain* terrain);
+void FUN_004ec0a0(Terrain* terrain);
+void FUN_004ec270(Terrain* terrain);
+void FUN_004ec790(Terrain* terrain);
+void FUN_004ece40(Terrain* terrain);
 int FUN_004ed110(void* a1, char a2);  // __thiscall
-char FUN_004ed130();
+// With the canopy cell's "CXD" extra data, or NULL.
+void FUN_004ed130(NiExtraData* extraData);
 unsigned int FUN_004ed1a0(unsigned int a1);  // __stdcall
 int FUN_004ed240();
-bool FUN_004ed270(int a1, int a2, int a3, int a4, char a5);
 char FUN_004ed370();
-char FUN_004ed490(int a1, char a2);  // __stdcall
+class LandscapeManager;
+char FUN_004ed490(LandscapeManager* landscape, bool unk);
 char FUN_004ed7b0();
 char FUN_004ed860();
 

@@ -5,7 +5,11 @@
 
 #include "game/GameTypes.h"
 
-unsigned int FUN_00482ca0(unsigned int a1);
+class SceneModel;
+
+// A new model of the governor's daughter of the city: her looks ("plain", "attractive", "beautiful": beauty 0..2)
+// and one of two variants (1, 2).
+SceneModel* FUN_00482ca0(int cityIndex, int variant, int beauty, int a4);
 int FUN_00482e60(int a1, int townIndex);  // returns HCURSOR
 eRank UnkShowPromotion(int cityIndex, eNation nation);
 int FUN_00483ca0();

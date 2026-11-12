@@ -1,0 +1,3 @@
+e4ea0	func	??1WaterSparkle@@QAE@XZ	body: detaches the sparkle (+4) and the swirl (+0x34) from their parents and releases them; ECX this; called twice by ~Water	FUN_004e4ea0
+e55f0	func	?Update@WaterSparkle@@QAEXM@Z	body: spawns by SparkleSpawnProbability, moves along the wind, samples the three Sparkle functions, the swirl	FUN_004e55f0
+e59f0	func	?Reset@WaterSparkle@@QAEXXZ	body: builds the sparkle quad (NiTriStrips, material, alpha, z-buffer, textures) when it has none	FUN_004e59f0

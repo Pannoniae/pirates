@@ -1,0 +1,21 @@
+#symbol	rva	note
+?ReadTextLines@@YAIPAV?$NiTArray@V?$BasicString@D@@@@PAVTextFileStream@@_N@Z	fa6c0	was FUN_004fa6c0
+?TextFile_DetectEncoding@@YAXPAVTextFileStream@@@Z	f8110	was FUN_004f8110
+?TextFile_LoadText@@YAXPAVTextFileStream@@@Z	f8250	was FUN_004f8250
+?Seek@TextFileStream@@UAEKJK@Z	f83a0	was FUN_004f83a0
+?TextFile_ReadLineNarrow@@YAHPAVTextFileStream@@PAV?$BasicString@D@@@Z	f8460	was FUN_004f8460
+?TextFile_ReadLine@@YAHPAVTextFileStream@@PAV?$BasicString@D@@@Z	f84d0	was FUN_004f84d0
+?TextFile_ReadLineWide@@YAHPAVTextFileStream@@PAV?$BasicString@G@@@Z	f85e0	was FUN_004f85e0
+?Read@TextFileStream@@UAEKPAXK@Z	f8700	was FUN_004f8700
+?TextFile_WriteLine@@YAHPAVTextFileStream@@PAV?$BasicString@D@@@Z	f87c0	was FUN_004f87c0
+?TextFile_WriteNarrowLine@@YAHPAVTextFileStream@@PAV?$BasicString@D@@@Z	f8830	was FUN_004f8830
+?TextFile_WriteWideLine@@YAHPAVTextFileStream@@PAV?$BasicString@G@@@Z	f8880	was FUN_004f8880
+?Write@TextFileStream@@UAEKPBXK@Z	f88d0	was FUN_004f88d0
+?TextFile_ReadCharNarrow@@YA_NPAVTextFileStream@@PAD@Z	f8900	was FUN_004f8900
+?TextFile_ReadChar@@YA_NPAVTextFileStream@@PAD@Z	f8980	was FUN_004f8980
+?TextFile_ReadWideChar@@YA_NPAVTextFileStream@@PAG@Z	f8a00	was FUN_004f8a00
+?TextFile_UnreadChar@@YAXPAVTextFileStream@@D@Z	f8a90	was FUN_004f8a90
+?Close@TextFileStream@@UAEHXZ	12970	was FUN_00412970
+??1TextFileStream@@UAE@XZ	12b40	was FUN_00412b40
+?GetLength@TextFileStream@@UAEKXZ	12c50	was FUN_00412c50
+??_GTextFileStream@@UAEPAXI@Z	12bc0	not in the unit's function list; the scalar deleting destructor between 12b40 and 12be0

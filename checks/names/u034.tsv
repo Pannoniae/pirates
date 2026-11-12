@@ -1,0 +1,2 @@
+4ea50	func	PickNationAtWarWith	body: draws rand1(4), rand1(5) after ten draws, until g_warPeace[nation * 8 + draw] is WP_War; returns the draw. Callers pick the attacker of a city (MonthlyUpdate) and the hunters of a delivery (TownLeaders)	FUN_0044ea50
+4ea90	func	PlaceShipAtSea	body: random-walks the map cell while g_landCountMap >= 5, then sets the ship's xPosHi / yPosHi from it	UnkPlaceShipNear

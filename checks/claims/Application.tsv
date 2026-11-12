@@ -1,0 +1,6 @@
+#symbol	rva	note
+?CreateGameWindow@@YA_NPAVGameApp@@PAUHINSTANCE__@@PBDHHPAUHICON__@@3_N@Z	f48a0	behaviour read against asm
+?WndProc@@YGJPAUHWND__@@IIJ@Z	f49b0	behaviour read against asm
+?Create@GameApp@@QAEPAUHWND__@@PBD0PAUHINSTANCE__@@HH_NPAUHICON__@@3@Z	f3f40	u108's range (platform/Application per the core lane); written by u094
+?Run@GameApp@@QAEHXZ	f4010	u108's range; written by u094
+?Quit@GameApp@@QAEXH@Z	f40c0	u108's range; written by u094

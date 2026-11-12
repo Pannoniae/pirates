@@ -1,7 +1,33 @@
 #symbol	rva	verdict	sim	ins	calls	consts	globals
-?LoadCityLocations@@YAXXZ	2880	match	0.411	59/53			
-?LoadCityNames@@YAXXZ	2950	open	0.316	309/280	-FUN_004129c0 -FUN_00412a60 -FUN_00412b40 +string_concatCS +string_concatSC +textFileStream_dtor	~-0x0	
-?LoadLocationNames@@YAXXZ	30e0	open	0.341	306/274	-FUN_004129c0 -FUN_00412a60 -FUN_00412b40 +string_concatCS +string_concatSC +textFileStream_dtor	~-0x0	
-?LoadPirateNames@@YAXXZ	3470	open	0.303	1147/1032	-FUN_004129c0 -FUN_00412a60 -FUN_00412b40 +string_concatCS +string_concatSC +textFileStream_dtor	~-0x0 ~-0x8	
-?LoadShipNames@@YAXXZ	2cd0	open	0.257	306/278	-FUN_004129c0 -FUN_00412a60 -FUN_00412b40 +string_concatCS +string_concatSC +textFileStream_dtor	~-0x0	
-?NamePlayerShipsRevenge@@YAXXZ	3050	match	0.438	49/47			
+??0?$BasicString@D@@QAE@XZ		unclaimed					
+??0?$BasicString@G@@QAE@XZ		unclaimed					
+??0AssetStream@@QAE@XZ		unclaimed					
+??0FileStream@@QAE@XZ		unclaimed					
+??0TextFileStream@@QAE@XZ		unclaimed					
+??1?$BasicString@D@@QAE@XZ		unclaimed					
+??1?$BasicString@G@@QAE@XZ		unclaimed					
+??1AssetStream@@UAE@XZ		unclaimed					
+??1FileStream@@UAE@XZ		unclaimed					
+??4?$BasicString@D@@QAEAAV0@ABV0@@Z		unclaimed					
+??4?$BasicString@D@@QAEAAV0@PBD@Z		unclaimed					
+??_GAssetStream@@UAEPAXI@Z		unclaimed					
+??_GFileStream@@UAEPAXI@Z		unclaimed					
+??_GTextFileStream@@UAEPAXI@Z		unclaimed					
+?Assign@?$BasicString@D@@QAEXPBDH@Z		unclaimed					
+?AtEnd@TextFileStream@@QAE_NXZ		unclaimed					
+?EmptyChars@?$BasicString@D@@SAPADXZ		unclaimed					
+?EmptyChars@?$BasicString@G@@SAPAGXZ		unclaimed					
+?GetLength@FileStream@@UAEKXZ		unclaimed					
+?GetMode@FileStream@@QBE?AW4eFileMode@@XZ		unclaimed					
+?Header@?$BasicString@D@@QBEPAUstring@@XZ		unclaimed					
+?Header@?$BasicString@G@@QBEPAUstring@@XZ		unclaimed					
+?IsOpen@FileStream@@UAE_NXZ		unclaimed					
+?Length@?$BasicString@D@@QBEHXZ		unclaimed					
+?LoadCityLocations@@YAXXZ	2880	match	0.408	50/53			
+?LoadCityNames@@YAXXZ	2950	open	0.266	277/280	-FUN_004f4de0 +FUN_00412970	~-0x0	
+?LoadLocationNames@@YAXXZ	30e0	open	0.379	275/274	-FUN_004f4de0 +FUN_00412970	~-0x0	
+?LoadPirateNames@@YAXXZ	3470	open	0.374	1087/1032	-FUN_004f4de0 +FUN_00412970	~-0x0 ~-0x8	
+?LoadShipNames@@YAXXZ	2cd0	open	0.349	278/278	-FUN_004f4de0 +FUN_00412970	~-0x0	
+?NamePlayerShipsRevenge@@YAXXZ	3050	inlined	0.444	43/47	+string_clear		
+?OpenText@TextFileStream@@QAEHPBDW4eFileMode@@W4eFileFlags@@H@Z		unclaimed					
+?TextLength@?$BasicString@D@@SAHPBD@Z		unclaimed					

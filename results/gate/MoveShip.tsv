@@ -1,0 +1,17 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+??1?$NiPointer@VNiAVObject@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiD3DPass@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiD3DShaderConstantMapEntry@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenPolygon@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenTexture@@@@QAE@XZ		unclaimed					
+??_E?$NiPointer@VNiAVObject@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiD3DPass@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiD3DShaderConstantMapEntry@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenPolygon@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenTexture@@@@QAEPAXI@Z		unclaimed					
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
+?DecRefCount@NiD3DPass@@QAEXXZ		unclaimed					
+?DecRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?MoveShip@@YAXH@Z	67f90	open	0.358	3707/3796		-0x10000000 -0xfffe -0xffff +0x4c4b40 ~+0x5a	-c4b40 +DAT_008610ec ~-g_ships+45c ~-g_ships+2302 ~-g_ships+273c ~-g_unkCityTimes+22 ~-g_cities+28 ~-g_topPirates+12 ~+g_ships+3a ~+g_ships+22e4 ~+g_unkCityTimes+4 ~+g_cities+3c
+?UnkPlaySound1@@YADHHHHHHM@Z		unclaimed					

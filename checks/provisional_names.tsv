@@ -3,3 +3,299 @@
 # name or a data table does not belong here. Strike a row when the evidence turns up (say what in the commit) or
 # when the name is replaced.
 # name	file	why it is provisional
+DuelFighter.move	duel/Duel.h	pvp's log label 'mv' only; the duel loop not read yet
+DuelFighter.anim	duel/Duel.h	pvp's log label 'an' only
+DuelFighter.animTime	duel/Duel.h	pvp's log label 't' only
+DuelFighter.animLength	duel/Duel.h	pvp's note only
+DuelFighter.queuedMove	duel/Duel.h	pvp's note and the -1 initialiser only
+DuelFighter.queuedMove2	duel/Duel.h	pvp's note and the -1 initialiser only
+DuelFighter.level	duel/Duel.h	pvp calls the argument a level, IDA a speed; one use read (clamp(12 - level, 3, 13))
+DuelFighter.allowedMoves	duel/Duel.h	from the 1 << move test and the 0x0fffffff default; which bit is which move unknown
+DuelFighter.unk14	duel/Duel.h	no direct reference found in Duel or u010; may be reached through a pointer
+DuelFighter.unk1C	duel/Duel.h	no direct reference found in Duel or u010; may be reached through a pointer
+DuelFighter.unk2C	duel/Duel.h	two references, not read
+DuelFighter.unk30	duel/Duel.h	not read
+DuelFighter.unk34	duel/Duel.h	-1 at the start; not read further
+DuelFighter.unk38	duel/Duel.h	two stores, not read
+g_duelMoveMask	duel/Duel.h	one writer (the developer duel-test menu) and one reader
+LandUnit::unk08	land/LandBattle.h	u021 counts it 0..12; here only tested for non-zero
+LandUnit::aiGoalX	land/LandBattle.h	u020 stores a target cell there; not read here
+LandUnit::stepCounter	land/LandBattle.h	from u020 / u023 bodies only; -99 ends the turn
+LandUnit::savedMoves	land/LandBattle.h	one writer and one reader in u022
+LandUnit::figureGone	land/LandBattle.h	written in u022, the reader (drawing) not read
+LandUnit::lastSeenX	land/LandBattle.h	from the writes in u022; may be a smoke / marker position
+LandUnitType::reload	land/LandBattle.h	times 500 / 800 ms in a figure's firing cycle; u020 seeds the reload counters from it
+LUF_StayVisible	land/LandBattle.h	read only at the turn change in u022
+LUF_Resolved	land/LandBattle.h	one body
+LUT_Cavalry	land/LandBattle.h	type 3 from its effects, no string names it
+LT_Blocked	land/LandBattle.h	u020: moving into terrain 2 is refused; not seen in u022
+LFA_Idle	land/LandBattle.h	animation 'o': a fidget of the selected unit; the model's name for it not seen
+LFA_Stagger	land/LandBattle.h	animation 'v' after a melee that was not decisive
+g_landNewTurn	land/LandBattle.h	u023 sets and clears it around the update; when it is set not read
+g_landTimeStep	land/LandBattle.h	the frame's game time by use; its writer (u023) not read
+LUF_Unk80	land/LandBattle.h	read only in HasLineOfSight (u019); its writer not found
+LUT_Captain	land/LandBattle.h	PlaceLandTroops sets g_landUnits[0][0].type = 9; what type 9's row and models are not read
+g_landCameraDistance	land/LandBattle.h	16000 at the troop placement; u021's easing towards a zoom read from the decompiler only
+g_landNextUnit	land/LandBattle.h	u023's cycle through the units read from the decompiler only
+g_menuBulletModel	land/LandBattleSetup.h	from u016's load of bullet_up.nif into it and the placement menu; its class (SceneModel) assumed from kHudModel
+g_landHintsShown	land/LandBattle.h	one bit known
+g_landFireTargets	land/LandBattle.h	u021 / u023 fill it, not read
+g_cameraTargetX	land/LandBattle.h	the camera reads it elsewhere; not read
+PlayLandUnitFireSound	audio/TimeOfDayAudio.h	named from the caller; the body (u074) not read
+PlayLandFigureDeathSound	audio/TimeOfDayAudio.h	named from the caller
+PlayLandUnitRoutSound	audio/TimeOfDayAudio.h	named from the caller and the sound ids 0xd9 / 0xda
+PlayLandEnemySightedSound	audio/TimeOfDayAudio.h	named from the caller
+ChooseSailingDirection	sailing/OverworldHud.h	from MoveShip's use of the result only; the body (u052) not read
+SendShipToNearestPort	game/CrewAllocation.h	the body sets the returning flag and the start city to the city near the ship; whether that city is a port is GetCityNearShip's
+IsInputActive	input/Input.h	from its 34-byte body; what UnkGetGamepadInput returns is not read
+DrawWorldText parameters	render/HudDraw.h	the register / stack layout is read from MoveShip's call and the prologue; height, fade and labelManager follow pemf's notes, unk4 / unk8 unknown
+g_worldRate	sailing/MoveShip.h	unbound's 'world rate'; MoveShip's use fits, the unit is a guess
+g_baseWorldRate	sailing/MoveShip.h	from MoveShip(0) only
+g_unkPlayerLandDistance	sailing/MoveShip.h	from MoveShip's thresholds and one agent comment on 471b40
+g_fleetStragglerFlags	sailing/MoveShip.h	from MoveShip only
+g_nearestShipDistance	sailing/MoveShip.h	from MoveShip and pemf's HUD note
+g_joystickEnabled	sailing/MoveShip.h	from MoveShip only
+g_unkSailSurfaceTypes	sailing/MoveShip.h	the list's contents are not read
+g_pUnkOverlayNode	menu/IntroScene.h	the parent of one black quad in the intro; its creator is not read
+SceneModel::SetUnk8000	render/EffectManager.h	the flag's meaning is not read
+SceneModel::m_shadowPoint	render/EffectManager.h	set from the tavern's "shadow_01" node for every intro model; reader not read
+KfmButton	menu/PauseMenu.h	from FUN_004b17f0's kfm path and one use of +0x23c
+IntroTavernScene::bar	menu/IntroScene.h	a black quad (screen width + 2, 40 high); what it covers is not read
+PlayUiSound	audio/AudioControl.h	a switch of interface sounds, numbered one off PlayMenuSound; which screen uses which is not read
+SceneModelAnimation	render/EffectManager.h	what SceneModel::GetAnimation returns (refcounted, a float of seconds at +0xc); its own class is not read
+SceneModel::m_duration	render/EffectManager.h	read as the model's own animation length in seconds (scene code multiplies it by 1000 against a clock); -1 set on an endless candle flame
+PIRATE_CAPTAIN_ANIM_UNK2	scene/PirateCaptainEncounter.h	the captain's animations 2 and 3, chosen at random while idle; what they show is not read
+SCREEN_ID_PIRATE_CAPTAIN	scene/PirateCaptainEncounter.cpp	the screen id bits 0x80000020 the scene sets; what the bits mean is not read
+g_bWorldLightsOn	battle/BattleSetup.h	from TurnOffWorldLights / TurnOnWorldLights (the two scene lights on the water node), which are named from their bodies only
+TruncateTextToWidth	town/TownScene.h	from its body (measure, drop characters before an ellipsis); its other callers are not read
+g_topPiratePortraits	scene/PirateCaptainEncounter.h	drawn in the top-ten list's rows by top-pirate index; their loader (u016) is not read
+StringKeyMap	pedia/Pedia.h	the class's own name is not in the image; named for what its virtuals do
+PediaPicture	pedia/Pedia.h	from cd170's reset and c8fc0's reading of the picture line; how u091 draws it is not read
+FxWidgetLibrary	ui/FxWidgets.h	from its constructor's loader registrations only; its other users (u031 u050 u079 u081 u095 u099) not read
+GetMovieVolume	src/audio/AudioManager.cpp	from its only caller (PlayBikMovie); the value is sound volume times master volume
+AudioManager::PushScene / PopScene, eAudioScene	src/audio/AudioManager.h	the scene stack and the scene -> context mapping (a0b70) are read from code; 'scene' and the enumerator names come from the context columns they map to
+AudioManager::AttachListener, SetListenerTransform	src/audio/AudioManager.h	what the listener slots 2 and 9 do with the node / the two points is not read (u133)
+AudioListener::SetNode, SetTransform	src/audio/AudioSystem.h	as above; the node type NiAVObject is a guess
+AudioSettings m_unk* fields	src/audio/AudioSystem.h	only m_sampleRate (22050), m_channels (2) and m_3dDriverName are named; the rest are unread
+AudioSystem::Pause(keepGeneric)	src/audio/AudioSystem.h	the flag skips sounds whose define is in the generic context (129940)
+g_bAudioDuringQuit	src/audio/AudioManager.h	set with g_bQuitting at two quit paths; why those paths keep audio running is not read
+g_duelOpponentSounds	src/audio/AudioManager.h	set by u073 from a random draw by opponent kind; read only as an offset from SC_DuelCapt1
+VC_Unk4	src/audio/AudioSystem.h	the fifth volume channel; ApplyFn sets only 0..3
+PlayDanceCamera	src/dance/DanceSupport.h	read from its body only; partner1 / partner2 / dancer named by which ones are drawn always (dancer) and which only when they have the animation
+IsSpecialDuelAnim	src/duel/DuelSetup.h	five ranges of fighter anim ids; what the animations are is not read
+DuelFightersFree	src/duel/DuelSetup.h	from the body only; what Duel uses it for is not read
+RandomlyClearDuelCells	src/duel/DuelSetup.h	g_duelUnkCells' meaning is not read
+g_duelUnkCells	src/duel/Duel.h	90 ints before g_duelWeapons; only RandomlyClearDuelCells read
+g_bNotInDuelTest	src/duel/DuelSetup.h	written by DuelTestMenu only; no reader found
+DuelOptions	src/duel/Duel.h	Duel's last argument; fields named only where a caller writes them
+DL_Noon	src/duel/DuelSetup.h	eDuelLight from SetDuelTimeOfDay's lighting (1200 / 1930 / 2300 and the sunset fog colour)
+SetDuelShadowPoints	src/duel/DuelSetup.h	the node is "shadow_NN"; what SceneModel::m_shadowPoint does is not read
+Reflection	src/render/ShipShaders.h	from d4e60 / d4eb0 / d4fe0's use of it; field +0 and +0x14 not read
+FUN_004a2080	src/audio/AudioControl.h	track / track2 from the body: EAX channel 1, first stack argument channel 2
+g_bMusicPlaying	src/audio/AudioControl.h	set and cleared by FUN_004a2080 for the first channel
+g_pInterfaceRoot	src/platform/MovieAndGamepad.h	node updated before the interface camera draws (ac2b0, d1130) and the HUD sprites' parent; not checked further
+g_gameFrameCount	src/platform/MovieAndGamepad.h	only seen incremented, by UpdateInputLogTime
+g_rumbleRamps	src/platform/MovieAndGamepad.h	from UpdateGamepadRumble's reading (pemf called it a camera shake); writers not read
+AudioDriver	src/audio/SoundStreams.h	from slot 3 calling AIL_get_DirectSound_info and slot 1 closing the digital driver; Unk0/Unk2/Unk4/Unk5 placeholders
+BinkMovie::m_unk10, m_unk14	src/platform/MovieAndGamepad.h	released by Close, never set in u076
+ReadTextAssetLines	src/battle/BattleReset.h	from u076's one call and 59f80's calls; not transcribed
+TimedEffect, TimedEffectList	src/render/TimedEffects.h	u076's reading of ab0b0..ab9df, not transcribed
+VisitTavern	src/town/Tavern.h	named from the body: the whole tavern loop; the IDA database has no name
+eTavernAnimation	src/town/Tavern.cpp	the enumerator names are readings of where each FUN_004841b0 number is used; the animations were not watched
+eMessagePicture	ui/MessageBox.h	bases of FUN_0042f7d0's number read from the arguments (tavern, town leaders); the picture files were not looked up
+g_tavernRecruitResult	src/town/Tavern.h	from the tavern's stores only; its reader is not read
+g_unkTownSceneText	src/town/Tavern.h	cleared with strcpy and flagged; what shows it not read
+g_townSceneAnimation	src/town/Tavern.h	FUN_004841b0 stores its argument there; the rest of that function not read
+g_unkTownCameraModel	src/town/Tavern.h	one element of the model table 4bebc8..; the table not read
+g_unkDialogSound1	src/town/Tavern.h	stopped after each dialog box and given the recruits' sounds; what plays on it otherwise not read
+g_unkAmbientSound	src/town/Tavern.h	the target of audio commands 0x22 / 0x23 (music?); the commands' handlers not read
+g_unkSceneWaitMode	src/town/Tavern.h	values 1 / 2 / 0 around the closing box; the reader not read
+g_bUnkAudioDisabled	src/town/Tavern.h	skips audio posts in two bodies; where it is set not read
+SpawnBattleEffect	battle/BattleShipMotion.h	one caller (a ram, 78410); what the effect shows not read (u055 draws it)
+g_battleEffects	battle/BattleShipMotion.h	as SpawnBattleEffect
+BattleEffect.kind	battle/BattleShipMotion.h	u055 branches on it; values not read
+BattleDebris.velocity	battle/BattleShipMotion.h	from the spawn's random ranges only; the updater (u055) not read
+BattleDebris.rotation	battle/BattleShipMotion.h	as velocity
+BattleDebris.spin	battle/BattleShipMotion.h	as velocity
+g_unkDebrisThrownCount	battle/BattleShipMotion.h	incremented by BlastOverboard; no reader seen
+g_wakeMaterial	battle/BattleShipMotion.h	the first wake quad's material argument (ECX of FUN_004be9c0) only
+g_wakeFoamMaterial	battle/BattleShipMotion.h	as g_wakeMaterial, second and third quads
+g_bowFrothModel	battle/BattleShipMotion.h	placed at Dummy_bowfroth with g_bowWaveModels; which is froth and which is wave is a guess
+g_bowWaveModels	battle/BattleShipMotion.h	as g_bowFrothModel
+g_battleCompassFrame	battle/BattleShipMotion.h	drawn behind the compass at scale 62.5; the model not seen
+g_battleModelParent	battle/BattleShipMotion.h	first SceneModel constructor argument for the debris models only
+DrawShipWake	battle/BattleShipMotion.h	one body; the quads are taken to be the wake from the fading history
+m_spUnk	render/Wake.h	ShipWake +0x358: a smart pointer the unit only ever clears; type unknown (NiAVObjectPtr is a guess)
+m_unkFlag	render/Wake.h	ShipWake +0x364: Update stores its third argument there; nothing in the unit reads it
+g_wakeTexture	render/Wake.h	the name is the ini key's; the size 512 is a guess (the next data item is 0x218 bytes on)
+IntersectSegments2D	terrain/FLandscapeCells.h	read from the decompiler's body of 114ae0 only; argument order of the out pointer (ECX) is a choice
+IsMapPointUnderPauseMenu	ui/MapScreen.h	from ShowMap's one use (no click region for a city where true); what the line x > 410 and the four points are is not known
+g_mapRouteVillainIcon	ui/MapScreen.h	the SceneModel drawn for route kind 1 ("Evil Spaniard"); its file is not found
+FxWidgetManager	ui/FxWidgets.h	invented: the object at the pause menu's +0x10 that registers widgets by name (103fb0 / 104070); the image gives no class name
+PauseMenu::m_unk8, m_unkC, FxWidget::m_unkFields, FxDragWidget::m_unk298, m_unk29C	ui, menu headers	not read yet
+SceneModel::SetHullDamage	render/EffectManager.h	u032's caller only (passes the ship's hullDamage); body not read
+SceneModel::SetSailDamage	render/EffectManager.h	u032's caller only (passes the ship's sailDamage); body not read
+SceneModel::SetCopperPlating	render/EffectManager.h	bit 0 of +0x3c; named from u032's caller (upgrades & SU_CopperPlating)
+SceneModel::SetUnk4c / m_bUnk4c	render/EffectManager.h	stores byte +0x4c; meaning unknown
+SceneModel::m_shipOptions	render/EffectManager.h	only bit 0 (copper plating) seen
+GetShipHudModelPose	quest/VillainQuests.h	body read (e0390), outputs' roles from u032's one caller
+g_f4DepthsDefault / g_f4DepthsOverlay	quest/VillainQuests.h	which is the default is a guess from the summary screen (set on entry, restored on exit)
+g_upgradeIconModels	quest/VillainQuests.h	u032's caller only (drawn beside @UPGRADE text)
+g_shipTypeModels	quest/VillainQuests.h	indexed by ship type % 9 and cloned; nothing else read
+CreateVillainModel	quest/VillainQuests.h	body: the .kfm per villain; 'model' from the SceneModel it builds
+LandscapeManager	terrain/LandscapeConfig.h	the class has no name in the image; named for what it holds (every terrain of Landscape.ini)
+Terrain	terrain/LandscapeTypes.h	the FLandscape-derived class (vtable 30fe2c) has no name in the image; from the [Terrain%d] groups
+LandscapeManager.m_unitsX	terrain/LandscapeConfig.h	from its uses as a multiplier of XYScale / XPos (and Y, Z); meaning not proven
+LandscapeManager.m_worldDivisorX	terrain/LandscapeConfig.h	what world positions are divided by (and Y); the caller passes 1
+LandscapeManager.m_framesSinceStreaming	terrain/LandscapeConfig.h	UpdateStreaming only
+LandscapeManager.m_bForceStreaming	terrain/LandscapeConfig.h	UpdateStreaming only
+LandscapeManager.m_bTerrainsDirty	terrain/LandscapeConfig.h	UpdateStreaming only (runs FUN_004eb5b0 on each terrain)
+LandscapeManager.m_bOwnsRenderModes	terrain/LandscapeConfig.h	the destructor only
+LandscapeManager.m_groundNormal	terrain/LandscapeConfig.h	GetGroundHeight only; the out parameter of FLandscape::GetHeight
+LandscapeManager::ProbeLand	terrain/LandscapeConfig.h	one body; one caller (u048)
+LandscapeManager::GetGroundHeight	terrain/LandscapeConfig.h	one body (height above WaterLevel); atLeastSeaLevel from the 0 / -FLT_MAX start
+LandscapeManager::GetCanopyDensityAt	terrain/LandscapeConfig.h	from Terrain::GetCanopyDensity's body (Canopymap byte / 255)
+LandscapeRenderMode	terrain/LandscapeTypes.h	the four 4-byte one-virtual classes chosen by render mode; the virtual is not read
+UnkFadingFixedFunctionRenderMode	terrain/LandscapeTypes.h	vtable 70fe90; made instead of the shared one when FadingEnabled
+UnkFadingShaderRenderMode	terrain/LandscapeTypes.h	vtable 70fe58; made instead of the shared one when FadingEnabled
+GetShaderRenderMode	terrain/LandscapeTypes.h	FLandscape::InitLandscape's case 2 and the manager's shader test; body not read
+FLandscape.m_heights	terrain/LandscapeTypes.h	ProbeLand compares its bytes with 127 (sea level 127.5); not read in FLandscape
+FLandscape::OnContextLoaded	terrain/LandscapeTypes.h	slot 10, called when BackgroundLoader::IsContextFinished; body not read
+FLandscape::SetTextureOffsetX	terrain/LandscapeTypes.h	slots 4 / 5, from the caller's TextureOffX / TextureOffY; bodies not read
+FLandscape::WorldToCell	terrain/LandscapeTypes.h	one body (u121's)
+Terrain::IsSurfaceType	terrain/LandscapeTypes.h	one body (u105's ed270); what the types are is not known
+BackgroundLoader::IsContextFinished	terrain/LandscapeTypes.h	one body (u124's 1196c0)
+FLandscapeStreamController::AddLandscape	terrain/LandscapeTypes.h	one body (u106's ee360)
+ParseColorText	ui/Fonts.h	one body (u093's d02e0)
+UnkLandscapeCanopy	terrain/TerrainShader.h	built from Landscape.ini [Canopy] CanopyModel in u104's e80c0
+g_bAppSuspended	input/Input.h	read only (GetRawInput waits while set); the writer, presumably the window procedure, not read
+g_pAdvancedLighting	input/Input.h	one use: Ctrl+A gives it Data\AdvancedLighting.ini
+g_menuUnkSound	input/Input.h	one use: PlayMenuSound(14), sound 0x38
+PiratesScreenShot::m_bUnkC	render/ShipShaders.h	one store (Alt+Print Screen); its reader not read
+GetBoundKey	input/Input.cpp	one body; the key map semantics read from LoadKeyMapFile
+GetDuelViewDeckPos	src/duel/Duel.h	from its body only; the "Camera All" callers in Duel not read
+g_duelIntro	src/duel/Duel.h	the values read as introduction animations from the "_no_intro" model name and Duel's branches on them; the intros themselves not read
+g_bDuelUnkFlag	src/duel/Duel.h	set for the fencing instructor and top villains; its two readers in Duel not read
+g_bUnkFencingSword	src/duel/Duel.h	one reader (GetDuelOpponentModel); no writer read
+g_tavernBackgroundColor	src/duel/Duel.h	one reader (Duel, tavern stage); no writer read
+g_timeOfDay	src/duel/Duel.h	read as hhmm by SetDuelTimeOfDay; no writer read
+g_duelWaterLevel	src/duel/Duel.h	Duel sets the water height from it; no writer read
+g_duelUnkC0	src/duel/Duel.h	initialised by Duel; uses not read yet
+g_duelUnk70	src/duel/Duel.h	initialised by Duel; uses not read yet
+Water	src/render/Water.h	from the five members Duel calls (Show, SetUnk68, SetDetail, SetHeight) and GetWaterTexScale's string; u015 calls the same object OverworldCamera
+OrbitCameraAlt	render/CameraOrbit.h	how FUN_004ad3d0 differs from FUN_004ad0c0 is not read
+OrbitCamera pitch / heading	render/CameraOrbit.h	which angle is which read from SailingRender's arguments (g_unkHeading in EDI) only
+g_sneakAnimGuardUnkA, g_sneakAnimGuardUnkB, g_sneakAnimPlayerUnkC	sneak/SneakState.h	only SneakAroundTown sets them; not read where they are used
+g_sneakAnimGuardKnockedOut, g_sneakAnimGuardComeTo	sneak/SneakState.h	from the guard flags they go with; their values (401, 402) are not animations of the model
+g_sneakUnkReset	sneak/SneakState.h	only ever cleared in u061-u064
+g_sneakStalkSwing, g_sneakStalking	sneak/SneakState.h	from the player facing a guard's back and u064's camera use; u064 not read in full
+g_sneakAlertMusic	sneak/SneakState.h	1 during an alert and FUN_004a49c0's result after; the reader of it is not known
+SneakActor.homeX / homeY	sneak/SneakState.h	written when a guard sets off or stops; no reader seen in u061
+SPF_KNOCKING_OUT, SGF_KNOCKED_OUT, SGF_COMING_TO	sneak/SneakState.h	from the body (guard within 500 behind, off alert; guard getting up when another passes); not checked in play
+SNEAK_COST_CLIMBABLE	sneak/SneakState.h	the player climbs only where the cost is 1; u064 writes 1 next to map cells it sets to 1, not read
+TPA_STAND / TPA_CHAT / TPA_WALK, STF_JUST_PARTED	sneak/SneakState.h	from UpdateSneakTownspeople alone; nothing seen spawning townspeople
+GetAnimationKeyTimeMs	render/EffectManager.h	FUN_004ba7c0's string compare read as a text-key lookup from the decompiler only
+DrawLeaderScene	town/TownLeaders.h	from its one call (FUN_004874e0, not read) and its use as the leaders' box callback
+g_leaderSceneAnimation	town/TownLeaders.h	the values stored before the boxes and FUN_004874e0's reset to -2; the animations were not watched
+eLeaderAnimation	src/town/TownLeaders.cpp	enumerators named from where each value is stored; not watched
+eDaughterAnimation	src/town/TownLeaders.cpp	FUN_004841b0's numbers named from where they are used; not watched
+g_unkDialogSound3	town/TownLeaders.h	only stopped (StopTownDialogSounds); what plays on it not read
+g_unkDialogSound4	town/TownLeaders.h	command 0x1e when a leader is visited, stopped after; what plays on it not read
+StopTownDialogSounds	town/TownLeaders.h	the three handles it stops are not identified
+PIRATE_CAPTAIN_ANIM_SPEAK	scene/PirateCaptainEncounter.h	queued with each of the captain's lines; the animation not watched
+PIC_MONTALBAN	ui/MessageBox.h	shown after GiveMontalbanMission succeeds; the picture not looked up
+PathFinder	ui/FxWidgets.h	from the code (an A* search over a grid with open / closed lists) and its two users; u114's worker may name it from more
+PathNode.unk14	ui/FxWidgets.h	initialised to -1, not read in the routes' code
+PathFinder.m_unk34	ui/FxWidgets.h	FindPath's sixth argument, compared on reuse; meaning not read
+MapLabelSet.xOffset	ui/MapScreen.h	from ResetMapLabels' defaults and ShowMap's label drawing (added to the city's screen position), ShowMap not transcribed yet
+MapLabelSet.angle	ui/MapScreen.h	feeds SafeGetAxisAlignedDistance as a heading in ShowMap's label drawing; ShowMap not transcribed yet
+MapLabelSet.unk10	ui/MapScreen.h	zeroed by ResetMapLabels; ShowMap reads 4722f8 (the second set's) as a flag
+MAP_LABEL_CITIES	ui/MapScreen.h	44 entries per zoom, indexed by city in ShowMap; why 44 (the major cities?) not checked
+MapRouteCanStep	ui/MapScreen.h	the path finder's +0xc callback slot; the body is a shared return-1
+PrepareSailing	sailing/SailingLoop.h	from its body; what its two arguments mean (mode's sign, the screen pop) is read from 71b40 only
+g_unkSailingState	sailing/SailingLoop.h	set to 2 by PrepareSailing; no reader read
+g_bUnkSeaSoundsStarted	sailing/SailingLoop.h	cleared after the sea sounds restart; no reader read
+UnkFontSource	ui/FFont.h	the unnamed class at vtable 6c228c; only its second virtual's use for a font is known
+FFont.m_unk64	ui/FFont.h	set from UnkFontSource::Unk1(2, 0) after loading; use not read
+FUN_004bed70 lightSet	render/ShipModelParts.h	the tavern passes 1 and 2; the match against the lights' extra data is read from the body, not verified in game
+s_introCandleDimming	menu/IntroScene.cpp	the fx states 4 / 1 / 2 / 3 named by their order at the highlight (down then dim, up then bright); the effect's states not read
+PlayIntroTavernShot	menu/IntroScene.h	named from 6fa20's body and its five call sites in 6fe30
+DrawMapShip	sailing/FleetAndLandmarks.h	named from 67430's body: it also decides visibility and removes ships
+IsShipApproachable	sailing/FleetAndLandmarks.h	named from 67db0's four tests and MoveShip's use (g_unkShipIndex1)
+CheckShipsOnReef	sailing/FleetAndLandmarks.h	named from 65b40's body and its two call sites (reef, rock)
+DrawMapCellFeatures	sailing/FleetAndLandmarks.h	named from 65db0's body
+GetShipModel	battle/BattleReset.h	from u046's call (DrawMapShip places the result); the slot logic of 5aa10 read from the decompiler only
+UpdateShipWake	battle/BattleReset.h	from 5a940's decompiled body (g_shipWakes[shipIndex]); a2 read from one caller
+SceneModel::SetPennant	render/EffectManager.h	from bc250's strings (Dummy_pennant, sloop, tartane) and DrawMapShip's 0 / 80 / 100
+SceneModel::SetSailSpread	render/EffectManager.h	from bcb60's Sails_F / Sails_U nodes and DrawMapShip's 33 / 100
+g_shipSightRange	sailing/FleetAndLandmarks.h	from DrawMapShip only
+g_unkQuestSiteCountdown	sailing/FleetAndLandmarks.h	from DrawMapCellFeatures only
+g_bUnkInShipBattle	sailing/FleetAndLandmarks.h	from DrawMapCellFeatures: the reefs use the battle-ship version when set
+g_broadsideSmokeModel	sailing/FleetAndLandmarks.h	drawn while field_5E > 0; the model file not read
+g_shipDamageSmokeModel	sailing/FleetAndLandmarks.h	drawn at hull >= 50; the model file not read
+g_unkPortEntryTable	sailing/FleetAndLandmarks.h	only seen cleared by EnterPort
+MapLegend	sailing/FleetAndLandmarks.h	angle / size: what DrawWorldText's unk4 / fade arguments are is itself unread
+Pedia::m_articleTitle	pedia/Pedia.h	c8580 tests the article shown with IsListedTitle on it; its writer (u089) not read
+PediaLink	pedia/Pedia.h	named for the index links (c9c20); the history's number (c5770's EBX) is not read
+PediaPicture::rootPosition	pedia/Pedia.h	the Bip01 node's world translate; what u091 does with it is not read
+GameCamera	render/Renderer.h	the class's own name is not in the image (its vtable keeps NiCamera's type record)
+g_uiCameraDistance	pedia/PediaPages.h	from two cameras placed at -it (c8070, InitEngine); its other readers not read
+Pedia::PlacePicture	pedia/Pedia.h	from its stores to the picture's top only; its caller c6070 (u089) not read
+PlayPrisonIntro	scene/MaroonAndPrison.h	from the body: the jail camera's animation 0 played once before the messages
+PostSceneSound	scene/MaroonAndPrison.cpp	audio command 0x13 is not named; posted each frame by the maroon and prison scenes with sound 0x3e
+SOUND_SCENE_AMBIENT	scene/MaroonAndPrison.cpp	sound 0x3e, posted with command 0x13 each frame and with 0x14 at the end; what it plays not read
+MESSAGE_WIDTH	scene/MaroonAndPrison.cpp	UnkDisplayMessage1's argument (36 here, 32 in the tavern); its meaning not read
+DrawLetterboxCaption	render/HudDraw.h	from the body (aff70): text over the letterbox's bottom bar; callers draw g_strBuffer once its delay has passed
+RestoreWorldLights	battle/BattleSetup.h	81180: the world-lights pop out of line plus g_bUnkSceneLightsAttached = 1
+Water::m_spUnk04 / m_spUnk18 / m_spUnk24	render/Water.h	only cleared and released in u101; nothing in the unit stores them
+Water::SetShipBattle	render/Water.h	e4370: named from the ini keys it applies (SparkleBattleScale, SwirlDisableShipBattle); the duel calls it with true
+Water::m_bRotated / m_rotation	render/Water.h	e45e0 / e2ec0: three binary angles applied with MakeEulerRotation; only the duel sets them
+s_reflectionScreenFlag	render/Water.cpp	e2ec0 tests g_screenId & 4 before writing mtxReflect / fBumpOffset; what bit 4 of the screen id means is not known
+SkyBox	render/Renderer.h	100ce0..101040: a model with its own camera turned with another; render/Sky's dome derives from it
+FEntity::UnkVirtual04 / SetScale / SetUnk30	render/FEntity.h	slots 1, 5, 6 of vtable 312a2c, from their bodies only (120490, 120cd0, 120800)
+g_bWidescreen	render/Water.h	4cac36: picks 16/9 over 4/3 for the camera aspects; where it is set not read
+WaterSparkle fields	render/WaterSparkle.h	m_distance, m_scale, m_texture, m_textureFrames, m_swirlStartTime from e55f0 / e4f70 / e54b0 read in passing, u102 not written
+AudioManager sound members (PlaySound2D ... SetMusicVolume), eAudioCommand	audio/AudioManager.h	named from what each body calls; the callers (u060 and others) not read. 'Streamed' (9f130), 'IfIdle' (a08b0, from 128ee0's 12fc20 test), 'Queue'MusicTrack (a07c0: last argument 0 instead of 1) are guesses
+AudioManager unk4..unk9 parameters	audio/AudioManager.h	passed through to the audio system's members (u130), whose bodies are not read
+AudioManager::m_unk274D, m_unk274E	audio/AudioManager.h	274E set by PlayMusic; the thread's Run clears both; nothing else read
+AudioManager::m_queueDisabled	audio/AudioManager.h	from the members (queued calls dropped, direct ones run) and the tavern's two skips; where it is set not read
+AudioManager::m_musicStartTime	audio/AudioManager.h	-1 in StartMusicTrack, game time in ms from commands 0x1c / 0x1d; who reads it not read
+AudioManager::LoadDanceCues	audio/AudioManager.h	only caller Dance (u009); the cue points' use there not read
+Sound, Sound2D, Sound3D (slot names Play, Pause, FadeOut, FadeIn, IsPlaying, IsReady, Stop, SetVolume, SetOffset, SetPitch, AddFlags)	audio/Sound.h	from the queue's calls and a glance at the 2D slots (130c10, 1316b0, 131730, 130e30, 130ff0, 1317b0, 131830, 1318f0); one shared base is assumed, the base vtable 313268 has 6 slots
+MusicPlayer, MusicTrack	audio/Sound.h	the object at AudioSystem+0x518 from 12f700 / 12faf0 / 12fbb0 / 12fd80 read in passing; Play's arguments unnamed
+SoundGroup	audio/SharedSoundData.h	from 12c350 / 12c4a0 / 12c4d0 read in passing (a vector of sounds faded together); what the game uses it for (commands 0x22 / 0x23 / 0x2c, the tavern) not read
+AudioSystem::PlayScript2D, PlaySoundFile2D, PlayScript3D, PlaySoundFile3D, PlaySoundGroup, PlayMusic, PlayMusicIfIdle, FreeNameLists, m_startPosition	audio/AudioSystem.h	from the calls in u071 and their first instructions; u130 not written
+AudioSystem::Unk23 / Unk25, AC_SetUnk23 / AC_SetUnk25	audio/AudioSystem.h	store the value at +0x250 / +0x254 and pass it to the low-level layer's slots 8 / 6
+AudioManager::PlaySoundByName	audio/AudioManager.h	9b080 (u070, 16 KB) compares the name with NAV_GEYSER and others; not read
+g_unkSound6	audio/AudioControl.h	4c8280: the sixth session handle of Init / Shutdown; script 0x44 in 2b660
+MakeSoundFileName	audio/SoundStreams.h	12c980 read in passing: sprintf '-%03d%s', then the existence test 127d30
+PlayDuelIntro	src/land/RampartScene.h	from Duel's calls only; the body (24f10) not read
+PreloadDuelIntro	src/land/RampartScene.h	from its loop over 16 anims and Duel's calls; what it does per anim not read
+WaitForBackgroundLoads	src/land/RampartScene.h	from its body (5007e0 not read)
+CreateCrewModel	src/scene/CrewModels.h	from its kind switch and Duel's tavern call only
+PlaceSceneModel	src/audio/AudioEmitters.h	from its first block (rotation, Update) only; in an audio unit's range
+SceneModel::SetUnk4000	src/render/EffectManager.h	flag 0x4000 not read
+g_duelUnk74	src/duel/Duel.h	only Duel's initialisation read (x offset per pistol)
+g_duelUnkC8	src/duel/Duel.h	initialised by Duel; uses not read yet
+g_duelUnkCC	src/duel/Duel.h	initialised by Duel; uses not read yet
+g_duelUnkD0	src/duel/Duel.h	initialised by Duel; uses not read yet
+g_duelUnkD4	src/duel/Duel.h	initialised by Duel; subtracted from a fighter's x with flag 0x20 (21d23)
+g_duelStagePlacement	src/duel/Duel.h	from Duel's initialisation only
+g_spDuelTavernWindow	src/duel/Duel.h	from its file name only
+g_spDuelTavernCrew	src/duel/Duel.h	from CreateCrewModel's kind 2 only
+g_spDuelBrokenGlass	src/duel/Duel.h	from its file name only
+g_dialogFrameTexture	src/duel/Duel.h	from its values (TBB.dds) only; the message box not read
+g_unkCameraDistance	src/duel/Duel.h	initialised by Duel; the loop's uses not read
+g_unkCameraTargetX2	src/duel/Duel.h	initialised by Duel with g_cameraTargetX
+g_unkCameraTargetY2	src/duel/Duel.h	initialised by Duel with g_cameraTargetY
+DuelStageEffect.anim	src/duel/Duel.h	passed as c1080's fifth argument (-1 or 0x58, 0x59); c1080 not read
+PiratesApp	src/platform/WinMain.h	the game's class over GameApp (vtable 70de80); named for what it is, the image has no name
+g_spUnkCamera, g_spUnkWorldRoot, g_spBattleModelParent, g_spUnkLitNode, g_spUnkSceneNode1..6	src/platform/WinMain.h	InitEngine makes them; the roles are not read (other units' names reused where they had one)
+g_unkAppText, GameApp::m_unk38 / m_unk44 / m_unk48, GameApp::m_version	src/platform/WinMain.h, src/platform/Application.h	set by GetModuleVersion's helper (fdca0, not read); WinMain copies m_unk48 and tests m_version[0] < 1 before registering the save file type
+g_interfaceCameraDistance	src/platform/WinMain.h	from InitEngine / SetResolution only (640: the camera's distance from the 640-wide interface plane)
+g_pUnkFont, g_bUnkPausedBeforeDeactivate	src/platform/WinMain.h	one writer each in this unit
+ShaderChoice and its four classes	src/render/ShipShaders.h	from the constructors' shader names; the four virtual slots are not read
+UnkNodeList, RenderTexture, FFontText, TextCacheEntry	src/terrain/FLandscapeCells.h, src/render/FShadowManager.h, src/ui/FFont.h, src/render/HudDraw.h	layouts from InitEngine / ShutdownEngine / PurgeTextCache only
+TextFormatter_Reset	src/platform/WinMain.h	f74e0 read only as far as the first two arrays it empties
+CreateShortcut, GetCommandLineSaveFile, AcquireSingleInstance, GetModuleVersion	src/platform/Application.h	from their first lines and the one caller each (not written)
+GetDirectXVersion, DrawHudImage, CreateRenderer's unk, InitEngine's unk	src/render/SceneLighting.h, src/render/HudDraw.h, src/render/Renderer.h, src/platform/WinMain.h	named from InitEngine / WinMain alone

@@ -1,20 +1,3 @@
-?CreateGameWindow@@YA_NPAVGameApp@@PAUHINSTANCE__@@PBDHHPAUHICON__@@3_N@Z	f48a0	behaviour read against asm
-?WndProc@@YGJPAUHWND__@@IIJ@Z	f49b0	behaviour read against asm
-?Open@AssetStream@@UAEHPBDW4eFileMode@@W4eFileFlags@@H@Z	f4b20	behaviour read against asm
-?OpenArchivedAsset@@YAHPAVAssetStream@@PAUAssetEntry@@PAUFpkArchive@@W4eFileMode@@W4eFileFlags@@H_N@Z	f4c70	behaviour read against asm
-?Close@AssetStream@@UAEHXZ	f4de0	behaviour read against asm
-?GetLength@AssetStream@@UAEKXZ	f4e50	behaviour read against asm
-?IsAssetStreamOpen@@YA_NPAVAssetStream@@@Z	f4e60	behaviour read against asm
-?SeekAssetStream@@YAKPAVAssetStream@@JK@Z	f4e80	behaviour read against asm
-?ReadAssetStream@@YAKPAVAssetStream@@PAXK@Z	f4ea0	behaviour read against asm
-?AssetExists@@YA_NPBD@Z	f4ed0	behaviour read against asm
-?ReadAssetFile@@YAPAKPBDW4eFileFlags@@@Z	f4f50	behaviour read against asm
-?CopyAssetFile@@YAHPBD0_N@Z	f50b0	behaviour read against asm
-?MountAssetIndex@@YAPAUAssetIndex@@II@Z	f5290	behaviour read against asm
-?UnmountAssetIndex@@YAXPAUAssetIndex@@@Z	f5330	behaviour read against asm
-?UnmountAllAssetIndexes@@YAX_N@Z	f53b0	behaviour read against asm
-?FindAsset@@YAPAUAssetEntry@@PBDPAPAUFpkArchive@@@Z	f5480	behaviour read against asm
-?FindAssetArchive@@YAPAUFpkArchive@@PAUAssetEntry@@@Z	f5550	behaviour read against asm
 ??0TextFormatter@@QAE@XZ	f5780	behaviour read against asm
 ?LoadTokens@TextFormatter@@QAE_NPBD@Z	f5870	behaviour read against asm
 ?SelectDefaultLanguage@TextFormatter@@UAEX_N@Z	f5bd0	behaviour read against asm
@@ -29,3 +12,5 @@
 ?ExpandTokens@TextFormatter@@QAEXPAPAV?$BasicString@D@@0PAD@Z	f61a0	behaviour read against asm
 ?Translate@TextFormatter@@QAEXPAPAV?$BasicString@D@@0@Z	f6f40	behaviour read against asm
 ?ResolvePlaceholders@TextFormatter@@QAEXPAPAV?$BasicString@D@@0@Z	f6fa0	behaviour read against asm
+?CompareVariableNamesDescending@@YAHPBX0@Z	f8060	was PtFuncCompare (core/Remarks range, u110)
+?TextVariable_AddValue@@YAXPAUTextVariable@@PBV?$BasicString@D@@@Z	f80b0	was FUN_004f80b0 (u110)

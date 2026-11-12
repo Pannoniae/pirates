@@ -16,4 +16,20 @@ int FUN_004dd890();
 int FUN_004dd8f0(shopData* pShopData);  // __stdcall
 void FUN_004de1e0(shopData* pShop);  // __stdcall
 
+// Not yet written: in render/Wake's address range (u100) but the trade screen's, called from FUN_004dd8f0 /
+// FUN_004de1e0 with the shopData in a register. Prototypes are the earlier readings.
+char FUN_004dfec0();
+int FUN_004dff30();
+char FUN_004dff80(char a1, int a2, int a3);
+unsigned int FUN_004e0030(unsigned int a1);  // __stdcall
+int FUN_004e00d0();
+int FUN_004e01e0();
+int FUN_004e02a0();
+char FUN_004e0350();
+unsigned int FUN_004e0460(unsigned int a1);  // __stdcall
+char FUN_004e0700();
+char FUN_004e0880();
+// quest/VillainQuests.h's reading of e0390 (also called by the shipwright).
+int GetShipHudModelPose(int* xOffset, int* size, int* angle, int* yOffset, eShipType type);
+
 #endif

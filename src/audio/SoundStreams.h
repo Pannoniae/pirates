@@ -5,7 +5,24 @@
 
 #include "game/GameTypes.h"
 
-char FUN_0052c980();
+// The Miles digital driver (vtable 313068, constructed in audio/AudioSystem); g_pAudioDriver is the one instance.
+// Only GetDirectSound is read so far; the other slots are placeholders in vtable order.
+class AudioDriver {
+public:
+    virtual void Unk0();
+    virtual bool Shutdown(int a1);
+    virtual void Unk2();
+    // Writes the DirectSound object Miles plays through to *directSound (nothing for NULL); returns NULL.
+    virtual void* GetDirectSound(void** directSound);
+    virtual void Unk4();
+    virtual void Unk5();
+};
+
+extern AudioDriver* g_pAudioDriver;
+
+// The file of a sound with the extension: "name-NNN.ext" (NNN the variant) when it exists, else "name.ext". The
+// result is in a static buffer.
+const char* MakeSoundFileName(const char* name, const char* extension, int variant);
 char FUN_0052ca50();
 char FUN_0052ccf0();
 char FUN_0052cd80();

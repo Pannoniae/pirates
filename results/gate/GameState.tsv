@@ -1,16 +1,36 @@
 #symbol	rva	verdict	sim	ins	calls	consts	globals
+??1?$BasicString@D@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiAVObject@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenPolygon@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenTexture@@@@QAE@XZ		unclaimed					
+??4?$BasicString@D@@QAEAAV0@PBD@Z		unclaimed					
+??_E?$NiPointer@VNiAVObject@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenPolygon@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenTexture@@@@QAEPAXI@Z		unclaimed					
+??_GShipWake@@QAEPAXI@Z		unclaimed					
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
 ?AddCityFavorAndUpdateLog@@YAXHH@Z	51c0	match	0.500	30/26			~-g_oldEventLog+be5 ~+g_oldEventLog+be4
 ?AdjustFavorAfterAttack@@YAXHHW4eNation@@@Z	4ff0	match	0.281	125/138			~-g_oldEventLog+be5 ~-g_oldEventLog+be6 ~+g_oldEventLog+be4
-?ApproachTown@@YAHH@Z	54a0	open	0.513	719/653	-AdjustFavorAfterAttack	-0x100000 -0xffefffff +0xbf800000 +0xfffffffe +0xa0000 ~+0x81 ~+0x82 ~+0x84 ~+0x88 ~+0x1c	+g_logEventCount +g_oldEventLog ~-CityReputation+c ~-g_cities+10 ~+g_cities ~+g_player+a ~+g_player+c ~+g_player+e
-?CaptureShip@@YA_NH@Z	4b70	open	0.312	98/94		+0x408 ~+0x3	~-kShipPurpose+2 ~-kShipRole+2a ~-ShipFlags+58 ~-ship_record+60 ~-g_ships+62
+?ApproachTown@@YAHH@Z	54a0	open	0.493	703/653	-AdjustFavorAfterAttack -rand +rand1	-0x100000 -0xffefffff +0xfffffffe +0xa0000 ~+0x81 ~+0x82 ~+0x84 ~+0x88 ~+0x1c	+g_logEventCount +g_oldEventLog ~-CityReputation+c ~-g_cities+10 ~+g_cities ~+g_player+a ~+g_player+c ~+g_player+e
+?Assign@?$BasicString@D@@QAEXPBDH@Z		unclaimed					
+?CaptureShip@@YA_NH@Z	4b70	open	0.423	95/94	+string_clear	+0x408 ~+0x3	~-kShipPurpose+2 ~-kShipRole+2a ~-ShipFlags+58 ~-ship_record+60 ~-g_ships+62
+?DecRefCount@NiRefObject@@QAEXXZ		unclaimed					
 ?DrawGoldPile@@YAXHHHH@Z	5230	open	0.589	136/129		+0x99999999 +0xfffffffe	
 ?DumpExtraCargo@@YAXXZ	5420	match	0.847	30/29			
+?EmptyChars@?$BasicString@D@@SAPADXZ		unclaimed					
 ?GetAgeLevel@@YAHXZ	48a0	match	0.350	36/44			
 ?GetAvailableCargoSpace@@YAH_N@Z	4910	identical	1.000	96/96			
 ?GetCrewCapacity@@YAH_N@Z	4a80	open	0.404	133/80		-0x1170	~-g_ships+22e0 ~+g_ships+2c ~+g_ships+45c ~+g_ships+488 ~+g_ships+8b8 ~+g_ships+8e4 ~+g_ships+d14 ~+g_ships+d40 ~+g_ships+1170 ~+g_ships+119c ~+g_ships+15cc ~+g_ships+15f8 ~+g_ships+1a28 ~+g_ships+1a54 ~+g_ships+1e84 ~+g_ships+1eb0
 ?GetCrewHappiness@@YAHXZ	4810	identical	1.000	43/43			
-?GetDayOfMonth@@YAHH@Z	4780	identical	1.000	51/51			+g_daysPerMonth
-?InitializeGameData@@YAXXZ	4220	open	0.754	421/404		-0xf000001 -0xff000000 ~-0x1d ~+0x2c	-DAT_0085b978 +DAT_00860980 ~-g_ships+2c ~-g_ships+2e ~-g_ships+30 ~-g_ships+38 ~-ShipFlags+58 ~-g_cityLocations+8 ~-g_cityLocations+2c8 ~-g_cities+14 ~-kHarbourDir+86 ~-g_cities+1984 ~-g_topPirates+a ~-g_topPirates+e ~+g_cityLocations+9 ~+g_cities+10 ~+g_cities+18 ~+g_cities+1980
-?MakeFlagship@@YAXH@Z	4e50	open	0.315	102/95		+0xfffffff8	-g_shipNames ~-g_heightMap+41d44 ~-g_heightMap+41d48 ~-g_heightMap+41d4c
-?RemoveShipFromFleet@@YAXH@Z	4ca0	match	0.521	121/117			
+?GetDayOfMonth@@YAHH@Z	4780	identical	1.000	51/51			
+?Header@?$BasicString@D@@QBEPAUstring@@XZ		unclaimed					
+?InitializeGameData@@YAXXZ	4220	open	0.575	399/404	+rand1	-0xf000001 -0xff000000 ~-0x1d ~+0x2c	-DAT_0085b978 +DAT_00860980 ~-g_ships+2c ~-g_ships+2e ~-g_ships+30 ~-g_ships+38 ~-ShipFlags+58 ~-g_cityLocations+8 ~-g_cityLocations+2c8 ~-g_cities+14 ~-kHarbourDir+86 ~-g_cities+1984 ~-g_topPirates+a ~-g_topPirates+e ~+g_cityLocations+9 ~+g_cities+10 ~+g_cities+18 ~+g_cities+1980
+?Length@?$BasicString@D@@QBEHXZ		unclaimed					
+?MakeFlagship@@YAXH@Z	4e50	open	0.338	100/95		+0xfffffff8	-g_shipNames ~-g_heightMap+41d44 ~-g_heightMap+41d48 ~-g_heightMap+41d4c
+?PopScreenState@@YAXXZ		unclaimed					
+?RemoveShipFromFleet@@YAXH@Z	4ca0	inlined	0.517	115/117	+string_clear		
 ?ShowCapturedLootScreen@@YAXHPAH0HHH_N@Z	53c0	match	0.562	34/30			
+?TextLength@?$BasicString@D@@SAHPBD@Z		unclaimed					
+?UnkPlaySound1@@YADHHHHHHM@Z		unclaimed					
+?kHudModel@@YAHHHHMM@Z		unclaimed					

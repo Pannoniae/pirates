@@ -8,44 +8,7 @@
 #include "core/String.h"
 #include "game/GameTypes.h"
 
-class AssetStream;
-class GameApp;
-struct AssetEntry;
-struct AssetIndex;
-struct FpkArchive;
-struct StringTable;
-
-// ---- The game window
-
-bool CreateGameWindow(GameApp* app, HINSTANCE hInstance, const char* title, int clientWidth, int clientHeight,
-                      HICON icon, HICON smallIcon, bool fullscreen);
-LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
-
-// ---- Assets: files on disk and files in the asset indexes (the base one and the mounted ones)
-
-// AssetStream's Open, Close and GetLength are this unit's (the class is in game/ShipSpawn.h). These are its
-// IsOpen, Seek and Read overrides and the archive half of Open, which the class does not declare yet.
-int OpenArchivedAsset(AssetStream* file, AssetEntry* entry, FpkArchive* archive, eFileMode mode, eFileFlags flags,
-                      int bufferSize, bool lock);
-bool IsAssetStreamOpen(AssetStream* file);
-unsigned long SeekAssetStream(AssetStream* file, long distance, unsigned long method);
-unsigned long ReadAssetStream(AssetStream* file, void* dest, unsigned long byteCount);
-
-bool AssetExists(const char* path);
-// The whole file: a length word, then the bytes; NULL when it cannot be read. Freed with operator delete[].
-unsigned long* ReadAssetFile(const char* path, eFileFlags flags);
-// 0 when copied; 2 when the destination exists and overwrite is false; else 1.
-int CopyAssetFile(const char* srcPath, const char* destPath, bool overwrite);
-
-AssetIndex* MountAssetIndex(unsigned int unkArg0, unsigned int unkArg1);
-void UnmountAssetIndex(AssetIndex* index);
-void UnmountAllAssetIndexes(bool freeList);
-AssetEntry* FindAsset(const char* path, FpkArchive** archive);
-FpkArchive* FindAssetArchive(AssetEntry* entry);
-
-// NiTArray<T> members in this range: engine code, not transcribed. Declared for their callers in other units.
-void struct2_resize(struct2* list, unsigned int newCapacity);
-void* struct2_4FBA30(struct2* list, int index, void** item);
+class StringTable;
 
 // ---- The text formatter
 
@@ -82,7 +45,7 @@ enum eTextTokenKind {
     TTK_PLURAL = 13,         // __PLUR: gender from the record
 };
 
-// The gender word of a name record (stringp::field_0).
+// The gender word of a name record (stringp::gender).
 enum eNameGender {
     NG_MALE = 0,
     NG_FEMALE = 1,
@@ -93,8 +56,11 @@ enum eNameGender {
 struct TextVariable {
     eTextTokenKind kind;
     String name;
-    varValue* values;
+    NiTArray<String>* values;
 };
+
+void TextVariable_AddValue(TextVariable* variable, const String* value);
+int __cdecl CompareVariableNamesDescending(const void* a, const void* b);
 
 // Composes the game's text from a format with @ tokens and the arguments they take. When a string table is loaded
 // for a language other than the one the text is written in, it then translates: the arguments are first left out
@@ -114,6 +80,11 @@ public:
     void SetLanguage(int language, bool useBlockCache);
     bool HasStringTable(int language);
     int FindVariable(const char* text);
+    // The language as a file name suffix: "_" and its language code in upper case ("_ENU"). In scene/TownScenery's
+    // address range (ce080); not written yet.
+    String GetLanguageFileSuffix();
+    // Deletes the tokens LoadTokens read.
+    void ClearVariables();
 
     // Format into the text (and the output buffer, when one is set); return the text.
     const char* SetText(const char* format, ...);

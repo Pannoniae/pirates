@@ -1,0 +1,27 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+??0?$NiPointer@VSceneModel@@@@QAE@PAVSceneModel@@@Z		unclaimed					
+??1?$NiPointer@VNiAVObject@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiD3DPass@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiD3DShaderConstantMapEntry@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenPolygon@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenTexture@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VSceneModel@@@@QAE@XZ		unclaimed					
+??4?$NiPointer@VSceneModel@@@@QAEAAV0@PAVSceneModel@@@Z		unclaimed					
+??9?$NiPointer@VSceneModel@@@@QBE_NPAVSceneModel@@@Z		unclaimed					
+??B?$NiPointer@VSceneModel@@@@QBEPAVSceneModel@@XZ		unclaimed					
+??C?$NiPointer@VNiNode@@@@QBEPAVNiNode@@XZ		unclaimed					
+??C?$NiPointer@VSceneModel@@@@QBEPAVSceneModel@@XZ		unclaimed					
+??_E?$NiPointer@VNiAVObject@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiD3DPass@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiD3DShaderConstantMapEntry@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenPolygon@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenTexture@@@@QAEPAXI@Z		unclaimed					
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
+?DecRefCount@NiD3DPass@@QAEXXZ		unclaimed					
+?DecRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?GetAnimationDuration@SceneModel@@QAEMH@Z		unclaimed					
+?IncRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?PlayDanceCamera@@YA_NHPAVSceneModel@@00PAVReflection@@@Z	18dd0	open	0.263	406/414	-FUN_004bdca0 +FUN_004baa30	~-0x0 ~-0xb ~+0xa	-LiveSceneObjects
+?SetAppCulled@NiAVObject@@QAEX_N@Z		unclaimed					
+?SetBit@NiAVObject@@AAEX_NG@Z		unclaimed					

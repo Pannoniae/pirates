@@ -1,0 +1,16 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+??1?$NiPointer@VNiAVObject@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenPolygon@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenTexture@@@@QAE@XZ		unclaimed					
+??_E?$NiPointer@VNiAVObject@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenPolygon@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenTexture@@@@QAEPAXI@Z		unclaimed					
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
+?DecRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?OpenGamepads@@YA_NXZ	f02c0	open	0.657	34/36		~-0x4	+INT_008ca4c8
+?OutputGamepadRemarksF@@YA_NHPBDZZ	f0280	match	0.186	20/23			
+?PollGamepads@@YAXXZ	f0320	open	0.263	64/73	-FUN_004f0560	-0x190 ~-0x4 ~+0x0	+INT_008ca4c8
+?ReadGamepadState@@YA_NPAUGamepadState@@@Z	f0ba0	match	0.838	150/146			
+?SetGamepadRumble@@YA_NHMM@Z	f0af0	match	0.591	44/44			
+?UpdateGamepadChannels@@YAXXZ	f0420	open	0.449	93/94		~-0x6 ~+0x2 ~+0x5	+INT_008ca4c8

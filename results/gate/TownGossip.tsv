@@ -1,14 +1,27 @@
 #symbol	rva	verdict	sim	ins	calls	consts	globals
+??1?$NiPointer@VNiAVObject@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenPolygon@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenTexture@@@@QAE@XZ		unclaimed					
+??_E?$NiPointer@VNiAVObject@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenPolygon@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenTexture@@@@QAEPAXI@Z		unclaimed					
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
 ??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
 ?CanTalkToPersonInBar@@YA_NH@Z	6890	match	0.754	33/28			
 ?ChooseTavernPerson@@YAHH@Z	6ce0	match	0.547	134/122		~+0x4	
 ?CommentAboutDaughterOrUpgradeOrGoods@@YAHH@Z	6210	open	0.301	464/513		-0xfffffffe ~-0xc8	
 ?CommentAboutNearbyVillainQuests@@YAHH@Z	5e90	match	0.346	202/266			~-ship_record+3e ~-ship_record+40 ~-g_ships+48 ~-ShipFlags+58
+?DecRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?DrawHudText@@YAXHHHHHHHHH@Z		unclaimed					
+?FUN_0042c6f0@@YAHHH@Z		unclaimed					
+?FUN_004baaa0@@YAPAVNiAVObject@@PAVSceneModel@@@Z		unclaimed					
+?FUN_005096b0@@YANPADH@Z		unclaimed					
+?GetInputWithMap1@@YAHPBD@Z		unclaimed					
 ?GetRoomForMoreCrew@@YAHXZ	6e80	identical	1.000	75/75			
 ?GetRoughDistanceBetweenCities@@YAHHH@Z	5d50	match	0.898	25/24			
 ?GetRoughDistanceBetweenShips@@YAHHH@Z	5e20	match	0.647	35/33			
 ?GetRoughDistanceToCity@@YAHHH@Z	5d90	match	0.623	54/52			~-PlayerX+c ~-PlayerY+10 ~+g_ships
 ?HandleTavernMenuInput@@YAHHPAH@Z	68f0	match	0.295	146/146		~+0x4	
-?HighlightTavernPerson@@YAXHH@Z	6ab0	match	0.549	196/172			
+?HighlightTavernPerson@@YAXHH@Z	6ab0	match	0.615	192/172			
 ?IncRevisionID@NiDynamicEffect@@QAEXXZ		unclaimed					
 ?SetDimmer@NiLight@@QAEXM@Z		unclaimed					

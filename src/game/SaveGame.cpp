@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "core/AssetIndex.h"
 #include "core/FileStream.h"
 #include "core/String.h"
 #include "core/TextFormat.h"
@@ -12,32 +13,9 @@
 #include "platform/MovieAndGamepad.h"
 #include "quest/Missions.h"
 #include "town/TownScene.h"
+#include "ui/MapScreen.h"
 #include "ui/MessageBox.h"
 #include "ui/StatusScreen.h"
-
-// game/GameTypes.h defines RECT, POINT, GUID, LARGE_INTEGER and others itself and cannot be compiled together with
-// windows.h, so the three user32 functions are declared here as windows.h declares them.
-struct HICON__;
-struct HINSTANCE__;
-typedef HICON__* HCURSOR;
-extern "C" {
-__declspec(dllimport) HCURSOR __stdcall LoadCursorA(HINSTANCE__* instance, const char* cursorName);
-__declspec(dllimport) HCURSOR __stdcall GetCursor();
-__declspec(dllimport) HCURSOR __stdcall SetCursor(HCURSOR cursor);
-}
-#define IDC_WAIT ((const char*)32514)
-
-// Not yet in game/GameGlobals.h.
-extern HCURSOR g_hInstance;
-extern int kTick;
-extern int g_unkPersistedValue;
-extern int g_inputLogTimerCounter;
-extern OldPlayerData g_oldPlayer;
-extern cityStats g_cityStats[CITY_COUNT];
-extern unsigned char g_distFromLandMap[135366];
-extern unsigned char g_mapFlags[135366];
-extern unsigned char g_landCountMap[135366];
-extern short kRegionN;
 
 enum {
     SAVE_STREAM_BUFFER_SIZE = 0x8000,
@@ -47,56 +25,12 @@ enum {
     SAVE_DEFAULT_ERA_START_YEAR = 1660,
 };
 
-// The game's strings are a pointer to the characters with a string header (capacity, length) in front; every
-// empty string points at the one shared empty buffer, which is never freed.
-static string* EmptySaveString() {
-    return (string*)&g_emptyStr;
-}
-
-static void ReleaseSaveString(string* s) {
-    string* header = s - 1;
-    if (header != NULL && header != &g_emptysStr) {
-        delete[] header;
-    }
-}
-
-static void AssignSaveString(string*& dest, string* src) {
-    int length = src[-1].length;
-    if (length >= 0 && src != NULL && src != EmptySaveString()) {
-        if (length == 0) {
-            string_clear((void**)&dest);
-        } else {
-            string_setLength((void**)&dest, length);
-            memmove(dest, src, length);
-            ((char*)dest)[dest[-1].length] = '\0';
-        }
-    }
-}
-
-static int FindInSaveString(string* s, char c) {
-    if (s[-1].length <= 0) {
-        return -1;
-    }
-    char* p = strchr((char*)s, c);
-    return p != NULL ? p - (char*)s : -1;
-}
-
-static HCURSOR ShowSaveWaitCursor() {
-    HCURSOR waitCursor = g_hInstance;
-    if (waitCursor == NULL) {
-        waitCursor = LoadCursorA(NULL, IDC_WAIT);
-    }
-    HCURSOR oldCursor = GetCursor();
-    SetCursor(waitCursor);
-    return oldCursor;
-}
-
 static bool LoadOrSaveData(void* data, unsigned long size) {
     unsigned long done;
     if (g_bLoadingSave) {
-        done = stream_read(&g_stream, data, size);
+        done = g_stream.Read(data, size);
     } else {
-        done = stream_write(&g_stream, data, size);
+        done = g_stream.Write(data, size);
     }
     return done == size;
 }
@@ -161,74 +95,43 @@ void ResetPlayer(bool bResetMissions, eResetPlayer resetType) {
     g_gameFlags &= ~GF_Unknown9;
 }
 
-// Each string as its length and characters, then the string's two words.
+// Each string as its length and characters, then the record's gender and plural words.
 bool LoadOrSaveStrings(stringp* strings, int count) {
-    string* buffer = EmptySaveString();
+    String buffer;
     bool ok = true;
     if (!g_bLoadingSave) {
         for (int i = 0; i < count; ++i) {
-            int length = strings[i].pssStr[-1].length;
-            ok &= stream_write(&g_stream, &length, 4) == 4;
+            int length = strings[i].text.Length();
+            ok &= g_stream.Write(&length, 4) == 4;
             if (length != 0) {
-                ok &= stream_write(&g_stream, strings[i].pssStr, length) == length;
+                ok &= g_stream.Write(strings[i].text.m_chars, length) == length;
             }
-            int word0 = strings[i].field_0;
-            unsigned long written0 = stream_write(&g_stream, &word0, 4);
-            int word4 = strings[i].field_4;
-            unsigned long written4 = stream_write(&g_stream, &word4, 4);
+            int gender = strings[i].gender;
+            unsigned long written0 = g_stream.Write(&gender, 4);
+            int plural = strings[i].plural;
+            unsigned long written4 = g_stream.Write(&plural, 4);
             ok &= (written0 == 4) & (written4 == 4);
         }
     } else {
         for (int i = 0; i < count; ++i) {
             int length;
-            ok &= stream_read(&g_stream, &length, 4) == 4;
+            ok &= g_stream.Read(&length, 4) == 4;
             if (length == 0) {
-                if (buffer[-1].length != 0) {
-                    *(char*)buffer = '\0';
-                    buffer[-1].length = 0;
-                }
+                buffer.Clear();
             } else {
-                if (length > buffer[-1].capacity) {
-                    int oldLength = buffer[-1].length;
-                    if (length > 0) {
-                        string_resize((void**)&buffer, ((length + 32) & ~31) - 1);
-                        buffer[-1].length = length;
-                    }
-                    buffer[-1].length = oldLength;
-                }
-                ok &= stream_read(&g_stream, buffer, length) == length;
-                if (length == -1) {
-                    buffer[-1].length = strlen((char*)buffer);
-                } else {
-                    buffer[-1].length = length;
-                    if (length > 0) {
-                        ((char*)buffer)[length] = '\0';
-                    }
-                }
+                ok &= g_stream.Read(buffer.GetBuffer(length), length) == length;
+                buffer.ReleaseBuffer(length);
             }
-            int newLength = strlen((char*)buffer);
-            if (newLength >= 0 && strings[i].pssStr != buffer) {
-                if (newLength == 0) {
-                    if (strings[i].pssStr[-1].length != 0) {
-                        *(char*)strings[i].pssStr = '\0';
-                        strings[i].pssStr[-1].length = 0;
-                    }
-                } else {
-                    string_setLength((void**)&strings[i].pssStr, newLength);
-                    memmove(strings[i].pssStr, buffer, newLength);
-                    ((char*)strings[i].pssStr)[strings[i].pssStr[-1].length] = '\0';
-                }
-            }
-            int word0;
-            unsigned long read0 = stream_read(&g_stream, &word0, 4);
-            strings[i].field_0 = word0;
-            int word4;
-            unsigned long read4 = stream_read(&g_stream, &word4, 4);
-            strings[i].field_4 = word4;
+            strings[i].text = buffer.m_chars;
+            int gender;
+            unsigned long read0 = g_stream.Read(&gender, 4);
+            strings[i].gender = gender;
+            int plural;
+            unsigned long read4 = g_stream.Read(&plural, 4);
+            strings[i].plural = plural;
             ok &= (read0 == 4) & (read4 == 4);
         }
     }
-    ReleaseSaveString(buffer);
     return ok;
 }
 
@@ -295,113 +198,93 @@ bool LoadOrSaveGameCore(int mode) {
     return ok;
 }
 
-string** GetSaveFilePath(char* saveName, string** pPath) {
-    string* path = EmptySaveString();
-    string_set((void**)&path, saveName);
-    if (FindInSaveString(path, ':') < 0 && FindInSaveString(path, '\\') < 0 && FindInSaveString(path, '/') < 0
-        && FindInSaveString(path, '.') < 0) {
-        string* directory;
-        string_setS((void**)&path, GetUserGameDirectory((void**)&directory));
-        string_delete((void**)&directory);
-        string_append((void**)&path, saveName);
-        string_append((void**)&path, ".pirates_savegame");
+String GetSaveFilePath(const char* saveName) {
+    String path;
+    path = saveName;
+    if (path.Find(':') < 0 && path.Find('\\') < 0 && path.Find('/') < 0 && path.Find('.') < 0) {
+        path = GetUserGameDirectory();
+        path += saveName;
+        path += ".pirates_savegame";
     }
-    string_setS2((void**)pPath, (void**)&path);
-    ReleaseSaveString(path);
-    return pPath;
+    return path;
 }
 
 bool CopySavedGame(char* srcSaveName, char* destSaveName, bool bShowFeedbackMessage) {
-    HCURSOR oldCursor = ShowSaveWaitCursor();
-    string* destPath = EmptySaveString();
-    string* srcPath = EmptySaveString();
-    string* path;
-    AssignSaveString(srcPath, *GetSaveFilePath(srcSaveName, &path));
-    ReleaseSaveString(path);
-    AssignSaveString(destPath, *GetSaveFilePath(destSaveName, &path));
-    ReleaseSaveString(path);
-    bool ok = CopyFile((char*)srcPath, (char*)destPath, true) == 0;
+    WaitCursor waitCursor;
+    String destPath;
+    String srcPath;
+    srcPath = GetSaveFilePath(srcSaveName);
+    destPath = GetSaveFilePath(destSaveName);
+    bool ok = CopyAssetFile(srcPath.m_chars, destPath.m_chars, true) == 0;
     if (bShowFeedbackMessage) {
-        struct1_setF(&g_struct1, ok ? "Game saved." : "ERROR saving game.");
+        g_struct1.SetText(ok ? "Game saved." : "ERROR saving game.");
         ShowTransientPopupMessage();
     }
-    ReleaseSaveString(srcPath);
-    ReleaseSaveString(destPath);
-    SetCursor(oldCursor);
     return ok;
 }
 
 // The file: a header (description, the player's position, SAVE_FORMAT_MARKER) that the load menu reads alone, then
 // the game state (LoadOrSaveGameCore).
 bool SaveGame(char* saveName, char* confirmOverwriteGraphic, bool bShowFeedbackMessage) {
-    HCURSOR oldCursor = ShowSaveWaitCursor();
-    string* description = EmptySaveString();
-    string* path = EmptySaveString();
-    string* tmp;
-    AssignSaveString(path, *GetSaveFilePath(saveName, &tmp));
-    ReleaseSaveString(tmp);
-    if (confirmOverwriteGraphic != NULL && DoesPathExist((char*)path)) {
-        struct1_setF(&g_struct1, "Are you sure you want to overwrite this game?\n Yes\n No\n");
+    WaitCursor waitCursor;
+    String description;
+    String path;
+    path = GetSaveFilePath(saveName);
+    if (confirmOverwriteGraphic != NULL && DoesPathExist(path.m_chars)) {
+        g_struct1.SetText("Are you sure you want to overwrite this game?\n Yes\n No\n");
         WordWrap(32, 0);
         kRegionN = 0;
         if (UnkShowMsgOrAskPlayer(g_windowWidth2 / 4, g_windowHeight2 / 4 + 1, confirmOverwriteGraphic, 0, -1, NULL,
                                   NULL, -1, 0, 0) != 0) {
-            ReleaseSaveString(path);
-            SetCursor(oldCursor);
             return false;
         }
     }
-    bool ok = stream_openFile(&g_stream, (char*)path, FM_Write, (eFileFlags)0, SAVE_STREAM_BUFFER_SIZE) == 0;
-    struct1_setF(&g_struct1, "@PCNAME|", g_ssPlayerName, g_sPlayerName);
+    bool ok = g_stream.Open(path.m_chars, FM_Write, (eFileFlags)0, SAVE_STREAM_BUFFER_SIZE) == 0;
+    g_struct1.SetText("@PCNAME|", g_playerName);
     int city = GetClosestCity(g_playerXPosLo, g_playerYPosLo, ALL_NATIONS, 9999, CF_Invisible);
-    struct1_appendF(&g_struct1, "(@DIFFICULTY)|", g_difficulty);
+    g_struct1.AppendText("(@DIFFICULTY)|", g_difficulty);
     if (g_cityStats[city].xPosLo == g_playerXPosLo && g_cityStats[city].yPosLo == g_playerYPosLo) {
-        struct1_appendF(&g_struct1, "in @CITYNAME|", g_cityNames[city]);
+        g_struct1.AppendText("in @CITYNAME|", g_cityNames[city]);
     } else {
-        struct1_appendF(&g_struct1, "near @CITYNAME|", g_cityNames[city]);
+        g_struct1.AppendText("near @CITYNAME|", g_cityNames[city]);
     }
-    struct1_appendF(&g_struct1, "@NUM @MONTH, @NUM", GetDayOfMonth(g_elapsedGameTicks),
+    g_struct1.AppendText("@NUM @MONTH, @NUM", GetDayOfMonth(g_elapsedGameTicks),
                     g_elapsedGameTicks / TC_TicksPerMonth % 12,
                     g_elapsedGameTicks / 12 / TC_TicksPerMonth + g_eraStartYear);
-    string_set((void**)&description, g_strBuffer);
-    int length = description[-1].length;
+    description = g_strBuffer;
+    int length = description.Length();
     if (length < 0) {
         length = 0;
     } else if (length > SAVE_MAX_DESCRIPTION_LENGTH) {
         length = SAVE_MAX_DESCRIPTION_LENGTH;
     }
-    ok &= stream_write(&g_stream, &length, 4) == 4;
+    ok &= g_stream.Write(&length, 4) == 4;
     if (length > 0) {
-        ok &= stream_write(&g_stream, description, length) == length;
+        ok &= g_stream.Write(description.m_chars, length) == length;
     }
-    ok &= stream_write(&g_stream, &g_playerXPosLo, 4) == 4;
-    ok &= stream_write(&g_stream, &g_playerYPosLo, 4) == 4;
+    ok &= g_stream.Write(&g_playerXPosLo, 4) == 4;
+    ok &= g_stream.Write(&g_playerYPosLo, 4) == 4;
     int marker = SAVE_FORMAT_MARKER;
-    ok &= stream_write(&g_stream, &marker, 4) == 4;
+    ok &= g_stream.Write(&marker, 4) == 4;
     g_bLoadingSave = 0;
     ok &= LoadOrSaveGameCore(SV_Save);
-    ok &= stream_close(&g_stream) == 0;
+    ok &= g_stream.Close() == 0;
     if (bShowFeedbackMessage) {
-        struct1_setF(&g_struct1, ok ? "Game saved." : "ERROR saving game.");
+        g_struct1.SetText(ok ? "Game saved." : "ERROR saving game.");
         ShowTransientPopupMessage();
     }
-    ReleaseSaveString(description);
-    ReleaseSaveString(path);
-    SetCursor(oldCursor);
     return ok;
 }
 
 // With bHeaderOnly, reads the description into g_strBuffer and the position, and leaves the game alone. A full load
 // returns true even when it failed; only the message says so.
 bool LoadSavedGame(int* pXPosLo, char* saveName, int bHeaderOnly, bool bShowFeedbackMessage, int* pYPosLo) {
-    HCURSOR oldCursor = ShowSaveWaitCursor();
-    string* path;
-    strcpy(g_strBuffer, (char*)*GetSaveFilePath(saveName, &path));
-    ReleaseSaveString(path);
+    WaitCursor waitCursor;
+    strcpy(g_strBuffer, GetSaveFilePath(saveName).m_chars);
     if (DoesPathExist(g_strBuffer)
-        && stream_openFile(&g_stream, g_strBuffer, FM_Read, (eFileFlags)0, SAVE_STREAM_BUFFER_SIZE) == 0) {
+        && g_stream.Open(g_strBuffer, FM_Read, (eFileFlags)0, SAVE_STREAM_BUFFER_SIZE) == 0) {
         int length;
-        bool ok = stream_read(&g_stream, &length, 4) == 4;
+        bool ok = g_stream.Read(&length, 4) == 4;
         if (length < 0) {
             length = 0;
         } else if (length > SAVE_MAX_DESCRIPTION_LENGTH) {
@@ -409,13 +292,13 @@ bool LoadSavedGame(int* pXPosLo, char* saveName, int bHeaderOnly, bool bShowFeed
         }
         g_strBuffer[0] = '\0';
         if (length > 0) {
-            ok &= stream_read(&g_stream, g_strBuffer, length) == length;
+            ok &= g_stream.Read(g_strBuffer, length) == length;
             g_strBuffer[length] = '\0';
         }
         int xPosLo;
         int yPosLo;
-        ok &= stream_read(&g_stream, &xPosLo, 4) == 4;
-        ok &= stream_read(&g_stream, &yPosLo, 4) == 4;
+        ok &= g_stream.Read(&xPosLo, 4) == 4;
+        ok &= g_stream.Read(&yPosLo, 4) == 4;
         if (pXPosLo != NULL) {
             *pXPosLo = xPosLo;
         }
@@ -423,25 +306,21 @@ bool LoadSavedGame(int* pXPosLo, char* saveName, int bHeaderOnly, bool bShowFeed
             *pYPosLo = yPosLo;
         }
         if (bHeaderOnly) {
-            bool closed = stream_close(&g_stream) == 0;
-            SetCursor(oldCursor);
+            bool closed = g_stream.Close() == 0;
             return closed & ok;
         }
-        string* description = EmptySaveString();
-        string_set((void**)&description, g_strBuffer);
+        String description;
+        description = g_strBuffer;
         int index = 0;
-        string* playerName;
-        string_set((void**)&g_sPlayerName,
-                   (char*)*string_setFromSubstringFromCharS((void**)&playerName, (void**)&description, &index, '|'));
-        ReleaseSaveString(playerName);
+        g_playerName.text = string_tokenize(&description, &index, '|').m_chars;
         g_bLoadingSave = 1;
-        ok &= stream_read(&g_stream, &g_difficulty, 4) == 4;
+        ok &= g_stream.Read(&g_difficulty, 4) == 4;
         int mode = SV_Load;
         if (g_difficulty != SAVE_FORMAT_MARKER) {
             mode = SV_LoadOld;
         }
         ok &= LoadOrSaveGameCore(mode);
-        ok &= stream_close(&g_stream) == 0;
+        ok &= g_stream.Close() == 0;
         if (g_eraStartYear == 0) {
             g_eraStartYear = SAVE_DEFAULT_ERA_START_YEAR;
         }
@@ -449,15 +328,12 @@ bool LoadSavedGame(int* pXPosLo, char* saveName, int bHeaderOnly, bool bShowFeed
             InitializeMinDistFromCoastMap();
         }
         if (bShowFeedbackMessage) {
-            struct1_setF(&g_struct1, ok ? "Game loaded." : "ERROR loading game.");
+            g_struct1.SetText(ok ? "Game loaded." : "ERROR loading game.");
             ShowTransientPopupMessage();
         }
-        ReleaseSaveString(description);
-        SetCursor(oldCursor);
         return true;
     }
-    struct1_setF(&g_struct1, "Empty");
-    SetCursor(oldCursor);
+    g_struct1.SetText("Empty");
     return false;
 }
 
@@ -478,37 +354,29 @@ void LoadOrSaveChampions(int* pNewestIndex, void* records, stringp* names, int c
 
 // A missing file is not an error: the table stays as it is.
 bool LoadChampions(char* fileName, int* pNewestIndex, void* records, stringp* names, int count) {
-    string* path = EmptySaveString();
-    string* directory;
-    AssignSaveString(path, (string*)*GetUserGameDirectory((void**)&directory));
-    ReleaseSaveString(directory);
-    string_append((void**)&path, fileName);
-    if (DoesPathExist((char*)path)) {
-        if (stream_openFile(&g_stream, (char*)path, FM_Read, (eFileFlags)0, SAVE_STREAM_BUFFER_SIZE) != 0) {
-            ReleaseSaveString(path);
+    String path;
+    path = GetUserGameDirectory();
+    path += fileName;
+    if (DoesPathExist(path.m_chars)) {
+        if (g_stream.Open(path.m_chars, FM_Read, (eFileFlags)0, SAVE_STREAM_BUFFER_SIZE) != 0) {
             return false;
         }
         g_bLoadingSave = 1;
         LoadOrSaveChampions(pNewestIndex, records, names, count);
-        stream_close(&g_stream);
+        g_stream.Close();
     }
-    ReleaseSaveString(path);
     return true;
 }
 
 bool SaveChampions(char* fileName, int newestIndex, void* records, stringp* names, int count) {
-    string* path = EmptySaveString();
-    string* directory;
-    AssignSaveString(path, (string*)*GetUserGameDirectory((void**)&directory));
-    ReleaseSaveString(directory);
-    string_append((void**)&path, fileName);
-    if (stream_openFile(&g_stream, (char*)path, FM_Write, (eFileFlags)0, SAVE_STREAM_BUFFER_SIZE) != 0) {
-        ReleaseSaveString(path);
+    String path;
+    path = GetUserGameDirectory();
+    path += fileName;
+    if (g_stream.Open(path.m_chars, FM_Write, (eFileFlags)0, SAVE_STREAM_BUFFER_SIZE) != 0) {
         return false;
     }
     g_bLoadingSave = 0;
     LoadOrSaveChampions(&newestIndex, records, names, count);
-    stream_close(&g_stream);
-    ReleaseSaveString(path);
+    g_stream.Close();
     return true;
 }

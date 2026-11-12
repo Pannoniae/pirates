@@ -1,0 +1,30 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+??0?$BasicString@D@@QAE@XZ		unclaimed					
+??0?$NiPointer@VNiAVObject@@@@QAE@PAVNiAVObject@@@Z		unclaimed					
+??0AudioCommand@@QAE@XZ		unclaimed					
+??0AudioQueue@@QAE@XZ	a1330	match	0.851	25/22			
+??0NiPoint3@@QAE@XZ		unclaimed					
+??1?$BasicString@D@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiAVObject@@@@QAE@XZ		unclaimed					
+??1AudioCommand@@QAE@XZ		unclaimed					
+??1AudioQueue@@QAE@XZ	a1380	match	0.952	21/21			
+??4?$BasicString@D@@QAEAAV0@ABV0@@Z		unclaimed					
+??4AudioCommand@@QAEAAU0@ABU0@@Z	a15a0	open	0.653	94/102	-string_resize +string_clear +string_setLength	-0xffffffe0 ~+0x4	
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
+?Assign@?$BasicString@D@@QAEXPBDH@Z		unclaimed					
+?CheckAudioSystem@@YA_NXZ		unclaimed					
+?Close@AudioQueue@@QAEXXZ	a13c0	match	0.643	71/72			
+?DecRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?EmptyChars@?$BasicString@D@@SAPADXZ		unclaimed					
+?ExecuteAudioCommand@@YAXABUAudioCommand@@@Z	a1780	inlined	0.045	894/876	+FUN_00498570 +FUN_00498670 +FUN_004987a0		
+?GetAudioSystem@@YAAAVAudioSystem@@XZ		unclaimed					
+?Header@?$BasicString@D@@QBEPAUstring@@XZ		unclaimed					
+?IncRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?IsAudioAvailable@@YA_NXZ		unclaimed					
+?Length@?$BasicString@D@@QBEHXZ		unclaimed					
+?OutputAudioQueueRemarksF@@YA_NHPBDZZ	a12f0	match	0.227	21/23			
+?Pending@AudioQueue@@QBEHXZ		unclaimed					
+?PercentToVolume@@YAMH@Z		unclaimed					
+?Post@AudioQueue@@QAE_NUAudioCommand@@@Z	a14b0	match	0.259	71/68			
+?Process@AudioQueue@@QAEXXZ	a16b0	match	0.883	62/58		~-0x33	

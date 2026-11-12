@@ -10,7 +10,6 @@
 45a118	data	g_bBattleActive	pemf name; cleared after the battle	BattleActive
 476bf8	data	g_noticeText	pemf: the notice strip text	NoticeText
 3226f0	data	g_bUnkShipBattleStarted	guess: set to 1 before a ship battle	INT_007226f0
-3253b8	data	g_timeOfDay	guess: 1200 with FUN_004add70(1200) (render/SceneLighting) after capture; mirrored as 2400 - t when past 1200	INT_007253b8
 3255fc	data	g_unkBattleWindReset	guess: set to -1 with g_defaultWindFromHeading after a battle	INT_007255fc
 4c73ba	data	g_bUnkPirateHunterActive	guess: gates FindActivePirateHunter after a battle	CHAR_00h_008c73ba
 4c827c	data	g_bUnkHunterGoneCuePending	guess: set when no pirate hunter is left; plays g_unkHunterGoneCue and clears	CHAR_00h_008c827c

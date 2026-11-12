@@ -14,30 +14,9 @@
 #include "quest/Missions.h"
 #include "render/EffectManager.h"
 #include "render/HudDraw.h"
+#include "render/Renderer.h"
 #include "render/SceneLighting.h"
 #include "render/Sky.h"
-
-// Not in GameGlobals.h yet (lead):
-extern unsigned char g_landCountMap[135366];    // 3b10a0
-extern signed char g_nationWarshipTypes[6][5];  // 3252d0
-extern HCURSOR g_hWaitCursor;                   // 4cacd8
-extern int g_traderShipTypes[32];               // 322988: [good - GT_Luxuries][nation][at war], 8 per good
-
-// Not in a header yet (lead): render/EffectManager's HUD model, as far as this unit reads it.
-struct HudModel {
-    unsigned char unk0[52];
-    int width;
-    int height;
-};
-
-// Wrong in render/Renderer.h (lead):
-void FUN_004ff590(NiCamera* camera, float nearPlane, float farPlane);
-
-enum {
-    MAP_HEIGHT = 293,  // map cells are indexed x * MAP_HEIGHT + y
-};
-
-static const int s_hudTextAlignLeft = 1;
 
 static __forceinline int HeadingOf(int direction)
 {
@@ -88,7 +67,7 @@ static __forceinline int FindFreeShip()
 
 void DrawHudTextLeft(const char* text, int x, int y, int colour, void* font)
 {
-    DrawHudText((int)font, (int)text, x, y, g_unkDisplayedMessage, colour, s_hudTextAlignLeft, -1, 0);
+    DrawHudText(font, text, x, y, g_unkDisplayedMessage, colour, HUD_ALIGN_LEFT, -1, 0);
 }
 
 // The larger component plus half the smaller.
@@ -115,25 +94,14 @@ void SetCameraNearFar(NiCamera* camera, float nearPlane, float farPlane)
     }
 }
 
-// scale is in percent; (left, top) is the corner of the scaled model.
-static __forceinline int DrawHudModelScaled(HudModel* model, int left, int top, float scale)
+int DrawHudModelSized(SceneModel* model, int left, int top, int size, int fullSize)
 {
-    if (model == NULL) {
-        return 0;
-    }
-    int y = (int)(model->height * scale * 0.005f + top);
-    int x = (int)(model->width * scale * 0.005f + left);
-    return kHudModel((int)model, x, y, scale, 0.0f);
+    return DrawSceneModelScaled(model, left, top, size * 100.0f / fullSize);
 }
 
-int DrawHudModelSized(HudModel* model, int left, int top, int size, int fullSize)
+int DrawHudModelAt(SceneModel* model, int left, int top, int scale)
 {
-    return DrawHudModelScaled(model, left, top, size * 100.0f / fullSize);
-}
-
-int DrawHudModelAt(HudModel* model, int left, int top, int scale)
-{
-    return DrawHudModelScaled(model, left, top, (float)scale);
+    return DrawSceneModelScaled(model, left, top, (float)scale);
 }
 
 int rand1(int max)
@@ -144,185 +112,12 @@ int rand1(int max)
     return 0;
 }
 
-static __forceinline void CopyChars(String* s, const char* src, int length)
-{
-    if (length != 0) {
-        string_setLength(s, length);
-        memmove(s->m_chars, src, length);
-        s->m_chars[s->Length()] = '\0';
-    } else {
-        string_clear(s);
-    }
-}
-
-static __forceinline void AppendChars(String* s, const char* src, int count)
-{
-    int length = s->Length();
-    if (count > 0 && length >= 0 && src != NULL) {
-        if (length + count > length) {
-            string_setLength(s, length + count);
-            s->m_chars[s->Length()] = '\0';
-        }
-        memmove(s->m_chars + length, src, count);
-    }
-}
-
-// dest must hold no characters of its own.
-static __forceinline void CopyIntoEmpty(String* dest, const String* src)
-{
-    const char* chars = src->m_chars;
-    int length = src->Length();
-    if (length >= 0 && chars != NULL && chars != String::EmptyChars()) {
-        CopyChars(dest, chars, length);
-    }
-}
-
-String* string_concatCS(const char* lhs, String* result, const String* rhs)
-{
-    String joined;
-    string_set(&joined, lhs);
-    AppendChars(&joined, rhs->m_chars, rhs->Length());
-    string_setS2(result, &joined);
-    return result;
-}
-
-String* string_concatSC(const String* lhs, String* result, const char* rhs)
-{
-    String joined;
-    CopyIntoEmpty(&joined, lhs);
-    AppendChars(&joined, rhs, rhs != NULL ? (int)strlen(rhs) : 0);
-    string_setS2(result, &joined);
-    return result;
-}
-
-AssetStream::~AssetStream()
-{
-    Close();
-}
-
-TextFileStream::~TextFileStream()
-{
-}
-
-int TextFileStream::Close()
-{
-    m_text.Free();
-    m_wideText.Free();
-    return AssetStream::Close();
-}
-
-int AssetStream::OpenWide(const wchar_t* path, eFileMode mode, eFileFlags flags, int bufferSize)
-{
-    String narrowPath;
-    string_setWide(&narrowPath, path, 0, path != NULL ? (int)wcslen(path) : 0);
-    return Open(narrowPath.m_chars, mode, flags, bufferSize);
-}
-
-// In characters: of the text held when reading, of what has been written otherwise.
-DWORD TextFileStream::GetLength()
-{
-    if (GetMode() == FM_Read) {
-        if (m_bWide == 0) {
-            return m_text.Length();
-        }
-        return m_wideText.Length();
-    }
-    DWORD end = m_pEntry != NULL ? m_pEntry->length : FileStream::GetLength();
-    return (end - m_textStart) / ((m_bWide != 0) + 1);
-}
-
-void string_delete2(String* s)
-{
-    s->Free();
-}
-
-String* string_initC(String* s, const char* value)
-{
-    s->m_chars = String::EmptyChars();
-    if (value != NULL) {
-        int length = (int)strlen(value);
-        if (length >= 0 && value != String::EmptyChars()) {
-            CopyChars(s, value, length);
-        }
-    }
-    return s;
-}
-
-WaitCursor::~WaitCursor()
-{
-    SetCursor(m_previous);
-}
-
-WaitCursor::WaitCursor()
-{
-    HCURSOR wait = g_hWaitCursor;
-    if (wait == NULL) {
-        wait = LoadCursorA(NULL, IDC_WAIT);
-    }
-    m_previous = GetCursor();
-    m_wait = wait;
-    SetCursor(wait);
-}
-
-String* string_setS2(String* dest, const String* src)
-{
-    dest->m_chars = String::EmptyChars();
-    CopyIntoEmpty(dest, src);
-    return dest;
-}
-
-String* string_append(String* s, const char* text)
-{
-    AppendChars(s, text, text != NULL ? (int)strlen(text) : 0);
-    return s;
-}
-
-String* string_setS(String* dest, const String* src)
-{
-    const char* chars = src->m_chars;
-    int length = src->Length();
-    if (length >= 0 && chars != NULL && chars != dest->m_chars) {
-        CopyChars(dest, chars, length);
-    }
-    return dest;
-}
-
-String* string_set(String* s, const char* value)
-{
-    if (value != NULL) {
-        int length = (int)strlen(value);
-        if (length >= 0 && value != s->m_chars) {
-            CopyChars(s, value, length);
-        }
-    }
-    return s;
-}
-
 int Sign(int value)
 {
     if (value > 0) {
         return 1;
     }
     return value < 0 ? -1 : 0;
-}
-
-__declspec(noinline) void string_clear(String* s)
-{
-    if (s->Length() != 0) {
-        s->m_chars[0] = '\0';
-        s->Header()->length = 0;
-    }
-}
-
-void string_delete(String* s)
-{
-    s->Free();
-}
-
-String* string_init(String* s)
-{
-    s->m_chars = String::EmptyChars();
-    return s;
 }
 
 static __forceinline const stringp& ShipNameEntry(int shipIndex, int nation, int nameIndex)
@@ -332,9 +127,9 @@ static __forceinline const stringp& ShipNameEntry(int shipIndex, int nation, int
 
 static __forceinline void SetTmpShipName(const stringp& name)
 {
-    string_set(reinterpret_cast<String*>(&g_sTmpShipName.pssStr), reinterpret_cast<const char*>(name.pssStr));
-    g_sTmpShipName.field_0 = name.field_0;
-    g_sTmpShipName.field_4 = name.field_4;
+    g_sTmpShipName.text = name.text.m_chars;
+    g_sTmpShipName.gender = name.gender;
+    g_sTmpShipName.plural = name.plural;
 }
 
 // Into g_sTmpShipName. A ship without a name yet gets a random non-empty one from its nation's list for its class.
@@ -359,7 +154,7 @@ void GetShipName(int shipIndex)
     do {
         pick = (short)(rand() % 64);
         g_ships[shipIndex].nameIndex = pick;
-    } while (ShipNameEntry(shipIndex, nation, pick).pssStr[-1].length == 0);
+    } while (ShipNameEntry(shipIndex, nation, pick).text.Length() == 0);
     SetTmpShipName(ShipNameEntry(shipIndex, nation, pick));
 }
 
@@ -977,6 +772,12 @@ int SpawnTradeShip(int homeCity)
     int homeNation = g_cityStats[homeCity].nation;
     int bestProfit = 0;
     int shipIndex = CreateEmptyShip(homeCity);
+#ifdef PIRATES_BUGFIX
+    // No free slot: the rest would write to g_ships[-1].
+    if (shipIndex < 0) {
+        return shipIndex;
+    }
+#endif
     g_ships[shipIndex].startingCity = (short)homeCity;
     for (int city = 0; city < MAJOR_CITY_COUNT; city++) {
         const cityStats& stats = g_cityStats[city];
@@ -1157,6 +958,12 @@ void SpawnTreasureFleet()
         const cityStats& europe = g_cityStats[C_Europe2];
         int shipIndex =
             CreateTreasureFleetShip(ST_TreasureGalleon, europe.xPosLo - xJitter + 1, europe.yPosLo - yJitter + 1);
+#ifdef PIRATES_BUGFIX
+        // No free slot: the write would go to g_ships[-1].
+        if (shipIndex < 0) {
+            continue;
+        }
+#endif
         g_ships[shipIndex].unkMsUntilThink = (short)(i * 50 + 1);
     }
 }

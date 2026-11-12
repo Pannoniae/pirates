@@ -7,7 +7,7 @@
 
 void OverworldHudDraw();
 unsigned int FUN_00474f10(unsigned int a1, unsigned int a2, unsigned int a3, unsigned int a4);
-int FUN_004750c0(int a1, int a2, int a3, int a4, int a5, int a6);
+int ChooseSailingDirection(int heading, int shipIndex, int destXLo, int destYLo, int xLo, int yLo);
 void FUN_00475760(bool a1);
 void FUN_004757c0(bool a1);
 int FindActivePirateHunter();

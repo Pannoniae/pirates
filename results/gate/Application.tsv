@@ -1,0 +1,6 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+?Create@GameApp@@QAEPAUHWND__@@PBD0PAUHINSTANCE__@@HH_NPAUHICON__@@3@Z	f3f40	match	0.547	76/63		~-0x18 ~+0x20	
+?CreateGameWindow@@YA_NPAVGameApp@@PAUHINSTANCE__@@PBDHHPAUHICON__@@3_N@Z	f48a0	match	0.503	85/86		~-0x1c	
+?Quit@GameApp@@QAEXH@Z	f40c0	match	0.667	12/12			
+?Run@GameApp@@QAEHXZ	f4010	match	0.804	58/54			
+?WndProc@@YGJPAUHWND__@@IIJ@Z	f49b0	match	0.714	143/140			

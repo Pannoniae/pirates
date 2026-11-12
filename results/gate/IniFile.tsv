@@ -1,0 +1,77 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+??0?$BasicString@D@@QAE@XZ		unclaimed					
+??0?$BasicString@G@@QAE@XZ		unclaimed					
+??0?$NiTArray@PAUIniKey@@@@QAE@II@Z		unclaimed					
+??0AssetStream@@QAE@XZ		unclaimed					
+??0FileStream@@QAE@XZ		unclaimed					
+??0IniGroup@@QAE@XZ		unclaimed					
+??0IniKey@@QAE@XZ		unclaimed					
+??0TempFile@@QAE@XZ	fa570	open	0.562	41/55	-string_resize +FUN_004f3050 +FUN_004f30a0	-0x11f +0xffffffff	
+??0TextFileStream@@QAE@XZ		unclaimed					
+??1?$BasicString@D@@QAE@XZ		unclaimed					
+??1?$BasicString@G@@QAE@XZ		unclaimed					
+??1?$NiTArray@PAUIniGroup@@@@UAE@XZ		unclaimed					
+??1?$NiTArray@PAUIniKey@@@@UAE@XZ		unclaimed					
+??1AssetStream@@UAE@XZ		unclaimed					
+??1FileStream@@UAE@XZ		unclaimed					
+??1IniFile@@QAE@XZ	f8f50	match	0.353	38/30			
+??1IniGroup@@QAE@XZ	fa610	match	0.940	61/56			
+??1IniKey@@QAE@XZ		unclaimed					
+??1TempFile@@UAE@XZ	fa4d0	match	0.943	34/36			
+??4?$BasicString@D@@QAEAAV0@ABV0@@Z		unclaimed					
+??4?$BasicString@D@@QAEAAV0@PBD@Z		unclaimed					
+??_G?$NiTArray@PAUIniGroup@@@@UAEPAXI@Z		unclaimed					
+??_G?$NiTArray@PAUIniKey@@@@UAEPAXI@Z		unclaimed					
+??_GAssetStream@@UAEPAXI@Z		unclaimed					
+??_GFileStream@@UAEPAXI@Z		unclaimed					
+??_GIniGroup@@QAEPAXI@Z		unclaimed					
+??_GIniKey@@QAEPAXI@Z		unclaimed					
+??_GTempFile@@UAEPAXI@Z	fa550	identical	1.000	11/11			
+??_GTextFileStream@@UAEPAXI@Z		unclaimed					
+?Add@?$NiTArray@PAUIniGroup@@@@QAEIABQAUIniGroup@@@Z		unclaimed					
+?Add@?$NiTArray@PAUIniKey@@@@QAEIABQAUIniKey@@@Z		unclaimed					
+?Assign@?$BasicString@D@@QAEXPBDH@Z		unclaimed					
+?Assign@?$BasicString@G@@QAEXPBGH@Z		unclaimed					
+?AtEnd@TextFileStream@@QAE_NXZ		unclaimed					
+?Capacity@?$BasicString@D@@QBEHXZ		unclaimed					
+?EmptyChars@?$BasicString@D@@SAPADXZ		unclaimed					
+?EmptyChars@?$BasicString@G@@SAPAGXZ		unclaimed					
+?Find@?$BasicString@D@@QBEHDH@Z		unclaimed					
+?GetAt@?$NiTArray@PAUIniGroup@@@@QBEABQAUIniGroup@@I@Z		unclaimed					
+?GetAt@?$NiTArray@PAUIniKey@@@@QBEABQAUIniKey@@I@Z		unclaimed					
+?GetLength@FileStream@@UAEKXZ		unclaimed					
+?GetMode@FileStream@@QBE?AW4eFileMode@@XZ		unclaimed					
+?GetSize@?$NiTArray@PAUIniGroup@@@@QBEIXZ		unclaimed					
+?GetSize@?$NiTArray@PAUIniKey@@@@QBEIXZ		unclaimed					
+?Header@?$BasicString@D@@QBEPAUstring@@XZ		unclaimed					
+?Header@?$BasicString@G@@QBEPAUstring@@XZ		unclaimed					
+?IniFile_AddGroup@@YA_NPAUIniFile@@PBD@Z	f9710	match	0.358	50/45			
+?IniFile_GetFloat@@YA_NPAUIniFile@@PBDPAM@Z	f9820	match	0.569	62/54		~-0x4	
+?IniFile_GetInt@@YA_NPAUIniFile@@PBDPAH@Z	f9790	match	0.536	60/52		~-0x4	
+?IniFile_GetString@@YA_NPAUIniFile@@PBDPAV?$BasicString@D@@@Z	f9950	match	0.233	84/88		~-0x8	
+?IniFile_GetText@@YA_NPAUIniFile@@PBDPAD@Z	f98b0	match	0.538	67/63		~-0x8	
+?IniFile_Load@@YA_NPAUIniFile@@PBD@Z	f8fa0	open	0.503	172/190	-FUN_00476050 -string_setS -strrchr +StripIniExtension	~-0x0 ~-0x2e ~-0x8	
+?IniFile_Parse@@YA_NPAUIniFile@@PBD@Z	f9230	open	0.301	345/346	-FUN_004fa440 +FUN_004fbd10 +FUN_00412c90 +FUN_004f1b70	~-0x0	
+?IniFile_PutFloat@@YA_NPAUIniFile@@PBDPBM@Z	f9cb0	match	0.586	69/64			
+?IniFile_PutInt@@YA_NPAUIniFile@@PBDPBH@Z	f9c00	match	0.543	67/62			
+?IniFile_PutString@@YA_NPAUIniFile@@PBD1@Z	f9d60	match	0.627	69/65		~-0x8	
+?IniFile_Save@@YA_NPAUIniFile@@PBD_N@Z	f9e10	open	0.072	183/486	-FUN_004f8250 -FUN_00476050 -string_setS -FUN_004f3540 -FUN_004f3c60 -FUN_004f3ca0 -FUN_004f3e10 -memmove -strrchr +string_delete +StripIniExtension +WriteIniLine	~-0xff ~-0x2e ~-0x8	
+?IniFile_SetFloat@@YA_NPAUIniFile@@PBDPBM@Z	f9ac0	match	0.661	66/61		~-0x8	
+?IniFile_SetGroup@@YA_NPAUIniFile@@PBD@Z	f96a0	match	0.660	52/42			
+?IniFile_SetInt@@YA_NPAUIniFile@@PBDPBH@Z	f9a30	match	0.667	64/59		~-0x8	
+?IniFile_SetString@@YA_NPAUIniFile@@PBD1@Z	f9b60	match	0.484	64/64		~-0x8	
+?IsOpen@FileStream@@UAE_NXZ		unclaimed					
+?Length@?$BasicString@D@@QBEHXZ		unclaimed					
+?Length@?$BasicString@G@@QBEHXZ		unclaimed					
+?OpenText@TextFileStream@@QAEHPBDW4eFileMode@@W4eFileFlags@@H@Z		unclaimed					
+?RemoveEnd@?$NiTArray@PAUIniGroup@@@@QAEPAUIniGroup@@XZ		unclaimed					
+?RemoveEnd@?$NiTArray@PAUIniKey@@@@QAEPAUIniKey@@XZ		unclaimed					
+?ReverseFind@?$BasicString@D@@QBEHDH@Z		unclaimed					
+?SetAt@?$NiTArray@PAUIniGroup@@@@QAEXIABQAUIniGroup@@@Z		unclaimed					
+?SetAt@?$NiTArray@PAUIniKey@@@@QAEXIABQAUIniKey@@@Z		unclaimed					
+?SetAtGrow@?$NiTArray@PAUIniGroup@@@@QAEIIABQAUIniGroup@@@Z		unclaimed					
+?SetAtGrow@?$NiTArray@PAUIniKey@@@@QAEIIABQAUIniKey@@@Z		unclaimed					
+?SetSize@?$NiTArray@PAUIniGroup@@@@QAEXI@Z		unclaimed					
+?SetSize@?$NiTArray@PAUIniKey@@@@QAEXI@Z		unclaimed					
+?TextLength@?$BasicString@D@@SAHPBD@Z		unclaimed					
+?Unlock@?$BasicString@D@@QAEXXZ		unclaimed					

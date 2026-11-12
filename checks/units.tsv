@@ -1,6 +1,21 @@
 # The unit plan's file names: unit (tools/plan/units.py, an address range of the game band) -> source file under src/,
 # without extension. Assigned by the lead from the names and strings each unit holds; provisional: a worker who finds
 # the name wrong for what the code does says so in its report. The ranges themselves are in build/plan/units.tsv.
+# Consolidation of the core units (2026-11-13): where their ranges went (the unit's file above keeps the rest).
+#   u008 game/ShipSpawn: 129c0..12a60, 12c90..12cb0, 12df0..12fe0 (String members) -> core/String; 12be0, 12d10, 12d50
+#     (AssetStream) -> core/AssetIndex; 12970, 12b40, 12bc0, 12c50 (TextFileStream) -> core/TextFile;
+#     12ff0..13070 (FileStream, inline) claimed in core/FileStream.
+#   u107 core/FileStream: f0280..f0d7f (the gamepad layer) -> platform/Gamepad.
+#   u109 core/TextFormat: f48a0..f4b1f (window) -> platform/Application; f4b20..f577f (asset streams, asset
+#     indexes, NiTArray templates) -> core/AssetIndex.
+#   u110 core/Remarks: f8110..f8aff (text files) -> core/TextFile; f8f50..fa6ff (ini files, temp file) -> core/IniFile;
+#     f7c50, f7cc0, f7e00, f7ed0, f7f80, f7fe0 -> core/StringTable; f8060, f80b0 -> core/TextFormat.
+#   u111 core/Containers (the file is gone): fa6c0 -> core/TextFile; fa8b0..fad9f -> core/Thread; fadc0..fb63f (CSV
+#     table, cue list) -> core/CsvTable; fb640..fcbdf (asset index, AssetFile) -> core/AssetIndex.
+#   u112 core/VirtualStream: fd020..fdbdf (string tables) -> core/StringTable; fdf40..fe50f (FPK archive, AssetEntry)
+#     and fe5e0..ff3ff (FileCopyJob) -> core/AssetIndex.
+#   String members out of other units' ranges are in core/String: 75ff0, 76050 (u053), 89300 (u060), b0f10, b0fa0
+#     (u078).
 # unit	file
 u000	game/SaveGame
 u001	game/NameTables
@@ -14,8 +29,6 @@ u008	game/ShipSpawn
 u009	dance/Dance
 u010	dance/DanceSupport
 u011	duel/Duel
-u012	duel/DuelSupport
-u013	duel/DuelScene
 u014	land/RampartScene
 u015	game/CityEconomy
 u016	sailing/ShipWakeFx
@@ -113,7 +126,7 @@ u107	core/FileStream
 u108	core/String
 u109	core/TextFormat
 u110	core/Remarks
-u111	core/Containers
+u111	core/Thread
 u112	core/VirtualStream
 u113	render/Renderer
 u114	ui/FxWidgets

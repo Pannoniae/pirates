@@ -1,63 +1,4 @@
 #symbol	rva	verdict	sim	ins	calls	consts	globals
-??0?$BasicString@D@@QAE@XZ		unclaimed					
-??0?$BasicString@G@@QAE@XZ		unclaimed					
-??0?$NiTArray@PAUIniKey@@@@QAE@II@Z		unclaimed					
-??0AssetStream@@QAE@XZ		unclaimed					
-??0FileStream@@QAE@XZ		unclaimed					
-??0TempFile@@QAE@XZ	fa570	open	0.562	41/55	-string_resize +FUN_004f3050 +FUN_004f30a0	-0x11f +0xffffffff	
-??0TextFileStream@@QAE@XZ		unclaimed					
-??1?$BasicString@D@@QAE@XZ		unclaimed					
-??1?$BasicString@G@@QAE@XZ		unclaimed					
-??1?$NiTArray@PAUIniGroup@@@@UAE@XZ		unclaimed					
-??1?$NiTArray@PAUIniKey@@@@UAE@XZ		unclaimed					
-??1FileStream@@UAE@XZ		unclaimed					
-??1TempFile@@UAE@XZ	fa4d0	match	0.943	34/36			
-??2@YAPAXIPAX@Z		unclaimed					
-??_G?$NiTArray@PAUIniGroup@@@@UAEPAXI@Z		unclaimed					
-??_G?$NiTArray@PAUIniKey@@@@UAEPAXI@Z		unclaimed					
-??_GAssetStream@@UAEPAXI@Z		unclaimed					
-??_GFileStream@@UAEPAXI@Z		unclaimed					
-??_GTempFile@@UAEPAXI@Z	fa550	identical	1.000	11/11			
-??_GTextFileStream@@UAEPAXI@Z		unclaimed					
-?Add@?$NiTArray@PAUIniGroup@@@@QAEIABQAUIniGroup@@@Z		unclaimed					
-?Add@?$NiTArray@PAUIniKey@@@@QAEIABQAUIniKey@@@Z		unclaimed					
-?Append@?$BasicString@G@@QAEXPBGH@Z		unclaimed					
-?AppendChar@?$BasicString@G@@QAEAAV1@G@Z		unclaimed					
-?Assign@?$BasicString@D@@QAEXPBDH@Z		unclaimed					
-?Assign@?$BasicString@G@@QAEXPBGH@Z		unclaimed					
-?Capacity@?$BasicString@D@@QBEHXZ		unclaimed					
-?Capacity@?$BasicString@G@@QBEHXZ		unclaimed					
-?EmptyChars@?$BasicString@D@@SAPADXZ		unclaimed					
-?EmptyChars@?$BasicString@G@@SAPAGXZ		unclaimed					
-?Find@?$BasicString@D@@QBEHDH@Z		unclaimed					
-?Free@?$BasicString@D@@QAEXXZ		unclaimed					
-?Free@?$BasicString@G@@QAEXXZ		unclaimed					
-?GetLength@FileStream@@UAEKXZ		unclaimed					
-?GetMode@FileStream@@QBE?AW4eFileMode@@XZ		unclaimed					
-?GetSize@?$NiTArray@PAUIniGroup@@@@QBEIXZ		unclaimed					
-?GetSize@?$NiTArray@PAUIniKey@@@@QBEIXZ		unclaimed					
-?Header@?$BasicString@D@@QBEPAUstring@@XZ		unclaimed					
-?Header@?$BasicString@G@@QBEPAUstring@@XZ		unclaimed					
-?IniFile_AddGroup@@YA_NPAUIniFile@@PBD@Z	f9710	open	0.300	55/45	-struct2_resize -struct2_4FBA30 +SetAt +SetSize		
-?IniFile_Destroy@@YAXPAUIniFile@@@Z	f8f50	match	0.277	35/30			
-?IniFile_GetFloat@@YA_NPAUIniFile@@PBDPAM@Z	f9820	match	0.586	62/54		~-0x4	
-?IniFile_GetInt@@YA_NPAUIniFile@@PBDPAH@Z	f9790	match	0.554	60/52		~-0x4	
-?IniFile_GetString@@YA_NPAUIniFile@@PBDPAPAD@Z	f9950	match	0.233	84/88		~-0x8	
-?IniFile_GetText@@YA_NPAUIniFile@@PBDPAD@Z	f98b0	match	0.569	67/63		~-0x8	
-?IniFile_Load@@YA_NPAUIniFile@@PBD@Z	f8fa0	open	0.434	174/190	-FUN_004f4b20 -FUN_00476050 -string_setS -strrchr +stream_openFile +RemarksStripExtension	~-0x0 ~-0x2e ~-0x8	
-?IniFile_Parse@@YA_NPAUIniFile@@PBD@Z	f9230	open	0.110	363/346	-FUN_004f4b20 -struct2_resize -struct2_4FBA30 -FUN_004fa440 +FUN_004fbd10 +SetAt +SetSize +stream_openFile +??1?$BasicString +RemarksNewIniKey	~-0x10	
-?IniFile_PutFloat@@YA_NPAUIniFile@@PBDPBM@Z	f9cb0	open	0.477	66/64	-struct2_resize -struct2_4FBA30 +SetAt +SetSize		
-?IniFile_PutInt@@YA_NPAUIniFile@@PBDPBH@Z	f9c00	open	0.441	65/62	-struct2_resize -struct2_4FBA30 +SetAt +SetSize		
-?IniFile_PutString@@YA_NPAUIniFile@@PBD1@Z	f9d60	open	0.515	67/65	-struct2_resize -struct2_4FBA30 +SetAt +SetSize	~-0x8	
-?IniFile_Save@@YA_NPAUIniFile@@PBD_N@Z	f9e10	open	0.132	228/486	-FUN_004f4b20 -FUN_00476050 -string_setS -FUN_004f3540 -FUN_004f3c60 -FUN_004f3ca0 -FUN_004f3e10 -memmove -strrchr +stream_openFile +RemarksStripExtension +RemarksWriteIniLine	~-0x0 ~-0x2e ~-0x8	
-?IniFile_SetFloat@@YA_NPAUIniFile@@PBDPBM@Z	f9ac0	match	0.677	66/61		~-0x8	
-?IniFile_SetGroup@@YA_NPAUIniFile@@PBD@Z	f96a0	match	0.681	52/42			
-?IniFile_SetInt@@YA_NPAUIniFile@@PBDPBH@Z	f9a30	match	0.683	64/59		~-0x8	
-?IniFile_SetString@@YA_NPAUIniFile@@PBD1@Z	f9b60	match	0.434	65/64		~-0x8	
-?IniGroup_Destroy@@YAXPAUIniGroup@@@Z	fa610	match	0.948	60/56			
-?IsOpen@FileStream@@UAE_NXZ		unclaimed					
-?Length@?$BasicString@D@@QBEHXZ		unclaimed					
-?Length@?$BasicString@G@@QBEHXZ		unclaimed					
 ?OutputDebugStringF@@YAXPBDZZ	f8b40	identical	1.000	15/15			
 ?OutputIniParserRemarksF@@YA_NHPBDZZ	f8f10	match	0.227	21/23			
 ?OutputMainRemarksF@@YA_NHPBDZZ	f8bd0	match	0.227	21/23			
@@ -65,30 +6,6 @@
 ?OutputRemarkToDebugger@@YAXPBDH@Z	f8bc0	identical	1.000	4/4			
 ?OutputRemarksVF@@YA_NPBDH0PAD@Z	f8e40	open	0.703	79/66	-OutputRemarkString +OutputRemarkString	~+0x0	
 ?ParseRemarkOptions@@YAXPBD@Z	f8cf0	match	0.746	72/70			
-?Read@TextFileStream@@UAEKPAXK@Z	f8700	match	0.825	82/78			
 ?RegisterRemarkGroup@@YAPBDPBD@Z	f8dc0	match	0.714	45/39		~+0x0	
 ?RemarkGroupNameMatches@@YA_NPBD0@Z	f8c70	match	0.906	53/53			
-?RemoveEnd@?$NiTArray@PAUIniGroup@@@@QAEPAUIniGroup@@XZ		unclaimed					
-?RemoveEnd@?$NiTArray@PAUIniKey@@@@QAEPAUIniKey@@XZ		unclaimed					
-?ReverseFind@?$BasicString@D@@QBEHDH@Z		unclaimed					
-?Seek@TextFileStream@@UAEKJK@Z	f83a0	match	0.469	85/77			
-?SetAt@?$NiTArray@PAUIniGroup@@@@QAEXIABQAUIniGroup@@@Z		unclaimed					
-?SetAt@?$NiTArray@PAUIniKey@@@@QAEXIABQAUIniKey@@@Z		unclaimed					
-?SetAtGrow@?$NiTArray@PAUIniGroup@@@@QAEIIABQAUIniGroup@@@Z		unclaimed					
-?SetAtGrow@?$NiTArray@PAUIniKey@@@@QAEIIABQAUIniKey@@@Z		unclaimed					
 ?SetRemarkGroupLevel@@YAXIH@Z	f8c10	match	0.949	39/39			
-?SetSize@?$NiTArray@PAUIniGroup@@@@QAEXI@Z		unclaimed					
-?SetSize@?$NiTArray@PAUIniKey@@@@QAEXI@Z		unclaimed					
-?TextFile_DetectEncoding@@YAXPAVTextFileStream@@@Z	f8110	open	0.297	112/110	-FUN_004f4e80 +SeekAssetStream		
-?TextFile_LoadText@@YAXPAVTextFileStream@@@Z	f8250	open	0.243	104/135	-wcslen +FUN_00412c50 +FUN_004f30a0 +FUN_004f3ad0	-0xffffffff ~-0x4	
-?TextFile_ReadChar@@YA_NPAVTextFileStream@@PAD@Z	f8980	match	0.161	37/50		~-0x4	
-?TextFile_ReadCharNarrow@@YA_NPAVTextFileStream@@PAD@Z	f8900	match	0.379	50/45		~+0x0	
-?TextFile_ReadLine@@YAHPAVTextFileStream@@PAPAD@Z	f84d0	open	0.370	144/99	-FUN_004f8980 +FUN_004fe190 +stream_read	~-0x4	
-?TextFile_ReadLineNarrow@@YAHPAVTextFileStream@@PAPAD@Z	f8460	open	0.419	44/42		+0xfffffff8 ~+0x0	
-?TextFile_ReadLineWide@@YAHPAVTextFileStream@@PAPAG@Z	f85e0	open	0.278	178/103	-FUN_004f8a00 -FUN_004f3d30 +FUN_004fe190 +stream_read +FUN_004f3c60 +memmove	~-0x8 ~+0x2	
-?TextFile_ReadWideChar@@YA_NPAVTextFileStream@@PAG@Z	f8a00	match	0.250	37/51		~-0x4	
-?TextFile_UnreadChar@@YAXPAVTextFileStream@@D@Z	f8a90	open	0.656	67/64		+0xfffffff8	
-?TextFile_WriteLine@@YAHPAVTextFileStream@@PAPAD@Z	f87c0	match	0.468	50/44		~+0x0	
-?TextFile_WriteNarrowLine@@YAHPAVTextFileStream@@PAPAD@Z	f8830	match	0.556	38/34			
-?TextFile_WriteWideLine@@YAHPAVTextFileStream@@PAPAG@Z	f8880	match	0.543	37/33			
-?Write@TextFileStream@@UAEKPBXK@Z	f88d0	match	0.562	16/16			

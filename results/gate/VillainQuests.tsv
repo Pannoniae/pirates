@@ -1,0 +1,51 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+??0?$BasicString@D@@QAE@XZ		unclaimed					
+??0?$NiPointer@VNiTexture@@@@QAE@PAVNiTexture@@@Z		unclaimed					
+??0?$NiPointer@VSceneModel@@@@QAE@PAVSceneModel@@@Z		unclaimed					
+??0NiPoint3@@QAE@XZ		unclaimed					
+??0NiRefObject@@QAE@XZ		unclaimed					
+??0SceneModel@@QAE@PBDIPAVNiNode@@HHHHIHHHH@Z		unclaimed					
+??1?$BasicString@D@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiAVObject@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenPolygon@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenTexture@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiTexture@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VSceneModel@@@@QAE@XZ		unclaimed					
+??1NiRefObject@@UAE@XZ		unclaimed					
+??4?$BasicString@D@@QAEAAV0@PBD@Z		unclaimed					
+??4?$NiPointer@VSceneModel@@@@QAEAAV0@PAVSceneModel@@@Z		unclaimed					
+??B?$NiPointer@VNiTexture@@@@QBEPAVNiTexture@@XZ		unclaimed					
+??B?$NiPointer@VSceneModel@@@@QBEPAVSceneModel@@XZ		unclaimed					
+??C?$NiPointer@VSceneModel@@@@QBEPAVSceneModel@@XZ		unclaimed					
+??_E?$NiPointer@VNiAVObject@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenPolygon@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenTexture@@@@QAEPAXI@Z		unclaimed					
+??_GNiRefObject@@UAEPAXI@Z		unclaimed					
+??_GSceneModel@@UAEPAXI@Z		unclaimed					
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
+?AddClickRegion@@YAXHHHHH@Z		unclaimed					
+?AddVillainQuest@@YAHW4eVillainQuestType@@HHW4eVillain@@@Z	49490	match	0.430	38/41		~-0x2	~-g_villainQuests+2 ~-g_villainQuests+6 ~-g_villainQuests+8 ~-g_villainQuests+10 ~-g_villainQuests+14
+?Assign@?$BasicString@D@@QAEXPBDH@Z		unclaimed					
+?CreateVillainModel@@YAPAVSceneModel@@H@Z	4a4e0	match	0.294	151/121		~+0xd ~+0x5	
+?DecRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?DrawSceneModelScaled@@YAHPAVSceneModel@@HHM@Z		unclaimed					
+?EmptyChars@?$BasicString@D@@SAPADXZ		unclaimed					
+?FlushInput@@YAXXZ		unclaimed					
+?GetClosestVillainQuestInfo@@YAHHH@Z	495a0	match	0.284	133/177			~-PlayerX+c ~-PlayerY+10 ~-g_missions+4 ~-g_missions+c ~-g_villainQuests+2c ~-g_topPirates+8 ~+g_ships ~+g_missions ~+g_villainQuests+26 ~+g_topPirates+2
+?GetInputWithMap1@@YAHPBD@Z		unclaimed					
+?GetRoundedDistance@@YAHNN@Z	49400	match	0.493	34/39			
+?GetVillainQuestInfo@@YAHHH@Z	497d0	match	0.566	881/836		~+0x0 ~+0x10 ~+0x20 ~+0x6 ~+0x40	~-ShipNationality+4 ~-g_villainQuests+2 ~-g_villainQuests+4 ~-g_villainQuests+8 ~-g_villainQuests+a ~-g_villainQuests+c ~-g_villainQuests+e ~-g_villainQuests+10 ~+g_villainQuests
+?Header@?$BasicString@D@@QBEPAUstring@@XZ		unclaimed					
+?IncRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?Length@?$BasicString@D@@QBEHXZ		unclaimed					
+?PopWorldLights@@YAXXZ		unclaimed					
+?PushWorldLightsOn@@YAXXZ		unclaimed					
+?ScaleToRange@@YAHHHHHH@Z	4a670	match	0.738	43/41			
+?SetUnk4c@SceneModel@@QAEX_N@Z		unclaimed					
+?ShowDefeatedTopPirateAnimation@@YAXH@Z	4b8a0	open	0.402	497/543	-sprintf +GetInputWithMap1		-g_inputMap1
+?ShowVillainQuestSummary@@YAXH@Z	4a710	open	0.476	1285/1270	-AttachAffectedNode -DetachAffectedNode +FUN_00481100		-INT_008c97c0 -INT_008c97c4 ~-ShipNationality+4 ~-g_ships+20 ~-g_ships+22 ~-g_ships+2c ~-g_villainQuests+4 ~-g_villainQuests+6 ~-g_villainQuests+8 ~-g_villainQuests+a ~-g_villainQuests+10 ~-g_villainQuests+14 ~-g_villainQuests+20 ~-g_villainQuests+22 ~+g_villainQuests
+?SummarizeVillainQuest@@YAXH@Z	4a3b0	open	0.484	77/80		+0x3020505 +0x5010505 +0x5050505 ~-0x2	~-g_villainQuests+6 ~-g_villainQuests+10
+?TextLength@?$BasicString@D@@SAHPBD@Z		unclaimed					
+?UnkPlaySound1@@YADHHHHHHM@Z		unclaimed					
+?UpdateVillainQuestInfo@@YAXH@Z	49530	match	0.318	23/21		~-0x2 ~+0x40	~-PlayerX+c ~-PlayerY+10 ~-ship_record+3e ~-ship_record+40 ~-g_villainQuests+8 ~-g_villainQuests+14 ~-g_villainQuests+18 ~-g_villainQuests+1c ~-g_villainQuests+20 ~-g_villainQuests+22 ~+g_ships ~+g_villainQuests

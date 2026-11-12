@@ -1,6 +1,7 @@
 #ifndef GAME_GAMESTATE_H
 #define GAME_GAMESTATE_H
 
+#include "game/GameGlobals.h"
 #include "game/GameTypes.h"
 
 enum {
@@ -9,7 +10,20 @@ enum {
     MAJOR_CITY_COUNT = 44,       // the cities with fixed data; the rest are placed per game
     TICKS_PER_MONTH = 6000,
     SOLDIERS_PER_GARRISON_LEVEL = 20,
+    MAP_HEIGHT = 293,            // map cells are indexed x * MAP_HEIGHT + y
 };
+
+// A screen pushes the screen id it replaces and pops it back when it closes. Inline in the original.
+inline void PushScreenState(int screenId) {
+    g_screenStack[g_screenDepth] = g_screenId;
+    g_screenDepth++;
+    g_screenId = screenId;
+}
+
+inline void PopScreenState() {
+    g_screenDepth--;
+    g_screenId = g_screenStack[g_screenDepth];
+}
 
 void InitializeGameData();
 int GetDayOfMonth(int ticks);

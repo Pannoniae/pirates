@@ -4,8 +4,18 @@
 #include <locale.h>
 #include <stdarg.h>
 #include <string.h>
+#include <wchar.h>
 
-#include "game/GameGlobals.h"
+// What every string block starts with; the characters follow it.
+struct string {
+    int capacity;
+    int length;
+};
+
+// The shared empty string: g_emptysStr is its header, and its (empty) characters follow it directly (4cacd0, the
+// database's g_emptyStr). One object: the characters are addressed through the header.
+extern string g_emptysStr;  // 4cacc8
+extern char g_emptyStr;     // 4cacd0: g_emptysStr's characters; prefer BasicString::EmptyChars()
 
 // The game's string: a pointer to the characters, preceded in the same block by a `string` header {capacity,
 // length}. The block holds capacity + 1 characters; the characters are always terminated. Every string without a
@@ -17,17 +27,32 @@ public:
     T* m_chars;
 
     BasicString() : m_chars(EmptyChars()) {}
+    BasicString(const T* text);
     BasicString(const BasicString& other);
     BasicString(const T* src, int count);
-    ~BasicString() { Free(); }
+    ~BasicString() {
+        string* header = Header();
+        if (header != NULL && header != &g_emptysStr) {
+            delete[] reinterpret_cast<char*>(header);
+        }
+        m_chars = EmptyChars();
+    }
 
-    BasicString& operator=(const BasicString& other);
-    BasicString& operator=(const T* text);
-    BasicString& operator+=(const BasicString& other) {
-        Append(other.m_chars, other.Length());
+    // Inline at most of their callers in the original; String.cpp also instantiates them out of line.
+    BasicString& operator=(const BasicString& other) {
+        Assign(other.m_chars, other.Length());
         return *this;
     }
+    BasicString& operator=(const T* text) {
+        if (text != NULL) {
+            Assign(text, TextLength(text));
+        }
+        return *this;
+    }
+    BasicString& operator+=(const BasicString& other);
     BasicString& operator+=(const T* text);
+    bool operator==(const BasicString& other) const;
+    bool operator!=(const BasicString& other) const;
 
     string* Header() const { return reinterpret_cast<string*>(m_chars) - 1; }
     int Length() const { return Header()->length; }
@@ -36,15 +61,10 @@ public:
     void Reallocate(int capacity);
     void SetLength(int length);
     void Clear();
-    void Free() {
-        string* header = Header();
-        if (header != NULL && header != &g_emptysStr) {
-            delete[] reinterpret_cast<char*>(header);
-        }
-        m_chars = EmptyChars();
-    }
+    // Gives the block back; the string is empty afterwards.
+    void Free();
 
-    void Assign(const T* src, int count) {
+    __forceinline void Assign(const T* src, int count) {
         if (count >= 0 && src != NULL && src != m_chars) {
             if (count != 0) {
                 SetLength(count);
@@ -56,7 +76,7 @@ public:
         }
     }
     void AssignSub(const T* src, int start, int count);
-    void Append(const T* src, int count) {
+    __forceinline void Append(const T* src, int count) {
         int length = Length();
         if (count > 0 && length >= 0 && src != NULL) {
             if (length < length + count) {
@@ -76,8 +96,21 @@ public:
     T* GetBuffer(int minLength);
     void ReleaseBuffer(int length = -1);
 
+    // A string whose capacity is negative (a locked buffer) is emptied and given its length back.
+    void Unlock() {
+        int length = Length();
+        if (Capacity() < 0) {
+            if (length != 0) {
+                m_chars[0] = 0;
+                Header()->length = 0;
+            }
+            Header()->length = length;
+        }
+    }
+
     int Delete(int index, int count);
     BasicString Mid(int first, int count) const;
+    BasicString Left(int count) const;
 
     // Positions are indexes into the characters, -1 for none. ReverseFind looks before `before` only (the whole
     // string for -1).
@@ -124,7 +157,10 @@ public:
         return -1;
     }
 
-    static T* EmptyChars() { return reinterpret_cast<T*>(&g_emptyStr); }
+    static int TextLength(const char* text) { return (int)strlen(text); }
+    static int TextLength(const wchar_t* text) { return (int)wcslen(text); }
+
+    static T* EmptyChars() { return reinterpret_cast<T*>(&g_emptysStr + 1); }
 
     // Room for length characters and the terminator, in whole 32-byte blocks, less the terminator.
     static int CapacityFor(int length) {
@@ -136,6 +172,10 @@ typedef BasicString<char> String;
 typedef BasicString<wchar_t> WideString;
 
 template <> String::BasicString(const char* src, int count);
+
+String operator+(const char* lhs, const String& rhs);
+String operator+(const String& lhs, const char* rhs);
+String operator+(const String& lhs, const String& rhs);
 
 // Restores a locale category on destruction (setlocale's own string is overwritten by the next call, so the old
 // name is copied).
@@ -152,14 +192,6 @@ public:
     int m_category;
     char* m_saved;
 };
-
-// The out-of-line operations under the names the rest of the tree calls them by.
-inline void string_resize(String* s, int capacity) { s->Reallocate(capacity); }
-inline void string_setLength(String* s, int length) { s->SetLength(length); }
-inline void string_setFromSubstringS(String* dest, const char* src, int start, int count) {
-    dest->AssignSub(src, start, count);
-}
-inline String string_mid(const String* src, int first, int count) { return src->Mid(first, count); }
 
 String* string_initFormat(String* s, const char* format, ...);
 void string_setWide(String* dest, const wchar_t* src, int start, int count);
@@ -195,17 +227,5 @@ void wstring_trimEndSet(WideString* s, const wchar_t* set);
 void wstring_trimStartSet(WideString* s, const wchar_t* set);
 void wstring_format(WideString* s, const wchar_t* format, ...);
 void wstring_vsformat(WideString* s, const wchar_t* format, va_list args);
-
-// Application code in this unit's address range, not part of the string class; not written yet (see the unit's
-// report). Prototypes are earlier readings.
-int FUN_004f3f40(int a1, char* a2, int a3, HINSTANCE hInstance, int a5, int a6, int a7, int a8, int a9);
-int FUN_004f4010(int a1);
-int FUN_004f40c0(int nExitCode);
-int FUN_004f40f0();
-char FUN_004f4210();
-char FUN_004f4260(int a1, int arg0, char* a3);
-char RegisterSaveFileAssociation(char* a1);
-void** FUN_004f46e0(void** a1);
-char FUN_004f47b0();
 
 #endif

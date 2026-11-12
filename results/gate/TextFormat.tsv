@@ -1,143 +1,84 @@
 #symbol	rva	verdict	sim	ins	calls	consts	globals
 ??0?$BasicString@D@@QAE@XZ		unclaimed					
 ??0?$NiTArray@H@@QAE@II@Z		unclaimed					
-??0?$NiTArray@PAUAssetIndex@@@@QAE@II@Z		unclaimed					
+??0?$NiTArray@PAUIniGroup@@@@QAE@II@Z		unclaimed					
 ??0?$NiTArray@PAUTextVariable@@@@QAE@II@Z		unclaimed					
 ??0?$NiTArray@PAV?$BasicString@D@@@@QAE@II@Z		unclaimed					
-??0AssetStream@@QAE@XZ		unclaimed					
-??0FileStream@@QAE@XZ		unclaimed					
+??0?$NiTArray@V?$BasicString@D@@@@QAE@II@Z		unclaimed					
+??0IniFile@@QAE@XZ		unclaimed					
 ??0TextFormatter@@QAE@XZ	f5780	match	0.562	82/71			
 ??0TextVariable@@QAE@XZ		unclaimed					
 ??1?$BasicString@D@@QAE@XZ		unclaimed					
 ??1?$NiTArray@H@@UAE@XZ		unclaimed					
+??1?$NiTArray@PAUIniGroup@@@@UAE@XZ		unclaimed					
 ??1?$NiTArray@PAUTextVariable@@@@UAE@XZ		unclaimed					
 ??1?$NiTArray@PAV?$BasicString@D@@@@UAE@XZ		unclaimed					
-??1?$NiTListBase@V?$NiTPointerAllocator@I@@PAV?$BasicString@D@@@@MAE@XZ		unclaimed					
-??1?$NiTMapBase@V?$NiTPointerAllocator@I@@IPAUAssetEntry@@@@UAE@XZ		unclaimed					
-??1?$NiTMapBase@V?$NiTPointerAllocator@I@@PBDPAUFpkArchive@@@@UAE@XZ		unclaimed					
-??1?$NiTPointerList@PAV?$BasicString@D@@@@UAE@XZ		unclaimed					
-??1?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAV?$BasicString@D@@@@UAE@XZ		unclaimed					
-??1?$NiTPointerMap@IPAUAssetEntry@@@@UAE@XZ		unclaimed					
-??1?$NiTPointerMap@PBDPAUFpkArchive@@@@UAE@XZ		unclaimed					
-??1?$NiTStringPointerMap@PAUFpkArchive@@@@UAE@XZ		unclaimed					
-??1?$NiTStringTemplateMap@V?$NiTPointerMap@PBDPAUFpkArchive@@@@PAUFpkArchive@@@@UAE@XZ		unclaimed					
-??1AssetIndex@@QAE@XZ		unclaimed					
-??1AssetMap@@QAE@XZ		unclaimed					
-??1FileStream@@UAE@XZ		unclaimed					
-??Y?$BasicString@D@@QAEAAV0@ABV0@@Z		unclaimed					
+??4?$BasicString@D@@QAEAAV0@ABV0@@Z		unclaimed					
+??4?$BasicString@D@@QAEAAV0@PBD@Z		unclaimed					
+??_E?$BasicString@D@@QAEPAXI@Z		unclaimed					
 ??_G?$BasicString@D@@QAEPAXI@Z		unclaimed					
 ??_G?$NiTArray@H@@UAEPAXI@Z		unclaimed					
-??_G?$NiTArray@PAUAssetIndex@@@@UAEPAXI@Z		unclaimed					
+??_G?$NiTArray@PAUIniGroup@@@@UAEPAXI@Z		unclaimed					
 ??_G?$NiTArray@PAUTextVariable@@@@UAEPAXI@Z		unclaimed					
 ??_G?$NiTArray@PAV?$BasicString@D@@@@UAEPAXI@Z		unclaimed					
-??_G?$NiTListBase@V?$NiTPointerAllocator@I@@PAV?$BasicString@D@@@@MAEPAXI@Z		unclaimed					
-??_G?$NiTMapBase@V?$NiTPointerAllocator@I@@IPAUAssetEntry@@@@UAEPAXI@Z		unclaimed					
-??_G?$NiTMapBase@V?$NiTPointerAllocator@I@@PBDPAUFpkArchive@@@@UAEPAXI@Z		unclaimed					
-??_G?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAV?$BasicString@D@@@@UAEPAXI@Z		unclaimed					
-??_G?$NiTPointerMap@IPAUAssetEntry@@@@UAEPAXI@Z		unclaimed					
-??_G?$NiTPointerMap@PBDPAUFpkArchive@@@@UAEPAXI@Z		unclaimed					
-??_G?$NiTStringTemplateMap@V?$NiTPointerMap@PBDPAUFpkArchive@@@@PAUFpkArchive@@@@UAEPAXI@Z		unclaimed					
-??_GAssetIndex@@QAEPAXI@Z		unclaimed					
-??_GAssetStream@@UAEPAXI@Z		unclaimed					
-??_GFileStream@@UAEPAXI@Z		unclaimed					
+??_G?$NiTArray@V?$BasicString@D@@@@UAEPAXI@Z		unclaimed					
+??_GStringTable@@QAEPAXI@Z		unclaimed					
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
 ?Add@?$NiTArray@H@@QAEIABH@Z		unclaimed					
-?Add@?$NiTArray@PAUAssetIndex@@@@QAEIABQAUAssetIndex@@@Z		unclaimed					
 ?Add@?$NiTArray@PAUTextVariable@@@@QAEIABQAUTextVariable@@@Z		unclaimed					
 ?Add@?$NiTArray@PAV?$BasicString@D@@@@QAEIABQAV?$BasicString@D@@@Z		unclaimed					
+?Add@?$NiTArray@V?$BasicString@D@@@@QAEIABV?$BasicString@D@@@Z		unclaimed					
 ?AddFirstEmpty@?$NiTArray@PAV?$BasicString@D@@@@QAEIABQAV?$BasicString@D@@@Z		unclaimed					
-?Allocate@?$NiTPointerAllocator@I@@QAEPAXXZ		unclaimed					
 ?Append@?$BasicString@D@@QAEXPBDH@Z		unclaimed					
 ?AppendChar@?$BasicString@D@@QAEAAV1@D@Z		unclaimed					
 ?AppendText@TextFormatter@@QAAPBDPBDZZ	f60b0	match	0.571	8/6			
-?AssetExists@@YA_NPBD@Z	f4ed0	match	0.582	55/55			
+?Assign@?$BasicString@D@@QAEXPBDH@Z		unclaimed					
 ?Capacity@?$BasicString@D@@QBEHXZ		unclaimed					
-?ClearValue@?$NiTMapBase@V?$NiTPointerAllocator@I@@IPAUAssetEntry@@@@MAEXPAV?$NiTMapItem@IPAUAssetEntry@@@@@Z		unclaimed					
-?ClearValue@?$NiTMapBase@V?$NiTPointerAllocator@I@@PBDPAUFpkArchive@@@@MAEXPAV?$NiTMapItem@PBDPAUFpkArchive@@@@@Z		unclaimed					
-?ClearValue@?$NiTStringTemplateMap@V?$NiTPointerMap@PBDPAUFpkArchive@@@@PAUFpkArchive@@@@MAEXPAV?$NiTMapItem@PBDPAUFpkArchive@@@@@Z		unclaimed					
-?Close@AssetStream@@UAEHXZ	f4de0	inlined	0.430	35/44	+string_clear		
-?Compact@?$NiTArray@PAUAssetIndex@@@@QAEXXZ		unclaimed					
-?CopyAssetFile@@YAHPBD0_N@Z	f50b0	open	0.365	186/181	-string_delete +0FileStream +??1?$BasicString		
-?CreateFreeMem@?$NiTAbstractPoolAllocator@I@@SAXXZ		unclaimed					
-?CreateGameWindow@@YA_NPAVGameApp@@PAUHINSTANCE__@@PBDHHPAUHICON__@@3_N@Z	f48a0	open	0.503	85/86		~-0x1c	+?s_windowClassName
-?DeleteItem@?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAV?$BasicString@D@@@@MAEXPAV?$NiTListItem@PAV?$BasicString@D@@@@@Z		unclaimed					
-?DeleteItem@?$NiTPointerMap@IPAUAssetEntry@@@@UAEXPAV?$NiTMapItem@IPAUAssetEntry@@@@@Z		unclaimed					
-?DeleteItem@?$NiTPointerMap@PBDPAUFpkArchive@@@@UAEXPAV?$NiTMapItem@PBDPAUFpkArchive@@@@@Z		unclaimed					
+?CompareVariableNamesDescending@@YAHPBX0@Z	f8060	identical	1.000	35/35			
 ?EmptyChars@?$BasicString@D@@SAPADXZ		unclaimed					
-?ExpandTokens@TextFormatter@@QAEXPAPAV?$BasicString@D@@0PAD@Z	f61a0	open	0.087	583/1053	-struct2_4F90B0 +FUN_004fbd10 +string_setS2 +FUN_004f3ca0 +NamePlaceholderSuffix	~-0x10 ~+0x5	~-g_emptysStr+4
+?ExpandTokens@TextFormatter@@QAEXPAPAV?$BasicString@D@@0PAD@Z	f61a0	open	0.157	552/1053	-struct2_4F90B0 +FUN_004fbd10 +FUN_00476050 +NamePlaceholderSuffix	~-0x10 ~+0x5	~-g_emptysStr+4
 ?Find@?$BasicString@D@@QBEHDH@Z		unclaimed					
-?FindAsset@@YAPAUAssetEntry@@PBDPAPAUFpkArchive@@@Z	f5480	match	0.474	76/80			
-?FindAssetArchive@@YAPAUFpkArchive@@PAUAssetEntry@@@Z	f5550	match	0.107	26/30			
 ?FindVariable@TextFormatter@@QAEHPBD@Z	f6040	match	0.613	40/35			
 ?FormatV@TextFormatter@@QAEPBDPBDPAD_N@Z	f60d0	match	0.541	88/82		~-0x8 ~+0xc	
-?Free@?$BasicString@D@@QAEXXZ		unclaimed					
-?GetAllocatedSize@?$NiTArray@PAUAssetIndex@@@@QBEIXZ		unclaimed					
-?GetAt@?$NiTArray@PAUAssetIndex@@@@QBEABQAUAssetIndex@@I@Z		unclaimed					
+?GetAt@?$NiTArray@PAUIniGroup@@@@QBEABQAUIniGroup@@I@Z		unclaimed					
+?GetAt@?$NiTArray@PAUIniKey@@@@QBEABQAUIniKey@@I@Z		unclaimed					
 ?GetAt@?$NiTArray@PAUTextVariable@@@@QBEABQAUTextVariable@@I@Z		unclaimed					
 ?GetBase@?$NiTArray@H@@QAEPAHXZ		unclaimed					
 ?GetBase@?$NiTArray@PAUTextVariable@@@@QAEPAPAUTextVariable@@XZ		unclaimed					
+?GetBase@?$NiTArray@V?$BasicString@D@@@@QAEPAV?$BasicString@D@@XZ		unclaimed					
 ?GetEffectiveSize@?$NiTArray@PAUTextVariable@@@@QBEIXZ		unclaimed					
-?GetHandle@FileStream@@QBEPAXXZ		unclaimed					
 ?GetLanguageCode@TextFormatter@@UAE?AV?$BasicString@D@@XZ	f5ef0	open	0.405	85/68		+0xa0a0a0a	
-?GetLength@AssetStream@@UAEKXZ	f4e50	identical	1.000	7/7			
-?GetLength@FileStream@@UAEKXZ		unclaimed					
 ?GetSize@?$NiTArray@H@@QBEIXZ		unclaimed					
-?GetSize@?$NiTArray@PAUAssetIndex@@@@QBEIXZ		unclaimed					
+?GetSize@?$NiTArray@PAUIniGroup@@@@QBEIXZ		unclaimed					
+?GetSize@?$NiTArray@PAUIniKey@@@@QBEIXZ		unclaimed					
 ?GetSize@?$NiTArray@PAUTextVariable@@@@QBEIXZ		unclaimed					
 ?GetSize@?$NiTArray@PAV?$BasicString@D@@@@QBEIXZ		unclaimed					
 ?GetStringTableName@TextFormatter@@UAEXHPAV?$BasicString@D@@@Z	f5db0	open	0.277	86/87	+string_clear	+0xa0a0a0a ~-0x0	
 ?HasStringTable@TextFormatter@@QAE_NH@Z	f5fe0	match	0.697	33/33			
 ?Header@?$BasicString@D@@QBEPAUstring@@XZ		unclaimed					
-?IsAssetStreamOpen@@YA_NPAVAssetStream@@@Z	f4e60	match	0.455	12/10			
-?IsKeysEqual@?$NiTMapBase@V?$NiTPointerAllocator@I@@IPAUAssetEntry@@@@MBE_NII@Z		unclaimed					
-?IsKeysEqual@?$NiTMapBase@V?$NiTPointerAllocator@I@@PBDPAUFpkArchive@@@@MBE_NPBD0@Z		unclaimed					
-?IsKeysEqual@?$NiTStringTemplateMap@V?$NiTPointerMap@PBDPAUFpkArchive@@@@PAUFpkArchive@@@@MBE_NPBD0@Z		unclaimed					
-?IsOpen@FileStream@@UAE_NXZ		unclaimed					
-?KeyToHashIndex@?$NiTMapBase@V?$NiTPointerAllocator@I@@IPAUAssetEntry@@@@MBEII@Z		unclaimed					
-?KeyToHashIndex@?$NiTMapBase@V?$NiTPointerAllocator@I@@PBDPAUFpkArchive@@@@MBEIPBD@Z		unclaimed					
-?KeyToHashIndex@?$NiTStringTemplateMap@V?$NiTPointerMap@PBDPAUFpkArchive@@@@PAUFpkArchive@@@@MBEIPBD@Z		unclaimed					
 ?Length@?$BasicString@D@@QBEHXZ		unclaimed					
-?LoadTokens@TextFormatter@@QAE_NPBD@Z	f5870	open	0.315	295/270	-FUN_004f7630 -FUN_004f80b0 -string_setS +SetAt +TextFormatter_ClearVariables +TextVariable_AddValue	~-0x0	
-?Lock@NiCriticalSection@@QAEXXZ		unclaimed					
-?MountAssetIndex@@YAPAUAssetIndex@@II@Z	f5290	open	0.492	61/57	-struct2_resize +SetSize		
-?NewItem@?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAV?$BasicString@D@@@@MAEPAV?$NiTListItem@PAV?$BasicString@D@@@@XZ		unclaimed					
-?NewItem@?$NiTPointerMap@IPAUAssetEntry@@@@UAEPAV?$NiTMapItem@IPAUAssetEntry@@@@XZ		unclaimed					
-?NewItem@?$NiTPointerMap@PBDPAUFpkArchive@@@@UAEPAV?$NiTMapItem@PBDPAUFpkArchive@@@@XZ		unclaimed					
+?LoadTokens@TextFormatter@@QAE_NPBD@Z	f5870	open	0.314	278/270	-FUN_004f7630 +struct2_4FBA30 +string_delete +ClearVariables	~-0x0	
 ?OnTextFormatted@TextFormatter@@UAEXPAV?$BasicString@D@@@Z		unclaimed					
-?Open@AssetStream@@UAEHPBDW4eFileMode@@W4eFileFlags@@H@Z	f4b20	open	0.489	105/120	-FUN_004fac10 -TlsGetValue -WaitForSingleObject +FUN_004fad90	-0xffffffff	
-?OpenArchivedAsset@@YAHPAVAssetStream@@PAUAssetEntry@@PAUFpkArchive@@W4eFileMode@@W4eFileFlags@@H_N@Z	f4c70	open	0.443	159/121	-FUN_004fac10 -TlsGetValue -WaitForSingleObject +FUN_004fad90	-0xffffffff ~-0x14	
-?ReadAssetFile@@YAPAKPBDW4eFileFlags@@@Z	f4f50	match	0.736	121/118			
-?ReadAssetStream@@YAKPAVAssetStream@@PAXK@Z	f4ea0	match	0.182	18/15		~-0x8	
 ?RemoveAll@?$NiTArray@H@@QAEXXZ		unclaimed					
-?RemoveAll@?$NiTArray@PAUAssetIndex@@@@QAEXXZ		unclaimed					
 ?RemoveAll@?$NiTArray@PAV?$BasicString@D@@@@QAEXXZ		unclaimed					
-?RemoveAll@?$NiTListBase@V?$NiTPointerAllocator@I@@PAV?$BasicString@D@@@@QAEXXZ		unclaimed					
-?RemoveAll@?$NiTMapBase@V?$NiTPointerAllocator@I@@IPAUAssetEntry@@@@QAEXXZ		unclaimed					
-?RemoveAll@?$NiTMapBase@V?$NiTPointerAllocator@I@@PBDPAUFpkArchive@@@@QAEXXZ		unclaimed					
-?RemoveAt@?$NiTArray@PAUAssetIndex@@@@QAEPAUAssetIndex@@I@Z		unclaimed					
 ?RemoveAt@?$NiTArray@PAV?$BasicString@D@@@@QAEPAV?$BasicString@D@@I@Z		unclaimed					
-?ResolvePlaceholders@TextFormatter@@QAEXPAPAV?$BasicString@D@@0@Z	f6fa0	open	0.212	434/442	-FUN_004f7b60 -string_delete +RemoveAt +PlaceholderSuffixLength	+0xfffffff9 +0xfffffffa ~-0xc ~-0xd ~-0xf	
-?SeekAssetStream@@YAKPAVAssetStream@@JK@Z	f4e80	match	0.154	18/8		~-0x8	
+?ResolvePlaceholders@TextFormatter@@QAEXPAPAV?$BasicString@D@@0@Z	f6fa0	open	0.216	410/442	-FUN_004f7b60 -string_delete +RemoveAt +PlaceholderSuffixLength	+0xfffffff9 +0xfffffffa ~-0xc ~-0xd ~-0xf	
 ?SelectDefaultLanguage@TextFormatter@@UAEX_N@Z	f5bd0	open	0.447	96/83		+0x400 +0xfc00	
 ?SetAt@?$NiTArray@H@@QAEXIABH@Z		unclaimed					
-?SetAt@?$NiTArray@PAUAssetIndex@@@@QAEXIABQAUAssetIndex@@@Z		unclaimed					
 ?SetAt@?$NiTArray@PAUTextVariable@@@@QAEXIABQAUTextVariable@@@Z		unclaimed					
 ?SetAt@?$NiTArray@PAV?$BasicString@D@@@@QAEXIABQAV?$BasicString@D@@@Z		unclaimed					
+?SetAt@?$NiTArray@V?$BasicString@D@@@@QAEXIABV?$BasicString@D@@@Z		unclaimed					
 ?SetAtGrow@?$NiTArray@H@@QAEIIABH@Z		unclaimed					
-?SetAtGrow@?$NiTArray@PAUAssetIndex@@@@QAEIIABQAUAssetIndex@@@Z		unclaimed					
 ?SetAtGrow@?$NiTArray@PAUTextVariable@@@@QAEIIABQAUTextVariable@@@Z		unclaimed					
 ?SetAtGrow@?$NiTArray@PAV?$BasicString@D@@@@QAEIIABQAV?$BasicString@D@@@Z		unclaimed					
-?SetLanguage@TextFormatter@@QAEXH_N@Z	f5ce0	match	0.459	79/69		~-0x4 ~+0x8	
-?SetMode@AssetStreamModeAccess@@SAXPAVAssetStream@@W4eFileMode@@@Z		unclaimed					
+?SetAtGrow@?$NiTArray@V?$BasicString@D@@@@QAEIIABV?$BasicString@D@@@Z		unclaimed					
+?SetLanguage@TextFormatter@@QAEXH_N@Z	f5ce0	match	0.552	76/69		~-0x4 ~+0x8	
 ?SetSize@?$NiTArray@H@@QAEXI@Z		unclaimed					
-?SetSize@?$NiTArray@PAUAssetIndex@@@@QAEXI@Z		unclaimed					
 ?SetSize@?$NiTArray@PAUTextVariable@@@@QAEXI@Z		unclaimed					
 ?SetSize@?$NiTArray@PAV?$BasicString@D@@@@QAEXI@Z		unclaimed					
+?SetSize@?$NiTArray@V?$BasicString@D@@@@QAEXI@Z		unclaimed					
 ?SetText@TextFormatter@@QAAPBDPBDZZ	f6090	match	0.571	8/6			
-?SetValue@?$NiTMapBase@V?$NiTPointerAllocator@I@@IPAUAssetEntry@@@@MAEXPAV?$NiTMapItem@IPAUAssetEntry@@@@IPAUAssetEntry@@@Z		unclaimed					
-?SetValue@?$NiTMapBase@V?$NiTPointerAllocator@I@@PBDPAUFpkArchive@@@@MAEXPAV?$NiTMapItem@PBDPAUFpkArchive@@@@PBDPAUFpkArchive@@@Z		unclaimed					
-?SetValue@?$NiTStringTemplateMap@V?$NiTPointerMap@PBDPAUFpkArchive@@@@PAUFpkArchive@@@@MAEXPAV?$NiTMapItem@PBDPAUFpkArchive@@@@PBDPAUFpkArchive@@@Z		unclaimed					
-?Translate@TextFormatter@@QAEXPAPAV?$BasicString@D@@0@Z	f6f40	match	0.235	48/37		~+0x8	
-?Unlock@NiCriticalSection@@QAEXXZ		unclaimed					
-?UnmountAllAssetIndexes@@YAX_N@Z	f53b0	open	0.435	52/63	-FUN_004fb6a0 -FUN_004fc070 -FUN_004fc180 -FUN_004b1050 -stringint_map_clear +1AssetIndex	~+0x4	
-?UnmountAssetIndex@@YAXPAUAssetIndex@@@Z	f5330	open	0.408	49/49	-FUN_004d4aa0 +1AssetIndex +operator_delete	~-0x1	
-?WndProc@@YGJPAUHWND__@@IIJ@Z	f49b0	match	0.709	145/140			
+?TextLength@?$BasicString@D@@SAHPBD@Z		unclaimed					
+?TextVariable_AddValue@@YAXPAUTextVariable@@PBV?$BasicString@D@@@Z	f80b0	match	0.767	38/35		~-0x4	
+?Translate@TextFormatter@@QAEXPAPAV?$BasicString@D@@0@Z	f6f40	open	0.214	75/37	-string_setS +string_clear +string_setLength +memmove	~+0x0 ~+0x8	

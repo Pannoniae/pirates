@@ -1,7 +1,7 @@
 ?ResetPlayer@@YAX_NW4eResetPlayer@@@Z	1000
 ?LoadOrSaveStrings@@YA_NPAUstringp@@H@Z	1260
 ?LoadOrSaveGameCore@@YA_NH@Z	14a0
-?GetSaveFilePath@@YAPAPAUstring@@PADPAPAU1@@Z	1c10
+?GetSaveFilePath@@YA?AV?$BasicString@D@@PBD@Z	1c10
 ?CopySavedGame@@YA_NPAD0_N@Z	1d10
 ?SaveGame@@YA_NPAD0_N@Z	1ee0
 ?LoadSavedGame@@YA_NPAHPADH_N0@Z	22e0

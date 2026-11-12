@@ -24,8 +24,9 @@ int FUN_00505920();
 int FUN_00505990();
 char FUN_005059e0();
 char FUN_00505ed0();
-int FUN_00505fc0(int a1, int a2, float a3, int a4);  // __stdcall
-char FUN_00506040(int eax0, int a2, int a3, int a4, int a5, int a6);
+class FAnimation;
+int FUN_00505fc0(FAnimation* animation, int sequence, float a3, int a4, float a5, float a6);
+char FUN_00506040(FAnimation* animation, int sequence, float a3, int a4, int a5, float a6);
 char FUN_00506130();
 char FUN_00506220();
 int FUN_005063d0(void* a1);  // __stdcall

@@ -9,8 +9,7 @@
 #include <string.h>
 #include <wchar.h>
 
-// Wrong in pedia/PediaScreen.h (lead):
-void FUN_004ccf60(String* s, char c);
+#include "pedia/PediaScreen.h"
 
 // Format flags of the length estimate, as the CRT's printf family reads them: 'h', 'l' and "I64" before the type.
 enum {
@@ -42,6 +41,14 @@ static size_t StringTextLength(const char* text) {
 
 static size_t StringTextLength(const wchar_t* text) {
     return wcslen(text);
+}
+
+static int StringTextCompare(const char* a, const char* b) {
+    return strcmp(a, b);
+}
+
+static int StringTextCompare(const wchar_t* a, const wchar_t* b) {
+    return wcscmp(a, b);
 }
 
 String* string_initFormat(String* s, const char* format, ...) {
@@ -287,7 +294,12 @@ int string_collapseRuns(String* s, char c) {
         if (before <= 0) {
             break;
         }
+#ifdef PIRATES_BUGFIX
+        // ReverseFind looks before its limit only: before - 1 skips a run that ends just before the character kept.
+        pos = s->ReverseFind(c, before);
+#else
         pos = s->ReverseFind(c, before - 1);
+#endif
     }
     return oldLength - s->Length();
 }
@@ -732,7 +744,7 @@ void BasicString<T>::ReleaseBuffer(int length) {
 }
 
 template <class T>
-void BasicString<T>::AssignSub(const T* src, int start, int count) {
+__declspec(noinline) void BasicString<T>::AssignSub(const T* src, int start, int count) {
     if (count >= 0 && start >= 0 && src != NULL && src != m_chars) {
         if (count != 0) {
             SetLength(count);
@@ -783,7 +795,12 @@ int string_parseInt(const String* s, int radix) {
 // A reversible scramble of the characters (each moves one up, wrapping past 0).
 void string_shiftUp(String* s) {
     for (int i = 0; i < s->Length(); i++) {
+#ifdef PIRATES_BUGFIX
+        // char is signed: compared with 0xff the test never held, so 0xff became 0 and ended the text.
+        if ((unsigned char)s->m_chars[i] == 0xff) {
+#else
         if (s->m_chars[i] == 0xff) {
+#endif
             s->m_chars[i] = 1;
         } else {
             s->m_chars[i]++;
@@ -802,7 +819,7 @@ void string_shiftDown(String* s) {
 }
 
 template <class T>
-void BasicString<T>::Reallocate(int capacity) {
+__declspec(noinline) void BasicString<T>::Reallocate(int capacity) {
     if (capacity > 0) {
         string* old = Header();
         if (capacity != old->capacity) {
@@ -1062,7 +1079,7 @@ void wstring_setNarrow(WideString* dest, const char* src, int start, int count) 
 }
 
 template <class T>
-void BasicString<T>::Clear() {
+__declspec(noinline) void BasicString<T>::Clear() {
     if (Length() != 0) {
         m_chars[0] = 0;
         Header()->length = 0;
@@ -1070,14 +1087,8 @@ void BasicString<T>::Clear() {
 }
 
 template <class T>
-BasicString<T>::BasicString(const BasicString& other) : m_chars(EmptyChars()) {
+__declspec(noinline) BasicString<T>::BasicString(const BasicString& other) : m_chars(EmptyChars()) {
     Assign(other.m_chars, other.Length());
-}
-
-template <class T>
-BasicString<T>& BasicString<T>::operator=(const BasicString& other) {
-    Assign(other.m_chars, other.Length());
-    return *this;
 }
 
 template <class T>
@@ -1105,6 +1116,87 @@ LocaleSwitch::LocaleSwitch(int category, const char* locale) {
     setlocale(category, locale);
 }
 
+template <class T>
+__declspec(noinline) BasicString<T>::BasicString(const T* text) : m_chars(EmptyChars()) {
+    if (text != NULL) {
+        Assign(text, (int)StringTextLength(text));
+    }
+}
+
+template <class T>
+BasicString<T>& BasicString<T>::operator+=(const T* text) {
+    Append(text, text != NULL ? (int)StringTextLength(text) : 0);
+    return *this;
+}
+
+template <class T>
+BasicString<T>& BasicString<T>::operator+=(const BasicString& other) {
+    Append(other.m_chars, other.Length());
+    return *this;
+}
+
+template <class T>
+bool BasicString<T>::operator==(const BasicString& other) const {
+    return StringTextCompare(m_chars, other.m_chars) == 0;
+}
+
+template <class T>
+bool BasicString<T>::operator!=(const BasicString& other) const {
+    return StringTextCompare(m_chars, other.m_chars) != 0;
+}
+
+template <class T>
+__declspec(noinline) void BasicString<T>::Free() {
+    string* header = Header();
+    if (header != NULL && header != &g_emptysStr) {
+        delete[] reinterpret_cast<char*>(header);
+    }
+    m_chars = EmptyChars();
+}
+
+template <class T>
+BasicString<T> BasicString<T>::Left(int count) const {
+    if (count < 0) {
+        count = 0;
+    }
+    int length = Length();
+    if (count > length) {
+        count = length;
+    }
+    if (length < 0) {
+        count = 0;
+    }
+    if (count == length) {
+        return *this;
+    }
+    BasicString part;
+    part.AssignSub(m_chars, 0, count);
+    return part;
+}
+
+String operator+(const char* lhs, const String& rhs) {
+    String joined;
+    joined = lhs;
+    joined.Append(rhs.m_chars, rhs.Length());
+    return joined;
+}
+
+String operator+(const String& lhs, const char* rhs) {
+    String joined;
+    joined.Assign(lhs.m_chars, lhs.Length());
+    joined.Append(rhs, rhs != NULL ? (int)strlen(rhs) : 0);
+    return joined;
+}
+
+template String::BasicString(const char* text);
+template String& String::operator=(const char* text);
+template String& String::operator+=(const char* text);
+template String& String::operator+=(const String& other);
+template void String::Free();
+template bool String::operator==(const String& other) const;
+template bool String::operator!=(const String& other) const;
+template String String::Left(int count) const;
+template String& String::AppendChar(char c);
 template String::BasicString(const String& other);
 template String& String::operator=(const String& other);
 template void String::Reallocate(int capacity);
@@ -1127,3 +1219,8 @@ template wchar_t* WideString::GetBuffer(int minLength);
 template void WideString::ReleaseBuffer(int length);
 template WideString WideString::Mid(int first, int count) const;
 template WideString& WideString::AppendChar(wchar_t c);
+template WideString::BasicString(const wchar_t* text);
+template WideString& WideString::operator=(const wchar_t* text);
+template WideString& WideString::operator+=(const wchar_t* text);
+template WideString& WideString::operator+=(const WideString& other);
+template void WideString::Free();

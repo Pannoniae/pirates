@@ -1,0 +1,171 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+??$?8HH@std@@YA_NABV?$allocator@H@0@0@Z		unclaimed					
+??$_Allocate@H@std@@YAPAHIPAH@Z		unclaimed					
+??$_Construct@HH@std@@YAXPAHABH@Z		unclaimed					
+??$_Copy_backward_opt@PAHPAH@std@@YAPAHPAH00U_Scalar_ptr_iterator_tag@0@@Z		unclaimed					
+??$_Copy_opt@PAHPAH@std@@YAPAHPAH00U_Scalar_ptr_iterator_tag@0@@Z		unclaimed					
+??$_Destroy@H@std@@YAXPAH@Z		unclaimed					
+??$_Destroy_range@HV?$allocator@H@std@@@std@@YAXPAH0AAV?$allocator@H@0@@Z		unclaimed					
+??$_Destroy_range@HV?$allocator@H@std@@@std@@YAXPAH0AAV?$allocator@H@0@U_Scalar_ptr_iterator_tag@0@@Z		unclaimed					
+??$_Ptr_cat@Vconst_iterator@?$vector@HV?$allocator@H@std@@@std@@PAH@std@@YA?AU_Nonscalar_ptr_iterator_tag@0@AAVconst_iterator@?$vector@HV?$allocator@H@std@@@0@AAPAH@Z		unclaimed					
+??$_Ucopy@PAH@?$vector@HV?$allocator@H@std@@@std@@IAEPAHPAH00@Z		unclaimed					
+??$_Ucopy@Vconst_iterator@?$vector@HV?$allocator@H@std@@@std@@@?$vector@HV?$allocator@H@std@@@std@@IAEPAHVconst_iterator@01@0PAH@Z		unclaimed					
+??$_Uninit_copy@HH@std@@YAPAHPAH00AAV?$allocator@H@0@U_Scalar_ptr_iterator_tag@0@@Z		unclaimed					
+??$_Uninit_copy@Vconst_iterator@?$vector@HV?$allocator@H@std@@@std@@PAHV?$allocator@H@3@@std@@YAPAHVconst_iterator@?$vector@HV?$allocator@H@std@@@0@0PAHAAV?$allocator@H@0@U_Nonscalar_ptr_iterator_tag@0@@Z		unclaimed					
+??$_Uninit_fill_n@HIH@std@@YAXPAHIABHAAV?$allocator@H@0@U_Scalar_ptr_iterator_tag@0@@Z		unclaimed					
+??$_Uninitialized_copy@PAHPAHV?$allocator@H@std@@@std@@YAPAHPAH00AAV?$allocator@H@0@@Z		unclaimed					
+??$_Uninitialized_copy@Vconst_iterator@?$vector@HV?$allocator@H@std@@@std@@PAHV?$allocator@H@3@@std@@YAPAHVconst_iterator@?$vector@HV?$allocator@H@std@@@0@0PAHAAV?$allocator@H@0@@Z		unclaimed					
+??$_Uninitialized_fill_n@PAHIHV?$allocator@H@std@@@std@@YAXPAHIABHAAV?$allocator@H@0@@Z		unclaimed					
+??$copy@PAHPAH@std@@YAPAHPAH00@Z		unclaimed					
+??$copy_backward@PAHPAH@std@@YAPAHPAH00@Z		unclaimed					
+??$fill@PAHH@std@@YAXPAH0ABH@Z		unclaimed					
+??$fill_n@PAHIH@std@@YAXPAHIABH@Z		unclaimed					
+??$swap@PAH@std@@YAXAAPAH0@Z		unclaimed					
+??0?$BasicString@D@@QAE@XZ		unclaimed					
+??0?$NiPointer@VNiAVObject@@@@QAE@ABV0@@Z		unclaimed					
+??0?$_Vector_val@HV?$allocator@H@std@@@std@@IAE@V?$allocator@H@1@@Z		unclaimed					
+??0?$allocator@H@std@@QAE@ABV01@@Z		unclaimed					
+??0?$allocator@H@std@@QAE@XZ		unclaimed					
+??0?$vector@HV?$allocator@H@std@@@std@@QAE@ABV01@@Z		unclaimed					
+??0?$vector@HV?$allocator@H@std@@@std@@QAE@XZ		unclaimed					
+??0AudioCommand@@QAE@ABU0@@Z	985e0	match	0.897	56/51		~+0x4	
+??0AudioCommand@@QAE@XZ		unclaimed					
+??0AudioManager@@QAE@XZ	97e60	open	0.864	41/40	-CxxThrowException +CxxThrowException		
+??0AudioSettings@@QAE@XZ		unclaimed					
+??0AudioThread@@QAE@XZ		unclaimed					
+??0Mutex@@QAE@XZ		unclaimed					
+??0NiPoint3@@QAE@XZ		unclaimed					
+??0const_iterator@?$vector@HV?$allocator@H@std@@@std@@QAE@PAH@Z		unclaimed					
+??0iterator@?$vector@HV?$allocator@H@std@@@std@@QAE@PAH@Z		unclaimed					
+??0length_error@std@@QAE@ABV01@@Z		unclaimed					
+??0length_error@std@@QAE@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@1@@Z		unclaimed					
+??0logic_error@std@@QAE@ABV01@@Z		unclaimed					
+??0logic_error@std@@QAE@ABV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@1@@Z		unclaimed					
+??1?$BasicString@D@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiAVObject@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenPolygon@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenTexture@@@@QAE@XZ		unclaimed					
+??1?$vector@HV?$allocator@H@std@@@std@@QAE@XZ		unclaimed					
+??1AudioCommand@@QAE@XZ		unclaimed					
+??1AudioManager@@QAE@XZ	97f10	match	0.923	47/44			
+??1AudioSettings@@QAE@XZ		unclaimed					
+??1AudioThread@@UAE@XZ		unclaimed					
+??1Mutex@@UAE@XZ		unclaimed					
+??1length_error@std@@UAE@XZ		unclaimed					
+??1logic_error@std@@UAE@XZ		unclaimed					
+??2@YAPAXIPAX@Z		unclaimed					
+??4?$BasicString@D@@QAEAAV0@ABV0@@Z		unclaimed					
+??4?$BasicString@D@@QAEAAV0@PBD@Z		unclaimed					
+??4?$vector@HV?$allocator@H@std@@@std@@QAEAAV01@ABV01@@Z		unclaimed					
+??8const_iterator@?$vector@HV?$allocator@H@std@@@std@@QBE_NABV012@@Z		unclaimed					
+??9const_iterator@?$vector@HV?$allocator@H@std@@@std@@QBE_NABV012@@Z		unclaimed					
+??B?$NiPointer@VNiAVObject@@@@QBEPAVNiAVObject@@XZ		unclaimed					
+??Dconst_iterator@?$vector@HV?$allocator@H@std@@@std@@QBEABHXZ		unclaimed					
+??Diterator@?$vector@HV?$allocator@H@std@@@std@@QBEAAHXZ		unclaimed					
+??Econst_iterator@?$vector@HV?$allocator@H@std@@@std@@QAEAAV012@XZ		unclaimed					
+??Gconst_iterator@?$vector@HV?$allocator@H@std@@@std@@QBEHABV012@@Z		unclaimed					
+??Giterator@?$vector@HV?$allocator@H@std@@@std@@QBE?AV012@H@Z		unclaimed					
+??Giterator@?$vector@HV?$allocator@H@std@@@std@@QBEHABVconst_iterator@12@@Z		unclaimed					
+??Hiterator@?$vector@HV?$allocator@H@std@@@std@@QBE?AV012@H@Z		unclaimed					
+??Yiterator@?$vector@HV?$allocator@H@std@@@std@@QAEAAV012@H@Z		unclaimed					
+??Ziterator@?$vector@HV?$allocator@H@std@@@std@@QAEAAV012@H@Z		unclaimed					
+??_E?$NiPointer@VNiAVObject@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenPolygon@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenTexture@@@@QAEPAXI@Z		unclaimed					
+??_GAudioThread@@UAEPAXI@Z	a12b0	open	0.750	14/18	-CloseHandle +1Thread		
+??_GMutex@@UAEPAXI@Z		unclaimed					
+??_Glength_error@std@@UAEPAXI@Z		unclaimed					
+??_Glogic_error@std@@UAEPAXI@Z		unclaimed					
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
+?Assign@?$BasicString@D@@QAEXPBDH@Z		unclaimed					
+?AttachListener@AudioManager@@QAEX_NV?$NiPointer@VNiAVObject@@@@@Z	986e0	open	0.691	67/69	+operator_delete	+0xfffffff8 ~-0x4	
+?CheckAudioSystem@@YA_NXZ		unclaimed					
+?Current@Thread@@SAPAV1@XZ		unclaimed					
+?DecRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?EmptyChars@?$BasicString@D@@SAPADXZ		unclaimed					
+?FadeOutSound2D@AudioManager@@QAEX_NHPAPAVSound2D@@M@Z	9f4c0	open	0.323	73/57	+operator_delete	+0xfffffff8 ~-0xc ~-0x4 ~+0x10	
+?FadeOutSound3D@AudioManager@@QAEX_NHPAPAVSound3D@@M@Z	a0040	open	0.323	73/57	+operator_delete	+0xfffffff8 ~-0xc ~-0x4 ~+0x10	
+?GetAudioSystem@@YAAAVAudioSystem@@XZ		unclaimed					
+?GetChannel@AudioSystem@@QAEPAUVolumeChannel@@H@Z		unclaimed					
+?GetMovieVolume@@YAMXZ	98450	match	0.355	34/28			
+?GetSceneSoundContext@@YAHH@Z	a0b70	match	0.485	58/41			
+?GetSoundDefine@AudioSystem@@QAEPAUSoundDefine@@H@Z		unclaimed					
+?GetValue@TlsSlot@@QBEPAXXZ		unclaimed					
+?Header@?$BasicString@D@@QBEPAUstring@@XZ		unclaimed					
+?IncRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?Init@AudioManager@@QAE_NXZ	97fd0	open	0.421	230/164		+0xfffffff8	
+?InitAudioSystem@AudioManager@@QAE_N_N@Z	984a0	match	0.314	55/66		~-0x1 ~-0x8 ~+0x4	
+?IsAudioAvailable@@YA_NXZ		unclaimed					
+?Length@?$BasicString@D@@QBEHXZ		unclaimed					
+?LoadDanceCues@AudioManager@@QAE_NHH@Z	a0c00	open	0.557	130/132	-string_delete +FUN_00412c90	~-0x4 ~+0x8	
+?Lock@Mutex@@QAEKXZ		unclaimed					
+?OnChildExit@Thread@@UAEXPAV1@@Z		unclaimed					
+?OnExit@Thread@@UAEXXZ		unclaimed					
+?OnStart@Thread@@UAEXXZ		unclaimed					
+?Pause@AudioManager@@QAEX_N0@Z	98570	open	0.377	38/31	+operator_delete	+0xfffffff8 ~+0x8	
+?Pending@AudioQueue@@QBEHXZ		unclaimed					
+?PercentToPan@@YAMH@Z		unclaimed					
+?PercentToVolume@@YAMH@Z		unclaimed					
+?PlayMusic@AudioManager@@QAEX_NHHHH0M0PAXH@Z	a0560	open	0.200	90/80	+operator_delete	+0xfffffff8 ~-0x0 ~-0x20 ~-0x4 ~+0x28	
+?PlayMusicIfIdle@AudioManager@@QAEX_NHHHH0M0PAXH@Z	a08b0	open	0.200	89/81	+operator_delete	+0xfffffff8 ~-0x0 ~-0x20 ~+0x28	
+?PlayOrResume2D@AudioManager@@QAEX_NHHHHHPAPAVSound2D@@M@Z	9f290	open	0.422	124/108	+operator_delete	+0xfffffff8 ~-0x18 ~+0x0 ~+0x20	
+?PlayOrResume3D@AudioManager@@QAEX_NHV?$NiPointer@VNiAVObject@@@@VNiPoint3@@HHHHHPAPAVSound3D@@M@Z	9fb80	open	0.097	179/150	+operator_delete	+0xfffffff8 ~-0x4	
+?PlaySound2D@AudioManager@@QAEX_NHHHHHPAPAVSound2D@@M@Z	9eff0	open	0.376	99/87	+operator_delete	+0xfffffff8 ~-0x14 ~+0x20	
+?PlaySound3D@AudioManager@@QAEX_NHV?$NiPointer@VNiAVObject@@@@VNiPoint3@@HHHHHPAPAVSound3D@@M@Z	9f930	open	0.412	160/151	+operator_delete	+0xfffffff8 ~-0x4	
+?PlaySoundFile3D@AudioManager@@QAEX_NPBDVNiPoint3@@HHHHV?$NiPointer@VNiAVObject@@@@HPAPAVSound3D@@@Z	9fda0	match	0.329	123/126		~-0x2c ~+0x30	
+?PlayStreamed2D@AudioManager@@QAEX_NHHHHHPAPAVSound2D@@M@Z	9f130	open	0.376	103/94	+operator_delete	+0xfffffff8 ~-0x14 ~+0x20	
+?PopScene@AudioManager@@QAEXH@Z	98a50	open	0.597	71/73		+0xffffffff ~-0xf	
+?PushScene@AudioManager@@QAEXH@Z	98850	open	0.302	63/169	+FUN_004a0b70	-0x2738 ~-0x1 ~-0xb ~-0xc ~-0xd ~-0xf ~-0x2 ~-0x15 ~-0x18 ~-0x1b ~+0x9	
+?QueueMusicTrack@AudioManager@@QAEX_NHHPAXH@Z	a07c0	open	0.347	78/72	+operator_delete	+0xfffffff8 ~-0xc ~+0x14	
+?Resume@AudioManager@@QAEX_N@Z	98670	open	0.412	38/30	+operator_delete	+0xfffffff8 ~+0x4	
+?Run@AudioThread@@UAEXXZ	97d30	open	0.544	74/95	-FUN_004faab0 -GetCurrentThreadId -WaitForMultipleObjects +FUN_004faa90 +FUN_004fac10	~-0x2	
+?SeekSound2D@AudioManager@@QAEX_NHPAPAVSound2D@@H@Z	9f7a0	open	0.305	74/57	+operator_delete	+0xfffffff8 ~-0x4 ~-0x8 ~+0x10	
+?SeekSound2DWithPitch@AudioManager@@QAEX_NHPAPAVSound2D@@HM@Z	9f860	open	0.317	81/64	+operator_delete	+0xfffffff8 ~-0xc ~-0x4 ~+0x14	
+?SeekSound3D@AudioManager@@QAEX_NHPAPAVSound3D@@H@Z	a02a0	open	0.305	74/57	+operator_delete	+0xfffffff8 ~-0x4 ~-0x8 ~+0x10	
+?SeekSound3DWithPitch@AudioManager@@QAEX_NHPAPAVSound3D@@HM@Z	a0360	open	0.317	81/64	+operator_delete	+0xfffffff8 ~-0xc ~-0x4 ~+0x14	
+?Set3DAudioDriver@AudioManager@@QAEXV?$BasicString@D@@@Z	983f0	open	0.568	37/37		-0x2724	
+?SetListenerTransform@AudioManager@@QAEX_NVNiPoint3@@1@Z	987a0	open	0.358	51/44	+operator_delete	+0xfffffff8 ~-0x4	
+?SetMusicVolume@AudioManager@@QAEX_NHPAPAVSound2D@@H@Z	a0ac0	open	0.491	62/52	+operator_delete	+0xfffffff8 ~-0x4 ~-0x8 ~+0x10	
+?SetSound2DPitch@AudioManager@@QAEX_NHPAPAVSound2D@@M@Z	9f6f0	open	0.290	70/54	+operator_delete	+0xfffffff8 ~-0xc ~-0x4 ~+0x10	
+?SetSound2DVolume@AudioManager@@QAEX_NHPAPAVSound2D@@M@Z	9f630	open	0.317	71/55	+operator_delete	+0xfffffff8 ~-0xc ~-0x4 ~+0x10	
+?SetSound3DPitch@AudioManager@@QAEX_NHPAPAVSound3D@@M@Z	9f580	open	0.290	70/54	+operator_delete	+0xfffffff8 ~-0xc ~-0x4 ~+0x10	
+?SetSound3DPosition@AudioManager@@QAEX_NHPAPAVSound3D@@VNiPoint3@@@Z	a0100	open	0.378	80/63	+operator_delete	+0xfffffff8 ~-0x14 ~-0x4 ~+0x18	
+?SetSound3DVolume@AudioManager@@QAEX_NHPAPAVSound3D@@M@Z	a01e0	open	0.317	71/55	+operator_delete	+0xfffffff8 ~-0xc ~-0x4 ~+0x10	
+?SetSoundGroupVolume@AudioManager@@QAEX_NPAPAVSoundGroup@@H@Z	a04d0	open	0.172	49/44	+operator_delete	+0xfffffff8 ~-0x4 ~-0x8 ~+0xc	
+?Shutdown@AudioManager@@QAEXXZ	98260	open	0.333	156/96	+operator_delete	+0xfffffff8 ~-0x4 ~+0x0	
+?Start@Thread@@QAEXPAVMutex@@@Z		unclaimed					
+?StartMusicTrack@AudioManager@@QAEX_NHHPAXH@Z	a06c0	open	0.379	80/73	+operator_delete	+0xfffffff8 ~-0xc ~+0x14	
+?StopMusic@AudioManager@@QAEX_NHM@Z	a0a10	open	0.449	55/52	+operator_delete	+0xfffffff8 ~-0x4 ~-0x8 ~+0xc	
+?StopSound2D@AudioManager@@QAEX_NHPAPAVSound2D@@M@Z	9f3f0	open	0.327	82/65	+operator_delete	+0xfffffff8 ~-0x4 ~-0x8 ~+0x10	
+?StopSound3D@AudioManager@@QAEX_NHPAPAVSound3D@@M@Z	9ff70	open	0.327	82/65	+operator_delete	+0xfffffff8 ~-0x4 ~-0x8 ~+0x10	
+?StopSoundGroup@AudioManager@@QAEX_NPAPAVSoundGroup@@M@Z	a0430	open	0.233	53/50	+operator_delete	+0xfffffff8 ~-0x4 ~-0x8 ~+0xc	
+?TextLength@?$BasicString@D@@SAHPBD@Z		unclaimed					
+?Unk4@Thread@@UAE_NXZ		unclaimed					
+?_Buy@?$vector@HV?$allocator@H@std@@@std@@IAE_NI@Z		unclaimed					
+?_Destroy@?$vector@HV?$allocator@H@std@@@std@@IAEXPAH0@Z		unclaimed					
+?_Insert_n@?$vector@HV?$allocator@H@std@@@std@@IAEXViterator@12@IABH@Z		unclaimed					
+?_Ptr_cat@std@@YA?AU_Scalar_ptr_iterator_tag@1@PAH0@Z		unclaimed					
+?_Tidy@?$vector@HV?$allocator@H@std@@@std@@IAEXXZ		unclaimed					
+?_Ufill@?$vector@HV?$allocator@H@std@@@std@@IAEPAHPAHIABH@Z		unclaimed					
+?_Xlen@?$vector@HV?$allocator@H@std@@@std@@IBEXXZ		unclaimed					
+?allocate@?$allocator@H@std@@QAEPAHI@Z		unclaimed					
+?back@?$vector@HV?$allocator@H@std@@@std@@QAEAAHXZ		unclaimed					
+?begin@?$vector@HV?$allocator@H@std@@@std@@QAE?AViterator@12@XZ		unclaimed					
+?begin@?$vector@HV?$allocator@H@std@@@std@@QBE?AVconst_iterator@12@XZ		unclaimed					
+?capacity@?$vector@HV?$allocator@H@std@@@std@@QBEIXZ		unclaimed					
+?clear@?$vector@HV?$allocator@H@std@@@std@@QAEXXZ		unclaimed					
+?construct@?$allocator@H@std@@QAEXPAHABH@Z		unclaimed					
+?deallocate@?$allocator@H@std@@QAEXPAHI@Z		unclaimed					
+?destroy@?$allocator@H@std@@QAEXPAH@Z		unclaimed					
+?empty@?$vector@HV?$allocator@H@std@@@std@@QBE_NXZ		unclaimed					
+?end@?$vector@HV?$allocator@H@std@@@std@@QAE?AViterator@12@XZ		unclaimed					
+?end@?$vector@HV?$allocator@H@std@@@std@@QBE?AVconst_iterator@12@XZ		unclaimed					
+?insert@?$vector@HV?$allocator@H@std@@@std@@QAE?AViterator@12@V312@ABH@Z		unclaimed					
+?max_size@?$allocator@H@std@@QBEIXZ		unclaimed					
+?max_size@?$vector@HV?$allocator@H@std@@@std@@QBEIXZ		unclaimed					
+?pop_back@?$vector@HV?$allocator@H@std@@@std@@QAEXXZ		unclaimed					
+?push_back@?$vector@HV?$allocator@H@std@@@std@@QAEXABH@Z		unclaimed					
+?size@?$vector@HV?$allocator@H@std@@@std@@QBEIXZ		unclaimed					
+?swap@?$vector@HV?$allocator@H@std@@@std@@QAEXAAV12@@Z		unclaimed					
+?what@logic_error@std@@UBEPBDXZ		unclaimed					

@@ -5,6 +5,8 @@
 
 #include "game/GameTypes.h"
 
+class AudioManager;
+
 void FUN_00496370();
 char FUN_004963a0();
 unsigned int FUN_00496410(unsigned int a1);  // __stdcall
@@ -20,7 +22,9 @@ char FUN_004975a0();
 char FUN_00497d30();
 char FUN_00497e60();
 char FUN_00497f10();
-char FUN_00497fd0(void* this_, int a2);  // __thiscall
-unsigned int FUN_00498260(unsigned int a1);  // __stdcall
+// AudioManager members (u067's range), not written: start the audio thread and the audio system (false when it
+// cannot start), and stop them. The manager is passed on the stack.
+bool FUN_00497fd0(AudioManager* manager);
+void FUN_00498260(AudioManager* manager);
 
 #endif

@@ -210,10 +210,66 @@
     <ClCompile Include="src\game\GameState.cpp" />
     <ClCompile Include="src\game\MonthlyUpdate.cpp" />
     <ClCompile Include="src\game\SaveGame.cpp" />
+    <ClCompile Include="src\battle\BattleShipMotion.cpp" />
+    <ClCompile Include="src\land\LandBattleCombat.cpp" />
+    <ClCompile Include="src\land\LandBattleSetup.cpp" />
+    <ClCompile Include="src\land\LandBattleScene.cpp" />
+    <ClCompile Include="src\sailing\FleetAndLandmarks.cpp" />
+    <ClCompile Include="src\sailing\MoveShip.cpp" />
+    <ClCompile Include="src\menu\NewGame.cpp" />
+    <ClCompile Include="src\menu\IntroScene.cpp" />
+    <ClCompile Include="src\sailing\SailingLoop.cpp" />
+    <ClCompile Include="src\scene\PirateCaptainEncounter.cpp" />
+    <ClCompile Include="src\scene\MaroonAndPrison.cpp" />
+    <ClCompile Include="src\pedia\PediaIndex.cpp" />
+    <ClCompile Include="src\pedia\PediaPages.cpp" />
+    <ClCompile Include="src\audio\AudioDefines.cpp" />
+    <ClCompile Include="src\audio\AudioManager.cpp" />
+    <ClCompile Include="src\audio\AudioQueue.cpp" />
+    <ClCompile Include="src\audio\AudioSystem.cpp" />
+    <ClCompile Include="src\platform\MovieAndGamepad.cpp" />
+    <ClCompile Include="src\platform\WinMain.cpp" />
+    <ClCompile Include="src\dance\Dance.cpp" />
+    <ClCompile Include="src\dance\DanceSupport.cpp" />
+    <ClCompile Include="src\duel\Duel.cpp" />
+    <ClCompile Include="src\duel\DuelSetup.cpp" />
+    <ClCompile Include="src\town\Tavern.cpp" />
+    <ClCompile Include="src\town\TownLeaders.cpp" />
+    <ClCompile Include="src\quest\VillainQuests.cpp" />
+    <ClCompile Include="src\quest\Missions.cpp" />
+    <ClCompile Include="src\quest\DeliveryMissions.cpp" />
+    <ClCompile Include="src\ui\StatusScreen.cpp" />
+    <ClCompile Include="src\ui\MapScreen.cpp" />
+    <ClCompile Include="src\core\String.cpp" />
+    <ClCompile Include="src\core\FileStream.cpp" />
+    <ClCompile Include="src\core\VirtualStream.cpp" />
+    <ClCompile Include="src\core\Remarks.cpp" />
+    <ClCompile Include="src\core\TextFormat.cpp" />
+    <ClCompile Include="src\core\Thread.cpp" />
+    <ClCompile Include="src\core\CsvTable.cpp" />
+    <ClCompile Include="src\core\AssetIndex.cpp" />
+    <ClCompile Include="src\core\TextFile.cpp" />
+    <ClCompile Include="src\core\IniFile.cpp" />
+    <ClCompile Include="src\core\StringTable.cpp" />
+    <ClCompile Include="src\platform\Gamepad.cpp" />
+    <ClCompile Include="src\platform\Application.cpp" />
+    <ClCompile Include="src\game\ShipSpawn.cpp" />
+    <ClCompile Include="src\game\NameTables.cpp" />
+    <ClCompile Include="src\game\CityEconomy.cpp" />
+    <ClCompile Include="src\town\TownGossip.cpp" />
   </ItemGroup>
   <!-- Matching only: stands in for the evaluation libraries' time lock (src/platform/EvalTimelock.cpp). -->
   <ItemGroup Condition="'$(PiratesMatching)'=='true'">
     <ClCompile Include="src\platform\EvalTimelock.cpp" />
+    <ClCompile Include="src\render\Wake.cpp" />
+    <ClCompile Include="src\render\Water.cpp" />
+    <ClCompile Include="src\render\WaterSparkle.cpp" />
+    <ClCompile Include="src\terrain\LandscapeConfig.cpp" />
+    <ClCompile Include="src\terrain\Terrain.cpp" />
+    <ClCompile Include="src\input\Input.cpp" />
+    <ClCompile Include="src\render\CameraOrbit.cpp" />
+    <ClCompile Include="src\sneak\SneakSupport.cpp" />
+    <ClCompile Include="src\sneak\SneakDemo.cpp" />
   </ItemGroup>
   <!-- Modern only: the entry point that checks the CPU. No /arch:AVX2, not in a unity file (src/cpu_gate.cpp). -->
   <ItemGroup Condition="'$(PiratesMatching)'!='true'">

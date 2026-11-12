@@ -4,10 +4,16 @@
 #include <stdlib.h>
 
 #include <NiMain.h>
+#include <NiTStringMap.h>
 
 #include "audio/AudioEmitters.h"
 #include "core/TextFormat.h"
 #include "game/GameGlobals.h"
+#include "core/AssetIndex.h"
+#include "terrain/LandscapeTypes.h"
+#include "terrain/LandscapeConfig.h"
+#include "render/Wake.h"
+#include "pedia/Pedia.h"
 #include "game/GameState.h"
 #include "game/ShipSpawn.h"
 #include "input/Input.h"
@@ -31,128 +37,6 @@
 #include "terrain/TerrainShader.h"
 #include "ui/Fonts.h"
 
-// Not in GameTypes.h yet (lead). UnkCameraController and OverworldCamera are also declared, with fewer fields, in
-// GameState.cpp and CityQueries.cpp; the three have to become one before game/ builds as a unity file.
-struct UnkCameraController {
-    NiNode* pRoot;
-    unsigned char unk4[8];
-    int worldDetail;
-    unsigned char unk10[0x4c];
-    int unkMode;
-    unsigned char unk60[0x18];
-    bool bUnkActive;
-    bool bUnk79;
-    unsigned char unk7A[7];
-    bool bHighDetail;
-    unsigned char unk82[6];
-    int landscape;
-    unsigned char unk8C[0x40];
-};
-struct OverworldCamera {
-    unsigned char unk0[8];
-    void* pNode;
-    unsigned char unkC[16];
-    NiNode* pLitNode;
-    unsigned char unk20[12];
-    float height;
-    unsigned char unk30[0xd8];
-};
-struct UnkSkyDome {
-    unsigned char unk0[0x28];
-};
-struct UnkSkyObject {
-    unsigned char unk0[0x5c];
-};
-struct UnkShaderNameHolder {
-    void* vtbl;
-    char* name;
-    int unk8;
-    int unkC;
-};
-// The input maps are deleted through their virtual destructor; stringint_map in GameTypes.h has no class yet.
-class StringIntMapObject {
-public:
-    virtual ~StringIntMapObject();
-};
-
-// Not in GameGlobals.h yet (lead):
-extern int g_avgMajorCitySophistication;               // 461b68
-extern int g_avgMajorCityGarrisonLevel;                // 461b6c
-extern int g_avgMajorCityWealthLevel;                  // 461b70
-extern char g_cityRanks[2][2][2];                      // 323b00
-extern UnkCameraController* g_pUnkCameraController;    // 32cd78
-extern OverworldCamera* g_pOverworldCamera;            // 32cd74
-extern NiCamera* g_pCamera;                            // 4e9fd8
-extern NiNodePtr g_spUnkTimeOfDay;                     // 4e9fe4
-extern NiNode* g_pUnkWaterArg;                         // 4e9fe8
-extern NiNode* g_pUnkWorldRoot;                        // 4e9fec
-extern NiNode* g_pUnkLitNode;                          // 4e9ff4
-extern NiNode* g_pUnkSceneNode2;                       // 4e9ffc
-extern NiNode* g_pUnkSceneNode3;                       // 4ea000
-extern NiDynamicEffect* g_pUnkSceneLight0;             // 4c97c0
-extern NiDynamicEffect* g_pUnkSceneLight1;             // 4c97c4
-extern char g_bUnkSceneLightsAttached;                 // 4c9df4
-extern UnkShaderNameHolder* g_pUnkShaderNameHolder;    // 4c9de4
-extern UnkSkyObject* g_pUnkSkyObject;                  // 4c9de8
-extern UnkSkyDome* g_pUnkSkyDome;                      // 4c9dec
-extern void* g_pPauseMenu;                             // 4cabe8
-extern void* g_pUnkInputDevice;                        // 3268dc
-extern char g_unkPediaIndex[];                         // 4e8fe8
-extern UnkSceneTriple g_unkSceneTriple;                // 326ae8
-extern char* CustomSailName;                           // 326a88
-extern char* CustomFlagName;                           // 326a8c
-extern NiTexturePtr PlayerFlagTex;                     // 4e8fb4
-extern NiTexturePtr PlayerSailLrgTex;                  // 4e8fb8
-
-// Wrong in audio/AudioEmitters.h (lead): takes the scene location.
-char FUN_004a68d0(int location);
-// Wrong in render/HudDraw.h (lead): takes nothing.
-int FUN_004afaa0();
-// Wrong in render/Renderer.h (lead): camera and target / field of view, file names, texture objects.
-int FUN_004ff810(NiCamera* camera, const NiPoint3& target);
-int FUN_004ff6b0(NiCamera* camera, float a2);
-NiNode* FUN_00500600(const char* path);
-NiTexture* LoadTexture(char* path, int unkFlags);
-unsigned int FUN_00501f40(NiAVObject* object, unsigned int a2);
-char FUN_00502220(NiTexturingProperty* property, int a2);
-// Wrong in render/EngineTail.h (lead): the object is the this pointer.
-int FUN_00534350(NiAVObject* object);
-// Wrong in render/ShipModelParts.h (lead): a node and the scene.
-int FUN_004beee0(NiNode* node, int sceneId);
-int FUN_004bef50(NiNode* node, int sceneId);
-// Wrong in render/SceneLighting.h (lead): two colours.
-unsigned int FUN_004ae0d0(const NiColor* a1, const NiColor* a2);
-// Wrong in render/Sky.h (lead): constructors and destructors take the object.
-UnkSkyDome* FUN_004d94f0(void* memory, NiCamera* camera, char* path, float a4, char a5, unsigned int a6);
-int FUN_004d9630(UnkSkyDome* skyDome);
-UnkSkyObject* FUN_004d9bf0(void* memory, NiCameraPtr camera);
-int FUN_004d9c80(UnkSkyObject* object);
-// Wrong in render/Water.h (lead): the object, and smart pointers by value.
-OverworldCamera* FUN_004e24b0(void* memory);
-int FUN_004e2730(OverworldCamera* object);
-void FUN_004e2970(OverworldCamera* object, NiCameraPtr camera, NiNodePtr litNode, NiNodePtr a4);
-unsigned int FUN_004e43c0(OverworldCamera* object, int waterDetail);
-// Wrong in render/WaterSparkle.h (lead): floats, the object, a string.
-UnkCameraController* FUN_004e65a0(void* memory, float a2, float a3, float a4, float a5, float a6, float a7,
-                                  float a8);
-int FUN_004e6770(UnkCameraController* controller);
-unsigned int FUN_004e4660(char* iniFile);
-// Wrong in ui/Fonts.h (lead): takes the file name.
-int FUN_004d0340(const char* iniFile);
-// Wrong in menu/IntroScene.h (lead): the player's name, by pointer.
-unsigned int FUN_00470a80(char** name);
-// Wrong in menu/PauseMenu.h (lead): constructor and destructor take the object.
-void* FUN_004b1740(void* memory);
-int FUN_004b2040(void* pauseMenu);
-// Wrong in pedia/PediaIndex.h (lead): takes an object.
-void** FUN_004c3690(void* a1);
-// Wrong in platform/MovieAndGamepad.h (lead): takes the address of a global.
-int FUN_004ab230(void** a1);
-// Wrong in terrain/LandscapeStreaming.h (lead): a position, and the landscape.
-bool FUN_00515cb0(const float* position, int landscape);
-char FUN_00517010(int landscape);
-char FUN_00517050(int landscape);
-
 // The g_duelLocation values whose scenes get the scene lights (and "standing_water" on slow machines).
 enum {
     DUEL_LOCATION_UNK_WATER0 = 0,
@@ -160,8 +44,6 @@ enum {
     DUEL_LOCATION_UNK_WATER2 = 2,
     DUEL_LOCATION_UNK_WATER6 = 6,
 };
-
-static const int HUD_TEXT_CENTRED = 4;
 
 // Pirate havens grow their pool of recruits towards this, exclusive.
 static const int PIRATE_HAVEN_RECRUIT_LIMIT = 26;
@@ -174,25 +56,7 @@ static const int PRICE_CURVE_MAX_LEVEL = 60;
 static const int TARGET_AVERAGE_WEALTH = 100;
 static const int MAX_WEALTH_LEVEL = 199;
 
-static const size_t PAUSE_MENU_SIZE = 0x104;
-
 static const float QUARTER_PI = 0.7853982f;
-
-static int CityRandomBelow(int n) {
-    return n > 0 ? rand() % n : 0;
-}
-
-// The game's strings: a pointer to the characters with the string header (capacity, length) in front.
-static int SceneStringLength(const char* s) {
-    return (reinterpret_cast<const string*>(s) - 1)->length;
-}
-
-static void ReleaseSceneString(char* s) {
-    string* header = reinterpret_cast<string*>(s) - 1;
-    if (header != 0 && header != &g_emptysStr) {
-        delete[] header;
-    }
-}
 
 static bool IsLitDuelLocation() {
     return g_duelLocation == DUEL_LOCATION_UNK_WATER0 || g_duelLocation == DUEL_LOCATION_UNK_WATER1
@@ -219,21 +83,21 @@ void UnkAddNodesToEffects(int firstEffect, int endEffect, const int* nodePair, i
 }
 
 void UnkHideWorldScene() {
-    UnkCameraController* controller = g_pUnkCameraController;
-    float farAway[3] = {-200000.0f, -200000.0f, 0.0f};
-    FUN_00517050(controller->landscape);
+    LandscapeManager* controller = g_pUnkCameraController;
+    NiPoint3 farAway(-200000.0f, -200000.0f, 0.0f);
+    FUN_00517050(controller->m_pStreamController);
     FUN_004ee310(0);
-    FUN_00515cb0(farAway, controller->landscape);
-    controller->bUnkActive = false;
+    controller->m_pStreamController->Update(&farAway);
+    controller->m_bActive = false;
     FUN_004af990(3);
 }
 
 void UnkShowWorldScene() {
-    UnkCameraController* controller = g_pUnkCameraController;
-    controller->unkMode = 10;
-    FUN_00515cb0(0, controller->landscape);
-    FUN_00517010(controller->landscape);
-    controller->bUnkActive = true;
+    LandscapeManager* controller = g_pUnkCameraController;
+    controller->m_framesSinceStreaming = 10;
+    controller->m_pStreamController->Update(NULL);
+    FUN_00517010(controller->m_pStreamController);
+    controller->m_bActive = true;
     FUN_004a68d0(g_duelLocation);
 }
 
@@ -265,11 +129,11 @@ void UnkAttachSceneLights(int sceneId) {
         g_pUnkSceneLight0->AttachAffectedNode(g_pUnkLitNode);
         g_pUnkSceneLight1->AttachAffectedNode(g_pUnkLitNode);
         {
-            NiNodePtr water = g_pOverworldCamera->pLitNode;
+            NiNodePtr water = g_pWater->m_spLitNode;
             g_pUnkSceneLight0->AttachAffectedNode(water);
         }
         {
-            NiNodePtr water = g_pOverworldCamera->pLitNode;
+            NiNodePtr water = g_pWater->m_spLitNode;
             g_pUnkSceneLight1->AttachAffectedNode(water);
         }
     }
@@ -288,18 +152,18 @@ void UnkDetachSceneLights(int sceneId) {
         g_pUnkSceneLight0->DetachAffectedNode(g_pUnkLitNode);
         g_pUnkSceneLight1->DetachAffectedNode(g_pUnkLitNode);
         {
-            NiNodePtr water = g_pOverworldCamera->pLitNode;
+            NiNodePtr water = g_pWater->m_spLitNode;
             g_pUnkSceneLight0->DetachAffectedNode(water);
         }
         {
-            NiNodePtr water = g_pOverworldCamera->pLitNode;
+            NiNodePtr water = g_pWater->m_spLitNode;
             g_pUnkSceneLight1->DetachAffectedNode(water);
         }
     }
 }
 
 void DrawHudTextCentred(const char* text, int x, int y, int colour, void* font) {
-    DrawHudText((int)font, (int)text, x, y, g_unkDisplayedMessage, colour, HUD_TEXT_CENTRED, -1, 0);
+    DrawHudText(font, text, x, y, g_unkDisplayedMessage, colour, HUD_ALIGN_CENTRED, -1, 0);
 }
 
 UnkSceneTriple SwapUnkSceneTriple(const UnkSceneTriple& value) {
@@ -536,7 +400,7 @@ void UpdateAllCityAveragesAndGoodStatsAndReduceAnger(int mode) {
     for (int i = MAJOR_CITY_COUNT; i < CITY_COUNT; ++i) {
         if (g_cityStats[i].type == CT_PirateHaven) {
             short& men = g_cities[i].baseRecruitableMen;
-            men += (short)CityRandomBelow(PIRATE_HAVEN_RECRUIT_LIMIT - men);
+            men += (short)rand1(PIRATE_HAVEN_RECRUIT_LIMIT - men);
         }
     }
 
@@ -558,7 +422,7 @@ void UpdateAllCityAveragesAndGoodStatsAndReduceAnger(int mode) {
         stats.wealthLevel = wealth;
         SetGoodPrices(i);
         city& c = g_cities[i];
-        c.angerAtPlayer -= (short)CityRandomBelow(c.angerAtPlayer / 3);
+        c.angerAtPlayer -= (short)rand1(c.angerAtPlayer / 3);
         switch (i) {
         case C_Antigua:
         case C_Coro:
@@ -616,20 +480,15 @@ void UpdateAllCityAveragesAndGoodStatsAndReduceAnger(int mode) {
 bool CreateWorldScene() {
     WaitCursor waitCursor;
 
-    void* memory = operator new(sizeof(UnkCameraController));
-    g_pUnkCameraController =
-        memory != 0 ? FUN_004e65a0(memory, 32000.0f, 25.0f, 1000.0f, 1000.0f, 10.0f, 1.0f, 1.0f) : 0;
-    g_pUnkWorldRoot->AttachChild(g_pUnkCameraController->pRoot, true);
-    g_pUnkCameraController->bUnk79 = true;
-    memory = operator new(sizeof(OverworldCamera));
-    g_pOverworldCamera = memory != 0 ? FUN_004e24b0(memory) : 0;
-    FUN_004e2970(g_pOverworldCamera, g_pCamera, g_pUnkLitNode, g_pUnkWaterArg);
-    FUN_004e43c0(g_pOverworldCamera, g_waterDetail);
-    g_pUnkCameraController->worldDetail = g_worldDetail;
-    g_pUnkCameraController->bHighDetail = g_worldDetail > 2;
-    char* sparkleIni;
-    string_initC(reinterpret_cast<void**>(&sparkleIni), "WaterSparkle.ini");
-    FUN_004e4660(sparkleIni);
+    g_pUnkCameraController = new LandscapeManager(32000.0f, 25.0f, 1000.0f, 1000.0f, 10.0f, 1.0f, 1.0f);
+    g_pUnkWorldRoot->AttachChild(g_pUnkCameraController->m_spRoot, true);
+    g_pUnkCameraController->m_bUnk79 = true;
+    g_pWater = new Water;
+    g_pWater->Init(g_pCamera, g_pUnkLitNode, g_spSceneRoot);
+    g_pWater->SetDetail(g_waterDetail);
+    g_pUnkCameraController->m_worldDetail = g_worldDetail;
+    g_pUnkCameraController->m_bHighDetail = g_worldDetail > 2;
+    FUN_004e4660(String("WaterSparkle.ini"));
     FUN_004d0340("Landscape.ini");
 
     SetCameraNearFar(g_pCamera, 1000.0f, 30000.0f);
@@ -642,52 +501,44 @@ bool CreateWorldScene() {
     FUN_004ff810(g_pCamera, NiPoint3(1550.0f, 1550.0f, 0.0f));
     FUN_004ff6b0(g_pCamera, 0.0f);
 
-    memory = operator new(sizeof(UnkSkyDome));
-    g_pUnkSkyDome = memory != 0 ? FUN_004d94f0(memory, g_pCamera, "assets\\terrain\\skydome006.nif", 0.65f, 0, 0) : 0;
+    g_pUnkSkyDome = new UnkSkyDome(g_pCamera, "assets\\terrain\\skydome006.nif", 0.65f, 0, 0);
     g_spUnkTimeOfDay = FUN_00500600("TimeOfDay.nif");
     NiColor skyColour(93.0f / 255, 163.0f / 255, 225.0f / 255);
     NiColor horizonColour(49.0f / 255, 60.0f / 255, 181.0f / 255);
     FUN_004ae0d0(&horizonColour, &skyColour);
     FUN_004add70(1200);
     FUN_004ad790(40);
-    memory = operator new(sizeof(UnkSkyObject));
-    g_pUnkSkyObject = memory != 0 ? FUN_004d9bf0(memory, g_pCamera) : 0;
-    memory = operator new(sizeof(UnkShaderNameHolder));
-    g_pUnkShaderNameHolder = memory != 0 ? reinterpret_cast<UnkShaderNameHolder*>(FUN_004d5860(memory)) : 0;
+    g_pUnkSkyObject = new UnkSkyObject(g_pCamera);
+    g_pScreenShot = new PiratesScreenShot;
 
-    if (SceneStringLength(g_sPlayerName) == 0) {
-        char* incognito = reinterpret_cast<char*>(struct1_setF(&g_struct1, "Incognito"));
-        string_set(reinterpret_cast<void**>(&g_sPlayerName), incognito);
+    if (g_playerName.text.Length() == 0) {
+        g_playerName.text = g_struct1.SetText("Incognito");
     }
-    char* playerName;
-    string_setS2(reinterpret_cast<void**>(&playerName), reinterpret_cast<void**>(&g_sPlayerName));
+    String playerName(g_playerName.text);
     FUN_00470a80(&playerName);
-    string_set(reinterpret_cast<void**>(&g_sPlayerName), playerName);
+    g_playerName.text = playerName.m_chars;
 
-    if (SceneStringLength(CustomSailName) != 0) {
-        if (AssetExists(CustomSailName)) {
-            PlayerSailLrgTex = LoadTexture(CustomSailName, 0);
+    if (CustomSailName.Length() != 0) {
+        if (AssetExists(CustomSailName.m_chars)) {
+            PlayerSailLrgTex = LoadTexture(CustomSailName.m_chars, 0);
         } else {
-            string_clear(reinterpret_cast<void**>(&CustomSailName));
+            CustomSailName.Clear();
             WriteConfigFile("Config.ini");
         }
     }
-    if (SceneStringLength(CustomFlagName) != 0) {
-        if (AssetExists(CustomFlagName)) {
-            PlayerFlagTex = LoadTexture(CustomFlagName, 0);
+    if (CustomFlagName.Length() != 0) {
+        if (AssetExists(CustomFlagName.m_chars)) {
+            PlayerFlagTex = LoadTexture(CustomFlagName.m_chars, 0);
         } else {
-            string_clear(reinterpret_cast<void**>(&CustomFlagName));
+            CustomFlagName.Clear();
             WriteConfigFile("Config.ini");
         }
     }
 
-    FUN_004c3690(g_unkPediaIndex);
+    g_pedia.Init();
     FUN_0042dd40();
     FUN_004c31e0();
-    memory = operator new(PAUSE_MENU_SIZE);
-    g_pPauseMenu = memory != 0 ? FUN_004b1740(memory) : 0;
-
-    ReleaseSceneString(playerName);
+    g_pPauseMenu = new PauseMenu;
     return true;
 }
 
@@ -698,43 +549,30 @@ void DestroyWorldScene() {
     FUN_004e4d30();
     FUN_004ab230(&g_pUnkInputDevice);
     if (g_pPauseMenu != 0) {
-        void* pauseMenu = g_pPauseMenu;
-        FUN_004b2040(pauseMenu);
-        operator delete(pauseMenu);
+        delete g_pPauseMenu;
         g_pPauseMenu = 0;
     }
     if (g_pUnkCameraController != 0) {
-        UnkCameraController* controller = g_pUnkCameraController;
-        FUN_004e6770(controller);
-        operator delete(controller);
+        delete g_pUnkCameraController;
         g_pUnkCameraController = 0;
     }
-    if (g_pOverworldCamera != 0) {
-        OverworldCamera* water = g_pOverworldCamera;
-        FUN_004e2730(water);
-        operator delete(water);
-        g_pOverworldCamera = 0;
+    if (g_pWater != 0) {
+        delete g_pWater;
+        g_pWater = 0;
     }
     if (g_pUnkSkyDome != 0) {
-        UnkSkyDome* skyDome = g_pUnkSkyDome;
-        FUN_004d9630(skyDome);
-        operator delete(skyDome);
+        delete g_pUnkSkyDome;
         g_pUnkSkyDome = 0;
     }
     if (g_pUnkSkyObject != 0) {
-        UnkSkyObject* skyObject = g_pUnkSkyObject;
-        FUN_004d9c80(skyObject);
-        operator delete(skyObject);
+        delete g_pUnkSkyObject;
         g_pUnkSkyObject = 0;
     }
-    if (g_pUnkShaderNameHolder != 0) {
-        UnkShaderNameHolder* holder = g_pUnkShaderNameHolder;
-        ReleaseSceneString(holder->name);
-        holder->name = &g_emptyStr;
-        operator delete(holder);
-        g_pUnkShaderNameHolder = 0;
+    if (g_pScreenShot != 0) {
+        delete g_pScreenShot;
+        g_pScreenShot = 0;
     }
-    delete reinterpret_cast<StringIntMapObject*>(g_inputMap1);
-    delete reinterpret_cast<StringIntMapObject*>(g_inputMap2);
+    delete g_inputMap1;
+    delete g_inputMap2;
     FUN_004af8c0();
 }

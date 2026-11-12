@@ -20,6 +20,7 @@
 #include "scene/MaroonAndPrison.h"
 #include "scene/PlunderScene.h"
 #include "sneak/SneakAroundTown.h"
+#include "terrain/LandscapeConfig.h"
 #include "town/MerchantAndLoot.h"
 #include "town/Tavern.h"
 #include "town/TownLeaders.h"
@@ -27,72 +28,19 @@
 #include "town/TradeScreen.h"
 #include "ui/MessageBox.h"
 
-// Globals this unit uses that game/GameGlobals.h does not declare yet (listed in the unit's report).
-class NiCamera;
-struct UnkCameraController {
-    unsigned char unk0[0x5c];
-    int unkMode;
-};
-extern int kTick;
-extern int ScreenId;
-extern int ScreenDepth;
-extern int g_screenStack[100];
-extern unsigned char g_landCountMap[135366];
-extern cityStats g_cityStats[CITY_COUNT];
-extern void* g_shipWakes[256];
-extern short g_shipWakeAges[256];
-extern char g_unkSneakDestination;
-extern int g_unkTownSceneArg;
-extern UnkCameraController* g_pUnkCameraController;
-extern NiCamera* g_pCamera;
-extern int g_framesToSkip;
-extern int g_unkHudModelVariant;
-extern int g_unkHudModels[];
-extern int g_unkHudModelOffsetX;
-extern int g_unkHudModelOffsetY;
-
-static const int s_mapHeight = 293;     // map cells are indexed x * s_mapHeight + y
-
-static int RandomBelow(int n) {
-    return n > 0 ? rand() % n : 0;
-}
-
-static void PopScreenId() {
-    --ScreenDepth;
-    ScreenId = g_screenStack[ScreenDepth];
-}
-
 static void ResetShipWake(int shipIndex) {
-    void* wake = g_shipWakes[shipIndex];
+    ShipWake* wake = g_shipWakes[shipIndex];
     if (wake != 0) {
-        FUN_004e1470(reinterpret_cast<int>(wake));
-        operator delete(wake);
+        delete wake;
         g_shipWakes[shipIndex] = 0;
     }
     ++g_shipWakeAges[shipIndex];
 }
 
-// The game's string assignment, inlined where it is used: pssStr points at the characters and the string's
-// header (capacity, length) sits just before them.
 static __forceinline void AssignShipName(stringp& dst, const stringp& src) {
-    const char* text = reinterpret_cast<const char*>(src.pssStr);
-    if (text != 0) {
-        int length = (int)strlen(text);
-        if (length >= 0 && src.pssStr != dst.pssStr) {
-            if (length == 0) {
-                if (dst.pssStr[-1].length != 0) {
-                    *reinterpret_cast<char*>(dst.pssStr) = 0;
-                    dst.pssStr[-1].length = 0;
-                }
-            } else {
-                string_setLength(reinterpret_cast<void**>(&dst.pssStr), length);
-                memmove(dst.pssStr, text, length);
-                reinterpret_cast<char*>(dst.pssStr)[dst.pssStr[-1].length] = 0;
-            }
-        }
-    }
-    dst.field_0 = src.field_0;
-    dst.field_4 = src.field_4;
+    dst.text = src.text.m_chars;
+    dst.gender = src.gender;
+    dst.plural = src.plural;
 }
 
 void InitializeGameData() {
@@ -114,7 +62,7 @@ void InitializeGameData() {
     // often than not with Spain.
     for (int nation = 0; nation < 4; ++nation) {
         do {
-            a = RandomBelow(rand() % 2 ? 1 : 4);
+            a = rand1(rand() % 2 ? 1 : 4);
             b = rand() % 4;
         } while (a == b);
         if (g_warPeace[b + a * 8] != WP_War) {
@@ -153,11 +101,11 @@ void InitializeGameData() {
             stats.populationLevel = 5;
         }
         int population = (unsigned char)stats.populationLevel;
-        stats.populationLevel = (char)(((unsigned char)stats.populationLevel + 1) / 2 + RandomBelow(population));
+        stats.populationLevel = (char)(((unsigned char)stats.populationLevel + 1) / 2 + rand1(population));
         int wealth = stats.wealthLevel;
         int swing = wealth < 100 ? wealth : 200 - wealth;
-        stats.wealthLevel += RandomBelow(swing * 2) - swing;
-        stats.garrisonLevel = (char)(RandomBelow(stats.wealthLevel / 5 + (unsigned char)stats.populationLevel) + 1);
+        stats.wealthLevel += rand1(swing * 2) - swing;
+        stats.garrisonLevel = (char)(rand1(stats.wealthLevel / 5 + (unsigned char)stats.populationLevel) + 1);
         if (stats.nation == NAT_Spanish || stats.nation == NAT_Dutch) {
             c.sophistication = (short)stats.wealthLevel;
         } else {
@@ -167,14 +115,14 @@ void InitializeGameData() {
         if (i < MAJOR_CITY_COUNT) {
             dir = (short)(((loc.pierDirection16[3] + 16) >> 5) & 7);
         } else {
-            dir = (short)UnkGetDirection1(i);
+            dir = (short)GetShipLaunchDirection(i);
             loc.pierDirection16[0] = 0;
             loc.pierDirection16[1] = 0;
             loc.pierDirection16[2] = 0;
             loc.pierDirection16[3] = (unsigned char)(dir * 32 - 16);
         }
         c.shipLaunchDirection = dir;
-        g_landCountMap[(g_dirToXOffset[dir] + stats.xPosLo) * s_mapHeight + g_dirToYOffset[dir] + stats.yPosLo] = 0;
+        g_landCountMap[(g_dirToXOffset[dir] + stats.xPosLo) * MAP_HEIGHT + g_dirToYOffset[dir] + stats.yPosLo] = 0;
     }
     UpdateAllCityAveragesAndGoodStatsAndReduceAnger(1);
 
@@ -370,7 +318,12 @@ void RemoveShipFromFleet(int shipIndex) {
         ResetShipWake(i);
         AssignShipName(names[i], names[i + 1]);
     }
+#ifdef PIRATES_BUGFIX
+    // The slot emptied is the fleet's last; 3 is left from a fleet of four.
+    ResetShipWake(FLEET_SIZE - 1);
+#else
     ResetShipWake(3);
+#endif
     --g_player.nShips;
     g_ships[FLEET_SIZE - 1].type = -1;
 }
@@ -379,19 +332,18 @@ void RemoveShipFromFleet(int shipIndex) {
 void MakeFlagship(int shipIndex) {
     stringp* names = g_playerShipNames;
     ship oldFlagship = g_ships[0];
-    int nameField0 = names[0].field_0;
-    int nameField4 = names[0].field_4;
-    string* oldName;
-    string_setS2(reinterpret_cast<void**>(&oldName), reinterpret_cast<void**>(&names[0].pssStr));
+    int nameGender = names[0].gender;
+    int namePlural = names[0].plural;
+    String oldName(names[0].text);
     g_ships[0].type = -1;
     CaptureShip(shipIndex);
     RemoveShipFromFleet(shipIndex);
 
     int last = g_player.nShips - 1;
     g_ships[last] = oldFlagship;
-    string_set(reinterpret_cast<void**>(&names[last].pssStr), reinterpret_cast<char*>(oldName));
-    names[last].field_0 = nameField0;
-    names[last].field_4 = nameField4;
+    names[last].text = oldName.m_chars;
+    names[last].gender = nameGender;
+    names[last].plural = namePlural;
     ship& moved = g_ships[g_player.nShips - 1];
     int x = moved.xPosHi;
     moved.xPosHi = g_ships[0].xPosHi;
@@ -408,11 +360,6 @@ void MakeFlagship(int shipIndex) {
     ResetShipWake(0);
     ResetShipWake(g_player.nShips - 1);
     g_ships[g_player.nShips - 1].flags = (eShipFlags)(SF_UnkMission1 | SF_UnkMission2);
-
-    string* header = oldName - 1;
-    if (header != 0 && header != &g_emptysStr) {
-        delete[] header;
-    }
 }
 
 // Angers attackedNation (and, on harder levels, its allies) and pleases its enemies, noting both in the newest
@@ -517,11 +464,10 @@ void DumpExtraCargo() {
 int ApproachTown(int cityIndex) {
     stringp* cityNames = g_cityNames;
     cityStats& stats = g_cityStats[cityIndex];
-    g_screenStack[ScreenDepth] = ScreenId;
-    ScreenId |= ((g_gameFlags & GF_InLandingParty) | 0x14) >> 2;
-    ++ScreenDepth;
-    struct1_setF(&g_struct1,
-                 "As you approach the town of @CITYNAME the harbor batteries open fire! Do you...\n Sail away.\n "
+    g_screenStack[g_screenDepth] = g_screenId;
+    g_screenId |= ((g_gameFlags & GF_InLandingParty) | 0x14) >> 2;
+    ++g_screenDepth;
+    g_struct1.SetText("As you approach the town of @CITYNAME the harbor batteries open fire! Do you...\n Sail away.\n "
                  "Sneak into town.\n Attack the town. (@NUM pirates vs. @NUM soldiers)\n",
                  cityNames[cityIndex], g_player.crew, stats.garrisonLevel * SOLDIERS_PER_GARRISON_LEVEL);
     WordWrap(48, 0);
@@ -535,26 +481,24 @@ int ApproachTown(int cityIndex) {
         if (g_player.favorWithNations[stats.nation] + c.playerFavor < g_difficulty - 4 ||
             c.angerAtPlayer >=
                 ((unsigned char)g_player.promotions[stats.nation] - g_difficulty + 5 + c.playerFavor) * 50) {
-            struct1_setF(&g_struct1, "As you approach the town of @CITYNAME the town batteries open fire! ",
+            g_struct1.SetText("As you approach the town of @CITYNAME the town batteries open fire! ",
                          cityNames[cityIndex]);
-            struct1_appendF(&g_struct1,
-                            "Do you...\n Leave town.\n Sneak into town.\n Attack the town. (@NUM pirates vs. @NUM "
+            g_struct1.AppendText("Do you...\n Leave town.\n Sneak into town.\n Attack the town. (@NUM pirates vs. @NUM "
                             "soldiers)\n",
                             g_player.crew, stats.garrisonLevel * SOLDIERS_PER_GARRISON_LEVEL);
             WordWrap(48, 0);
             choice = UnkShowMsgOrAskPlayer(g_windowWidth2 / 6, g_windowHeight2 / 16 + 1, "SNAP", disabledChoices, -1,
                                            0, 0, -1, 0, 0);
         } else {
-            struct1_setF(&g_struct1, "You approach the town of @CITYNAME. ", cityNames[cityIndex]);
-            struct1_appendF(&g_struct1,
-                            "Do you...\n Leave town.\n Enter the town.\n Attack the town. (@NUM pirates vs. @NUM "
+            g_struct1.SetText("You approach the town of @CITYNAME. ", cityNames[cityIndex]);
+            g_struct1.AppendText("Do you...\n Leave town.\n Enter the town.\n Attack the town. (@NUM pirates vs. @NUM "
                             "soldiers)\n",
                             g_player.crew, stats.garrisonLevel * SOLDIERS_PER_GARRISON_LEVEL);
             WordWrap(48, 0);
             choice = UnkShowMsgOrAskPlayer(g_windowWidth2 / 6, g_windowHeight2 / 16 + 1, "SNAP", disabledChoices, -1,
                                            0, 0, -1, 0, 0);
             if (choice == 1) {
-                PopScreenId();
+                PopScreenState();
                 return 1;
             }
         }
@@ -562,7 +506,7 @@ int ApproachTown(int cityIndex) {
         choice = UnkShowMsgOrAskPlayer(g_windowWidth2 / 3, g_windowHeight2 / 16 + 1, "SNAP", disabledChoices, -1, 0,
                                        0, -1, 0, 0);
     }
-    PopScreenId();
+    PopScreenState();
 
     if (choice == 2) {
         FUN_004a29c0();
@@ -571,10 +515,10 @@ int ApproachTown(int cityIndex) {
         duelOutcome outcome;
         bool won;
         if (stats.garrisonLevel < 5) {
-            struct1_setF(&g_struct1, "As your men storm the ramparts, the Captain of the Guard blocks your path.\n");
+            g_struct1.SetText("As your men storm the ramparts, the Captain of the Guard blocks your path.\n");
             WordWrap(40, 0);
             UnkShowMsgOrAskPlayer(g_windowWidth2 / 6, g_windowHeight2 / 16 + 1, "SNAP", 0, -1, 0, 0, -1, 0, 0);
-            struct1_setF(&g_struct1, "Captain of the Guard");
+            g_struct1.SetText("Captain of the Guard");
             outcome = *Duel(6, &result, g_player.crew, 4, stats.garrisonLevel * SOLDIERS_PER_GARRISON_LEVEL, 4,
                             stats.nation, (eVillain)-1, -1, 0, 0);
             g_player.crew = outcome.playerCrew;
@@ -591,7 +535,7 @@ int ApproachTown(int cityIndex) {
         }
         if (!won) {
             if (outcome.playerCrew <= 1) {
-                struct1_setF(&g_struct1, "You are captured and locked away in the @CITYNAME prison.\n",
+                g_struct1.SetText("You are captured and locked away in the @CITYNAME prison.\n",
                              cityNames[cityIndex]);
                 WordWrap(32, 0);
                 SpendTimeInPrison(cityIndex);
@@ -600,11 +544,11 @@ int ApproachTown(int cityIndex) {
             return 0;
         }
 
-        int ransom = UnkCalculateEconomySmth(cityIndex) * 50;
-        ransom += RandomBelow(ransom * 2);
+        int ransom = GetCityProsperity(cityIndex) * 50;
+        ransom += rand1(ransom * 2);
         ransom -= ransom % 100;
         FUN_00485380(7, -1, 0);
-        struct1_setF(&g_struct1, "The sack of @CITYNAME yields a ransom of @NUM gold pieces!\n", cityNames[cityIndex],
+        g_struct1.SetText("The sack of @CITYNAME yields a ransom of @NUM gold pieces!\n", cityNames[cityIndex],
                      ransom);
         WordWrap(48, 0);
         UnkShowMsgOrAskPlayer(g_windowWidth2 / 16, g_windowHeight2 / 16, "", 0, -1,
@@ -614,8 +558,8 @@ int ApproachTown(int cityIndex) {
         AddLogEvent(LE_PlayerCapturedTown, cityIndex, -1, 0);
         AdjustFavorAfterAttack(2, 1, (eNation)stats.nation);
         if (g_player.crew > soldiers && !(stats.flags & CF_UnkDaughterDanceSomething)) {
-            struct1_setF(&g_struct1, "Would you like to appoint a new governor?\n");
-            struct1_appendF(&g_struct1, " Yes, a Spanish Viceroy.\n Yes, an English Lord.\n Yes, a French "
+            g_struct1.SetText("Would you like to appoint a new governor?\n");
+            g_struct1.AppendText(" Yes, a Spanish Viceroy.\n Yes, an English Lord.\n Yes, a French "
                                         "Nobleman.\n Yes, a Dutch Burgher.\n No thanks.\n");
             int governor = UnkShowMsgOrAskPlayer(g_windowWidth2 / 16, g_windowHeight2 / 16, "", 1 << stats.nation,
                                                  -1, reinterpret_cast<void*>(FUN_004862a0), 0, -1, 0, 0);
@@ -644,9 +588,9 @@ int ApproachTown(int cityIndex) {
             stats.field_10 /= 4;
         }
         if (stats.nation != NAT_Dutch) {
-            stats.populationLevel -= (char)RandomBelow((unsigned char)stats.populationLevel >> 1);
+            stats.populationLevel -= (char)rand1((unsigned char)stats.populationLevel >> 1);
         }
-        c.sophistication -= (short)RandomBelow(c.sophistication / 2);
+        c.sophistication -= (short)rand1(c.sophistication / 2);
         ++g_topPirates[0].citiesRansacked;
         stats.wealthLevel = 0;
         return 1;
@@ -657,12 +601,12 @@ int ApproachTown(int cityIndex) {
 
     FUN_004a29c0();
     unsigned int savedGameFlags = g_gameFlags;
-    g_screenStack[ScreenDepth] = ScreenId;
-    ++ScreenDepth;
-    FUN_00412840(reinterpret_cast<int>(g_pCamera), 1000.0f, 100000.0f);
+    g_screenStack[g_screenDepth] = g_screenId;
+    ++g_screenDepth;
+    SetCameraNearFar(g_pCamera, 1000.0f, 100000.0f);
     if (SneakAroundTown(cityIndex, (eNation)stats.nation, 0, 0) == 0) {
         SpendTimeInPrison(cityIndex);
-        PopScreenId();
+        PopScreenState();
         FUN_004a24b0();
         return 0;
     }
@@ -690,10 +634,10 @@ int ApproachTown(int cityIndex) {
             g_framesToSkip = 1;
             break;
     }
-    PopScreenId();
-    g_pUnkCameraController->unkMode = 10;
+    PopScreenState();
+    g_pUnkCameraController->m_framesSinceStreaming = 10;
     FUN_004a7a40(0);
-    PopScreenId();
+    PopScreenState();
     g_gameFlags = savedGameFlags;
     FUN_004a24b0();
     return 0;

@@ -1,0 +1,8 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+??4?$BasicString@D@@QAEAAV0@PBD@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
+?Assign@?$BasicString@D@@QAEXPBDH@Z		unclaimed					
+?Header@?$BasicString@D@@QBEPAUstring@@XZ		unclaimed					
+?Length@?$BasicString@D@@QBEHXZ		unclaimed					
+?Reset@AudioSettings@@QAEXXZ	a1230	match	0.263	39/37			
+?TextLength@?$BasicString@D@@SAHPBD@Z		unclaimed					

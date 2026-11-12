@@ -1,18 +1,3 @@
-?TextFile_DetectEncoding@@YAXPAVTextFileStream@@@Z	f8110	was FUN_004f8110
-?TextFile_LoadText@@YAXPAVTextFileStream@@@Z	f8250	was FUN_004f8250
-?Seek@TextFileStream@@UAEKJK@Z	f83a0	was FUN_004f83a0
-?TextFile_ReadLineNarrow@@YAHPAVTextFileStream@@PAPAD@Z	f8460	was FUN_004f8460
-?TextFile_ReadLine@@YAHPAVTextFileStream@@PAPAD@Z	f84d0	was FUN_004f84d0
-?TextFile_ReadLineWide@@YAHPAVTextFileStream@@PAPAG@Z	f85e0	was FUN_004f85e0
-?Read@TextFileStream@@UAEKPAXK@Z	f8700	was FUN_004f8700
-?TextFile_WriteLine@@YAHPAVTextFileStream@@PAPAD@Z	f87c0	was FUN_004f87c0
-?TextFile_WriteNarrowLine@@YAHPAVTextFileStream@@PAPAD@Z	f8830	was FUN_004f8830
-?TextFile_WriteWideLine@@YAHPAVTextFileStream@@PAPAG@Z	f8880	was FUN_004f8880
-?Write@TextFileStream@@UAEKPBXK@Z	f88d0	was FUN_004f88d0
-?TextFile_ReadCharNarrow@@YA_NPAVTextFileStream@@PAD@Z	f8900	was FUN_004f8900
-?TextFile_ReadChar@@YA_NPAVTextFileStream@@PAD@Z	f8980	was FUN_004f8980
-?TextFile_ReadWideChar@@YA_NPAVTextFileStream@@PAG@Z	f8a00	was FUN_004f8a00
-?TextFile_UnreadChar@@YAXPAVTextFileStream@@D@Z	f8a90	was FUN_004f8a90
 ?OutputDebugStringF@@YAXPBDZZ	f8b40
 ?OutputRemarkStringF@@YAXPBDZZ	f8b80	was FUN_004f8b80
 ?OutputRemarkToDebugger@@YAXPBDH@Z	f8bc0	was OutputDebugString
@@ -23,23 +8,3 @@
 ?RegisterRemarkGroup@@YAPBDPBD@Z	f8dc0	was FUN_004f8dc0
 ?OutputRemarksVF@@YA_NPBDH0PAD@Z	f8e40
 ?OutputIniParserRemarksF@@YA_NHPBDZZ	f8f10
-?IniFile_Destroy@@YAXPAUIniFile@@@Z	f8f50	was FUN_004f8f50
-?IniFile_Load@@YA_NPAUIniFile@@PBD@Z	f8fa0	was FUN_004f8fa0
-?IniFile_Parse@@YA_NPAUIniFile@@PBD@Z	f9230	was FUN_004f9230
-?IniFile_SetGroup@@YA_NPAUIniFile@@PBD@Z	f96a0	was FUN_004f96a0
-?IniFile_AddGroup@@YA_NPAUIniFile@@PBD@Z	f9710	was FUN_004f9710
-?IniFile_GetInt@@YA_NPAUIniFile@@PBDPAH@Z	f9790	was FUN_004f9790
-?IniFile_GetFloat@@YA_NPAUIniFile@@PBDPAM@Z	f9820	was FUN_004f9820
-?IniFile_GetText@@YA_NPAUIniFile@@PBDPAD@Z	f98b0	was FUN_004f98b0
-?IniFile_GetString@@YA_NPAUIniFile@@PBDPAPAD@Z	f9950	was FUN_004f9950
-?IniFile_SetInt@@YA_NPAUIniFile@@PBDPBH@Z	f9a30	was FUN_004f9a30
-?IniFile_SetFloat@@YA_NPAUIniFile@@PBDPBM@Z	f9ac0	was FUN_004f9ac0
-?IniFile_SetString@@YA_NPAUIniFile@@PBD1@Z	f9b60	was FUN_004f9b60
-?IniFile_PutInt@@YA_NPAUIniFile@@PBDPBH@Z	f9c00	was FUN_004f9c00
-?IniFile_PutFloat@@YA_NPAUIniFile@@PBDPBM@Z	f9cb0	was FUN_004f9cb0
-?IniFile_PutString@@YA_NPAUIniFile@@PBD1@Z	f9d60	was FUN_004f9d60
-?IniFile_Save@@YA_NPAUIniFile@@PBD_N@Z	f9e10	was FUN_004f9e10
-??1TempFile@@UAE@XZ	fa4d0	was FUN_004fa4d0
-??_GTempFile@@UAEPAXI@Z	fa550	was FUN_004fa550; compiler-generated
-??0TempFile@@QAE@XZ	fa570	was FUN_004fa570
-?IniGroup_Destroy@@YAXPAUIniGroup@@@Z	fa610	was FUN_004fa610

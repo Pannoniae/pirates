@@ -5,10 +5,13 @@
 
 #include "game/GameTypes.h"
 
+class NiColor;
+
 int FUN_004cff30();
 int FUN_004d0080();
-char FUN_004d02e0();
-int FUN_004d0340();
+// Reads "r,g,b" (0..255 each) into a colour (0..1 each); the commas in text are overwritten.
+void ParseColorText(char* text, NiColor* color);
+int FUN_004d0340(const char* iniFile);
 int FUN_004d05f0(bool bUseTrilinearFiltering);
 unsigned int FUN_004d0650(unsigned int a1);
 int FUN_004d0880(void* a1, char a2);  // __thiscall

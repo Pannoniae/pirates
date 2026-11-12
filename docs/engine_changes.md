@@ -1,0 +1,504 @@
+# The engine in Pirates! (gog) against the stock Gamebryo 1.1.2 SDK
+
+Target: the GOG exe, image base 0x400000; every address below is an RVA. "SDK" means the Gamebryo 1.1.2
+evaluation SDK (headers and VC7.1 release libraries, `artifacts/extracted/gamebryo_1.1.2_eval/SDK/Win32`).
+"1.2.2" means the Gamebryo 1.2.2 source (`artifacts/extracted/gamebryo_1.2_source`).
+
+Labels: **established** = I read the instructions on both sides (image and SDK section, or image and our compile of
+the SDK headers). **Inferred** = a conclusion drawn from established facts without reading every instance.
+
+Scratch scripts and outputs: `build/tmp/engdiff/` (`vt.py` vtables, `residue2.py` re-pairing, `exactany.py`
+identical-twin search, `secdiff.py` / `sbs.py` instruction diffs, `memref.py` / `vcalls.py` operand scans,
+`lay/*.cpp` layout probes compiled with `tools/toolchain/vc71.py`, `mktable.py` the table at the end).
+
+## Summary
+
+| # | Change (as a source edit) | In 1.2.2? |
+|---|---|---|
+| 1 | `NiAVObject` gains a virtual after `UpdateDownwardPass`: an update pass that skips app-culled children | no |
+| 2 | `NiAVObject::UpdateWorldData` is compiled in the game's LTCG band (0xDB0A0); same semantics | n/a |
+| 3 | `NiD3DShader` gains a virtual before `ResetPasses` (empty; `NiD3DXEffectShader` calls `ID3DXEffect::CommitChanges`), called by `RenderPoints` before the draw | no |
+| 4 | Renderer and effect library compiled against DirectX 9.0c headers; effect passes ported to `BeginPass`/`EndPass` | yes, differently |
+| 5 | `NiDX9Renderer`: new `NiTexturePtr` at 0x608 (1x1 white texture), new `D3DCAPS9` at 0x644 filled by `InitializeDeviceCaps` from the device; sizeof 0x760 -> 0x8A0 | caps: yes, elsewhere in the class; texture: no |
+| 6 | `NiDX9TextureManager`: new `bool` at 0x10; when set, every texture is replaced by the renderer's white texture | no |
+| 7 | `NiGeometryBufferData`: new dword at 0x30 (before `m_eType`), used as `StartIndex` of `DrawIndexedPrimitive` in `DrawPrimitive`; sizeof 0x44 -> 0x48 | no (1.2.2 adds other fields) |
+| 8 | `NiD3DShaderDeclaration::PackingParameters`: new first member (the entry's `ShaderParameter`), set by `PackEntry`; `RegisterPackingFunction` added; the game registers four packers, one reads the new member | Register...: yes; member: no |
+
+Everything else in the residue is SDK code that the classifier paired with the wrong section, compiler-generated
+static initialisers/destructors, or not established (listed at the end).
+
+---
+
+## 1. The scene-object virtual (NiAVObject, vtable slot 19, +0x4C)
+
+**(a) Edit.** In `NiAVObject`, a new virtual declared immediately after
+`virtual void UpdateDownwardPass(float fTime, bool bUpdateControllers);` and before `UpdateSelectedDownwardPass`,
+with the same signature. Proposed name and signature (the name is ours):
+
+    virtual void UpdateDownwardPassVisible(float fTime, bool bUpdateControllers);
+
+Semantics: as `UpdateDownwardPass`, but a node does not recurse into children whose `APP_CULLED_MASK` (flags bit 0,
+`m_uFlags` at +0x20) is set, and it recurses through the new virtual.
+
+**(b) Evidence (established).**
+- The insertion point is slot 19, not slot 27 as NOTES said. NiNode's image vtable (0x2C0BD8) slot by slot against
+  the SDK's (`vtside.py`): image 18 = `NiNode::UpdateDownwardPass` (0x13AE40), image 19 = 0x13AEF0 (new), image
+  20..26 = the SDK's 19..25 (`UpdateSelectedDownwardPass` .. `UpdateWorldBound`), image 27 = 0xDB0A0 =
+  SDK 26 `UpdateWorldData` (inherited from NiAVObject; see change 2), image 28.. = `AttachChild`.. . The
+  "between UpdateWorldBound and AttachChild" reading came from 0xDB0A0 being unnamed; it is `UpdateWorldData`.
+- Declared in NiAVObject: the NiAVObject vtable (0x2C0640) already has 28 slots (SDK 27), slots 18 and 19 both
+  0x1340B0. NiObjectNET's does not grow. Every NiAVObject-derived vtable (nodes, geometry, lights, cameras,
+  texture effect, particles) has exactly one more slot; for the derived classes the table that follows starts
+  exactly one slot later (the address is a code-referenced vtable start, `vtcheck.py`).
+- Base implementation: 0x1340B0 is `NiAVObject::UpdateDownwardPass` (`if (b) UpdateObjectControllers(t, true);
+  UpdateWorldData(); UpdateWorldBound();`, vcalls +0x6C/+0x68). Slot 19 holds the same address: the new
+  virtual's NiAVObject body is identical and was folded by /OPT:ICF.
+- NiNode (0x13AEF0, read): same body as NiNode::UpdateDownwardPass (0x13AE40) plus
+  `test byte ptr [child+0x20], 1; jnz skip` before the child call, and the child call goes through +0x4C instead
+  of +0x48.
+- NiSwitchNode (0x160DA0, read): copy of NiSwitchNode::UpdateDownwardPass (0x160CE0) with the same culled test on
+  the active child and the call through +0x4C. NiLODNode uses both (its vtable 0x2C3760 holds 0x160CE0/0x160DA0).
+- NiBillboardNode (0x1487D0, read): copy of 0x1487A0 that calls 0x13AEF0 instead of 0x13AE40.
+- NiParticleSystem (both slots 0x1AEA60), NiMeshParticleSystem (both 0x1BB830), NiParticleMeshes (both 0x165630,
+  vtable at 0x2C3700): an override with a body identical to the class's UpdateDownwardPass, folded.
+- Game classes derived from NiNode (FxWidget, FxButton, ... vtables 0x310C40..0x312B20) override slot 18
+  (0x107A10) and inherit NiNode's slot 19.
+- Object sizes are unchanged (see question 7): only the vtable changed.
+
+**Callers (established, `vcalls.py` + reading).** Engine: 0x13AF3D (NiNode recursion), 0x160E17 (NiSwitchNode
+recursion), 0x1487EF (NiBillboardNode -> NiNode, direct call). Game: 0xBBFB6 in 0xBBF50 (chooses
+`UpdateDownwardPass` (+0x48) when flag 0x8000 of its owner's +0x20 is set, else the new virtual, both with
+`bUpdateControllers = true`), 0xAB518 in 0xAB440 (`(t * k, true)`), 0xE340E in 0xE3330 (`(0.0f, false)`). The
+other `call [reg+0x4C]` sites in the image push an int first and are other classes (inferred from the arguments).
+
+**(c) Affected engine functions.** The 41 functions marked A in the table (every virtual call on a scene object
+at SDK slot >= 19 is 4 higher), plus the new bodies 0x13AEF0, 0x160DA0, 0x1487D0 (and the folded ones above).
+
+**(d) To reproduce.** In `NiAVObject.h` declare the virtual after `UpdateDownwardPass`; define
+`NiAVObject::UpdateDownwardPassVisible` with the body of `NiAVObject::UpdateDownwardPass`; in NiNode, NiSwitchNode
+(covers NiLODNode), NiBillboardNode, NiParticleSystem, NiMeshParticleSystem and NiParticleMeshes add an override:
+for NiNode and NiSwitchNode a copy of `UpdateDownwardPass` that skips `GetAppCulled()` children and recurses via
+`UpdateDownwardPassVisible`; for NiBillboardNode a copy that calls `NiNode::UpdateDownwardPassVisible`; for the
+three particle classes the same body as their `UpdateDownwardPass`. Rebuilding shifts every later slot, which is
+all the A rows in the table.
+
+## 2. NiAVObject::UpdateWorldData lives in the game band (0xDB0A0)
+
+**(a)** No interface change. The function at 0xDB0A0 (176 bytes) is `NiAVObject::UpdateWorldData`.
+
+**(b) Established.** It sits in slot 27 of NiAVObject and of every derived class that does not override it, and is
+called directly by the overrides in NiCamera (0x137480), NiDirectionalLight, NiPointLight, NiLODNode,
+NiParticleMeshes, NiParticleSystem, NiScreenSpaceCamera and two more. Body: if no parent, copy `m_kLocal` to
+`m_kWorld` (13 dwords, 0x38 -> 0x6C); else world scale = local scale * parent world scale, world translate =
+parent translate + parent scale * (parent rotate * local translate), world rotate via a call to 0xDAFC0 with a
+register calling convention (LTCG); then `m_spCollisionObject->UpdateWorldData()` (+0x38) if set. The SDK's is in
+`NiAVObject_Win32.obj` (71 bytes, `m_kWorld = parent->m_kWorld * m_kLocal` through `NiTransform::operator*`).
+**Inferred:** the same computation, compiled with /GL inside the game's own code (either NiAVObject_Win32.cpp was
+part of the game's LTCG set, or Firaxis replaced it with an equivalent). I did not read 0xDAFC0.
+
+**(d)** Nothing to port for behaviour. For the matching build it means this one NiMain function comes from our side.
+
+## 3. The shader virtual (NiD3DShader, vtable slot 22, +0x58)
+
+**(a) Edit.** In `NiD3DShader`, a new `virtual void X();` declared before `virtual void ResetPasses();`.
+NiD3DShader's body is empty; `NiD3DXEffectShader` overrides it to call `m_pkD3DXEffect->CommitChanges()`.
+Proposed name: `CommitChanges()`.
+
+**(b) Established.**
+- NiD3DDefaultShader (0x2C86C0), NiBinaryShader (0x2CA170), NiD3DXEffectShader (0x2C9950): slot 22 is new,
+  slot 23 is `NiD3DShader::ResetPasses` (0x1DA690, named). NiD3DShaderInterface's vtable (0x2C78D8) has the SDK's
+  22 slots, so the virtual is declared in NiD3DShader, not in the interface. (vtcmp's "first differing slot 4" was
+  the DX8/DX9 name of `Initialize`, not a change.)
+- Slot 22 is 0x97420 (a bare `ret`, shared by every empty `void f()`) in NiD3DDefaultShader and NiBinaryShader, and
+  0x1E7040 in NiD3DXEffectShader: `mov eax,[ecx+0x64]; push eax; call [eax->vtbl+0x10C]; ret` - the effect is
+  `ID3DXEffect*` at +0x64 and +0x10C is `CommitChanges` in the DirectX 9.0c `ID3DXEffect` (offsets from our compile
+  of `d3dx9effect.h`, `lay/fx.c`: Begin 0x104, BeginPass 0x108, CommitChanges 0x10C, EndPass 0x110, End 0x114).
+- Only caller found: 0x1C3705 in `NiDX9Renderer::RenderPoints` (real start 0x1C2FA0; Ghidra splits it at
+  0x1C34D0). In the pass loop: `SetupRenderingPass`, `SetupShaderPrograms`, the render state's
+  `m_spShaderConstantManager->CommitChanges()`, then `m_spDefaultShader->X()`, then `DrawIndexedPrimitive`.
+  `DrawPrimitive`, `DrawSkinnedPrimitive` and `RenderLines` do not call it (no `+0x58` call, direct or through a
+  register, in the renderer band).
+- `NiD3DDefaultShader::UpdatePipeline` (0x1D53A0) calls `ResetPasses` at +0x5C (SDK +0x58): the only B row.
+
+**(d) To reproduce.** Declare `virtual void CommitChanges() {}` in NiD3DShader before `ResetPasses`; override in
+NiD3DXEffectShader as `m_pkD3DXEffect->CommitChanges();`; in `NiDX9Renderer::RenderPoints` call
+`m_spDefaultShader->CommitChanges()` after the constant commit and before `DrawIndexedPrimitive`.
+1.2.2 does this differently (BeginPass + CommitChanges inside `NiD3DXEffectShader::SetupShaderPrograms`, also a
+`PostRender` virtual), so this is not a 1.2.2 backport.
+
+## 4. DirectX 9.0c headers and the effect pass API
+
+**(a)** NiDX9Renderer and NiD3DXEffectShaderLib were compiled against DirectX 9.0c headers (the eval libraries:
+9.0b), and the effect shader was ported to the 9.0c pass API.
+
+**(b) Established.**
+- `NiDX9Renderer::CreateDirect3D9` (0x1C0650): `push 0x1f` -> `push 0x20`, `D3D_SDK_VERSION` 31 -> 32.
+- `ID3DXEffect` vtable calls 4 or more higher everywhere in the effect library: SetTechnique 0xEC -> 0xF0
+  (0x1E6E70), ValidateTechnique 0xF4 -> 0xF8 (0x1E4850), IsParameterUsed 0xFC -> 0x100 (0x1E4A80), OnLostDevice
+  -> 0x11C (0x1E1450), OnResetDevice -> 0x120 (0x1E1470), SetStateManager 0x118 -> 0x124 (0x1E1CA0, 0x1E4850).
+  All image values agree with the Summer 2004 SDK header (`lay/fx.c`).
+- Code change: `NiD3DXEffectShader::SetupShaderPrograms` (0x1E73B0) calls `BeginPass(m_uiCurrentPass)` (+0x108)
+  where the SDK called `Pass(i)` (+0x104); `NextPass` (0x1E7050) adds `EndPass()` (+0x110) before the pass count
+  test; `FirstPass` (0x1E7000) is the SDK logic (`Begin(&n, 3)`, `End()` when n == 0) at the new offsets.
+
+**(c)** C rows in the table; plus 0x1E7050, 0x1E6680 (`SetParameter_DX9`, related, not read in full).
+
+**(d)** Build with the 9.0c headers (the project's toolchain already uses Summer 2004). In
+`NiD3DXEffectShader`: `Pass(i)` -> `BeginPass(i)` in `SetupShaderPrograms`, `EndPass()` at the start of
+`NextPass`. Everything else is a recompile.
+
+## 5. NiDX9Renderer layout and InitializeDeviceCaps
+
+**(a) Edits.** In `NiDX9Renderer.h`:
+1. `NiTexturePtr m_spWhiteTexture;` (name ours) between `m_spClipperImage` and `m_kD3DShaders`.
+2. `D3DCAPS9 m_kD3DCaps9;` between `m_kShaderLibraryVersion` and `m_kD3dMat`.
+
+In the .cpp: `InitToDefault` zeroes the caps (`memset`); `InitializeDeviceCaps` fills them with
+`m_pkD3DDevice9->GetDeviceCaps(&m_kD3DCaps9)` (error out on failure) and reads caps from there;
+`InitializeTextureDefaults` creates the white texture after the clipper image; the destructor releases it.
+
+**(b) Established.**
+- SDK layout from our compile of the SDK header (`lay/dx9r.cpp`): `m_spClipperImage` 0x604, `m_kD3DShaders` 0x608,
+  `m_kShaderLibraryVersion` 0x618 (0x28 bytes), `m_kD3dMat` 0x640, `m_kInvView` 0x700, `m_spDefaultShader` 0x758,
+  sizeof 0x760. These agree with the SDK library code.
+- Image: the ctor (0x1C5530) zeroes a new dword at 0x608 and puts the `NiTPointerList` vtable at 0x60C (list
+  0x60C..0x61C); `m_kShaderLibraryVersion` is at 0x61C (`NSBShader::SetupVersionInfo` 0x1E8F90 reads 0x61C..0x640);
+  `InitToDefault` (0x1C0210) does `rep stosd` of 0x4C dwords (0x130 = sizeof D3DCAPS9) at 0x644; `m_kD3dMat` is at
+  0x780 (16-aligned: 0x644 + 0x130 = 0x774 -> 0x780), so every later member is +0x140 (`m_kInvView` 0x840,
+  `m_spDefaultShader` 0x898); `NiDX9Renderer::Create` allocates 0x8A0 (`push 0x8a0` at 0x1C5EF2).
+- `InitializeDeviceCaps` (0x1C0930): `m_pkD3DDevice9->GetDeviceCaps(this+0x644)` (+0x1C), error message on
+  failure; then reads caps fields from `this+0x644..`. The SDK version took a pointer to the caps in
+  `m_pkDeviceDesc` (via `+0x468`/`+0x46C` of the device description). 1.2.2 has the same `GetDeviceCaps(&m_kD3DCaps9)`
+  but declares the member right after `m_pkD3DDevice9`, so the image is not the 1.2.2 layout.
+- 0x608: refcounted pointer; set only in `InitializeTextureDefaults` (0x1C5740) to a `NiSourceTexture` made from a
+  1x1 `NiPixelData` filled with 0xFF (opaque white in the 32-bit format), released in the destructor (0x1C2563),
+  read only by the texture manager (change 6).
+
+**(c)** D rows in the table (21, and 3 D+E); related: 0x1C0930, 0x1C2160 (dtor), 0x1C5740, 0x1C5EC0 (Create),
+0x1C6C70 (`SetCameraData`, inferred: matrix offsets), 0x1C2FA0 (`RenderPoints`), the `NiD3DSCM_Pixel` functions at
+0x2B6670, 0x2B7220, 0x2B8C10, 0x2B8F00 (inferred: same +0x140 matrix offsets as 0x2B6A00, not read).
+
+**(d)** Add the two members at those positions and the four code changes above. The whole renderer must be
+rebuilt (any engine or game code touching a member past 0x604 moves).
+
+## 6. NiDX9TextureManager: "textures off"
+
+**(a)** `bool m_bUseWhiteTexture;` (name ours) after `m_pkRenderer`, initialised false; in
+`PrepareTextureForRendering`, if set, return the renderer's white texture's D3D texture.
+
+**(b) Established.** Ctor 0x1D23C0 adds `mov byte ptr [esi+0x10], 0`; allocation `push 0x14` at 0x1C6321 (SDK 0x10);
+`PrepareTextureForRendering` (0x1D2460) starts with `if (this->+0x10) return renderer->[0x608]->renderer data->...`.
+No writer of the flag found in the engine (the game, or nothing, sets it: not searched exhaustively).
+
+**(d)** Add the member, the initialiser and the early return.
+
+## 7. NiGeometryBufferData: a start index
+
+**(a)** A new `unsigned int` (name ours: `m_uiStartIndex`) between `m_uiBaseVertexIndex` and `m_eType`; zeroed by
+the constructor; `NiDX9Renderer::DrawPrimitive` passes it as `StartIndex` to `DrawIndexedPrimitive`.
+
+**(b) Established.** SDK layout (`lay/gbd.cpp`): `m_uiBaseVertexIndex` 0x2C, `m_eType` 0x30, `m_uiTriCount` 0x34,
+`m_uiNumArrays` 0x38, `m_pusArrayLengths` 0x3C, `m_pusIndexArray` 0x40, sizeof 0x44. Image: the inline ctor at
+0x1D8C10 zeroes 0x00..0x30 and 0x38..0x44 and sets 0x34 = 4 (`D3DPT_TRIANGLELIST`, i.e. `m_eType`); every
+`new NiGeometryBufferData` is `push 0x48` (0x1D93B0, 0x1D9F00, 0x1D8DC0, 0x1D9230, ...); all fields from `m_eType`
+on are +4 in the Pack/PrePack/EndBatch/Draw functions. In `DrawPrimitive` (0x1C4270) the indexed draw pushes
+`[gbd+0x30]` as StartIndex for every strip array; the SDK passed a running index that grew by length + 2 per
+array (the accumulator is gone). No non-zero writer found in the renderer band. 1.2.2 grows this class with
+different fields (`m_bSoftwareVP`, `m_uiMaxVertCount`, `m_uiMaxTriCount`), so this is not 1.2.2.
+
+**(c)** E rows, plus the related `DrawPrimitive` 0x1C4270, `RenderPoints`, the `AddObject` overloads 0x1D8DC0,
+0x1D9230, 0x1D92D0, 0x1D9900, 0x1D99F0.
+
+**(d)** Add the member, zero it in the ctor, and in `DrawPrimitive` use it as the start index (dropping the
+per-array accumulation). Who sets it non-zero is open (probably game code).
+
+## 8. Vertex packing: PackingParameters, RegisterPackingFunction, game packers
+
+**(a) Edits** in `NiD3DShaderDeclaration`:
+1. `PackingParameters` gains a first member `ShaderParameter m_eInput;` (name ours), so every field moves +4
+   (sizeof 0x28 -> 0x2C);
+2. `PackEntry` sets it from `ShaderRegisterEntry::m_eInput` (+8);
+3. a static `Packer RegisterPackingFunction(ShaderParameterType, unsigned int uiREDType, Packer)` that installs a
+   packer (or restores the default when given NULL) and returns the old one.
+
+**(b) Established.** All 29 packers (0x1C7220..0x1C81A0, 0x1D68D0..0x1D73F0, listed by
+`SetDefaultPackingFunction` 0x1D7A30) read every field 4 higher (`m_ePackType` at +4, `m_usCount` at +0xC, ...)
+and nothing else; `PackEntry` (0x1C7E30) has a 0x2C-byte local and stores `[entry+8]` at its offset 0. 0x1C8680
+calls `InitializePackingFunctions`, then reads/replaces `ms_pkPackFunctions[eType]->m_kPackFunctions[i]`, or calls
+`SetDefaultPackingFunction` for NULL: the logic of 1.2.2's `RegisterPackingFunction` (absent from the 1.1.2 SDK).
+The game calls it from 0xEEE00: `(5,1,0xEF750)`, `(5,2,0xEF850)`, `(5,3,0xEF100)`, `(5,4,0xEF9D0)`; 0xEF100 branches
+on `params.m_eInput == 0`. 1.2.2's `PackingParameters` is identical to 1.1.2's, so the member is not 1.2.2.
+
+**(c)** F rows (18) and the related packers 0x1C7290, 0x1C7500, 0x1C75D0, 0x1C76A0, 0x1C7790, 0x1C7870, 0x1C7960,
+0x1D69C0, 0x1D6A90, 0x1D6D30, 0x1D6E10 (layout only, checked for 0x1C7290), `PackEntry`, 0x1C8680.
+
+**(d)** Add the member first in `PackingParameters`, set it in `PackEntry`, port `RegisterPackingFunction` from
+1.2.2 with an `InitializePackingFunctions()` call at its start.
+
+---
+
+## Question 4: the 259 "related"
+
+Re-paired with the DX8 libraries excluded and the best of 8 voted candidates (`residue2.py`), then checked
+against every SDK section of the same length (`exactany.py`):
+
+| Conclusion | Count |
+|---|---|
+| SDK code byte for byte, better pairing found | 84 |
+| SDK code byte for byte, an identical twin of the paired section (template instantiations, same-shape classes) | 57 |
+| CRT static initialisers (in the table at 0x317000) | 15 |
+| Tail region 0x2BB000+ (static destructors of game arrays, initialisers) | 29 |
+| Engine code that differs | 74 |
+
+Of the 107 from NiAnimation.lib: 72 byte-exact after re-pairing, 15 byte-exact twins, 16 game static-array
+destructors at 0x2BDF70..0x2BF470 (they release `NiPointer`s, hence the pairing), 1 initialiser (0x2BAB70),
+`NiScreenSpaceCamera::PurgeRendererData` (0x1668C0, an A case), `RegisterPackingFunction` (0x1C8680) and
+0x2B8940 (paired with NiCollision, not identified). **None is a different NiAnimation revision or a Firaxis edit.**
+Confidence: high for the 87 exact and the 16 destructors (byte comparison / read); 0x2B8940 not established.
+
+The 74 engine functions that differ: the new virtual bodies (0x13AEF0, 0x160DA0), changes 4 to 8 (about 40
+renderer and packer functions listed in their sections), and a remainder I did not read: NiCollision 0x13F9E0,
+0x19CE10 (6 KB, 90% different: probably a wrong pairing), 0x1BF9E0, 0x1DE620; NiMain 0x13AB00, 0x1416E0, 0x14A440,
+0x15D9B0, 0x2B6790/0x2B8480 (`CanConvertPixelData`-like); renderer 0x1BED60, 0x1C8860, 0x1CA9E0, 0x1CEC10,
+0x1D6280, 0x1DEA30/0x1DEBB0/0x1DED30/0x1DEEB0 (HLSL constant setters), 0x1DFAF0; NSB 0x1E9330, 0x1EABE0, 0x1EAFA0,
+0x1EC630, 0x1ED2B0; effect 0x1E0330/0x1E0F80/0x1E15F0/0x1E8BF0 (template dtors), 0x1E6680; libc/d3dx fragments
+0x1DF860, 0x1E3460, 0x2B5FA0, 0x283C2B, 0x283C4E; 0x1B0CE0, 0x1D00E0.
+
+## Question 5: the 359 "none"
+
+| Kind | Count | of which in the tail 0x2BB000+ |
+|---|---|---|
+| Static initialiser, entry of the CRT table 0x317000..0x31774C | 265 | 237 |
+| Destructor registered with `_atexit` (0x1F08C4) by an initialiser | 34 | 34 |
+| SDK code byte for byte (no relocation-free 8-byte probe, so the voting saw nothing) | 39 | 0 |
+| Other | 21 | 8 |
+
+The 21: eight more global-object destructors (0x2BEF40, 0x2BF0D0, 0x2BF380, 0x2BF3D0, 0x2BF6A0, 0x2BF830,
+0x2BF850, 0x2BF8F0), `__onexit` (0x1F089E), ten 41-byte table lookups at 0x1DE120..0x1DF830 (index a static
+table by a byte of `this+0x10`, return `== 1`; near the shader-constant code, not identified), 0x1D6210 (a DX9
+renderer SDM init: a once-guard, three 0x1D6100 calls and eight `_SDMInit`-style calls; not compared with the SDK's),
+0x1EDD90 (an NSB-area destructor). **No "none" function was shown to be new engine functionality**; the 10 lookups
+and 0x1D6210 are not established.
+
+## Question 6: D3DX
+
+Untouched as far as measured. In the D3DX band (0x1F1000..0x2BB000) the residue has 164 exact d3dx9 functions and
+9 "related": 7 are byte-exact twins, 2 are fragments of longer functions (0x283C4E: 0 differing bytes of 53). The one
+original "close" in d3dx (0x24D12E) is a byte-exact twin. The 253 "tiny" and 30 "none" in the band were not
+compared. The Gamebryo pieces that sit in that band (0x2B3000..0x2BB000) are covered above.
+
+## Question 7: object sizes
+
+- 139 of the 151 `CreateObject` sections in the SDK libraries are in the image byte for byte, operator new size
+  included (122 named or exact, 17 more found by a masked search: NiTriShape, NiTriStrips, NiParticles,
+  NiScreenGeometry, NiPosData, ...). Of the 12 others, 10 are from libraries not linked (NiMilesAudio 6, NiPortal 3,
+  NiPS2GeometryStreamer 1); NiTextureAccumulator and NiBackToFrontAccumulator `CreateObject` were not found.
+  So no streamable class, including every class of change 1, changed size (NiNode 0xEC in both; its member
+  offsets also agree in every A function).
+- Changed (established): NiDX9Renderer 0x760 -> 0x8A0, NiGeometryBufferData 0x44 -> 0x48, NiDX9TextureManager
+  0x10 -> 0x14, `PackingParameters` 0x28 -> 0x2C (stack local in `PackEntry`). SDK values from compiling the SDK
+  headers with the original compiler (`lay/*.cpp`, offsets read from the object file).
+
+## The 34 "fewer slots"
+
+Scanner truncation in `build/plan/classes.tsv`. Re-scanning each table up to the next known vtable start
+(`vt.py`) gives no class with fewer slots than the SDK. Tables that come out longer than SDK + insertion are
+overruns into a following table whose start is referenced by code (NiControllerManager, NiGeomMorpherController,
+NiPSysMeshUpdateModifier, NiSequenceStreamHelper, NiSourceCubeMap, NiExtraData, NiD3DTimeSyncController), or game
+subclasses with their own virtuals (the tables at 0x30D868, 0x30EFD8, 0x30FE5C, 0x311820 carry the base's RTTI
+name). Two tables named NiObject (0x2C7690, 0x2C7880) were not resolved.
+
+---
+
+## The 75 shifted + 67 close, by cause
+
+A = change 1 (scene-object slot); B = change 3 (shader slot); C = change 4 (DirectX 9.0c); D = change 5
+(NiDX9Renderer layout); E = change 7 (NiGeometryBufferData layout); F = change 8 (PackingParameters);
+M = mispaired by residue.py, the function is SDK code byte for byte (or with one of the above); G = compiler-
+generated destructor of a static `NiPointer` array (count and address differ from the paired one, code identical);
+U = not established. Counts: A 41, B 1, C 9, D 21, D+E 3, E 8, F 18, M 27, G 12, U 2.
+
+| rva | residue.py | SDK symbol (residue.py pairing) | cause | note |
+|---|---|---|---|---|
+| 136b00 | shifted | `?LookAtWorldPoint@NiCamera@@QAE_NABVNiPoint3@@0@Z` | A |  |
+| 13abb0 | shifted | `?UpdatePropertiesDownward@NiNode@@UAEXPAVNiPropertyState@@@Z` | A |  |
+| 13ace0 | shifted | `?PurgeRendererData@NiNode@@UAEXPAVNiRenderer@@@Z` | A |  |
+| 13adc0 | shifted | `?CopyMembers@NiNode@@IAEXPAV1@AAVNiCloningProcess@@@Z` | A |  |
+| 13ae40 | shifted | `?UpdateDownwardPass@NiNode@@UAEXM_N@Z` | A |  |
+| 13afa0 | shifted | `?UpdateSelectedDownwardPass@NiNode@@UAEXM@Z` | A |  |
+| 13b080 | shifted | `?UpdateRigidDownwardPass@NiNode@@UAEXM@Z` | A |  |
+| 13b500 | shifted | `?UpdateEffectsDownward@NiNode@@UAEXPAVNiDynamicEffectState@@@Z` | A |  |
+| 13bf20 | shifted | `?LinkObject@NiNode@@UAEXAAVNiStream@@@Z` | A |  |
+| 13e500 | shifted | `?CopyMembers@NiGeometry@@IAEXPAV1@AAVNiCloningProcess@@@Z` | A |  |
+| 13e720 | shifted | `?Display@NiGeometry@@UAEXPAVNiCamera@@@Z` | A |  |
+| 142d50 | close | `?CreateObject@NiUVData@@SAPAVNiObject@@XZ` | M | is NiTexturingProperty::CreateObject (push 0x48), byte-exact to its own SDK section |
+| 1487a0 | shifted | `?UpdateDownwardPass@NiBillboardNode@@UAEXM_N@Z` | A |  |
+| 1487d0 | shifted | `?UpdateDownwardPass@NiBillboardNode@@UAEXM_N@Z` | A | the new virtual's NiBillboardNode override |
+| 148800 | shifted | `?UpdateSelectedDownwardPass@NiBillboardNode@@UAEXM@Z` | A |  |
+| 148830 | shifted | `?UpdateSelectedDownwardPass@NiBillboardNode@@UAEXM@Z` | A |  |
+| 1495e0 | close | `??_GNSBLoader@@QAEPAXI@Z` | M | is NiLight deleting destructor (vtable 0x2c1d28 slot 0), byte-exact to ??_GNiLight |
+| 14b6f0 | shifted | `?FinishAccumulating@NiTextureAccumulator@@UAEXXZ` | A |  |
+| 156430 | shifted | `?FinishAccumulating@NiBackToFrontAccumulator@@UAEXXZ` | A |  |
+| 157530 | shifted | `?AddEffect@NiDynamicEffectState@@QAEXPAVNiDynamicEffect@@@Z` | A |  |
+| 1575c0 | shifted | `?RemoveEffect@NiDynamicEffectState@@QAEXPAVNiDynamicEffect@@@Z` | A |  |
+| 15a490 | close | `?CreateObject@NiVisData@@SAPAVNiObject@@XZ` | M |  |
+| 160ce0 | shifted | `?UpdateDownwardPass@NiSwitchNode@@UAEXM_N@Z` | A |  |
+| 160e70 | shifted | `?UpdateSelectedDownwardPass@NiSwitchNode@@UAEXM@Z` | A |  |
+| 160f40 | shifted | `?UpdateRigidDownwardPass@NiSwitchNode@@UAEXM@Z` | A |  |
+| 1613c0 | close | `?CreateObject@NiVisData@@SAPAVNiObject@@XZ` | M |  |
+| 1651a0 | shifted | `?SetMeshAt@NiParticleMeshesData@@QAEXGPAVNiAVObject@@@Z` | A |  |
+| 1651e0 | shifted | `?SetActiveVertexCount@NiParticleMeshesData@@UAEXG@Z` | A |  |
+| 165400 | shifted | `?RemoveParticle@NiParticleMeshesData@@UAEXG@Z` | A |  |
+| 165580 | close | `??1NiKeyframeController@@UAE@XZ` | M |  |
+| 1657d0 | shifted | `?UpdatePropertiesDownward@NiParticleMeshes@@UAEXPAVNiPropertyState@@@Z` | A |  |
+| 165800 | shifted | `?UpdateEffectsDownward@NiParticleMeshes@@UAEXPAVNiDynamicEffectState@@@Z` | A |  |
+| 165830 | shifted | `?Display@NiParticleMeshes@@UAEXPAVNiCamera@@@Z` | A |  |
+| 165840 | shifted | `?PurgeRendererData@NiParticleMeshes@@UAEXPAVNiRenderer@@@Z` | A |  |
+| 165f80 | close | `?CreateObject@NiVisData@@SAPAVNiObject@@XZ` | M |  |
+| 166270 | shifted | `?GetViewerStrings@NiVisData@@UAEXPAV?$NiTArray@PAD@@@Z` | M | is NiIntegerExtraData::GetViewerStrings, byte-exact |
+| 166450 | shifted | `?GetViewerStrings@NiVisData@@UAEXPAV?$NiTArray@PAD@@@Z` | M | is NiFloatExtraData::GetViewerStrings, byte-exact |
+| 16b980 | close | `?FillDerivedVals@NiTCBPosKey@@KAXPAVNiAnimationKey@@I@Z` | U | one fadd has its operands swapped (x component only); behaviour-neutral, cause unknown |
+| 176a10 | close | `??1NiKeyframeController@@UAE@XZ` | M |  |
+| 176be0 | close | `?CreateObject@NiUVData@@SAPAVNiObject@@XZ` | M |  |
+| 1771b0 | close | `??_GNiTextureTransformController@@UAEPAXI@Z` | M |  |
+| 180980 | close | `??1NiKeyframeController@@UAE@XZ` | M |  |
+| 1aab90 | shifted | `?CreateClone@NiParticleSystemController@@UAEPAVNiObject@@AAVNiCloningProcess@@@Z` | A |  |
+| 1ae9c0 | close | `?GetViewerStrings@NiVisData@@UAEXPAV?$NiTArray@PAD@@@Z` | M |  |
+| 1aea60 | shifted | `?UpdateDownwardPass@NiParticleSystem@@UAEXM_N@Z` | A |  |
+| 1aece0 | shifted | `?UpdateSelectedDownwardPass@NiParticleSystem@@UAEXM@Z` | A |  |
+| 1b1ee0 | close | `?GetViewerStrings@NiVisData@@UAEXPAV?$NiTArray@PAD@@@Z` | M |  |
+| 1b42d0 | shifted | `?Initialize@NiPSysMeshUpdateModifier@@UAEXPAVNiPSysData@@G@Z` | A |  |
+| 1b7af0 | close | `?CreateClone@NiVertWeightsExtraData@@UAEPAVNiObject@@AAVNiCloningProcess@@@Z` | M | NiPSysEmitterSpeedCtlr::CreateClone, byte-exact (checked) |
+| 1b7b40 | close | `?CreateObject@NiSequenceStreamHelper@@SAPAVNiObject@@XZ` | M | NiPSysEmitterSpeedCtlr::CreateObject, byte-exact (checked) |
+| 1b7c00 | close | `?CreateClone@NiVertWeightsExtraData@@UAEPAVNiObject@@AAVNiCloningProcess@@@Z` | M | NiPSysEmitterPlanarAngleCtlr::CreateClone |
+| 1b7c50 | close | `?CreateObject@NiSequenceStreamHelper@@SAPAVNiObject@@XZ` | M | NiPSysEmitterPlanarAngleCtlr::CreateObject |
+| 1b7d00 | close | `?CreateClone@NiVertWeightsExtraData@@UAEPAVNiObject@@AAVNiCloningProcess@@@Z` | M | NiPSysEmitterLifeSpanCtlr::CreateClone |
+| 1b7d50 | close | `?CreateObject@NiSequenceStreamHelper@@SAPAVNiObject@@XZ` | M | NiPSysEmitterLifeSpanCtlr::CreateObject |
+| 1b7e00 | close | `?CreateClone@NiVertWeightsExtraData@@UAEPAVNiObject@@AAVNiCloningProcess@@@Z` | M | NiPSysEmitterInitialRadiusCtlr::CreateClone |
+| 1b7e50 | close | `?CreateObject@NiSequenceStreamHelper@@SAPAVNiObject@@XZ` | M | NiPSysEmitterInitialRadiusCtlr::CreateObject |
+| 1b7f60 | close | `?CreateClone@NiVertWeightsExtraData@@UAEPAVNiObject@@AAVNiCloningProcess@@@Z` | M | NiPSysEmitterDeclinationCtlr::CreateClone |
+| 1b7fb0 | close | `?CreateObject@NiSequenceStreamHelper@@SAPAVNiObject@@XZ` | M | NiPSysEmitterDeclinationCtlr::CreateObject |
+| 1b8570 | close | `?CreateObject@NiUVData@@SAPAVNiObject@@XZ` | M | is NiPSysDragModifier::CreateObject (push 0x38), byte-exact |
+| 1b9e90 | close | `??_GNSBLoader@@QAEPAXI@Z` | M | deleting destructor in the NiPSysColorModifier / NiPSysColliderManager vtables; not compared to its own symbol |
+| 1bb410 | shifted | `?SetActiveVertexCount@NiMeshPSysData@@UAEXG@Z` | A |  |
+| 1bb5c0 | shifted | `?RemoveParticle@NiMeshPSysData@@UAEXG@Z` | A |  |
+| 1bb920 | shifted | `?UpdatePropertiesDownward@NiMeshParticleSystem@@UAEXPAVNiPropertyState@@@Z` | A |  |
+| 1bb950 | shifted | `?UpdateEffectsDownward@NiMeshParticleSystem@@UAEXPAVNiDynamicEffectState@@@Z` | A |  |
+| 1bb980 | shifted | `?Display@NiMeshParticleSystem@@UAEXPAVNiCamera@@@Z` | A |  |
+| 1bbbe0 | shifted | `?PurgeRendererData@NiMeshParticleSystem@@UAEXPAVNiRenderer@@@Z` | A |  |
+| 1c0210 | close | `?InitToDefault@NiDX8Renderer@@IAEXXZ` | D | InitToDefault: +0x140 offsets, plus rep stosd 0x4c dwords at 0x644 (the new D3DCAPS9) |
+| 1c0650 | close | `?CreateDirect3D9@NiDX9Renderer@@KAHXZ` | C | push 0x1f -> push 0x20: D3D_SDK_VERSION 31 -> 32 |
+| 1c11d0 | close | `?SetModelTransform@NiDX9Renderer@@QAEXABVNiTransform@@_N@Z` | D |  |
+| 1c1290 | close | `?SetSkinnedModelTransforms@NiDX9Renderer@@QAEXPBVNiSkinInstance@@PBVPartition@NiSkinPartition@@ABVNiTransform@@@Z` | D |  |
+| 1c1700 | shifted | `?PurgeAllD3DShaders@NiDX8Renderer@@UAEXXZ` | D |  |
+| 1c1730 | shifted | `?PackGeometryBuffer@NiDX8Renderer@@QAE_NPAVNiGeometryBufferData@@PAVNiGeometryData@@PAVNiSkinInstance@@PAVNiD3DShaderDeclaration@@PAVNiRendererExtraData@@_N@Z` | E |  |
+| 1c1a50 | shifted | `?PackSkinnedGeometryBuffer@NiDX8Renderer@@QAE_NPAVNiGeometryBufferData@@PAVNiGeometryData@@PBVNiSkinInstance@@PAVPartition@NiSkinPartition@@PAVNiD3DShaderDeclaration@@PAVNiRendererExtraData@@_N@Z` | E |  |
+| 1c1cd0 | shifted | `?PackScreenPolyGeomBuffer@NiDX8Renderer@@IAEXPAVNiScreenPolygon@@MM@Z` | E | also 0x800000/0x7fffff constants flagged only by the diff masking |
+| 1c28d0 | shifted | `?PerformPrecache@NiDX8Renderer@@QAEXXZ` | E |  |
+| 1c3770 | close | `?RenderLines@NiDX9Renderer@@UAEXPAVNiLines@@@Z` | D |  |
+| 1c3dc0 | close | `?EndBatch@NiDX9Renderer@@UAEXXZ` | D+E |  |
+| 1c4080 | close | `?AddToBatch@NiDX8Renderer@@IAEXPAVNiGeometry@@@Z` | D |  |
+| 1c4450 | close | `?DrawSkinnedPrimitive@NiDX9Renderer@@QAEXPAVNiGeometry@@PAVNiGeometryData@@PBVNiSkinInstance@@ABVNiTransform@@ABVNiBound@@@Z` | D+E |  |
+| 1c4710 | shifted | `?RegisterD3DShader@NiDX8Renderer@@UAEXPAVNiD3DShaderInterface@@@Z` | D |  |
+| 1c4760 | close | `?PackScreenTextureBuffers@NiDX8Renderer@@IAEXPAVNiScreenTexture@@G@Z` | D+E | screen-texture members 0x740.. -> 0x880.., GBD fields +4 |
+| 1c4c90 | shifted | `?PrePackGeometryBuffer@NiDX8Renderer@@IAE_NPAVNiGeometry@@PAVNiGeometryData@@GPBG2GIPAXPAVNiD3DShaderDeclaration@@PAVNiRendererExtraData@@@Z` | E |  |
+| 1c4db0 | shifted | `?PrePackSkinnedGeometryBuffer@NiDX8Renderer@@IAE_NPAVNiGeometry@@PAVNiGeometryData@@PAVNiSkinInstance@@IPAXPAVNiD3DShaderDeclaration@@PAVNiRendererExtraData@@II@Z` | E |  |
+| 1c5530 | close | `??0NiDX8Renderer@@IAE@XZ` | D | ctor: new smart pointer at 0x608 zeroed, m_kD3DShaders moves 0x608 -> 0x60c |
+| 1c5ca0 | close | `?RenderScreenPoly@NiDX9Renderer@@UAEXPAVNiScreenPolygon@@@Z` | D |  |
+| 1c5de0 | shifted | `?ReleaseD3DShader@NiDX8Renderer@@UAEXPAVNiD3DShaderInterface@@@Z` | D |  |
+| 1c5e10 | shifted | `?PurgeD3DShader@NiDX8Renderer@@UAEXPAVNiD3DShaderInterface@@@Z` | D |  |
+| 1c64b0 | shifted | `?Recreate@NiDX9Renderer@@QAE_NXZ` | D |  |
+| 1c6be0 | close | `?BeginPaint@NiDX9Renderer@@UAEXXZ` | D |  |
+| 1c7220 | shifted | `?Pack_DropInFields@NiD3DShaderDeclaration@@SAIAAVPackingParameters@1@@Z` | F |  |
+| 1c73d0 | shifted | `?Pack_FloatToFloat@NiD3DShaderDeclaration@@SAIAAVPackingParameters@1@@Z` | F |  |
+| 1c7a40 | shifted | `?Pack_LongToUByteColor@NiD3DShaderDeclaration@@SAIAAVPackingParameters@1@@Z` | F |  |
+| 1c7a70 | shifted | `?Pack_ShortToUByteColor@NiD3DShaderDeclaration@@SAIAAVPackingParameters@1@@Z` | F |  |
+| 1c7b20 | shifted | `?Pack_ShortToUByteColor@NiD3DShaderDeclaration@@SAIAAVPackingParameters@1@@Z` | F |  |
+| 1c7bd0 | shifted | `?Pack_ByteToUByteColor@NiD3DShaderDeclaration@@SAIAAVPackingParameters@1@@Z` | F |  |
+| 1c7ca0 | shifted | `?Pack_UnsignedByteToUByteColor@NiD3DShaderDeclaration@@SAIAAVPackingParameters@1@@Z` | F |  |
+| 1c81a0 | shifted | `?Pack_FloatToUByteColor@NiD3DShaderDeclaration@@SAIAAVPackingParameters@1@@Z` | F |  |
+| 1cf870 | shifted | `?Update@LightEntry@NiDX8LightManager@@QAE_NABVNiLight@@@Z` | A |  |
+| 1cfbd0 | shifted | `?UpdateLights@NiDX9LightManager@@IAEXPBVNiDynamicEffectState@@@Z` | A |  |
+| 1d29c0 | close | `?PackWorldParallelEffect@NiD3DDefaultShader@@IAEXABVNiMatrix3@@ABVNiPoint3@@PAVNiD3DTextureStage@@@Z` | D |  |
+| 1d2b40 | close | `?PackWorldPerspectiveEffect@NiD3DDefaultShader@@IAEXABVNiMatrix3@@ABVNiPoint3@@PAVNiD3DTextureStage@@@Z` | D |  |
+| 1d2cd0 | close | `?PackWorldSphereEffect@NiD3DDefaultShader@@IAEXABVNiMatrix3@@ABVNiPoint3@@PAVNiD3DTextureStage@@@Z` | D |  |
+| 1d2e10 | close | `?PackSpecularCubeEffect@NiD3DDefaultShader@@IAEXABVNiMatrix3@@ABVNiPoint3@@PAVNiD3DTextureStage@@@Z` | D |  |
+| 1d2f50 | close | `?PackDiffuseCubeEffect@NiD3DDefaultShader@@IAEXABVNiMatrix3@@ABVNiPoint3@@PAVNiD3DTextureStage@@@Z` | D |  |
+| 1d3810 | close | `?AddClipperStage@NiD3DDefaultShader@@IAEPAVNiD3DTextureStage@@PBVNiTextureEffect@@@Z` | D |  |
+| 1d53a0 | shifted | `?UpdatePipeline@NiD3DDefaultShader@@UAEIPAVNiGeometry@@PBVNiSkinInstance@@PAVNiGeometryBufferData@@PBVNiPropertyState@@PBVNiDynamicEffectState@@ABVNiTransform@@ABVNiBound@@@Z` | B | this->ResetPasses() +0x58 -> +0x5c |
+| 1d68d0 | close | `?Pack_FloatToShort@NiD3DShaderDeclaration@@SAIAAVPackingParameters@1@@Z` | F |  |
+| 1d6b70 | close | `?Pack_ShortToShort@NiD3DShaderDeclaration@@SAIAAVPackingParameters@1@@Z` | F |  |
+| 1d6c50 | close | `?Pack_UnsignedShortToShort@NiD3DShaderDeclaration@@SAIAAVPackingParameters@1@@Z` | F |  |
+| 1d6ef0 | shifted | `?Pack_FloatToUnsignedByte@NiD3DShaderDeclaration@@SAIAAVPackingParameters@1@@Z` | F |  |
+| 1d6fe0 | shifted | `?Pack_LongToUnsignedByte@NiD3DShaderDeclaration@@SAIAAVPackingParameters@1@@Z` | F |  |
+| 1d70b0 | shifted | `?Pack_LongToUnsignedByte@NiD3DShaderDeclaration@@SAIAAVPackingParameters@1@@Z` | F |  |
+| 1d7180 | shifted | `?Pack_ShortToUnsignedByte@NiD3DShaderDeclaration@@SAIAAVPackingParameters@1@@Z` | F |  |
+| 1d7250 | shifted | `?Pack_ShortToUnsignedByte@NiD3DShaderDeclaration@@SAIAAVPackingParameters@1@@Z` | F |  |
+| 1d7320 | shifted | `?Pack_ByteToUnsignedByte@NiD3DShaderDeclaration@@SAIAAVPackingParameters@1@@Z` | F |  |
+| 1d73f0 | shifted | `?Pack_UnsignedByteToUnsignedByte@NiD3DShaderDeclaration@@SAIAAVPackingParameters@1@@Z` | F |  |
+| 1d93b0 | shifted | `?AddObject@NiUnsharedGeometryGroup@@UAEXPAVNiGeometryData@@PAVNiSkinInstance@@PAVPartition@NiSkinPartition@@I@Z` | E | new NiGeometryBufferData: 0x44 -> 0x48; m_eType 0x30 -> 0x34 |
+| 1d9f00 | shifted | `?AddObject@NiDynamicGeometryGroup@@UAEXPAVNiGeometryData@@PAVNiSkinInstance@@PAVPartition@NiSkinPartition@@I@Z` | E | same as 1d93b0 |
+| 1e1450 | close | `?HandleLostDevice@NiD3DXEffectFile@@QAEXXZ` | C | OnLostDevice -> +0x11c |
+| 1e1470 | close | `?HandleLostDevice@NiD3DXEffectFile@@QAEXXZ` | C | OnResetDevice -> +0x120 |
+| 1e1ca0 | close | `?DestroyRendererData@NiD3DXEffectFile@@QAEXXZ` | C | SetStateManager +0x118 -> +0x124 |
+| 1e4850 | close | `?GetD3DShader@NiD3DXEffectTechnique@@QAEPAVNiD3DXEffectShader@@PAVNiDX9Renderer@@@Z` | C | ValidateTechnique +0xf4 -> +0xf8 |
+| 1e4a80 | close | `?IsParameterUsed@NiD3DXEffectParser@@SA_NPAXPBD1@Z` | C | IsParameterUsed +0xfc -> +0x100 |
+| 1e6e70 | shifted | `?PreProcessPipeline@NiD3DXEffectShader@@UAEIPAVNiGeometry@@PBVNiSkinInstance@@PAVNiGeometryBufferData@@PBVNiPropertyState@@PBVNiDynamicEffectState@@ABVNiTransform@@ABVNiBound@@@Z` | C | SetTechnique +0xec -> +0xf0 |
+| 1e7000 | close | `?FirstPass@NiD3DXEffectShader@@UAEIXZ` | C | Begin +0x100 -> +0x104, End +0x108 -> +0x114 |
+| 1e73b0 | shifted | `?SetupShaderPrograms@NiD3DXEffectShader@@UAEIPAVNiGeometry@@PBVNiSkinInstance@@PBVPartition@NiSkinPartition@@PAVNiGeometryBufferData@@PBVNiPropertyState@@PBVNiDynamicEffectState@@ABVNiTransform@@ABVNiBound@@@Z` | C | Pass(i) at +0x104 -> BeginPass(i) at +0x108 |
+| 1e8f90 | shifted | `?SetupVersionInfo@NSBShader@@IAEXPAVNiDX8Renderer@@AAVVersionInfo@1@@Z` | D | m_kShaderLibraryVersion 0x618 -> 0x61c |
+| 1fbd85 | close | `??0NSFTextFile@@QAE@XZ` | U | 13-byte fragment (zeroes 3 dwords; SDK pairing zeroes 4); not identified |
+| 24d12e | close | `??_ESAnimation@D3DXAnimation@@QAEPAXI@Z` | M |  |
+| 2b6a00 | close | `?SetupDefinedConstantValue@NiD3DSCM_Vertex@@IAEIIPAVNiD3DShaderConstantMapEntry@@PAVNiGeometry@@PBVNiSkinInstance@@PBVNiPropertyState@@ABVNiTransform@@ABVNiBound@@@Z` | D | renderer matrices 0x640/0x680/0x6c0 -> 0x780/0x7c0/0x800 |
+| 2be7e0 | close | (unnamed section) | G |  |
+| 2beb10 | close | (unnamed section) | G |  |
+| 2beb40 | close | (unnamed section) | G |  |
+| 2beb70 | close | (unnamed section) | G |  |
+| 2beba0 | close | (unnamed section) | G |  |
+| 2bebd0 | close | (unnamed section) | G |  |
+| 2becc0 | close | (unnamed section) | G |  |
+| 2becf0 | close | (unnamed section) | G |  |
+| 2bed70 | close | (unnamed section) | G |  |
+| 2bf410 | close | (unnamed section) | G |  |
+| 2bf440 | close | (unnamed section) | G |  |
+| 2bf750 | close | (unnamed section) | G |  |
+
+How sure: every A row is a `call`/`jmp` through a register-relative vtable slot whose displacement is the SDK's + 4
+at an SDK slot >= 19, and nothing else differs (read in the diff); the receiver class was checked against the
+vtables for the node, geometry, particle and NiCamera rows and is inferred from the offset for the light-manager,
+accumulator, dynamic-effect-state and particle-controller rows (only the two families of changes 1 and 3 have
+shifted slots, and +0x58 or higher on a shader would be B). The M rows marked "byte-exact" were compared with their
+own SDK symbol; the unmarked M rows are byte-exact against some SDK section (`exactany.py`), symbol not checked.
+
+## Origin: Firaxis or a later NDL drop?
+
+Not established. Changes 4 (partly), 5 (caps) and 8 (`RegisterPackingFunction`) exist in 1.2.2 in a similar form;
+changes 1, 3, 6, 7, the packing member and the white texture do not, and where 1.2.2 has the feature it is laid out
+or implemented differently. The engine is therefore either a 1.1.x revision newer than the eval SDK with Firaxis
+edits on top, or Firaxis backporting; the image does not say which. The file format string is
+"Gamebryo File Format, Version 10.1.0.0" (also the eval SDK's).
+
+## Not established
+
+1. Who sets `NiDX9TextureManager`'s new flag (change 6) and the new `NiGeometryBufferData` field (change 7) to a
+   non-default value; the game band was not scanned for either.
+2. Whether `DrawPrimitive` dropping the per-array start index accumulation (change 7) matters: only if some
+   geometry has more than one strip array at draw time.
+3. In `RenderPoints` the SDK stores a pointer into `m_pusArrayLengths` (0x3C) and the image into 0x44 (where the
+   +4 rule puts `m_pusIndexArray`); either the call changed or the member order differs. Not resolved.
+4. The rest of change 2: 0xDAFC0 (the rotation product) not read; equivalence with `NiTransform::operator*` is
+   inferred.
+5. The 74 "related" engine functions not read individually (list under question 4), in particular 0x19CE10
+   (NiCollision, 6 KB), 0x1CA9E0, 0x1E6680, the HLSL constant setters and the NSB destructors. They may hold
+   further code changes; the layout changes above explain some of them.
+6. 0x16B980 (`NiTCBPosKey::FillDerivedVals`): one `fadd` with swapped operands; behaviour-neutral (IEEE addition
+   commutes), cause unknown. 0x1FBD85 not identified.
+7. The 10 lookups at 0x1DE120..0x1DF830 and 0x1D6210 ("none"), and the two vtables named NiObject at 0x2C7690 and
+   0x2C7880.
+8. `NiTextureAccumulator` / `NiBackToFrontAccumulator` `CreateObject` are not in the image byte for byte; not
+   looked for further.
+9. Naming disagreements in `vtcheck.py` that I take to be identical-code folding, not checked: NiBillboardNode
+   slot 24 named `WriteToStream`, NiDX9Renderer slot 51 `RenderShape` vs `RenderTristrips`, `??_G` where the SDK
+   table names `??_E` (about 40 classes).
+10. Parameter names and the exact declaration of the new virtuals and members are proposals; the image fixes only
+    position, signature and behaviour.

@@ -1,6 +1,22 @@
 #symbol	rva	verdict	sim	ins	calls	consts	globals
+??0?$BasicString@D@@QAE@XZ		unclaimed					
+??0LogbookLine@@QAE@XZ		unclaimed					
+??1?$BasicString@D@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiAVObject@@@@QAE@XZ		unclaimed					
+??1LogbookLine@@QAE@XZ		unclaimed					
+??4?$BasicString@D@@QAEAAV0@ABV0@@Z		unclaimed					
+??4?$BasicString@D@@QAEAAV0@PBD@Z		unclaimed					
+??_E?$NiPointer@VNiAVObject@@@@QAEPAXI@Z		unclaimed					
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
 ?AddLogEvent@@YAHDHHH@Z	3a970	match	0.337	43/46			
+?Assign@?$BasicString@D@@QAEXPBDH@Z		unclaimed					
+?DecRefCount@NiRefObject@@QAEXXZ		unclaimed					
 ?DescribeLogEvent@@YAXH@Z	3aa10	match	0.260	1020/1044		~+0xd ~+0x15 ~+0x1d ~+0x2b	
 ?DrawHudTextRight@@YAXPBDHHHPAX@Z	3a940	match	0.857	18/17			
+?EmptyChars@?$BasicString@D@@SAPADXZ		unclaimed					
 ?FormatLogbookEntry@@YAXHHHHPAH@Z	3b8e0	open	0.260	1417/1501		+0xffffffe2 ~+0xd ~+0x15 ~+0x1d ~+0x2b	
-?ShowLogbookPage@@YAXHPADHHH@Z	3ca20	inlined	0.504	283/285	+ReleaseLogbookLines	~+0x4b	
+?Header@?$BasicString@D@@QBEPAUstring@@XZ		unclaimed					
+?Length@?$BasicString@D@@QBEHXZ		unclaimed					
+?ShowLogbookPage@@YAXHPADHHH@Z	3ca20	open	0.457	332/285	-string_setS -string_delete +string_clear +string_setLength +memmove	~+0x4b	
+?TextLength@?$BasicString@D@@SAHPBD@Z		unclaimed					

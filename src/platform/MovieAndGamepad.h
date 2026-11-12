@@ -1,52 +1,173 @@
-// Provisional: seeded from the prototypes on record (tools/plan/headers.py), not yet written by its
-// unit's worker. Prototypes are earlier readings; FUN_ names are placeholders for functions nobody has named.
 #ifndef PLATFORM_MOVIEANDGAMEPAD_H
 #define PLATFORM_MOVIEANDGAMEPAD_H
 
+#include <NiCamera.h>
+#include <NiTArray.h>
+
+#include "core/String.h"
 #include "game/GameTypes.h"
 
+class NiNode;
+
+// ---------------------------------------------------------------------------------------------------------------
+// The game clock. GetInputLogTime is the wall clock, or the recorded one when an input log is played back (/Si);
+// UpdateInputLogTime advances the scaled game time from it once a frame.
+
 double GetElapsedSeconds();
-int ResetInputLogTime(double currentScaledTimeSecs);
-void FUN_004aafd0(bool a1);
-char FUN_004ab0b0();
-char FUN_004ab0d0();
-int FUN_004ab180(unsigned int a1);  // __stdcall
-char FUN_004ab1c0();
-char FUN_004ab200();
-int FUN_004ab230(int a1);
-unsigned int FUN_004ab290(unsigned int a1, unsigned int a2, unsigned int a3, unsigned int a4, unsigned int a5, unsigned int a6, unsigned int a7, unsigned int a8, unsigned int a9, unsigned int a10, unsigned int a11, unsigned int a12);  // __stdcall
-char FUN_004ab380();
-void FUN_004ab3c0(int a1, char* a2);  // __stdcall
-int FUN_004ab440();
-unsigned int FUN_004ab530(unsigned int a1, unsigned int a2);  // __stdcall
-int FUN_004ab7a0(void* a1, char a2);  // __thiscall
-char FUN_004ab7c0();
-unsigned int FUN_004ab800(unsigned int a1, unsigned int a2);  // __stdcall
-int FUN_004ab9e0(float a1);  // __stdcall
-char FUN_004aba90();
-// int __thiscall ?Init@CComCriticalSection@ATL@@QAEJXZ(LPCRITICAL_SECTION lpCriticalSection)  (a member function or a name that is not a C++ identifier: declare it properly)
-char PlayBikMovie(char* psMovieFile);
-int FUN_004abc50();
-int FUN_004abca0();
-int FUN_004abce0(int a1, int a2, float a3);
-int FUN_004abf10();
-int FUN_004ac130();
-int FUN_004ac1a0(void* a1, char a2);  // __thiscall
-int FUN_004ac1d0();
-int FUN_004ac200();
-char FUN_004ac2b0();
-char FUN_004ac340();
-int FUN_004ac4b0(int a1, char* Str);  // __stdcall
-char FUN_004ac660();
-char FUN_004ac860();
-char FUN_004ac880();
-bool OutputGamepadRemarksF(char* psFormat, ...);
-void SetGamepadChannelState(int gamepadIndex, int channelIndex, float value);
-void FUN_004aca20(bool a1, char a2);
-void* OpenInputLog(char* psSwitch, char* psFileMode);  // returns FILE
-void FUN_004acb90();
 double GetInputLogTime();
-int FUN_004acd50(float a1, float a2);
-int FUN_004acda0();
+void ResetInputLogTime(double currentScaledTimeSecs);
+void UpdateInputLogTime(bool paused);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Gamepad channels: g_gamepads.pads[0] is all pads together, pads[1..4] the ports. The ports are read by the device
+// layer in core/FileStream (OpenGamepads, PollGamepads, UpdateGamepadChannels, SetGamepadRumble).
+
+enum {
+    GAMEPAD_CHANNEL_COUNT = 20,
+    GAMEPAD_ALL = 0,  // the pads[] entry that sums the ports
+    GAMEPAD_FIRST_PORT = 1,
+    GAMEPAD_LAST_PORT = 4,
+};
+
+// A rumble that goes from one strength to another over a time, on the scaled game clock.
+struct GamepadRumbleRamp {
+    float fromLeft;
+    float fromRight;
+    float toLeft;
+    float toRight;
+    int startMs;
+    unsigned int durationMs;
+    bool active;
+};
+
+void SetGamepadChannelState(int gamepadIndex, int channelIndex, float value);
+void UpdateGamepads(bool logInput);
+void RumbleGamepads(int port, float left, float right);
+void UpdateGamepadRumble();
+
+// ---------------------------------------------------------------------------------------------------------------
+// Bink movies, with optional subtitles from <movie>_<LANGUAGE>.txt.
+
+// One subtitle line: "start, end, fade in, fade out, text", times in milliseconds from the start of the movie.
+class Subtitle {
+public:
+    explicit Subtitle(const String& line);
+
+    String m_text;
+    unsigned int m_endMs;
+    unsigned int m_fadeInMs;
+    unsigned int m_fadeOutMs;
+    unsigned int m_startMs;
+};
+
+enum eSubtitlePhase {
+    SP_None = 0,
+    SP_FadeIn = 1,
+    SP_FadeOut = 2,
+};
+
+class MovieSubtitles {
+public:
+    MovieSubtitles() {
+        Clear();
+    }
+    ~MovieSubtitles() {
+        Clear();
+    }
+
+    void Clear();
+    void Load(String moviePath);
+    void Start();
+    void Next();
+    void Update();
+    void Draw(int alpha);
+
+    bool m_bStarted;
+    int m_phase;  // eSubtitlePhase
+    NiTArray<Subtitle*> m_lines;
+    void* m_font;
+    int m_current;  // index into m_lines, -1 after the last
+    int m_textScale;
+    unsigned int m_colour;
+    unsigned int m_phaseEndMs;
+    unsigned int m_startMs;
+};
+
+struct BINK;
+struct IDirect3DSurface9;
+struct IDirect3DTexture9;
+struct IUnknown;
+
+class BinkMovie {
+public:
+    BinkMovie()
+        : m_bink(NULL), m_bStretch(false), m_bYuvSurface(false), m_surface(NULL), m_texture(NULL), m_unk10(NULL),
+          m_unk14(NULL), m_bLinearFilter(true) {
+    }
+    ~BinkMovie() {
+        Close();
+    }
+
+    static void UseDirectSound();
+    bool Open(const char* path, float volume);
+    bool ShowFrame();
+    void Close();
+
+    BINK* m_bink;
+    bool m_bStretch;       // the device can stretch the frame from a surface to the back buffer
+    bool m_bYuvSurface;    // the frame surface is YUY2, else X8R8G8B8
+    bool m_bLinearFilter;  // cleared when a filtered stretch fails
+    IDirect3DSurface9* m_surface;
+    IDirect3DTexture9* m_texture;
+    IUnknown* m_unk10;
+    IUnknown* m_unk14;
+    MovieSubtitles m_subtitles;
+};
+
+// Hides the cursor for its lifetime, however many ShowCursor(TRUE) calls are outstanding.
+class CursorHider {
+public:
+    CursorHider() : m_hideCount(0) {
+        do {
+            ++m_hideCount;
+        } while (ShowCursor(FALSE) >= 0);
+    }
+    ~CursorHider();
+
+    unsigned int m_hideCount;
+};
+
+// Plays the movie to its end, or until "Menu" or the window losing focus (false then). Every caller passes 1 for
+// volume, which is not read (the movie plays at GetMovieVolume).
+bool PlayBikMovie(const char* path, float volume);
+// TODO(handoff): remove when menu/IntroScene.cpp is updated
+inline bool PlayBikMovie(const char* path) {
+    return PlayBikMovie(path, 1.0f);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// For game/GameGlobals.h (after consolidation):
+extern bool g_bAppActive;                          // 326b3c
+extern double g_inputLogTimeStamps[64];            // 4c8290
+extern int g_inputLogTimerCounter;                 // 4c84b8
+extern int g_gameFrameCount;                       // 4cab68
+extern unsigned int g_gamepadTimeMs;               // 4c84d4
+extern unsigned int g_gamepadPrevTimeMs;           // 4c84d8
+extern int g_activeGamepadPort;                    // 4c84dc
+extern gamepads g_previousGamepads;                // 4c84e0
+extern int g_playerGamepadPorts[2];                // 4caba8
+extern GamepadRumbleRamp g_rumbleRamps[2];         // 4cab70
+extern NiCameraPtr kUiCamera;                      // 4e9fe0 (as platform/WinMain.h has it)
+extern NiNode* g_pInterfaceRoot;                   // 4ea008
+
+// For audio/AudioDefines.h (after consolidation):
+// The movie volume, 0..1, from the sound settings; 0 with the sound off.
+float GetMovieVolume();                            // 98450
+
+// Releases the input device at shutdown (its address in ESI).
+int FUN_004ab230(void** device);
+
+// Queues a state change on an attached effect (the effect in ESI).
+void FUN_004ab0d0(void* effect, int state, int durationMs);
 
 #endif

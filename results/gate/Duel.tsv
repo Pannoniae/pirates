@@ -1,0 +1,46 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+??0?$BasicString@D@@QAE@XZ		unclaimed					
+??0?$NiPointer@VNiNode@@@@QAE@PAVNiNode@@@Z		unclaimed					
+??0?$NiPointer@VSceneModel@@@@QAE@ABV0@@Z		unclaimed					
+??0?$NiPointer@VSceneModel@@@@QAE@PAVSceneModel@@@Z		unclaimed					
+??0NiPoint3@@QAE@XZ		unclaimed					
+??0WaitCursor@@QAE@XZ		unclaimed					
+??1?$BasicString@D@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiAVObject@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiD3DPass@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiD3DShaderConstantMapEntry@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiNode@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenPolygon@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenTexture@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VSceneModel@@@@QAE@XZ		unclaimed					
+??1WaitCursor@@QAE@XZ		unclaimed					
+??4?$BasicString@D@@QAEAAV0@ABV0@@Z		unclaimed					
+??4?$BasicString@D@@QAEAAV0@PBD@Z		unclaimed					
+??4?$NiPointer@VSceneModel@@@@QAEAAV0@PAVSceneModel@@@Z		unclaimed					
+??B?$NiPointer@VSceneModel@@@@QBEPAVSceneModel@@XZ		unclaimed					
+??C?$NiPointer@VNiDX9Renderer@@@@QBEPAVNiDX9Renderer@@XZ		unclaimed					
+??C?$NiPointer@VSceneModel@@@@QBEPAVSceneModel@@XZ		unclaimed					
+??_E?$NiPointer@VNiAVObject@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiD3DPass@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiD3DShaderConstantMapEntry@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenPolygon@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenTexture@@@@QAEPAXI@Z		unclaimed					
+??_F?$NiPointer@VSceneModel@@@@QAEXXZ		unclaimed					
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
+?Assign@?$BasicString@D@@QAEXPBDH@Z		unclaimed					
+?DecRefCount@NiD3DPass@@QAEXXZ		unclaimed					
+?DecRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?Duel@@YAPAUduelOutcome@@HPAU1@HHHHHW4eVillain@@HPAVSceneModel@@PAUDuelOptions@@@Z	1b1d0	open	0.094	4398/11423	-FUN_004199e0 -FUN_00419a60 -FUN_00419dc0 -FUN_00419e90 -FUN_00419ec0 -FUN_0041a110 -FUN_0041a280 -DetachAffectedNode -FUN_00425ad0 -FUN_00426f50 -FUN_00427f40 -FUN_00428140 -operator!= -FUN_0042c590 -GetAgeLevel -GetInputWithMap1 -~NiPointer<NiScreenPolygon> -ftol2 -FUN_00481140 -FUN_00481180 -UnkPlaySound1 -FUN_004889c0 -UnkAudio1 -FUN_00488ce0 -FUN_00489040 -FUN_004893d0 -FUN_00489440 -FUN_00498570 -FUN_00498670 -FUN_004a0100 -FUN_004a6d50 -FUN_004a6ec0 -FUN_004a7220 -FUN_004ab180 -FUN_004ad6f0 -FUN_004add70 -FUN_004ae4f0 -FUN_004ae5b0 -FUN_004ae720 -FUN_004ae7d0 -FUN_004aef70 -kHudQuad -FUN_004afdb0 -DrawHudText -FUN_004b21a0 -`vector_destructor_iterator' -`vector_constructor_iterator' -FUN_004128a0 -kKeypadIcon -FUN_004ba7c0 -FUN_004bbc10 -FUN_004bbe10 -FUN_004bbea0 -FUN_004bbf50 -FUN_004bc0d0 -FUN_004bc160 -FUN_00412da0 -FUN_00412db0 -string_setS -string_delete -FUN_004c0b10 -FUN_004c1150 -FUN_004c2200 -FUN_004c2f00 -FUN_004c2f70 -FUN_004cddf0 -FUN_004d0cd0 -SafeGetAxisAlignedDistance -FUN_004e4190 -FUN_004e4530 -FUN_004e45e0 -Sleep -itoa -timeGetTime +FUN_00481100 +string_clear +string_setLength +GetCursor +LoadCursorA +memmove	-0x3e8 -0x2710 -0x100000 -0x6666666 -0x40000000 -0x44c -0x44d -0x44e -0x450 -0x46a -0x46b -0x447a0000 -0x489 -0x4b0 -0x4b1 -0x47c35000 -0x4b5 -0x4b6 -0x4ba -0x4bb -0x4bc -0x4bf -0x4c0 -0x4c4 -0x4c5 -0x20000 -0x51eb851f -0x55555555 -0x55555556 -0x5dc -0x6ea -0x12f684b -0x7cf -0x80000000 -0x80000001 -0x80000003 -0x88888889 -0x92492493 -0x10c -0x113 -0x121 -0x122 -0x123 -0x124 -0x125 -0x126 -0x127 -0x128 -0xc0000000 -0x145 -0xce4 -0x14d -0x15e -0x168 -0xea0ea0eb -0xfa0 -0x9d80 -0xfff -0x1000 -0x1002 -0xf999999a -0x3fffff -0xfd555556 -0xff000000 -0xffc00000 -0xffefffff -0xffffefe5 -0xffffefff -0xfffffe66 -0xffffff38 -0xffffff51 -0xffffff80 -0xffffff9c -0xffffffce -0xffffffd3 -0xffffffd8 -0xffffffe0 -0xffffffe7 -0xffffffec -0xffffffee -0xfffffff1 -0xfffffff6 -0xfffffff9 -0xfffffffa -0xfffffffc -0x1f4 -0x208 -0x80000 -0x218 -0x91a2b -0x38e38e3 -0x25a -0x25b -0x25c -0x262 -0x263 -0x10000 -0x2c8 -0x2aaaaaab -0x2d2 -0x2d4 -0x787878 -0x384 -0x38e38e39 +0x7f02 ~-0x68 ~-0xb ~-0x74 ~-0x75 ~-0x76 ~-0x7a ~-0x7b ~-0x7d ~-0xd ~-0x90 ~-0x96 ~-0x9c ~-0xa0 ~-0x11 ~-0xab ~-0x12 ~-0xb4 ~-0xc8 ~-0x15 ~-0x16 ~-0xdc ~-0xe1 ~-0x18 ~-0xf5 ~-0x19 ~-0xfa ~-0xff ~-0x1a ~-0x1b ~-0x1c ~-0x1d ~-0x21 ~-0x22 ~-0x23 ~-0x29 ~-0x2a ~-0x2b ~-0x2c ~-0x2d ~-0x2e ~-0x2f ~-0x30 ~-0x31 ~-0x32 ~-0x42 ~-0x43 ~-0x44 ~-0x45 ~-0x46 ~-0x47 ~-0x48 ~-0x49 ~-0x4b ~-0x4c ~-0x4d ~-0x50 ~-0x51 ~-0x52 ~-0x53 ~-0x57 ~-0x59 ~-0x9 ~-0x5b ~-0x5c ~-0x5f ~-0x60	-FUN_005b05b0 -~NiPointer<NiScreenPolygon> -DAT_00722aa8 -DAT_00722ac8 -DAT_00723730 -g_hintFlags -INT_007255f8 -g_ssPlayerName -g_sPlayerName -g_heightMap -INT_008c7354 -INT_008c7360 -INT_008c7364 -DAT_008c737c -DAT_008c7380 -DAT_008c738c -DAT_008c7390 -INT_008c7394 -g_currentScaledInputLogTimeSecs -DUEL_DEV_8CA4DC -INT_008c97c0 -INT_008c97c4 -PTR_008c97cc -DAT_008e67b0 -g_lastSystemTicksMs -g_bLastSystemTicksMsInitialized -?_Release ~-g_player+b2 ~-g_player+b3
+?EmptyChars@?$BasicString@D@@SAPADXZ		unclaimed					
+?FlushInput@@YAXXZ		unclaimed					
+?GetDuelOpponentModel@@YA?AV?$BasicString@D@@HHHHH_N@Z	1a300	open	0.389	514/447		+0xffffffe2 +0xfffffffe ~-0x0 ~-0x2	
+?GetDuelViewDeckPos@@YAHXZ	1a280	identical	1.000	46/46			
+?Header@?$BasicString@D@@QBEPAUstring@@XZ		unclaimed					
+?IncRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?Length@?$BasicString@D@@QBEHXZ		unclaimed					
+?LoadDuelStage@@YAXHPAV?$NiPointer@VSceneModel@@@@PAD1@Z	1a9f0	match	0.157	582/567		~+0x8	
+?PushScreenState@@YAXH@Z		unclaimed					
+?PushWorldLightsOff@@YAXXZ		unclaimed					
+?SetUnk68@Water@@QAEX_N@Z		unclaimed					
+?TextLength@?$BasicString@D@@SAHPBD@Z		unclaimed					

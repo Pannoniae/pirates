@@ -4,26 +4,15 @@
 #pragma once
 #include <windows.h>
 
+#include "core/String.h"
+
 #pragma pack(push, 1)
 
 struct shipType;
 struct shopData;
-struct string;
-struct struct1;
-struct struct1_vtbl;
-struct variable;
-struct varValue;
-struct struct2;
 struct topPirate;
 struct ship;
-struct stream;
-struct virtualStream;
-struct virtualStream_vtbl;
-struct stream_vtbl;
 struct battleShip;
-struct stringint_map;
-struct stringint_map_vtbl;
-struct stringint_map_bucket;
 struct gamepadState;
 struct gamepadChannel;
 struct gamepads;
@@ -55,14 +44,6 @@ enum eGoodType
     GT_Spice = 4,
     GT_Sugar = 5,
     GT_Cannons = 6,
-};
-
-enum eVarType
-{
-    VT_Number = 0,
-    VT_String = 1,
-    VT_Char = 2,
-    VT_StringIndex = 3,
 };
 
 enum ePlayerSkill
@@ -802,74 +783,6 @@ struct shopData
 };
 typedef char _check_size_shopData[sizeof(shopData) == 232 ? 1 : -1];
 
-struct string
-{
-    int capacity;
-    int length;
-};
-typedef char _check_size_string[sizeof(string) == 8 ? 1 : -1];
-
-struct struct2
-{
-    int field_0;
-    void** array;
-    int capacity;
-    int count;
-    int count2;
-    int field_14;
-};
-typedef char _check_size_struct2[sizeof(struct2) == 24 ? 1 : -1];
-
-struct struct1
-{
-    struct struct1_vtbl* vtbl;
-    int field_4;
-    struct2 array1;
-    unsigned char gap20[4];
-    int* intarr2;
-    unsigned char gap28[4];
-    int nintarr2;
-    int field_30;
-    unsigned char gap34[8];
-    struct variable** pVariables;
-    unsigned char gap40[4];
-    int nVariables;
-    unsigned char gap48[8];
-    struct2 array2;
-    void* pssStr1;
-    int field_6C;
-    unsigned char gap70[4];
-    int field_74;
-    char* field_78;
-    char varPrefixChar;
-};
-typedef char _check_size_struct1[sizeof(struct1) == 125 ? 1 : -1];
-
-struct struct1_vtbl
-{
-    unsigned char gap0[4];
-    void* func2;
-    void* func3;
-};
-typedef char _check_size_struct1_vtbl[sizeof(struct1_vtbl) == 12 ? 1 : -1];
-
-struct variable
-{
-    enum eVarType type;
-    void* pssName;
-    struct varValue* value;
-};
-typedef char _check_size_variable[sizeof(variable) == 12 ? 1 : -1];
-
-struct varValue
-{
-    unsigned char gap0[4];
-    void** field_4;
-    int field_8;
-    int field_C;
-};
-typedef char _check_size_varValue[sizeof(varValue) == 16 ? 1 : -1];
-
 struct topPirate
 {
     int goldPlundered;
@@ -961,57 +874,6 @@ struct ship
 };
 typedef char _check_size_ship[sizeof(ship) == 1116 ? 1 : -1];
 
-struct stream
-{
-    struct stream_vtbl* vtbl;
-    void* handle;
-    unsigned char handle2[4];  // IDA: {"k": "named", "name": "HANDLE", "size": 4}
-    void* pMemoryMap;
-    int field_10;
-    void* pMemory;
-    struct virtualStream* _virtual;
-    void* pssFilePath;
-    enum eFileMode mode;
-    int length;
-};
-typedef char _check_size_stream[sizeof(stream) == 40 ? 1 : -1];
-
-struct virtualStream
-{
-    struct virtualStream_vtbl* vtbl;
-    int bufferSize;
-    int field_8;
-    int field_C;
-    int field_10;
-    int bufferIndex;
-    struct stream* pStream;
-    void* pBuffer;
-};
-typedef char _check_size_virtualStream[sizeof(virtualStream) == 32 ? 1 : -1];
-
-struct virtualStream_vtbl
-{
-    void* dtor;
-    void* flush;
-    void* read;
-    void* seek;
-    void* write;
-    void* func4;
-};
-typedef char _check_size_virtualStream_vtbl[sizeof(virtualStream_vtbl) == 24 ? 1 : -1];
-
-struct stream_vtbl
-{
-    int func1;
-    int func2;
-    int func3;
-    int func4;
-    void* func5;
-    int func6;
-    int func7;
-};
-typedef char _check_size_stream_vtbl[sizeof(stream_vtbl) == 28 ? 1 : -1];
-
 struct battleShip
 {
     int type;
@@ -1050,36 +912,6 @@ struct battleShip
     int field_340[90];
 };
 typedef char _check_size_battleShip[sizeof(battleShip) == 1192 ? 1 : -1];
-
-struct stringint_map
-{
-    struct stringint_map_vtbl* vtbl;
-    int nBuckets;
-    struct stringint_map_bucket** pBuckets;
-    int count;
-    char bCopyKeys;
-};
-typedef char _check_size_stringint_map[sizeof(stringint_map) == 17 ? 1 : -1];
-
-struct stringint_map_vtbl
-{
-    void* dtor;
-    void* hashToBucket;
-    void* areKeysEqual;
-    void* fillBucket;
-    void* clearBucket;
-    void* allocBucket;
-    void* deleteBucket;
-};
-typedef char _check_size_stringint_map_vtbl[sizeof(stringint_map_vtbl) == 28 ? 1 : -1];
-
-struct stringint_map_bucket
-{
-    struct stringint_map_bucket* pNext;
-    char* psKey;
-    int value;
-};
-typedef char _check_size_stringint_map_bucket[sizeof(stringint_map_bucket) == 12 ? 1 : -1];
 
 struct gamepadChannel
 {
@@ -1174,11 +1006,12 @@ struct playerData
 };
 typedef char _check_size_playerData[sizeof(playerData) == 216 ? 1 : -1];
 
+// A name as the text formatter takes it: the grammatical gender (eNameGender), whether it is plural, the text.
 struct stringp
 {
-    int field_0;
-    int field_4;
-    struct string* pssStr;
+    int gender;
+    int plural;
+    String text;
 };
 typedef char _check_size_stringp[sizeof(stringp) == 12 ? 1 : -1];
 

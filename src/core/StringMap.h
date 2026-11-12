@@ -20,7 +20,7 @@ char FUN_0051bd20();
 char FUN_0051be10();
 char FUN_0051bf30();
 char FUN_0051bf80();
-bool map_strint_lookup(stringint_map* this_, char* psKey, int* pValue);
+// 11bfc0 is NiTMapBase::GetAt (engine; checks/names/core.tsv).
 char FUN_0051c000();
 char FUN_0051c040();
 char FUN_0051c1b0();

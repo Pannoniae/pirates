@@ -147,3 +147,149 @@ depends on it: leave); SpawnTradeShip and SpawnTreasureFleet write to g_ships[-1
 byte-order mark makes a text file read as UTF-16; LoadShipNames / LoadLocationNames never test for end of file.
 Left as they are by the user's decision (possibly design): monthly shop stock resetting to a third; which fleet
 slots can desert; the specialist chosen by ship index.
+
+## 2026-11-13: consolidation
+
+One pass over the core units and the game files written in waves 1 and 2, with wave 3 running beside it (so some
+headers of wave-3 lanes were touched too, listed below).
+
+### The model now
+
+- `core/String.h`: `BasicString<T>` (`String`, `WideString`) owns its out-of-line members (default / `const T*` /
+  copy / `(src, count)` constructors, `operator=` both, `operator+=` both, `==`, `!=`, `Clear`, `Free`, `Mid`, `Left`,
+  `AppendChar`, ...), defined once in `core/String.cpp` and instantiated there; the three `operator+` are free.
+  `operator=` is inline (the original inlines it at most callers; String.cpp instantiates the out-of-line copies
+  12ec0 / 12f10). The `string` header struct and `g_emptysStr` / `g_emptyStr` live here; `EmptyChars()` is
+  `&g_emptysStr + 1`, so the empty string is one object (lead request 1). `Unlock()` replaces two file statics. The
+  `string_*` / `wstring_*` free functions stay free (they have their own addresses).
+- `core/FileStream.h`: `FileStream`, `VirtualStream`, `BufferedStream`, path helpers `PathToBackslashes` /
+  `PathAppendBackslash`.
+- `core/AssetIndex.h`: `AssetEntry` (with `~AssetEntry`, `Seek`), `FpkArchive : FileStream`, `AssetMap`,
+  `AssetIndex` (constructor d4b00, `~AssetIndex() { UnmountAll(); }`), `AssetStream` (IsOpen / Seek / Read overrides,
+  `OpenEntry` = the old OpenArchivedAsset), `FileCopyJob : Thread` (members, not `FileCopyJob_*`), `AssetFile`, the
+  asset free functions.
+- `core/TextFile.h`: `TextFileStream` (`OpenText`, `AtEnd`, `m_readPos` = the old m_unk3C), `TextFile_*` (now taking
+  `String*` / `WideString*`), `ReadTextLines(NiTArray<String>*, ...)`.
+- `core/StringTable.h`: `StringCacheSlot`, `StringTableCache`, `StringTable` (class, vtable 310694, members instead of
+  `StringTable_*`).
+- `core/IniFile.h`: `IniKey` / `IniGroup` / `IniFile` with String and NiTArray members and real destructors (the old
+  IniFile_Destroy / IniGroup_Destroy), `IniFile_*` free functions, `TempFile`.
+- `core/Thread.h`: `TlsSlot`, `Mutex` (`Lock` inline: every caller in the original inlines it), `Semaphore` (= the
+  old OwnedHandle), `Thread`.
+- `core/CsvTable.h`: `CsvTable` (`Get` inline, `GetInt`, `m_bMissingIsZero`; lead request 2), `CueList`.
+- `core/Remarks.h`: remarks only. `core/TextFormat.h`: `TextFormatter` (+ `GetLanguageFileSuffix` ce080 declared,
+  lead request 3; `ClearVariables` declared), `TextVariable { kind, name, NiTArray<String>* values }`.
+- `core/VirtualStream.h`: what is left of u112 (AccessibilityKeys, Crc32Table, CheckSingleInstance, FileVersion);
+  BufferedStream's members are still in VirtualStream.cpp (and three in FileStream.cpp).
+- `platform/Gamepad.{h,cpp}` (the old FileStream.cpp gamepad layer), `platform/Application.cpp` (CreateGameWindow,
+  WndProc; the header is the platform lane's now).
+- `game/GameTypes.h`: `struct2`, `struct1`, `stream`, `virtualStream`, `stringint_map` and their vtables, `variable`,
+  `varValue`, `eVarType` removed; `stringp` is `{ int gender; int plural; String text; }` (GameTypes.h includes
+  core/String.h). Engine containers are used directly: `NiTArray<T>`, `NiTMap`, `NiTStringMap<int>` (g_inputMap1/2).
+- `game/GameGlobals.h`: every lead-block extern, with rvas, in two new sections (core, game); `g_stream` is a
+  `FileStream`, `g_struct1` a `TextFormatter` (name kept: wave 3 codes against it), `g_playerName` is the stringp
+  that was `g_ssPlayerName` + `g_sPlayerName`, `g_pUnkCameraController` is a `LandscapeManager*`. Names and types
+  agree with the wave-3 "For game/GameGlobals.h" blocks (grepped first, lead request 4); where a lane already owns a
+  global under another name the lane's name won: `g_pWater` (32cd74, was g_pOverworldCamera / OverworldCamera),
+  `g_pedia` (4e8fe8), `g_pScreenShot` (4c9de4, was g_pUnkShaderNameHolder), `g_spSceneRoot` (4e9fe8, was
+  g_pUnkWaterArg), `g_shipWakes` (Wake.h). 3253b8 is `g_unkBattleTimeOfDay` (duel's `g_timeOfDay` is 4cabd4);
+  4cac38 is `g_framesToSkip`.
+- Shared helpers: `PushScreenState` / `PopScreenState` and `MAP_HEIGHT` in game/GameState.h (with FLEET_SIZE,
+  CITY_COUNT, MAJOR_CITY_COUNT, TICKS_PER_MONTH); random-below-n is `rand1` (ShipSpawn.h) everywhere; HUD alignment is
+  render/HudDraw.h's `HUD_ALIGN_*`; string assign / release are String members; `WaitCursor` is inline in
+  game/ShipSpawn.h (lead request 5).
+
+### What moved where
+
+Recorded in checks/units.tsv (comment block above the table) and in the claims tables: core/Containers is gone
+(Thread, CsvTable, TextFile, AssetIndex); Remarks lost text files (TextFile) and ini files (IniFile); TextFormat lost
+the window (platform/Application) and the asset streams / indexes (AssetIndex); VirtualStream lost the string
+tables (StringTable) and the FPK archive / AssetEntry / FileCopyJob (AssetIndex); FileStream lost the gamepad layer
+(platform/Gamepad); ShipSpawn lost the String, AssetStream and TextFileStream members. All new .cpp files and the
+wave-2 files are in pirates.vcxproj (none of the core files were).
+
+### Gate
+
+Before (the files this pass touched, as the workers left them; 9 of 15 did not compile): 363 claimed, 40 identical,
+203 match, 10 inlined, 110 open. After: 375 claimed, 46 identical, 217 match, 19 inlined, 93 open. Per function: 31
+better, 12 worse (build/tmp/cmp.py against the snapshot in build/consol_before). Whole-tree gateall at the end
+(includes wave 3): 765 claimed, 57 identical, 398 match, 56 inlined, 238 open; 61 files, all compile under tucheck.
+
+Worse, and why:
+- 1260 LoadOrSaveStrings, 3ca20 ShowLogbookPage, 28a30 / 294c0 (CityEconomy), f6f40 Translate: calls to String
+  members the original inlines here (Clear, GetBuffer, the String-array destructor) or calls in a different order
+  now that the loops are real objects; behaviour the same.
+- 12970 TextFileStream::Close: the original inlines Free there, while 14 other callers call it; Free stays out of
+  line.
+- fc300 FpkArchive's deleting destructor: the original inlines ~FpkArchive into it; making ~FpkArchive inline would
+  lose fbec0 instead (one or the other).
+- match -> inlined (done either way): 3050, 4ca0, fe2d0, fe5e0, ff0d0 (call the out-of-line String members / the
+  shared helpers the original inlines).
+- fad90 Mutex::Lock, fb1f0 CsvTable::Get, 12da0 / 12db0 WaitCursor: now inline at their callers, as the original has
+  them almost everywhere; their claims became names rows in checks/names/core.tsv.
+
+### Bugs fixed under PIRATES_BUGFIX (gate unchanged: it never defines it)
+
+- RemoveShipFromFleet (4ca0): resets wake slot 3, not the emptied last slot FLEET_SIZE - 1.
+- string_collapseRuns (f1f80): `ReverseFind(c, before - 1)` skips a run ending just before the kept character;
+  `before` is the limit.
+- string_shiftUp (f3270), also the .pse encryption (IniFile_Save now calls it instead of a copy): `char == 0xff`
+  never holds; compares as unsigned char.
+- StringTable::GetFromBlock (fd5e0): returned false for an entry already in the block, so Lookup failed on it.
+- ShowTransientPopupMessage (CityQueries): strcpy of g_strBuffer (4096) into g_noticeText (256: 476bf8 to the next
+  global at 476cf8); strncpy and terminate.
+- SpawnTradeShip, SpawnTreasureFleet (ShipSpawn): no free slot gave -1 and writes to g_ships[-1]; bail out.
+- TextFile_DetectEncoding (f8110): a UTF-8 mark set the UTF-16 flag; it stays 8-bit.
+- LoadShipNames, LoadLocationNames (NameTables): the list loops never tested for end of file.
+- CsvTable::Load: already fixed by u111.
+Left: LoadOrSaveChampions' tenfold names (file format), and the three gameplay oddities left by the user.
+
+### Not done
+
+- `string_*`, `TextFile_*`, `IniFile_*` stay free functions taking the object first; converting them to members is
+  the next interface step.
+- The GameTypes.h field corrections from the brief (logEntry.unkId, cityStats.populationLevel unsigned,
+  playerData.specialists, cityLocation.pierDirection16, city.field_54 + gap56, city.daughterBeauty, ship.stock,
+  eGoodType 2 / 3): not applied.
+- Not written: f74e0 (TextFormatter reset), f7630 (ClearVariables, declared), f7bc0 / f7be0 (compiler-generated
+  StringCacheSlot default closure / operator=). Written here: StringCacheSlot ctor and operator== (f7c50, f7cc0),
+  StringTableCache ctor / Clear (f7fe0, f7e00), StringTable ctor / dtor (f7f80, f7ed0),
+  CompareVariableNamesDescending (f8060), TextVariable_AddValue (f80b0), String::Left (76050), String ==, != (b0fa0,
+  b0f10).
+- Engine template rows: 40 rows in checks/names/core.tsv (NiTMapBase GetAt / SetAt / RemoveAt / RemoveAll for every
+  4-byte instantiation, NiTMap ctor, NiTArray<T*> SetSize / SetAt / AddFirstEmpty / Compact, NiTArray<String> and
+  NiTArray<StringCacheSlot> members, RemovePos, several deleting destructors). Not identified: f7730, f7750, f7780,
+  f7b60, f7b90, fa440, fa470, fa4a0 (destructors of NiTArray / NiTMap instantiations).
+- Seams not moved: ShipSpawn's HUD / camera helpers, rand1, Sign (127e0..12950, 12f70); CityEconomy's scene helpers
+  and world scene (27e70..28530, 28fd0..2960b); BufferedStream's members split between FileStream.cpp and
+  VirtualStream.cpp; VirtualStream.{h,cpp} keeps its now-wrong name.
+- game/CityEconomy still passes a scene id as an int to `FUN_004baaa0` through EffectManager.h's int forwarder with
+  reinterpret_casts (UnkAttachSceneLights' parameter is really a SceneModel*); its callers decide the type.
+- `python tools/gate/buildcheck.py`: 2 failures at the end, both wave-3 files in flight, not touched here:
+  platform/MovieAndGamepad.cpp (FUN_004d3c60, dropped from platform/WinMain.h by the platform lane) and
+  dance/Dance.cpp (AudioManager members). `python tools/plan/checkheaders.py`: 0 errors.
+
+### Headers of other units changed (wave-3 files marked *)
+
+pedia/PediaScreen.h (FUN_004ccf60), render/ShipShaders.h* (d4b00 is AssetIndex's ctor; PiratesScreenShot ctor),
+render/Renderer.h, render/HudDraw.h, render/EngineTail.h, render/SceneLighting.h, render/Sky.h (UnkSkyDome /
+UnkSkyObject with ctors / dtors), render/Water.h* (ctor / dtor), render/WaterSparkle.h, render/ShipModelParts.h,
+render/Wake.h* + Wake.cpp* (g_pUnkCameraController is GameGlobals.h's LandscapeManager*), town/Tavern.h* +
+Tavern.cpp* (same; g_townSceneModel0/1 are SceneModel*), audio/AudioEmitters.h, audio/AudioDefines.h*
+(CsvTable_GetInt forwards), ui/Fonts.h, terrain/LandscapeStreaming.h, menu/PauseMenu.h (ctor / dtor, padded to
+0x104), menu/IntroScene.h* (screen helpers removed; FUN_00470a80), scene/PirateCaptainEncounter.h* (PushScreenId /
+PopScreenId forward), scene/TownScenery.h (FUN_004ce190; ce080 forwarder), core/StringMap.h, ui/MessageBox.h,
+pedia/PediaIndex.h* (FUN_004c31e0), platform/MovieAndGamepad.h* (kUiCamera as NiCameraPtr, FUN_004ab0d0 moved
+here from IntroScene.h), battle/BattleShipMotion.h* (g_battleModelParent is NiNode*, as scene/MaroonAndPrison.h has
+it).
+
+### Forwarders left (TODO(handoff))
+
+scene/TownScenery.h `GetLanguageFileSuffix(TextFormatter*)` (input/Input.cpp, pedia/PediaIndex.cpp,
+platform/MovieAndGamepad.cpp); audio/AudioDefines.h `CsvTable_GetInt`; scene/PirateCaptainEncounter.h
+`PushScreenId` / `PopScreenId`.
+
+### Next in this lane
+
+Merge the remaining "For game/GameGlobals.h" blocks into GameGlobals.h (none conflict with it now), then apply the
+GameTypes.h field corrections, then turn the `TextFile_*` / `IniFile_*` / `string_*` families into members.

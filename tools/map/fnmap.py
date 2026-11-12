@@ -53,7 +53,7 @@ def rows(path):
 
 
 class Image:
-    def __init__(self, target):
+    def __init__(self, target, pad=False):
         self.target = target
         cfg = paths.TARGETS[target]
         self.pe = PE(paths._abs(cfg['exe']))
@@ -87,8 +87,12 @@ class Image:
         # (lea, mov edi,edi). So an aligned address that follows int3, in bytes no known function
         # covers, starts a function nothing calls directly. Inside a known body the same bytes
         # can be an instruction ending in 0xCC, which split the 33 KB function when tried.
+        # These guesses are only for the mapper (pad=True), which checks them against the other image and
+        # drops the wrong ones. Every other user of this class (the plan, the corpus, the gate) takes the
+        # function starts the project has on record, which already include the guesses that survived: a
+        # guess that did not is the middle of an instruction (eight of them cut `Duel` into fake units).
         self.padstarts = set()
-        for o in range(16, len(self.text), 16):
+        for o in range(16, len(self.text), 16) if pad else ():
             if self.text[o - 1] == 0xCC and self.text[o] != 0xCC and not body[o] \
                     and self.lo + o not in self.starts:
                 self.starts.add(self.lo + o)
@@ -353,7 +357,7 @@ def run(ia, ib, log):
 def main():
     rounds = int(sys.argv[sys.argv.index('--rounds') + 1]) if '--rounds' in sys.argv else 3
     t0 = time.time()
-    ia, ib = Image(A), Image(B)
+    ia, ib = Image(A, pad=True), Image(B, pad=True)
     log = print
     for r in range(rounds):
         na, nb = len(ia.starts), len(ib.starts)

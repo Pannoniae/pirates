@@ -74,7 +74,11 @@ registers the optimiser chose and callees are inlined freely. Write ordinary sig
   (`NiAVObject` and everything derived: nodes, geometry) and one to the shader classes, so in the original a virtual
   call on those past the added slot is 4 bytes further into the vtable than the SDK headers give. Identify the callee
   by which function the original's slot holds (`classes.tsv`), not by the offset. The added scene-object virtual is
-  the function at rva db0a0; say so in your handoff if your code calls or overrides it.
+  slot 19 (+0x4c), right after `UpdateDownwardPass` and with its signature `(float, bool)`: an update pass that skips
+  culled children (`docs/engine_changes.md`, where every engine difference is listed with the classes whose member
+  offsets moved: `NiDX9Renderer`, `NiGeometryBufferData`, the vertex packing parameters). Say so in your handoff if
+  your code calls or overrides it. rva db0a0 is not it: that is `NiAVObject::UpdateWorldData`, engine code compiled
+  into the game band.
 - Engine or library code that sits in your range (a member of an `Ni...` class, an instantiation of an engine or
   standard-library template, a CRT helper): do not transcribe it; identify it and list it in your handoff with its rva.
 - **Bugs in the original: fix them under `#ifdef PIRATES_BUGFIX`** (`STYLE.md`). When the original is plainly wrong

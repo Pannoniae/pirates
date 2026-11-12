@@ -3,7 +3,28 @@
 #ifndef RENDER_FENTITY_H
 #define RENDER_FENTITY_H
 
+#include <NiNode.h>
+
 #include "game/GameTypes.h"
+
+// A loaded model in the world ("FEntity::Update"). Declared by render/Water (u101) as far as the sky boxes use it:
+// the virtual functions in their slots, the root node. The unit's worker owns the rest.
+class FEntity {
+public:
+    virtual ~FEntity();
+    virtual void UnkVirtual04(void* a1, int a2);
+    virtual void Load(const char* path, int a2, int a3);
+    virtual void Update(float time);
+    virtual void SetPosition(float x, float y, float z);
+    virtual void SetScale(float scale, int a2);
+    virtual void SetUnk30(bool on);
+
+    NiNodePtr GetRoot() const { return m_spRoot; }
+
+    unsigned char m_unk04[0x40];
+    NiNodePtr m_spRoot;
+    unsigned char m_unk48[0x38];
+};
 
 char FUN_0051dd80();
 char FUN_0051e290();

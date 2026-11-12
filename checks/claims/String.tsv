@@ -51,3 +51,19 @@
 ??0?$BasicString@G@@QAE@ABV0@@Z	f3e30
 ??4?$BasicString@G@@QAEAAV0@ABV0@@Z	f3e90
 ??0?$BasicString@G@@QAE@PBGH@Z	f3ee0
+??H@YA?AV?$BasicString@D@@PBDABV0@@Z	129c0	was string_concatCS (game/ShipSpawn); String operator+(const char*, const String&)
+??H@YA?AV?$BasicString@D@@ABV0@PBD@Z	12a60	was string_concatSC (game/ShipSpawn); String operator+(const String&, const char*)
+??1?$BasicString@D@@QAE@XZ	12c90	was string_delete2 (game/ShipSpawn); ~String, inline, emitted out of line here
+??0?$BasicString@D@@QAE@PBD@Z	12cb0	was string_initC (game/ShipSpawn)
+??0?$BasicString@D@@QAE@ABV0@@Z	12df0	was string_setS2 (game/ShipSpawn)
+??Y?$BasicString@D@@QAEAAV0@PBD@Z	12e50	was string_append (game/ShipSpawn)
+??4?$BasicString@D@@QAEAAV0@ABV0@@Z	12ec0	was string_setS (game/ShipSpawn)
+??4?$BasicString@D@@QAEAAV0@PBD@Z	12f10	was string_set (game/ShipSpawn)
+?Clear@?$BasicString@D@@QAEXXZ	12f90	was string_clear (game/ShipSpawn)
+?Free@?$BasicString@D@@QAEXXZ	12fb0	was string_delete (game/ShipSpawn)
+??0?$BasicString@D@@QAE@XZ	12fe0	was string_init (game/ShipSpawn); inline, emitted out of line here
+?AppendChar@?$BasicString@D@@QAEAAV1@D@Z	75ff0	was string_appendChar (u053, battle/BattleShipMotion)
+?Left@?$BasicString@D@@QBE?AV1@H@Z	76050	was FUN_00476050 (u053, battle/BattleShipMotion)
+??Y?$BasicString@D@@QAEAAV0@ABV0@@Z	89300	was string_appendS (u060, town/TownScene)
+??8?$BasicString@D@@QBE_NABV0@@Z	b0fa0	String operator==; in render/HudDraw's range (u078)
+??9?$BasicString@D@@QBE_NABV0@@Z	b0f10	String operator!=; in render/HudDraw's range (u078)

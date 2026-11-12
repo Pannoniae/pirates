@@ -1,0 +1,14 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+??1?$NiPointer@VNiAVObject@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiNode@@@@QAE@XZ		unclaimed					
+??1WaterSparkle@@QAE@XZ	e4ea0	match	0.977	88/88			
+??4?$NiPointer@VNiNode@@@@QAEAAV0@PAVNiNode@@@Z		unclaimed					
+??9?$NiPointer@VNiNode@@@@QBE_NPAVNiNode@@@Z		unclaimed					
+??B?$NiPointer@VNiNode@@@@QBEPAVNiNode@@XZ		unclaimed					
+??C?$NiPointer@VNiNode@@@@QBEPAVNiNode@@XZ		unclaimed					
+??_E?$NiPointer@VNiAVObject@@@@QAEPAXI@Z		unclaimed					
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
+?DecRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?GetParent@NiAVObject@@QAEPAVNiNode@@XZ		unclaimed					
+?IncRefCount@NiRefObject@@QAEXXZ		unclaimed					

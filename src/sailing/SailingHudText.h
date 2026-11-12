@@ -5,6 +5,7 @@
 
 #include "game/GameTypes.h"
 
-int FUN_00463cd0(double st7_0, int a2, int a3, int* a4, int a5);
+// Called once a frame by the battle loop with three locals to fill and a4 = 1 (7.7 KB, not read).
+void FUN_00463cd0(char* a1, char* a2, int* a3, char a4);
 
 #endif

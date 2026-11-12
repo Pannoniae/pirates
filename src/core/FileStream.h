@@ -68,16 +68,72 @@ protected:
     DWORD m_length;
 };
 
+// The buffered stream FileStream::Open puts in front of a file.
+class VirtualStream {
+public:
+    VirtualStream() : m_bufferSize(0), m_length(0), m_filled(0), m_index(0) {
+    }
+    virtual ~VirtualStream() {
+    }
+    virtual void Flush() = 0;
+    virtual DWORD Read(void* dest, DWORD count) = 0;
+    virtual DWORD Seek(LONG distance, DWORD method) = 0;
+    virtual DWORD Write(const void* data, DWORD count) = 0;
+    virtual void* AllocateBuffer() = 0;
+
+    void Reset(int bufferSize, DWORD length) {
+        m_bufferSize = bufferSize;
+        m_length = length;
+        m_filled = 0;
+        m_index = 0;
+        AllocateBuffer();
+    }
+
+protected:
+    int m_bufferSize;
+    DWORD m_length;
+    int m_position;  // where the file's readable range starts
+    DWORD m_filled;  // bytes of the buffer read from the file
+    DWORD m_index;   // the next byte of the buffer to read, or the bytes waiting to be written
+};
+
+class BufferedStream : public VirtualStream {
+public:
+    BufferedStream(FileStream* stream, int bufferSize);
+    virtual ~BufferedStream();
+    virtual void Flush();
+    virtual DWORD Read(void* dest, DWORD count);
+    virtual DWORD Seek(LONG distance, DWORD method);
+    virtual DWORD Write(const void* data, DWORD count);
+    virtual void* AllocateBuffer();
+
+private:
+    DWORD ClampPosition(LONG distance, DWORD method, DWORD position);
+    void FlushBuffer();
+
+    FileStream* m_stream;
+    unsigned char* m_buffer;
+};
+
+// Path helpers the file code inlines.
+inline void PathToBackslashes(String& path) {
+    for (char* p = path.m_chars; p < path.m_chars + path.Length(); p++) {
+        if (*p == '/') {
+            *p = '\\';
+        }
+    }
+}
+
+inline void PathAppendBackslash(String& path) {
+    if (path.m_chars[path.Length() - 1] != '\\') {
+        path += "\\";
+    }
+}
+
 bool DoesPathExist(const char* path);
 int CopyFileOnDisk(const char* existingPath, const char* newPath, bool overwrite);
+// The whole file: a length word, then the bytes; NULL when it cannot be read. Freed with operator delete[].
 unsigned long* ReadAllBytes(const char* path, eFileFlags flags);
 String GetUserGameDirectory();
-
-extern char g_bGamepadReconnectActive;
-
-bool OpenGamepads();
-void PollGamepads();
-void UpdateGamepadChannels();
-bool SetGamepadRumble(int port, float left, float right);
 
 #endif

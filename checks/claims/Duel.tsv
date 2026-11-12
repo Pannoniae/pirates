@@ -1,0 +1,4 @@
+?GetDuelViewDeckPos@@YAHXZ	1a280
+?GetDuelOpponentModel@@YA?AV?$BasicString@D@@HHHHH_N@Z	1a300
+?LoadDuelStage@@YAXHPAV?$NiPointer@VSceneModel@@@@PAD1@Z	1a9f0
+?Duel@@YAPAUduelOutcome@@HPAU1@HHHHHW4eVillain@@HPAVSceneModel@@PAUDuelOptions@@@Z	1b1d0	open: written 1b1d0..1e798 (the initialisation); the frame loop on is a TODO(u011) cut

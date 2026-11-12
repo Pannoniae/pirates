@@ -1,0 +1,28 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+??0?$NiPointer@VFxScrollbar@@@@QAE@PAVFxScrollbar@@@Z		unclaimed					
+??0?$NiPointer@VSceneModel@@@@QAE@PAVSceneModel@@@Z		unclaimed					
+??1?$BasicString@D@@QAE@XZ		unclaimed					
+??1?$NiPointer@VFxScrollbar@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiAVObject@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VSceneModel@@@@QAE@XZ		unclaimed					
+??4?$NiPointer@VFxScrollbar@@@@QAEAAV0@PAVFxScrollbar@@@Z		unclaimed					
+??4?$NiPointer@VSceneModel@@@@QAEAAV0@ABV0@@Z		unclaimed					
+??B?$NiPointer@VFxScrollbar@@@@QBEPAVFxScrollbar@@XZ		unclaimed					
+??B?$NiPointer@VSceneModel@@@@QBEPAVSceneModel@@XZ		unclaimed					
+??C?$NiPointer@VFxScrollbar@@@@QBEPAVFxScrollbar@@XZ		unclaimed					
+??_E?$NiPointer@VNiAVObject@@@@QAEPAXI@Z		unclaimed					
+??_F?$NiPointer@VSceneModel@@@@QAEXXZ		unclaimed					
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
+?DecRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?DrawSceneModelScaled@@YAHPAVSceneModel@@HHM@Z		unclaimed					
+?EmptyChars@?$BasicString@D@@SAPADXZ		unclaimed					
+?GetParent@NiAVObject@@QAEPAVNiNode@@XZ		unclaimed					
+?GetStep@FxScrollbar@@QBEHXZ		unclaimed					
+?GetStepX@FxDragWidget@@QBEHXZ		unclaimed					
+?GetStepY@FxDragWidget@@QBEHXZ		unclaimed					
+?Header@?$BasicString@D@@QBEPAUstring@@XZ		unclaimed					
+?IncRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?SetStep@FxScrollbar@@QAEXH@Z		unclaimed					
+?SetStepCount@FxScrollbar@@QAEXH@Z		unclaimed					
+?ShowStatusScreen@@YAXXZ	43a00	open	0.469	828/908	-string_resize -memmove +FUN_00412cb0	-0xffffffe0 -0xfffffff3 -0xfffffff4 ~-0xa ~-0xf ~-0x14 ~-0x18 ~+0x3e ~+0x7	~-g_emptysStr+4

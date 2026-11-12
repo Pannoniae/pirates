@@ -19,12 +19,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Globals the game uses here that GameGlobals.h does not declare yet.
-extern cityStats g_cityStats[CITY_COUNT];
-extern int kTick;
-extern char NoticeText[];
-extern int g_unkLandingPartyObjects[];
-
 static const int s_shipCount = sizeof(g_ships) / sizeof(g_ships[0]);
 static const int s_topPirateCount = sizeof(g_topPirates) / sizeof(g_topPirates[0]);
 static const int s_deliveryMissionCount = sizeof(g_deliveryMissions) / sizeof(g_deliveryMissions[0]);
@@ -178,15 +172,13 @@ void OnNewMonth()
         && g_player.monthsAtSea > 1 && !(g_gameFlags & (GF_InLandingParty | GF_UnkTimePassingRapidly))
         && g_player.crew > 10) {
         UnkPlaySound1(0, -1, -1, 0x54, -1, -1, -1.0f);
-        struct1_setF(&g_struct1, "Your second lieutenant approaches you on the quarterdeck. ");
+        g_struct1.SetText("Your second lieutenant approaches you on the quarterdeck. ");
         if ((g_gameFlags & GF_Unknown9) && g_ships[shipIndex].type != -1) {
-            struct1_appendF(&g_struct1,
-                            "'Captain, we've been sailing for @NUM long months. I'm taking the '@SHIPNAME' and "
+            g_struct1.AppendText("'Captain, we've been sailing for @NUM long months. I'm taking the '@SHIPNAME' and "
                             "heading back to port with some of the boys.' 'Good riddance, you slackers', you reply.\n",
                             (int)g_player.monthsAtSea, g_playerShipNames[shipIndex]);
         } else {
-            struct1_appendF(&g_struct1,
-                            "'Captain, we've been sailing over @NUM months with only @NUM gold pieces to show for "
+            g_struct1.AppendText("'Captain, we've been sailing over @NUM months with only @NUM gold pieces to show for "
                             "it. Perhaps we should return to port and divide up the plunder.'\n",
                             (int)g_player.monthsAtSea, g_player.stock[GT_Gold]);
         }
@@ -252,18 +244,17 @@ void OnNewMonth()
         g_nFoodTenthTonsExtra = 0;
         g_player.stock[GT_Food] = 0;
         if (!(g_gameFlags & GF_UnkTimePassingRapidly)) {
-            struct1_setF(&g_struct1, "Captain, the men are starving.");
+            g_struct1.SetText("Captain, the men are starving.");
             --g_player.morale;
             ++g_player.weariness;
             WordWrap(32, 0);
-            strcpy(NoticeText, g_strBuffer);
+            strcpy(g_noticeText, g_strBuffer);
             g_transientMessageLife = 100;
             UnkPlaySound1(0, -1, -1, 0x3f, -1, -1, -1.0f);
             g_gameFlags |= GF_Unknown9;
         }
     } else {
-        struct1_setF(&g_struct1,
-                     monthsOfFood > 3 ? "@NUM months food." : "Captain, we only have food for @NUM months.",
+        g_struct1.SetText(monthsOfFood > 3 ? "@NUM months food." : "Captain, we only have food for @NUM months.",
                      monthsOfFood);
     }
 
@@ -485,7 +476,7 @@ bool CheckIfOffTheMap(int xPosMed, int yPosMed, bool bForceLandingParty, bool bT
             return false;
         }
         if (bTurnAroundAndNotifyUser) {
-            struct1_setF(&g_struct1, "You have strayed too far from the action. You turn around and set sail for "
+            g_struct1.SetText("You have strayed too far from the action. You turn around and set sail for "
                                      "the heart of the Caribbean!\n");
             WordWrap(48, 0);
             UnkShowMsgOrAskPlayer(g_windowWidth2 / 6, g_windowHeight2 / 16, "SNAP", 0, (unsigned long)-1, 0, 0, -1, 0,
@@ -511,8 +502,7 @@ bool CheckIfOffTheMap(int xPosMed, int yPosMed, bool bForceLandingParty, bool bT
         FUN_004a2d50(0.0, g_unkLandingPartyObjects[g_landingParty.field_0[0]], -1);
     }
     if (bTurnAroundAndNotifyUser) {
-        struct1_setF(&g_struct1,
-                     "You have strayed too far from the action. You turn around and walk further inland.\n");
+        g_struct1.SetText("You have strayed too far from the action. You turn around and walk further inland.\n");
         WordWrap(48, 0);
         UnkShowMsgOrAskPlayer(g_windowWidth2 / 6, g_windowHeight2 / 16, "SNAP", 0, (unsigned long)-1, 0, 0, -1, 0, 0);
     }

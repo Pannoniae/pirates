@@ -2,32 +2,10 @@
 ?DrawHudTextLeft@@YAXPBDHHHPAX@Z	127e0	was FUN_004127e0
 ?GetRoughDistanceFromComponents@@YAHHH@Z	12810
 ?SetCameraNearFar@@YAXPAVNiCamera@@MM@Z	12840	was FUN_00412840
-?DrawHudModelSized@@YAHPAUHudModel@@HHHH@Z	128a0	was FUN_004128a0
-?DrawHudModelAt@@YAHPAUHudModel@@HHH@Z	12900	was kKeypadIcon
+?DrawHudModelSized@@YAHPAVSceneModel@@HHHH@Z	128a0	was FUN_004128a0
+?DrawHudModelAt@@YAHPAVSceneModel@@HHH@Z	12900	was kKeypadIcon
 ?rand1@@YAHH@Z	12950
-?Close@TextFileStream@@UAEHXZ	12970	was FUN_00412970
-?string_concatCS@@YAPAV?$BasicString@D@@PBDPAV1@PBV1@@Z	129c0	was FUN_004129c0; String operator+(const char*, const String&)
-?string_concatSC@@YAPAV?$BasicString@D@@PBV1@PAV1@PBD@Z	12a60	was FUN_00412a60; String operator+(const String&, const char*)
-??1TextFileStream@@UAE@XZ	12b40	was FUN_00412b40
-?OpenWide@AssetStream@@UAEHPBGW4eFileMode@@W4eFileFlags@@H@Z	12be0	was FUN_00412be0
-?GetLength@TextFileStream@@UAEKXZ	12c50	was FUN_00412c50
-?string_delete2@@YAXPAV?$BasicString@D@@@Z	12c90	was FUN_00412c90; a second copy of String::Free
-?string_initC@@YAPAV?$BasicString@D@@PAV1@PBD@Z	12cb0	was FUN_00412cb0; String(const char*)
-??1AssetStream@@UAE@XZ	12d10	was FUN_00412d10
-??_GAssetStream@@UAEPAXI@Z	12d50	was FUN_00412d50
-??1WaitCursor@@QAE@XZ	12da0	was FUN_00412da0
-??0WaitCursor@@QAE@XZ	12db0	was FUN_00412db0
-?string_setS2@@YAPAV?$BasicString@D@@PAV1@PBV1@@Z	12df0	String(const String&)
-?string_append@@YAPAV?$BasicString@D@@PAV1@PBD@Z	12e50	String::operator+=(const char*)
-?string_setS@@YAPAV?$BasicString@D@@PAV1@PBV1@@Z	12ec0	String::operator=(const String&)
-?string_set@@YAPAV?$BasicString@D@@PAV1@PBD@Z	12f10	String::operator=(const char*)
 ?Sign@@YAHH@Z	12f70	was FUN_00412f70
-?string_clear@@YAXPAV?$BasicString@D@@@Z	12f90	String::Clear
-?string_delete@@YAXPAV?$BasicString@D@@@Z	12fb0	String::Free / ~String
-?string_init@@YAPAV?$BasicString@D@@PAV1@@Z	12fe0	was FUN_00412fe0; String()
-??1FileStream@@UAE@XZ	12ff0	was stream_dtor; inline in core/FileStream.h
-??_GFileStream@@UAEPAXI@Z	13020	was FUN_00413020; generated from core/FileStream.h
-?IsOpen@FileStream@@UAE_NXZ	13070	was FUN_00413070; inline in core/FileStream.h
 ?GetShipName@@YAXH@Z	13080
 ?GetShipLaunchDirection@@YAHH@Z	131d0	was UnkGetDirection1
 ?ZeroTradeGoods@@YAXH@Z	13400
@@ -41,4 +19,3 @@
 ?CreateTreasureFleetShip@@YAHHHH@Z	154f0
 ?SpawnTreasureFleet@@YAXXZ	15730
 ?SelectNewTreasureShipCity@@YAXXZ	157c0
-??_GTextFileStream@@UAEPAXI@Z	12bc0	not in the unit's function list; the scalar deleting destructor between 12b40 and 12be0

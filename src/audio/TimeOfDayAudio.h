@@ -5,6 +5,8 @@
 
 #include "game/GameTypes.h"
 
+struct LandUnit;
+
 char FUN_004a7840();
 unsigned int FUN_004a78a0(unsigned int a1);
 unsigned int FUN_004a7a40(char a1);
@@ -23,11 +25,12 @@ char FUN_004a8cc0();
 char FUN_004a8ed0();
 char FUN_004a8fb0();
 char FUN_004a9020();
-char FUN_004a90a0();
-char FUN_004a91e0();
-char FUN_004a9270();
+// Land battle sounds, each called from land/LandBattleCombat only.
+void PlayLandUnitFireSound(LandUnit* unit, int figure, bool melee);
+void PlayLandFigureDeathSound(LandUnit* unit, int figure);
+void PlayLandUnitRoutSound(LandUnit* unit, bool defenders);
 char FUN_004a92d0();
-char FUN_004a93b0();
+void PlayLandEnemySightedSound();
 char FUN_004a95b0();
 char FUN_004a9600();
 char FUN_004a9630();

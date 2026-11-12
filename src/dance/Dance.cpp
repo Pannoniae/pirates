@@ -1,0 +1,1306 @@
+#include "dance/Dance.h"
+
+#include <stdlib.h>
+#include <string.h>
+#include <windows.h>
+
+#include <NiMain.h>
+
+#include "audio/AudioEmitters.h"
+#include "audio/AudioManager.h"
+#include "audio/AudioQueue.h"
+#include "battle/BattleSetup.h"
+#include "core/AssetIndex.h"
+#include "core/TextFormat.h"
+#include "dance/DanceSupport.h"
+#include "game/GameGlobals.h"
+#include "game/GameState.h"
+#include "game/ShipSpawn.h"
+#include "input/Input.h"
+#include "menu/PauseMenu.h"
+#include "render/CameraOrbit.h"
+#include "render/EffectManager.h"
+#include "render/HudDraw.h"
+#include "render/Renderer.h"
+#include "render/SceneLighting.h"
+#include "render/ShipModelParts.h"
+#include "render/ShipModelSetup.h"
+#include "render/ShipShaders.h"
+#include "render/Sky.h"
+#include "render/TimedEffects.h"
+#include "sailing/SailingLoop.h"
+#include "scene/CrewModels.h"
+#include "scene/Promotion.h"
+#include "town/TownScene.h"
+#include "ui/Fonts.h"
+#include "ui/MessageBox.h"
+
+// The couples on the floor: the player and the daughter, then eight more. Even dancers are the gentlemen, each lady
+// is the dancer after her partner. Only every other couple is drawn: the player's and the four after the models.
+enum {
+    DANCER_COUNT = 18,
+    DANCE_MODEL_COUPLES = 4,
+};
+
+enum eDancerRole {
+    DR_None = 0,
+    DR_Gentleman = 1,
+    DR_Lady = 2,
+};
+
+// The steps, as the gentleman dances them (the lady dances the mirror of left / right and forward / back); also the
+// dancers' animations, + STEP_ANIM_MISSED for one danced wrongly and + STEP_ANIM_FLOURISH for one with a flourish.
+enum eDanceStep {
+    STEP_NONE = 0,
+    STEP_LEFT = 1,
+    STEP_RIGHT = 2,
+    STEP_TURN_LEFT = 3,
+    STEP_TURN_RIGHT = 4,
+    STEP_FORWARD = 5,
+    STEP_BACK = 6,
+};
+enum {
+    STEP_ANIM_MISSED = 20,
+    STEP_ANIM_FLOURISH = 40,
+    // The daughter's cue of the next step, blended in over the two beats before it; the plain daughter's cue is
+    // held at the end of its own animation instead.
+    STEP_ANIM_CUE = 10,
+    STEP_ANIM_PLAIN_CUE = 90,
+    // The daughter leaning into the beat, a hint on the easier levels.
+    DAUGHTER_ANIM_BEAT_HINT = 22,
+    // Her reactions: delight after a run of flourishes, displeasure at a missed step.
+    DAUGHTER_ANIM_DELIGHTED = 20,
+    DAUGHTER_ANIM_DISPLEASED = 21,
+    // The governor and the butler, watching: idle, and their reaction to a missed step.
+    SPECTATOR_ANIM_IDLE = 1001,
+    SPECTATOR_ANIM_DISAPPROVE = 1080,
+};
+
+enum eDancerFlags {
+    DF_JUDGED = 1,           // the step has been judged
+    DF_MISSED = 2,
+    DF_MISSED_PATTERN = 4,   // a step of the pattern was missed
+    DF_FLOURISH = 8,
+    DF_FLOURISH_SHOWN = 0x10,
+};
+
+// The state of the dance (one int of flags).
+enum {
+    DANCE_MUSIC_STARTED = 1,     // the music has reached its first cue
+    DANCE_STEPS_STARTED = 2,
+    DANCE_OVER = 4,
+    DANCE_MUSIC_PLAYING = 8,     // the beats are being counted
+    DANCE_FIRST_FRAME = 0x10,    // the first frame has been drawn
+    DANCE_PAST_LAST_CUE = 0x20,  // the beats go on from the last cue's length
+    DANCE_LAST_BAR = 0x40,
+    DANCE_KEYPAD_BLINK = 0x4000,
+};
+
+// A dancer on the floor (0x30 bytes). x, y is where the dancer is; endX, endY where the step under way ends.
+struct Dancer {
+    int role;  // eDancerRole
+    int endX;
+    int endY;
+    int x;
+    int y;
+    int facing;     // 0..7, g_dirToXOffset's directions
+    int endFacing;  // facing at the end of the step under way
+    int step;       // eDanceStep
+    int timeMs;     // into the step's animation
+    int pressed;    // the step the player's key asked for (the player only)
+    int nextStep;   // the step the daughter cues
+    unsigned int flags;  // eDancerFlags
+};
+
+enum {
+    DANCE_PATTERN_COUNT = 10,
+    DANCE_PATTERN_STEPS = 8,
+};
+// The step patterns, a bar a step; harder ones further on.
+static signed char s_dancePatterns[DANCE_PATTERN_COUNT][DANCE_PATTERN_STEPS] = {
+    {0, 2, 0, 1, 0, 2, 0, 1},
+    {0, 1, 0, 2, 0, 1, 0, 2},
+    {0, 3, 0, 3, 0, 3, 0, 3},
+    {0, 4, 0, 4, 0, 4, 0, 4},
+    {0, 5, 4, 4, 0, 5, 4, 4},
+    {2, 4, 2, 4, 2, 4, 2, 4},
+    {1, 3, 1, 3, 1, 3, 1, 3},
+    {5, 6, 4, 4, 6, 5, 3, 3},
+    {4, 6, 4, 6, 4, 6, 4, 6},
+    {3, 6, 3, 5, 3, 6, 3, 5},
+};
+static int s_danceBeatsPerBar = 3;
+// A flourish (the right key early or late in the step) waiting for the next beat.
+static int s_bDanceFlourishPending;
+static Dancer s_dancers[DANCER_COUNT];
+// The keypad's highlight hints are shown; set while the player is struggling on the easier levels.
+static int s_bDanceHints;
+// The ballroom's dance_hide_01 is culled (while the camera looks along the floor from its side).
+static bool s_bDanceHideCulled;
+
+static const int SCREEN_ID_DANCE = (int)0x8ffffff2;
+// The dance music: a track of variants per time.
+static const int MUSIC_DANCE_3_4 = 0x9f;
+static const int MUSIC_DANCE_4_4 = 0xa2;
+static const int SOUND_DANCE_INTRO = 0x8f;
+static const int SOUND_DAUGHTER_DELIGHTED = 0x96;  // three of them
+// The camera animations of PlayDanceCamera.
+static const int DANCE_CAMERA_INTRO = 60;
+static const int DANCE_CAMERA_DAUGHTER = 61;  // + beauty
+static const int DANCE_CAMERA_OUTRO_FAILED = 70;
+static const int DANCE_CAMERA_OUTRO = 71;
+static const int DANCE_CAMERA_OUTRO_BEST = 72;
+// How far the dancers move: the side steps, the turns, and (stepLength) forward and back.
+static const int SIDE_STEP_LENGTH = 581;
+static const int TURN_STEP_LENGTH = 300;
+static const int COUPLE_CIRCLE_RADIUS = 968;
+static const int HEADING_EIGHTH = 0x20000000;
+static const int HEADING_QUARTER = 0x40000000;
+// The camera: its distance (zoom) starts far and closes in as the score rises.
+static const int DANCE_ZOOM_START = 6000;
+static const int CAMERA_PITCH = 0x0e38e38e;          // 20 degrees, at the starting zoom
+static const int CAMERA_PITCH_PER_ZOOM = 23860;      // a 500th of a degree
+static const int CAMERA_SWING_PER_ZOOM = 39768;      // a 300th of a degree
+static const int CAMERA_FOV = 0x2aaaaaaa;            // 60 degrees
+static const int CAMERA_TURN_ACCELERATION = 0x3cae75;  // a third of a degree
+static const int CAMERA_TURN_MAX_RATE = 0x38e38e3;     // 5 degrees
+static const int CAMERA_HEIGHT = 600;
+// kHudModel's rotation in degrees: one heading unit.
+static const float DEGREES_PER_HEADING_UNIT = 360.0f / 4294967296.0f;
+static const int HEART_Y = 44;
+// The governor and the butler stand at the side of the floor.
+static const int SPECTATOR_X = -1750;
+static const int SPECTATOR_Y = 1750;
+
+int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
+{
+    HCURSOR waitCursor = g_hWaitCursor;
+    if (waitCursor == NULL) {
+        waitCursor = LoadCursorA(NULL, IDC_WAIT);
+    }
+    HCURSOR prevCursor = GetCursor();
+    SetCursor(waitCursor);
+    FUN_004a7610();
+    s_bDanceHideCulled = false;
+    FUN_004af990(4);
+    PushScreenState(SCREEN_ID_DANCE);
+    NiColor savedBackground = g_backgroundColor;
+    SetBackgroundColor(g_tavernBackgroundColor);
+    PushWorldLightsOff();
+    g_bUnkSceneLightsAttached = 1;
+    int spectatorMs = 0;
+    int firstBeatLength = 0;
+    int nearBeat = 0;
+    int presses = 0;
+    SetCameraNearFar(g_pCamera, 500.0f, 50000.0f);
+    int stepLength = 800;
+    if (!bNotTrainer) {
+        do {
+            SetCursor(prevCursor);
+            g_struct1.SetText(
+                "Dancing with the\nGovernor's daughter!\nChoose difficulty...\n Argh.\n Arghhh!\n Arghhhhh!!\n");
+            beauty = g_difficulty = UnkShowMsgOrAskPlayer(g_windowWidth2 / 2 + 28, g_windowHeight2 / 3,
+                                                          "daughter.pcx", 0, -1, NULL, NULL, -1, 0, 0);
+            if (beauty == -1) {
+                PopWorldLights();
+                FUN_004a76c0();
+                PopScreenState();
+                SetCursor(prevCursor);
+                return -1;
+            }
+            g_struct1.SetText("Dancing with the\nGovernor's daughter!\nChoose ballroom...\n Spanish. (4 beats)\n "
+                              "English.\n French.\n Dutch.\n");
+            cityIndex = UnkShowMsgOrAskPlayer(g_windowWidth2 / 2 + 28, g_windowHeight2 / 3, "daughter.pcx", 0, -1,
+                                              NULL, NULL, -1, 0, 0);
+        } while (cityIndex == -1);
+        s_danceBeatsPerBar = 4 - (cityIndex != NAT_Spanish);
+        g_cityStats[cityIndex].nation = (char)cityIndex;
+    } else {
+        int odds = g_difficulty + 3;
+        s_danceBeatsPerBar = ((odds > 0 ? rand() % odds : 0) >= 3) + 3;
+    }
+    if (g_difficulty == -1) {
+        SetCursor(prevCursor);
+        return -1;
+    }
+    if (s_danceBeatsPerBar == 4) {
+        stepLength = 600;
+    }
+    SetCursor(waitCursor);
+
+    SceneModel* ballroom;
+    SceneModel* ballroomLights;
+    switch (g_cityStats[cityIndex].nation) {
+        case NAT_English:
+            ballroom = new SceneModel(g_pUnkWorldRoot, "e_gov_ballroom.NIF", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            ballroomLights = new SceneModel(g_pUnkWorldRoot, "e_gov_ballroom_lights.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            break;
+        case NAT_Spanish:
+            ballroom = new SceneModel(g_pUnkWorldRoot, "s_gov_ballroom.NIF", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            ballroomLights = new SceneModel(g_pUnkWorldRoot, "s_gov_ballroom_lights.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            break;
+        case NAT_Dutch:
+            ballroom = new SceneModel(g_pUnkWorldRoot, "d_gov_ballroom.NIF", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            ballroomLights = new SceneModel(g_pUnkWorldRoot, "d_gov_ballroom_lights.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            break;
+        default:
+            ballroom = new SceneModel(g_pUnkWorldRoot, "f_gov_ballroom.NIF", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            ballroomLights = new SceneModel(g_pUnkWorldRoot, "f_gov_ballroom_lights.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            break;
+    }
+    SceneModel* candleFlame =
+        new SceneModel("fx_candle_flame_dance.nif", 0, g_pUnkSceneNode2, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+    SceneModel* fireplaceFlames =
+        new SceneModel("fx_fireplace_flames_dance.nif", 0, g_pUnkSceneNode2, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+    SceneModel* fireplaceLight =
+        new SceneModel("fx_fireplace_light.nif", 0, g_pUnkSceneNode2, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+    candleFlame->m_duration = -1.0f;
+    fireplaceFlames->m_duration = -1.0f;
+    fireplaceLight->m_duration = -1.0f;
+    ballroom->SetUnk8000(true);
+    fireplaceFlames->SetLitNode(g_pUnkWaterArg);
+    fireplaceLight->SetLitNode(g_pUnkWaterArg);
+    ballroomLights->SetLitNode(g_pUnkWaterArg);
+    ballroom->SetLitNode(g_pUnkWaterArg);
+    ballroom->SetLitNode(g_pUnkOverlayNode);
+
+    // The floor mirrors the room where the hardware has the shaders for it.
+    Reflection floorReflection;
+    unsigned int vertexShader;
+    unsigned int pixelShader;
+    GetSupportedShaderVersions(&vertexShader, &pixelShader);
+    if (pixelShader > 10) {
+        NiAVObject* floorShader = ballroom->GetRoot()->GetObjectByName("f_br_floor_shader");
+        NiNode* floor = static_cast<NiNode*>(ballroom->GetRoot()->GetObjectByName("f_br_floor"));
+        floor->GetAt(0)->SetAppCulled(true);
+        NiAVObject* surface = static_cast<NiNode*>(floorShader)->GetAt(0);
+        surface->SetAppCulled(false);
+        floorReflection.Init(surface, g_pCamera);
+    }
+
+    SceneModel* player = FUN_004af680(g_pUnkSceneNode3,
+                                      s_danceBeatsPerBar == 3 ? "Player_Character.kfm" : "Player_Character_4-4.kfm", 0,
+                                      0, 0, 0, 0xffffffff, 0, 0, 0, 0, 0);
+    SceneModel* daughter =
+        FUN_00482ca0(cityIndex, (cityIndex & 1) + 1, bNotTrainer ? g_cities[cityIndex].daughterBeauty & 3 : beauty,
+                     (s_danceBeatsPerBar == 3) + 1);
+    FUN_004be140(player, 0);
+    FUN_004be140(daughter, 0);
+    eNation nation = (eNation)g_cityStats[cityIndex].nation;
+    DressPlayerModel(player, (eRank)(unsigned char)g_player.promotions[nation], nation, g_player.aging);
+    SceneModel* heartNormal =
+        new SceneModel("HeartNormal.dds", 0, g_pUnkOverlayNode, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+    SceneModel* heartBright =
+        new SceneModel("HeartBright.dds", 0, g_pUnkOverlayNode, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+    SceneModel* smallHeart =
+        new SceneModel("smallheart.nif", 0, g_pUnkOverlayNode, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+    SceneModel* danceSteps =
+        new SceneModel("Dance_Steps.kfm", 0, g_pUnkSceneNode2, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+    // Where the room's light falls for the camera animations.
+    NiPoint3 lightPoint(58.579f, -80.785f, 163.352f);
+    player->m_shadowPoint = lightPoint;
+    daughter->m_shadowPoint = lightPoint;
+    FUN_004c1080(ballroom, "candle", candleFlame, 100, -1);
+    FUN_004c1080(ballroom, "fireplace", fireplaceFlames, 100, -1);
+    FUN_004c1080(ballroom, "fireplace", fireplaceLight, 100, -1);
+    SceneModel* gentlemen[DANCE_MODEL_COUPLES];
+    SceneModel* ladies[DANCE_MODEL_COUPLES];
+    gentlemen[0] = new SceneModel(g_pUnkSceneNode3, s_danceBeatsPerBar == 3 ? "dance_m.kfm" : "dance_m_4-4.kfm", 0, 0,
+                                  0, 0, -1, 0, 0, 0, 0);
+    ladies[0] = new SceneModel(g_pUnkSceneNode3, s_danceBeatsPerBar == 3 ? "dancer_f.kfm" : "dancer_f_4-4.kfm", 0, 0,
+                               0, 0, -1, 0, 0, 0, 0);
+    FUN_004be140(gentlemen[0], 0);
+    FUN_004be140(ladies[0], 0);
+    SceneModel* governor = FUN_00482200(cityIndex, GetCrewModelNation(CREW_MODEL_GOVERNOR, cityIndex), 0);
+    SceneModel* butler = FUN_004826a0(GetCrewModelNation(CREW_MODEL_BUTLER, cityIndex));
+
+    if (PlayDanceCamera(DANCE_CAMERA_INTRO, player, daughter, ballroom, &floorReflection)) {
+        UnkPlaySound1(0, -1, -1, SOUND_DANCE_INTRO, -1, -1, -1.0f);
+        PlayDanceCamera(DANCE_CAMERA_DAUGHTER + beauty, player, daughter, ballroom, &floorReflection);
+    }
+    SetCameraNearFar(g_pCamera, 600.0f, 50000.0f);
+
+    // The music: the faster variants for the harder levels.
+    int track = s_danceBeatsPerBar != 3 ? MUSIC_DANCE_4_4 : MUSIC_DANCE_3_4;
+    int variant;
+    if (s_danceBeatsPerBar == 3) {
+        switch (rand() % 3 - 1 + g_difficulty) {
+            case 0:
+                variant = 3;
+                break;
+            case 1:
+                variant = 4;
+                break;
+            case 2:
+                variant = 0;
+                break;
+            case 3:
+                variant = 2;
+                break;
+            case 4:
+                variant = 6;
+                break;
+            case 5:
+                variant = 1;
+                break;
+            default:
+                variant = 5;
+                break;
+        }
+    } else {
+        switch (rand() % 3 - 1 + g_difficulty / 2) {
+            case 0:
+                variant = 3;
+                break;
+            case 1:
+                variant = 2;
+                break;
+            case 2:
+                variant = 0;
+                break;
+            case 3:
+                variant = 4;
+                break;
+            default:
+                variant = 1;
+                break;
+        }
+    }
+    g_audioManager.LoadDanceCues(track, variant);
+    int beatMs = GetMusicCueTimeMs(0);
+    int nextBeatMs = GetMusicCueTimeMs(1);
+    if (!g_audioManager.m_queueDisabled) {
+        g_audioManager.m_musicStartTime = -1;
+        AudioCommand music;
+        music.type = AC_StartMusicTrack;
+        music.args[0] = track;
+        music.args[1] = variant;
+        music.args[2] = 100;
+        music.objects[0] = &g_danceMusicSound;
+        g_audioManager.m_queue.Post(music);
+    }
+
+    butler->GetRoot();
+    gentlemen[1] = gentlemen[0]->Clone(0);
+    gentlemen[2] = gentlemen[0]->Clone(0);
+    gentlemen[3] = gentlemen[0]->Clone(0);
+    ladies[1] = ladies[0]->Clone(0);
+    ladies[2] = ladies[0]->Clone(0);
+    ladies[3] = ladies[0]->Clone(0);
+    NiPoint3 floorShadowPoint(0.0f, 0.0f, 1500.0f);
+    player->m_shadowPoint = floorShadowPoint;
+    daughter->m_shadowPoint = floorShadowPoint;
+    gentlemen[0]->m_shadowPoint = floorShadowPoint;
+    gentlemen[1]->m_shadowPoint = floorShadowPoint;
+    gentlemen[2]->m_shadowPoint = floorShadowPoint;
+    gentlemen[3]->m_shadowPoint = floorShadowPoint;
+    ladies[0]->m_shadowPoint = floorShadowPoint;
+    ladies[1]->m_shadowPoint = floorShadowPoint;
+    ladies[2]->m_shadowPoint = floorShadowPoint;
+    ladies[3]->m_shadowPoint = floorShadowPoint;
+    for (int couple = 0; couple < DANCE_MODEL_COUPLES; couple++) {
+        switch (rand() % 4) {
+            case 0:
+                FUN_004bf760(gentlemen[couple]->GetRoot(), 0, "dance_m1.dds", "dance_m4.dds");
+                FUN_004bf760(ladies[couple]->GetRoot(), 0, "dancer1_F.dds", "dancer3_F.dds");
+                break;
+            case 1:
+                FUN_004bf760(gentlemen[couple]->GetRoot(), 0, "dance_m1.dds", "dance_m2.dds");
+                break;
+            case 2:
+                FUN_004bf760(ladies[couple]->GetRoot(), 0, "dancer1_F.dds", "dancer2_F.dds");
+                break;
+            case 3:
+                FUN_004bf760(gentlemen[couple]->GetRoot(), 0, "dance_m1.dds", "dance_m3.dds");
+                FUN_004bf760(ladies[couple]->GetRoot(), 0, "dancer1_F.dds", "dancer4_F.dds");
+                break;
+        }
+    }
+    RemoveTimedEffectsOfModel(&g_timedEffects, candleFlame, 0);
+    RemoveTimedEffectsOfModel(&g_timedEffects, fireplaceFlames, 0);
+    RemoveTimedEffectsOfModel(&g_timedEffects, fireplaceLight, 0);
+    FUN_004c1080(ballroom, "candle", candleFlame, 1000, -1);
+    FUN_004c1080(ballroom, "fireplace", fireplaceFlames, 1000, -1);
+    FUN_004c1080(ballroom, "fireplace", fireplaceLight, 1000, -1);
+
+    int heartPulseCounter = 0;
+    int hearts = 0;  // the run of flourishes, shown as hearts
+    int streak = 0;
+    int streakGoal = beauty;
+    s_bDanceFlourishPending = 0;
+    AssetStream unusedStream;
+    int frameStartMs;
+    if (s_danceBeatsPerBar == 4) {
+        rand();
+    } else {
+        frameStartMs = rand() % 6;
+    }
+    int startMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
+    memset(s_dancers, 0, sizeof(s_dancers));
+    unsigned int danceState = 0;
+    int cueX = 0;
+    int cueY = 0;
+    for (int i = 0; i < DANCER_COUNT; i++) {
+        Dancer& dancer = s_dancers[i];
+        if (i >= 2) {
+            int heading = (i / 2) << 29;
+            dancer.endX += SafeGetAxisAlignedDistance(heading - HEADING_EIGHTH, COUPLE_CIRCLE_RADIUS);
+            dancer.endY += SafeGetAxisAlignedDistance(heading + HEADING_EIGHTH, COUPLE_CIRCLE_RADIUS);
+        }
+        dancer.facing = 0;
+        dancer.endY += (i & 1) ? 300 : -300;
+        dancer.x = dancer.endX;
+        dancer.y = dancer.endY;
+        dancer.role = i % 2 + 1;
+        dancer.flags = 0;
+    }
+    // The time the last frame took, which the beats are counted ahead by once the cues have run out.
+    int lagMs = 43 - g_difficulty * 3;
+    int patternLimit = g_difficulty + beauty + 1;
+    s_bDanceHints = 0;
+    int cameraX = 0;
+    int cameraXRate = 0;
+    int cameraY = 0;
+    int cameraYRate = 0;
+    int cameraHeading = 0;
+    int cameraHeadingRate = 0;
+    int zoom = DANCE_ZOOM_START;
+    int pattern = patternLimit > 0 ? rand() % patternLimit : 0;
+    int patternStep = 1;
+    int cueBeat = -3;
+    int score = 5;
+    int bestScore = 0;
+    int reaction = -1;
+    int reactionMs = 0;
+    int beat = 0;
+    int beatLength;
+    SetCursor(prevCursor);
+
+    do {
+        frameStartMs = GetElapsedTimeMs();
+        int frameTimeMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
+        if (cameraHeading < -HEADING_EIGHTH || cameraHeading > HEADING_EIGHTH) {
+            if (s_bDanceHideCulled) {
+                NiAVObject* hide = ballroom->GetRoot()->GetObjectByName("dance_hide_01");
+                if (hide != NULL) {
+                    hide->SetAppCulled(false);
+                }
+            }
+            s_bDanceHideCulled = false;
+        } else {
+            if (s_bDanceHideCulled != true) {
+                NiAVObject* hide = ballroom->GetRoot()->GetObjectByName("dance_hide_01");
+                if (hide != NULL) {
+                    hide->SetAppCulled(true);
+                }
+            }
+            s_bDanceHideCulled = true;
+        }
+        ballroom->Draw(-700, 1000, 0, MakeEulerRotation(0.0f, 0.0f, 0.0f), 1000, -1, 0);
+        GetSupportedShaderVersions(&vertexShader, &pixelShader);
+        if (pixelShader > 10) {
+            floorReflection.m_spScene->AttachChild(g_pUnkSceneNode3, true);
+            floorReflection.m_spScene->Update(0.0f, true);
+            floorReflection.m_spScene->AttachChild(g_pUnkWorldRoot, true);
+            floorReflection.m_spScene->Update(0.0f, true);
+            NiAVObject* floorShader = g_pUnkWorldRoot->GetObjectByName("f_br_floor_shader");
+            floorShader->SetAppCulled(true);
+            floorReflection.Render(ballroom->GetRoot());
+            floorShader->SetAppCulled(false);
+            floorReflection.m_spScene->DetachChild(g_pUnkSceneNode3);
+            floorReflection.m_spScene->Update(0.0f, true);
+            floorReflection.m_spScene->DetachChild(g_pUnkWorldRoot);
+            floorReflection.m_spScene->Update(0.0f, true);
+            g_pUnkWaterArg->AttachChild(g_pUnkSceneNode3, true);
+            g_pUnkWaterArg->AttachChild(g_pUnkWorldRoot, true);
+            g_pUnkWaterArg->UpdateEffects();
+        }
+
+        // The beats: the music's cues while they last, then on at the last beat's length.
+        int musicMs = g_musicPositionMs - g_musicStartMs;
+        if (danceState & DANCE_PAST_LAST_CUE) {
+            musicMs = lagMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f) - startMs;
+        }
+        if (musicMs >= GetMusicCueTimeMs(0)) {
+            danceState |= DANCE_MUSIC_STARTED;
+        }
+        int newBar = 0;
+        if ((danceState & DANCE_MUSIC_PLAYING) && musicMs >= nextBeatMs) {
+            if (!(danceState & DANCE_PAST_LAST_CUE)) {
+                beat++;
+                beatMs = GetMusicCueTimeMs(beat);
+                nextBeatMs = GetMusicCueTimeMs(beat + 1);
+                if (nextBeatMs != -1) {
+                    beatLength = nextBeatMs - beatMs;
+                    if (firstBeatLength == 0) {
+                        firstBeatLength = beatLength;
+                    }
+                } else {
+                    if (beatLength > firstBeatLength * 3 / 2) {
+                        beatLength = firstBeatLength * 3 / 2;
+                    }
+                    danceState |= DANCE_PAST_LAST_CUE;
+                    nextBeatMs = beatLength + beatMs;
+                }
+            } else {
+                // Past the music's end the beats slow down, a bar more and the dance is over.
+                beatLength += beatLength / 4;
+                beatMs = nextBeatMs;
+                nextBeatMs += beatLength;
+                if (beat % s_danceBeatsPerBar == 0) {
+                    if (danceState & DANCE_LAST_BAR) {
+                        danceState |= DANCE_OVER;
+                    } else {
+                        danceState |= DANCE_LAST_BAR;
+                    }
+                }
+                danceState |= DANCE_LAST_BAR;
+                beat++;
+            }
+            if (beat % s_danceBeatsPerBar == 0) {
+                // A new bar: every dancer finishes the step and the player's next one begins.
+                newBar = 1;
+                for (int i = 0; i < DANCER_COUNT; i++) {
+                    Dancer& dancer = s_dancers[i];
+                    if (dancer.role == DR_None) {
+                        continue;
+                    }
+                    int direction;
+                    switch (dancer.step) {
+                        case STEP_LEFT:
+                            direction = (i & 1) ? dancer.facing + 2 : dancer.facing - 2;
+                            dancer.x += g_dirToXOffset[direction & 7] * SIDE_STEP_LENGTH;
+                            dancer.y += g_dirToYOffset[direction & 7] * SIDE_STEP_LENGTH;
+                            break;
+                        case STEP_RIGHT:
+                            direction = (i & 1) ? dancer.facing - 2 : dancer.facing + 2;
+                            dancer.x += g_dirToXOffset[direction & 7] * SIDE_STEP_LENGTH;
+                            dancer.y += g_dirToYOffset[direction & 7] * SIDE_STEP_LENGTH;
+                            break;
+                        case STEP_TURN_LEFT:
+                            direction = (i & 1) ? dancer.facing + 3 : dancer.facing - 1;
+                            dancer.x += g_dirToXOffset[direction & 7] * TURN_STEP_LENGTH;
+                            dancer.y += g_dirToYOffset[direction & 7] * TURN_STEP_LENGTH;
+                            dancer.facing = (dancer.facing + 2) & 7;
+                            break;
+                        case STEP_TURN_RIGHT:
+                            direction = (i & 1) ? dancer.facing - 3 : dancer.facing + 1;
+                            dancer.x += g_dirToXOffset[direction & 7] * TURN_STEP_LENGTH;
+                            dancer.y += g_dirToYOffset[direction & 7] * TURN_STEP_LENGTH;
+                            dancer.facing = (dancer.facing - 2) & 7;
+                            break;
+                        case STEP_FORWARD:
+                            direction = (i & 1) ? dancer.facing - 4 : dancer.facing;
+                            dancer.x += g_dirToXOffset[direction & 7] * stepLength;
+                            dancer.y += g_dirToYOffset[direction & 7] * stepLength;
+                            break;
+                        case STEP_BACK:
+                            direction = (i & 1) ? dancer.facing : dancer.facing - 4;
+                            dancer.x += g_dirToXOffset[direction & 7] * stepLength;
+                            dancer.y += g_dirToYOffset[direction & 7] * stepLength;
+                            break;
+                    }
+                    dancer.endFacing = dancer.facing;
+                }
+                if (danceState != 0) {
+                    s_dancers[0].step = s_dancePatterns[pattern][patternStep];
+                    danceState |= DANCE_STEPS_STARTED;
+                    patternStep++;
+                    cueBeat = 0;
+                    if (patternStep >= DANCE_PATTERN_STEPS) {
+                        // The next pattern: another one, the harder ones more likely as the dance goes on.
+                        if (patternLimit < g_difficulty + beauty + 6) {
+                            patternLimit++;
+                        }
+                        int previous = pattern;
+                        do {
+                            int choices = patternLimit;
+                            if (choices < 0) {
+                                choices = 0;
+                            } else if (choices > DANCE_PATTERN_COUNT) {
+                                choices = DANCE_PATTERN_COUNT;
+                            }
+                            pattern = choices > 0 ? rand() % choices : 0;
+                        } while (pattern == previous || pattern < patternLimit / 3);
+                        s_dancers[0].flags &= ~DF_MISSED_PATTERN;
+                        patternStep = 0;
+                    }
+                    if (danceState & DANCE_PAST_LAST_CUE) {
+                        patternStep = 0;
+                        pattern = 0;
+                    }
+                    s_dancers[0].flags &= ~(DF_JUDGED | DF_MISSED | DF_FLOURISH);
+                    s_dancers[1].flags &= ~(DF_JUDGED | DF_MISSED | DF_FLOURISH);
+                    s_dancers[0].endX = s_dancers[0].x;
+                    s_dancers[0].endY = s_dancers[0].y;
+                    if (s_dancers[0].step == STEP_TURN_LEFT) {
+                        s_dancers[0].endFacing = (s_dancers[0].facing + 2) & 7;
+                    } else if (s_dancers[0].step == STEP_TURN_RIGHT) {
+                        s_dancers[0].endFacing = (s_dancers[0].facing - 2) & 7;
+                    }
+                    switch (s_dancers[0].step) {
+                        case STEP_TURN_LEFT:
+                            s_dancers[0].endX =
+                                g_dirToXOffset[(s_dancers[0].facing - 1) & 7] * TURN_STEP_LENGTH + s_dancers[0].x;
+                            s_dancers[0].endY =
+                                g_dirToYOffset[(s_dancers[0].facing - 1) & 7] * TURN_STEP_LENGTH + s_dancers[0].y;
+                            break;
+                        case STEP_TURN_RIGHT:
+                            s_dancers[0].endX =
+                                g_dirToXOffset[(s_dancers[0].facing + 1) & 7] * TURN_STEP_LENGTH + s_dancers[0].x;
+                            s_dancers[0].endY =
+                                g_dirToYOffset[(s_dancers[0].facing + 1) & 7] * TURN_STEP_LENGTH + s_dancers[0].y;
+                            break;
+                        case STEP_FORWARD:
+                            s_dancers[0].endX = g_dirToXOffset[s_dancers[0].facing & 7] * stepLength + s_dancers[0].x;
+                            s_dancers[0].endY = g_dirToYOffset[s_dancers[0].facing & 7] * stepLength + s_dancers[0].y;
+                            break;
+                        case STEP_BACK:
+                            s_dancers[0].endX =
+                                g_dirToXOffset[(s_dancers[0].facing - 4) & 7] * stepLength + s_dancers[0].x;
+                            s_dancers[0].endY =
+                                g_dirToYOffset[(s_dancers[0].facing - 4) & 7] * stepLength + s_dancers[0].y;
+                            break;
+                    }
+                    for (int i = 0; i < DANCER_COUNT; i++) {
+                        s_dancers[i].step = s_dancers[0].step;
+                        if (i & 1) {
+                            switch (s_dancers[0].step) {
+                                case STEP_LEFT:
+                                    s_dancers[i].step = STEP_RIGHT;
+                                    break;
+                                case STEP_RIGHT:
+                                    s_dancers[i].step = STEP_LEFT;
+                                    break;
+                                case STEP_FORWARD:
+                                    s_dancers[i].step = STEP_BACK;
+                                    break;
+                                case STEP_BACK:
+                                    s_dancers[i].step = STEP_FORWARD;
+                                    break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (beat % s_danceBeatsPerBar == 1) {
+            if (s_bDanceFlourishPending) {
+                s_dancers[0].flags |= DF_FLOURISH;
+                s_dancers[1].flags |= DF_FLOURISH;
+            }
+            s_bDanceFlourishPending = 0;
+        }
+        if (beat % s_danceBeatsPerBar == 2) {
+            if (s_dancers[1].flags & DF_FLOURISH) {
+                s_dancers[1].flags |= DF_FLOURISH_SHOWN;
+                if (s_dancers[1].step != STEP_NONE) {
+                    hearts++;
+                    streak++;
+                    if (reaction == -1 && streak > streakGoal) {
+                        reaction = DAUGHTER_ANIM_DELIGHTED;
+                        reactionMs = 0;
+                        switch (rand() % 3) {
+                            case 0:
+                                UnkPlaySound1(0, -1, beauty, SOUND_DAUGHTER_DELIGHTED, -1, -1, -1.0f);
+                                break;
+                            case 1:
+                                UnkPlaySound1(0, -1, beauty, SOUND_DAUGHTER_DELIGHTED + 1, -1, -1, -1.0f);
+                                break;
+                            case 2:
+                                UnkPlaySound1(0, -1, beauty, SOUND_DAUGHTER_DELIGHTED + 2, -1, -1, -1.0f);
+                                break;
+                        }
+                        streakGoal++;
+                        streak = 0;
+                    }
+                }
+            } else {
+                s_dancers[1].flags &= ~DF_FLOURISH_SHOWN;
+                if (s_dancers[1].step != STEP_NONE) {
+                    hearts = 0;
+                }
+            }
+            s_dancers[0].pressed = STEP_NONE;
+        }
+
+        int stepMs;
+        for (int i = 0; i < DANCER_COUNT; i++) {
+            Dancer& dancer = s_dancers[i];
+            if (dancer.role == DR_None) {
+                continue;
+            }
+            stepMs = player->GetAnimationKeyTimeMs(dancer.step, NULL);
+            unsigned int judging = danceState & DANCE_MUSIC_PLAYING;
+            if (judging && musicMs >= beatMs) {
+                int beatPartMs = stepMs / s_danceBeatsPerBar;
+                dancer.timeMs = (musicMs - beatMs) * stepMs / s_danceBeatsPerBar / (nextBeatMs - beatMs) +
+                                beat % s_danceBeatsPerBar * beatPartMs;
+                if (dancer.timeMs >= stepMs) {
+                    dancer.timeMs = stepMs - 1;
+                }
+                if (dancer.timeMs < 0) {
+                    dancer.timeMs = 0;
+                }
+                if (newBar && dancer.timeMs > beatPartMs) {
+                    dancer.timeMs = beatPartMs;
+                }
+                if (i == 0) {
+                    nearBeat = 0;
+                    if (s_dancers[0].timeMs < 150 || s_dancers[0].timeMs > stepMs - 150) {
+                        nearBeat = 1;
+                    }
+                }
+            } else {
+                dancer.timeMs = 0;
+            }
+            if (i == 0) {
+                // The player's step is judged a beat into it.
+                if (!(dancer.flags & DF_JUDGED) && dancer.timeMs >= stepMs / s_danceBeatsPerBar) {
+                    if (dancer.pressed == dancer.step || dancer.step == STEP_NONE) {
+                        score += (pattern + hearts + 3) / ((dancer.flags & DF_FLOURISH) ? 1 : 2);
+                        if (score > bestScore) {
+                            bestScore = score;
+                        }
+                    } else if (patternStep < g_player.specialItems[IT_DancingShoes] * 2 ||
+                               (reaction == DAUGHTER_ANIM_DELIGHTED && g_difficulty != 0)) {
+                        dancer.pressed = dancer.step;
+                    } else {
+                        FUN_004a77e0(score, beauty);
+                        dancer.flags |= DF_MISSED | DF_MISSED_PATTERN;
+                        int share = 4 - g_difficulty;
+                        if (share < 2) {
+                            share = 2;
+                        } else if (share > 4) {
+                            share = 4;
+                        }
+                        reaction = DAUGHTER_ANIM_DISPLEASED;
+                        reactionMs = 0;
+                        score -= score / share;
+                    }
+                    dancer.flags |= DF_JUDGED;
+                }
+                // The daughter cues the next step on the beat before the bar.
+                if (dancer.timeMs >= stepMs * cueBeat / s_danceBeatsPerBar + 100) {
+                    if (cueBeat == 1) {
+                        dancer.nextStep = s_dancePatterns[pattern][patternStep];
+                        cueX = s_dancers[0].x;
+                        cueY = s_dancers[0].y;
+                        presses = 0;
+                        int direction;
+                        switch (dancer.step) {
+                            case STEP_LEFT:
+                                direction = dancer.facing - 2;
+                                cueX += g_dirToXOffset[direction & 7] * SIDE_STEP_LENGTH;
+                                cueY += g_dirToYOffset[direction & 7] * SIDE_STEP_LENGTH;
+                                break;
+                            case STEP_RIGHT:
+                                direction = dancer.facing + 2;
+                                cueX += g_dirToXOffset[direction & 7] * SIDE_STEP_LENGTH;
+                                cueY += g_dirToYOffset[direction & 7] * SIDE_STEP_LENGTH;
+                                break;
+                            case STEP_TURN_LEFT:
+                                direction = dancer.facing - 1;
+                                cueX += g_dirToXOffset[direction & 7] * TURN_STEP_LENGTH;
+                                cueY += g_dirToYOffset[direction & 7] * TURN_STEP_LENGTH;
+                                break;
+                            case STEP_TURN_RIGHT:
+                                direction = dancer.facing + 1;
+                                cueX += g_dirToXOffset[direction & 7] * TURN_STEP_LENGTH;
+                                cueY += g_dirToYOffset[direction & 7] * TURN_STEP_LENGTH;
+                                break;
+                            case STEP_FORWARD:
+                                direction = dancer.facing;
+                                cueX += g_dirToXOffset[direction & 7] * stepLength;
+                                cueY += g_dirToYOffset[direction & 7] * stepLength;
+                                break;
+                            case STEP_BACK:
+                                direction = dancer.facing - 4;
+                                cueX += g_dirToXOffset[direction & 7] * stepLength;
+                                cueY += g_dirToYOffset[direction & 7] * stepLength;
+                                break;
+                        }
+                        s_dancers[1].nextStep = dancer.nextStep;
+                        switch (dancer.nextStep) {
+                            case STEP_LEFT:
+                                s_dancers[1].nextStep = STEP_RIGHT;
+                                break;
+                            case STEP_RIGHT:
+                                s_dancers[1].nextStep = STEP_LEFT;
+                                break;
+                            case STEP_FORWARD:
+                                s_dancers[1].nextStep = STEP_BACK;
+                                break;
+                            case STEP_BACK:
+                                s_dancers[1].nextStep = STEP_FORWARD;
+                                break;
+                        }
+                    }
+                    cueBeat++;
+                }
+            }
+            if ((i / 2 & 1) != 0) {
+                continue;
+            }
+            SceneModel* placed;
+            if (i & 1) {
+                placed = FUN_004bbc10(i < 2 ? daughter : ladies[i / 4 - 1], dancer.x, dancer.y, 0, dancer.facing << 29,
+                                      0, 0, -1, 0, 1000);
+            } else {
+                placed = FUN_004bbc10(i < 2 ? player : gentlemen[i / 4 - 1], dancer.x, dancer.y, 0,
+                                      (dancer.facing - 4) << 29, 0, 0, -1, 0, 1000);
+            }
+            if (dancer.step == STEP_NONE) {
+                placed->SetAnimationTime(STEP_NONE, dancer.timeMs);
+            } else if (dancer.flags & DF_FLOURISH) {
+                placed->SetAnimationTime(dancer.step + STEP_ANIM_FLOURISH, dancer.timeMs);
+            } else {
+                placed->SetAnimationTime(dancer.step + ((dancer.flags & DF_MISSED) ? STEP_ANIM_MISSED : 0),
+                                         dancer.timeMs);
+            }
+            if (i != 1) {
+                continue;
+            }
+            // The daughter: her cue of the next step over the two beats before it.
+            if (s_dancers[1].nextStep != STEP_NONE && danceState != 0) {
+                int phaseMs = (stepMs / s_danceBeatsPerBar + s_dancers[1].timeMs) % stepMs;
+                int cueMs = stepMs * 2 / s_danceBeatsPerBar;
+                if (phaseMs < cueMs) {
+                    int weight = SafeGetAxisAlignedDistance(0x80000000 / cueMs * phaseMs, 100);
+                    if (beauty == DB_Plain) {
+                        int cueLength = placed->GetAnimationKeyTimeMs(s_dancers[1].nextStep + STEP_ANIM_PLAIN_CUE,
+                                                                       NULL) - 1;
+                        if (weight < 50) {
+                            placed->BlendAnimation(s_dancers[1].nextStep + STEP_ANIM_PLAIN_CUE, cueLength, weight * 2);
+                        } else {
+                            placed->SetAnimationTime(s_dancers[1].nextStep + STEP_ANIM_PLAIN_CUE, cueLength);
+                            placed->BlendAnimation(s_dancers[1].nextStep + STEP_ANIM_CUE, 0, weight * 2 - 100);
+                        }
+                    } else {
+                        int next = s_dancers[1].nextStep;
+                        if (next != STEP_FORWARD && next != STEP_BACK && next != STEP_TURN_RIGHT &&
+                            next != STEP_TURN_LEFT && s_danceBeatsPerBar != 4) {
+                            int softness = g_difficulty + 1;
+                            if (softness < 2) {
+                                softness = 2;
+                            } else if (softness > 4) {
+                                softness = 4;
+                            }
+                            placed
+                                ->SetAnimationTime(s_dancers[1].step +
+                                                       ((s_dancers[1].flags & DF_FLOURISH) ? STEP_ANIM_FLOURISH : 0),
+                                                   s_dancers[1].timeMs)
+                                ->BlendAnimation(next + STEP_ANIM_CUE, 0, weight * 2 / softness);
+                        } else {
+                            placed
+                                ->SetAnimationTime(s_dancers[1].step +
+                                                       ((s_dancers[1].flags & DF_FLOURISH) ? STEP_ANIM_FLOURISH : 0),
+                                                   s_dancers[1].timeMs)
+                                ->BlendAnimation(next + STEP_ANIM_CUE, 0, weight);
+                        }
+                    }
+                }
+            }
+            if (judging && reaction == -1) {
+                // On the easier levels she leans into each beat.
+                if (!(danceState & DANCE_PAST_LAST_CUE) && beat != 0 && s_dancers[1].nextStep != STEP_NONE) {
+                    int offBeatMs = s_dancers[1].timeMs;
+                    if (offBeatMs >= stepMs / 2) {
+                        offBeatMs -= stepMs;
+                    }
+                    offBeatMs = abs(offBeatMs);
+                    if (offBeatMs < 300) {
+                        int hint = 3 - g_difficulty;
+                        if (hint < 0) {
+                            hint = 0;
+                        } else if (hint > 3) {
+                            hint = 3;
+                        }
+                        placed->BlendAnimation(DAUGHTER_ANIM_BEAT_HINT, 0, (300 - offBeatMs) * hint * 33 / 300);
+                    }
+                }
+            } else if (reaction != -1) {
+                // Her reaction, blended in and out over its length.
+                int span = 1 - (int)(placed->GetAnimationDuration(reaction) * -1000.0f);
+                int half = span / 2;
+                int weight = (half - abs(reactionMs - half)) * 400 / span;
+                if (weight < 0) {
+                    weight = 0;
+                } else if (weight > 100) {
+                    weight = 100;
+                }
+                placed->BlendAnimation(reaction, reactionMs, weight);
+                if (!(g_gameFlags & GF_UnkPaused)) {
+                    reactionMs += 25;
+                }
+                if (reactionMs >= placed->GetAnimationKeyTimeMs(reaction, NULL)) {
+                    reaction = -1;
+                }
+            }
+        }
+
+        // The governor and the butler watch, and disapprove of a missed step (the animation forward and back).
+        if (reaction == DAUGHTER_ANIM_DISPLEASED && spectatorMs == 0) {
+            spectatorMs = 1;
+        }
+        if (spectatorMs != 0) {
+            int length = governor->GetAnimationKeyTimeMs(SPECTATOR_ANIM_DISAPPROVE, NULL);
+            FUN_004bbc10(governor, SPECTATOR_X, SPECTATOR_Y, 0, -HEADING_EIGHTH, 0, 0, SPECTATOR_ANIM_DISAPPROVE,
+                         spectatorMs < length ? spectatorMs : length * 2 - spectatorMs, 1000);
+            FUN_004bbc10(butler, SPECTATOR_X, SPECTATOR_Y, 0, -HEADING_EIGHTH, 0, 0, SPECTATOR_ANIM_DISAPPROVE,
+                         spectatorMs, 1000);
+            spectatorMs += (int)(g_elapsedScaledInputLogTimeSecs * 1000.0f);
+            if (spectatorMs >= length * 2) {
+                spectatorMs = 0;
+            }
+        } else {
+            FUN_004bbc10(governor, SPECTATOR_X, SPECTATOR_Y, 0, -HEADING_EIGHTH, 0, 0, SPECTATOR_ANIM_IDLE,
+                         g_currentScaledInputLogTimeMs, 1000);
+            FUN_004bbc10(butler, SPECTATOR_X, SPECTATOR_Y, 0, -HEADING_EIGHTH, 0, 0, SPECTATOR_ANIM_IDLE,
+                         g_currentScaledInputLogTimeMs, 1000);
+        }
+
+        // The camera follows the couple and the cued step, and turns with the player.
+        if (!(g_gameFlags & GF_UnkPaused)) {
+            int maxRate = 60000 / zoom;
+            int acceleration = 8000 / zoom;
+            cameraXRate = StepTurnRate(cameraX, (s_dancers[0].endX + cueX * 2 + s_dancers[1].endX) / 4, cameraXRate,
+                                       acceleration, maxRate, 0);
+            cameraX += cameraXRate;
+            cameraYRate = StepTurnRate(cameraY, (s_dancers[0].endY + cueY * 2 + s_dancers[1].endY) / 4, cameraYRate,
+                                       acceleration, maxRate, 0);
+            cameraY += cameraYRate;
+            int targetHeading = s_dancers[0].endFacing << 29;
+            cameraHeadingRate = StepTurnRate(cameraHeading, targetHeading, cameraHeadingRate,
+                                             CAMERA_TURN_ACCELERATION, CAMERA_TURN_MAX_RATE, 0);
+            cameraHeading += cameraHeadingRate;
+            if (!(danceState & DANCE_MUSIC_STARTED)) {
+                cameraHeading = targetHeading;
+            }
+        }
+        OrbitCamera(cameraX, cameraY, CAMERA_HEIGHT, cameraHeading + (zoom - 7000) * CAMERA_SWING_PER_ZOOM,
+                    CAMERA_PITCH + (DANCE_ZOOM_START - zoom) * CAMERA_PITCH_PER_ZOOM, zoom / 2, 0, CAMERA_FOV);
+        FUN_004bbc10(ballroomLights, s_dancers[0].endX, s_dancers[0].endY, 0, cameraHeading, 0, 0, -1, 0, 1200);
+        if (!(g_gameFlags & GF_UnkPaused)) {
+            int closeness = (g_difficulty + 2) * score;
+            int farthest = (1200 - closeness) * 5;
+            if (farthest < 2150) {
+                farthest = 2150;
+            } else if (farthest > 4000) {
+                farthest = 4000;
+            }
+            if (zoom > farthest) {
+                zoom -= 5;
+            }
+            int nearest = (1198 - closeness) * 5;
+            if (nearest < 2150) {
+                nearest = 2150;
+            } else if (nearest > 4000) {
+                nearest = 4000;
+            }
+            if (zoom < nearest) {
+                zoom += 10;
+            }
+        }
+
+        // The keypad, with the cued step highlighted on the easy levels, on a first dance and while struggling.
+        if (score < 5 && g_difficulty < 2) {
+            s_bDanceHints = 1;
+            if (g_difficulty == 0) {
+                g_gameFlags |= GF_Unknown16;
+            }
+        }
+        if (score > 500 / (g_difficulty + 1)) {
+            s_bDanceHints = 0;
+        }
+        unsigned int highlight = 0;
+        unsigned int showHints = 0;
+        if (g_difficulty <= (int)(g_playerSkill == PS_Romance) || s_bDanceHints ||
+            !(g_player.gameFlags & PGF_PlayerHasDancedBefore)) {
+            char keypadSteps[9] = {-1, STEP_FORWARD, -1, STEP_LEFT, -1, STEP_RIGHT, STEP_TURN_RIGHT, STEP_BACK,
+                                   STEP_TURN_LEFT};
+            for (int key = 0; key < 9; key++) {
+                if (s_dancers[0].nextStep != STEP_NONE && s_dancers[0].nextStep == keypadSteps[key]) {
+                    highlight |= 1 << (key + 16);
+                }
+                if (cueBeat != 2 && s_dancers[0].nextStep == keypadSteps[key]) {
+                    danceState ^= DANCE_KEYPAD_BLINK;
+                    if (nearBeat && (danceState & DANCE_KEYPAD_BLINK)) {
+                        highlight &= ~(1 << (key + 16));
+                    }
+                }
+            }
+            showHints = 1;
+        }
+        kRegionN = 0;
+        kKeypad(highlight, showHints, 4);
+        int clampedScore = score;
+        if (clampedScore < 10) {
+            clampedScore = 10;
+        } else if (clampedScore > 1000) {
+            clampedScore = 1000;
+        }
+        heartPulseCounter++;
+        if (heartPulseCounter > 4000 / clampedScore) {
+            heartPulseCounter = 0;
+        }
+        if (musicMs > beatMs) {
+            int angle = 0;
+            for (int i = 0; i < hearts; i++) {
+                kHudModel(heartNormal, SafeGetAxisAlignedDistance(angle, 40) + i / 8 * 8 + g_windowWidth2 / 2,
+                          HEART_Y - SafeGetAxisAlignedDistance(angle + HEADING_QUARTER, 32), 10.0f,
+                          DEGREES_PER_HEADING_UNIT);
+                angle += HEADING_EIGHTH;
+            }
+            // The big heart beats with the music, harder as the score rises.
+            int pulse = score / 3;
+            if (pulse < 0) {
+                pulse = 0;
+            } else if (pulse > 80) {
+                pulse = 80;
+            }
+            int beatSpan = nextBeatMs - beatMs;
+            if (beatSpan < 10) {
+                beatSpan = 10;
+            } else if (beatSpan > 10000) {
+                beatSpan = 10000;
+            }
+            int size = SafeGetAxisAlignedDistance(0x80000000 / beatSpan * (musicMs - beatMs), pulse) + score / 10 + 40;
+            if (size < 10) {
+                size = 10;
+            }
+            int scale = size / 2;
+            kHudModel(heartNormal, g_windowWidth2 / 2, HEART_Y, (float)scale, DEGREES_PER_HEADING_UNIT);
+        }
+        lagMs = -frameTimeMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
+
+        int key;
+        do {
+            key = GetInput("Dance");
+            if (key >= INPUT_KEY_REGION + 0xc8 && key <= INPUT_KEY_REGION + 0xd4) {
+                // The on-screen keypad's keys are the number pad's.
+                switch (key) {
+                    case INPUT_KEY_REGION + 0xc8:
+                        key = INPUT_KEY_VIRTUAL + VK_HOME;
+                        break;
+                    case INPUT_KEY_REGION + 0xc9:
+                        key = INPUT_KEY_VIRTUAL + VK_UP;
+                        break;
+                    case INPUT_KEY_REGION + 0xca:
+                        key = INPUT_KEY_VIRTUAL + VK_PRIOR;
+                        break;
+                    case INPUT_KEY_REGION + 0xcb:
+                        key = INPUT_KEY_VIRTUAL + VK_LEFT;
+                        break;
+                    case INPUT_KEY_REGION + 0xcc:
+                        key = INPUT_KEY_VIRTUAL + VK_CLEAR;
+                        break;
+                    case INPUT_KEY_REGION + 0xcd:
+                        key = INPUT_KEY_VIRTUAL + VK_RIGHT;
+                        break;
+                    case INPUT_KEY_REGION + 0xce:
+                        key = INPUT_KEY_VIRTUAL + VK_END;
+                        break;
+                    case INPUT_KEY_REGION + 0xcf:
+                        key = INPUT_KEY_VIRTUAL + VK_DOWN;
+                        break;
+                    case INPUT_KEY_REGION + 0xd0:
+                        key = INPUT_KEY_VIRTUAL + VK_NEXT;
+                        break;
+                }
+                MOUSE_MODE = 0;
+            }
+            switch (key) {
+                case 0:
+                    break;
+                case VK_ESCAPE:
+                    g_gameFlags ^= GF_UnkPaused;
+                    g_audioManager.Pause(true, false);
+                    fireplaceFlames->ClearLitNode(g_pUnkWaterArg);
+                    fireplaceLight->ClearLitNode(g_pUnkWaterArg);
+                    ballroomLights->ClearLitNode(g_pUnkWaterArg);
+                    ballroom->ClearLitNode(g_pUnkWaterArg);
+                    ballroom->ClearLitNode(g_pUnkOverlayNode);
+                    PushWorldLightsOn();
+                    g_bUnkSceneLightsAttached = 1;
+                    FUN_004b21a0(g_pPauseMenu, 9, 0, 0, 1);
+                    PopWorldLights();
+                    fireplaceFlames->SetLitNode(g_pUnkWaterArg);
+                    fireplaceLight->SetLitNode(g_pUnkWaterArg);
+                    ballroomLights->SetLitNode(g_pUnkWaterArg);
+                    ballroom->SetLitNode(g_pUnkWaterArg);
+                    ballroom->SetLitNode(g_pUnkOverlayNode);
+                    g_audioManager.Resume(true);
+                    g_gameFlags ^= GF_UnkPaused;
+                    break;
+                case 'P':
+                case INPUT_KEY_VIRTUAL + VK_PAUSE:
+                    g_gameFlags ^= GF_UnkPaused;
+                    if (g_gameFlags & GF_UnkPaused) {
+                        g_audioManager.Pause(true, false);
+                    } else {
+                        g_audioManager.Resume(true);
+                    }
+                    break;
+                case 'h':
+                    g_bKeypadSomething = !g_bKeypadSomething;
+                    break;
+                case INPUT_KEY_REGION + 0xd2:
+                    g_bKeypadSomething = 0;
+                    break;
+                case INPUT_KEY_REGION + 0xd3:
+                    g_bKeypadSomething = 1;
+                    break;
+                case INPUT_KEY_VIRTUAL + VK_HOME:
+                case INPUT_KEY_VIRTUAL + VK_NEXT:
+                    s_dancers[0].pressed = STEP_TURN_LEFT;
+                    break;
+                case INPUT_KEY_VIRTUAL + VK_PRIOR:
+                case INPUT_KEY_VIRTUAL + VK_END:
+                    s_dancers[0].pressed = STEP_TURN_RIGHT;
+                    break;
+                case INPUT_KEY_VIRTUAL + VK_LEFT:
+                    s_dancers[0].pressed = STEP_LEFT;
+                    break;
+                case INPUT_KEY_VIRTUAL + VK_UP:
+                    s_dancers[0].pressed = STEP_FORWARD;
+                    break;
+                case INPUT_KEY_VIRTUAL + VK_RIGHT:
+                    s_dancers[0].pressed = STEP_RIGHT;
+                    break;
+                case INPUT_KEY_VIRTUAL + VK_DOWN:
+                    s_dancers[0].pressed = STEP_BACK;
+                    break;
+                default:
+                    key = -1;
+                    break;
+            }
+            if (g_gameFlags & GF_UnkPaused) {
+                s_dancers[0].pressed = STEP_NONE;
+                break;
+            }
+            if (key > 0) {
+                // The right key early or late in the step is a flourish.
+                if ((s_dancers[0].timeMs < (10 - g_difficulty) * 20 ||
+                     s_dancers[0].timeMs > stepMs - (5 - g_difficulty) * 20) &&
+                    presses < 2 && s_dancers[0].pressed == s_dancers[0].step) {
+                    s_bDanceFlourishPending = 1;
+                }
+                presses++;
+            }
+        } while (key != 0);
+        if (g_gameFlags & GF_Unknown5) {
+            g_struct1.SetText("@NUM @NUM", beat, s_dancers[0].timeMs);
+            DrawHudText(NULL, g_strBuffer, 4, 4, g_unkDisplayedMessage, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
+        }
+        while ((int)GetElapsedTimeMs() - frameStartMs < 10) {
+        }
+        if (g_gameFlags & GF_UnkPaused) {
+            FUN_004afdb0(0xff000000);
+        }
+        FUN_004d0cd0(0, 0.0f, 0);
+        if (!(danceState & DANCE_FIRST_FRAME)) {
+            danceState |= DANCE_FIRST_FRAME;
+        } else if (!(danceState & DANCE_MUSIC_PLAYING)) {
+            // After the first frame the music starts; the beats count from when it is heard (3 s at most).
+            Sleep(100);
+            AudioCommand start;
+            start.type = AC_ResumeSoundB;
+            start.args[0] = 1;
+            start.objects[0] = &g_danceMusicSound;
+            g_audioManager.m_queue.Post(start);
+            while (g_audioManager.m_queue.Pending() != 0) {
+                Sleep(1);
+            }
+            double timeout = timeGetTime() + 3000.0;
+            do {
+                startMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
+            } while (timeGetTime() <= timeout && g_musicPositionMs <= g_musicStartMs);
+            danceState |= DANCE_MUSIC_PLAYING;
+        }
+    } while (!g_bQuitting && !(danceState & DANCE_OVER));
+
+    kRegionN = 0;
+    RemoveTimedEffectsOfModel(&g_timedEffects, candleFlame, 0);
+    RemoveTimedEffectsOfModel(&g_timedEffects, fireplaceFlames, 0);
+    RemoveTimedEffectsOfModel(&g_timedEffects, fireplaceLight, 0);
+    FUN_004c1080(ballroom, "candle", candleFlame, 100, -1);
+    FUN_004c1080(ballroom, "fireplace", fireplaceFlames, 100, -1);
+    FUN_004c1080(ballroom, "fireplace", fireplaceLight, 100, -1);
+    lightPoint = NiPoint3(58.579f, -80.785f, 163.352f);
+    player->m_shadowPoint = lightPoint;
+    ladies[0]->m_shadowPoint = lightPoint;
+    ladies[1]->m_shadowPoint = lightPoint;
+    ladies[2]->m_shadowPoint = lightPoint;
+    ladies[3]->m_shadowPoint = lightPoint;
+    gentlemen[0]->m_shadowPoint = lightPoint;
+    gentlemen[1]->m_shadowPoint = lightPoint;
+    gentlemen[2]->m_shadowPoint = lightPoint;
+    gentlemen[3]->m_shadowPoint = lightPoint;
+    daughter->m_shadowPoint = lightPoint;
+    if (s_bDanceHideCulled) {
+        NiAVObject* hide = ballroom->GetRoot()->GetObjectByName("dance_hide_01");
+        if (hide != NULL) {
+            hide->SetAppCulled(false);
+        }
+    }
+    s_bDanceHideCulled = false;
+    if (!g_bQuitting) {
+        int outro;
+        if (score <= 50) {
+            outro = DANCE_CAMERA_OUTRO_FAILED;
+        } else if (score < 250) {
+            outro = DANCE_CAMERA_OUTRO;
+        } else {
+            outro = DANCE_CAMERA_OUTRO_BEST;
+        }
+        PlayDanceCamera(outro, player, daughter, ballroom, &floorReflection);
+    }
+    PopWorldLights();
+    SetBackgroundColor(savedBackground);
+    FUN_004c1150(ballroom, "candle", candleFlame);
+    FUN_004c1150(ballroom, "fireplace", fireplaceFlames);
+    FUN_004c1150(ballroom, "fireplace", fireplaceLight);
+    RemoveTimedEffectsOfModel(&g_timedEffects, candleFlame, 0);
+    RemoveTimedEffectsOfModel(&g_timedEffects, fireplaceFlames, 0);
+    RemoveTimedEffectsOfModel(&g_timedEffects, fireplaceLight, 0);
+    fireplaceFlames->ClearLitNode(g_pUnkWaterArg);
+    fireplaceLight->ClearLitNode(g_pUnkWaterArg);
+    ballroomLights->ClearLitNode(g_pUnkWaterArg);
+    ballroom->ClearLitNode(g_pUnkWaterArg);
+    ballroom->ClearLitNode(g_pUnkOverlayNode);
+    delete heartNormal;
+    delete heartBright;
+    delete smallHeart;
+    delete ballroom;
+    delete ballroomLights;
+    delete candleFlame;
+    delete fireplaceFlames;
+    delete fireplaceLight;
+    delete player;
+    delete daughter;
+    delete gentlemen[0];
+    delete gentlemen[1];
+    delete gentlemen[2];
+    delete gentlemen[3];
+    delete ladies[0];
+    delete ladies[1];
+    delete ladies[2];
+    delete ladies[3];
+    delete danceSteps;
+#ifdef PIRATES_BUGFIX
+    // The governor and the butler are made for the dance like every other model, and leaked.
+    delete governor;
+    delete butler;
+#endif
+    g_player.gameFlags = (eGameFlags2)(g_player.gameFlags | PGF_PlayerHasDancedBefore);
+    FUN_004a76c0();
+    PopScreenState();
+    // GF_Unknown16: the player struggled on the easiest level; such a dance never counts as failed.
+    if (!(g_gameFlags & GF_Unknown16) && score < DS_PassThreshold) {
+        g_gameFlags |= GF_UnkFailedDance;
+    }
+    g_gameFlags &= ~GF_Unknown16;
+    SetCursor(prevCursor);
+    return score;
+}

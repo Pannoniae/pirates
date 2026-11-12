@@ -5,545 +5,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "core/Containers.h"
-#include "core/FileStream.h"
-// core/Remarks.h uses IntMap without declaring it (lead).
-struct IntMap;
-#include "core/Remarks.h"
+#include "core/IniFile.h"
 #include "core/String.h"
-#include "core/VirtualStream.h"
+#include "core/StringTable.h"
 #include "game/GameGlobals.h"
-#include "game/ShipSpawn.h"
-
-#ifndef WM_WTSSESSION_CHANGE
-#define WM_WTSSESSION_CHANGE 0x02B1
-#endif
-#ifndef WTS_SESSION_LOGON
-#define WTS_SESSION_LOGON 0x5
-#define WTS_SESSION_LOGOFF 0x6
-#endif
-
-// Not in a header yet (lead): the application object behind g_pApp (core/String's range), as the window
-// procedure uses it.
-class GameApp {
-public:
-    virtual void UnkSlot0() = 0;
-    virtual void UnkSlot1() = 0;
-    virtual bool HandleMessage(LRESULT* result, HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) = 0;
-    virtual void OnActivate() = 0;
-    virtual void OnDeactivate() = 0;
-    virtual void OnDestroy() = 0;
-    virtual void OnSessionLogoff() = 0;
-    virtual void OnSessionLogon() = 0;
-
-    bool m_bActive;
-    bool m_unk5;
-    bool m_bLoggedOff;
-    DWORD m_windowStyle;
-    DWORD m_windowExStyle;
-    unsigned char m_unk10[60];
-    HINSTANCE m_hInstance;
-    HMODULE m_hWtsApi;  // wtsapi32.dll, for the session notifications
-    HWND m_hWnd;
-};
-
-// Not in GameGlobals.h yet (lead):
-extern GameApp* g_pApp;                         // 4cacd4
-extern NiTArray<AssetIndex*>* g_pAssetIndexes;  // 4cacdc
-extern AssetIndex* g_pBaseAssetIndex;           // 4cace0
-extern LONG g_openAssetStreams;                 // 4cace4
-extern char g_bAssetIndexesFirst;               // 4cacf8
-extern StringTable* g_pStringTable;             // 4cad04
-extern Mutex g_assetMutex;                      // 326c18
-extern String g_emptyString;                    // 326c14
-extern String g_numberText;                     // 326c20
-extern void* g_iniGroupListVtbl;                // 3108ac
-
-// Wrong in core/String.h (lead):
-int FUN_004f40c0(GameApp* app, int exitCode);
-void FUN_004f4210(GameApp* app, SIZE* windowSize, int clientWidth, int clientHeight);
-// Wrong in battle/BattleShipMotion.h (lead):
-String* FUN_00476050(String* left, const String* text, int count);
-// Wrong in render/HudDraw.h (lead):
-String* FUN_004b1130(const String* lhs, String* result, const String* rhs);
-// Wrong in render/ShipShaders.h (lead):
-AssetIndex* FUN_004d4b00(void* memory, unsigned int unkArg0, unsigned int unkArg1, unsigned int unkArg2,
-                         unsigned int unkArg3, unsigned int unkArg4);
-// Wrong in core/VirtualStream.h (lead): the strings are String.
-int StringTable_Open(String* path, StringTable* table, bool useBlockCache, bool makeCurrent);
-bool StringTable_Lookup(StringTable* table, unsigned int keyHash, String* out);
-// Not in core/Remarks.h any more (lead): u110's text formatter helpers and the string table's constructor and
-// destructor.
-void TextFormatter_ClearVariables(TextFormatter* formatter);
-void TextVariable_AddValue(TextVariable* variable, char** value);
-int __cdecl CompareVariableNamesDescending(const void* a, const void* b);
-StringTable* FUN_004f7f80(void* memory);
-void FUN_004f7ed0(StringTable* table);
 
 enum {
-    FF_UNK_4 = 4,  // added when a path is tried on disk before the asset indexes
     TEXT_CAPACITY = 4095,
 };
-
-static const char s_windowClassName[] = "WinClass_FXS";
-
-// ---- The game window
-
-bool CreateGameWindow(GameApp* app, HINSTANCE hInstance, const char* title, int clientWidth, int clientHeight,
-                      HICON icon, HICON smallIcon, bool fullscreen)
-{
-    WNDCLASSEXA windowClass;
-    memset(&windowClass, 0, sizeof(windowClass));
-    windowClass.cbSize = sizeof(windowClass);
-    windowClass.style = CS_VREDRAW | CS_HREDRAW | CS_DBLCLKS | CS_OWNDC;
-    windowClass.lpfnWndProc = WndProc;
-    windowClass.hInstance = hInstance;
-    windowClass.hIcon = icon;
-    windowClass.hCursor = LoadCursorA(NULL, IDC_ARROW);
-    windowClass.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
-    windowClass.lpszClassName = s_windowClassName;
-    windowClass.hIconSm = smallIcon;
-    if (RegisterClassExA(&windowClass) != 0) {
-        app->m_windowExStyle = WS_EX_APPWINDOW;
-        app->m_windowStyle = fullscreen ? WS_POPUP | WS_VISIBLE
-                                        : WS_VISIBLE | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
-        SIZE windowSize;
-        FUN_004f4210(app, &windowSize, clientWidth, clientHeight);
-        app->m_hWnd = CreateWindowExA(app->m_windowExStyle, s_windowClassName, title, app->m_windowStyle,
-                                      windowSize.cx / 8, windowSize.cy / 8, windowSize.cx, windowSize.cy, NULL, NULL,
-                                      hInstance, NULL);
-        if (app->m_hWnd != NULL) {
-            app->m_hInstance = hInstance;
-        }
-    }
-    return app->m_hWnd != NULL;
-}
-
-typedef BOOL(WINAPI* WtsUnRegisterSessionNotificationFn)(HWND hWnd);
-
-LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
-{
-    LRESULT result;
-    if (g_pApp->HandleMessage(&result, hWnd, msg, wParam, lParam)) {
-        return result;
-    }
-    switch (msg) {
-    case WM_CREATE:
-        return 0;
-    case WM_DESTROY:
-        g_pApp->OnDestroy();
-        if (g_pApp->m_hWtsApi != NULL) {
-            WtsUnRegisterSessionNotificationFn unregister = (WtsUnRegisterSessionNotificationFn)GetProcAddress(
-                g_pApp->m_hWtsApi, "WTSUnRegisterSessionNotification");
-            if (unregister != NULL) {
-                unregister(g_pApp->m_hWnd);
-            }
-            FreeLibrary(g_pApp->m_hWtsApi);
-            g_pApp->m_hWtsApi = NULL;
-        }
-        return 0;
-    case WM_ACTIVATE:
-        if (LOWORD(wParam) != WA_INACTIVE && HIWORD(wParam) == 0) {
-            if (!g_pApp->m_bActive) {
-                g_pApp->m_bActive = true;
-                g_pApp->OnActivate();
-            }
-        } else if (g_pApp->m_bActive) {
-            g_pApp->m_bActive = false;
-            g_pApp->OnDeactivate();
-        }
-        return 0;
-    case WM_CLOSE:
-        FUN_004f40c0(g_pApp, 0);
-        break;
-    case WM_WTSSESSION_CHANGE:
-        if (wParam == WTS_SESSION_LOGON) {
-            if (g_pApp->m_bLoggedOff) {
-                g_pApp->m_bLoggedOff = false;
-                g_pApp->OnSessionLogon();
-            }
-            return 0;
-        }
-        if (wParam == WTS_SESSION_LOGOFF) {
-            if (!g_pApp->m_bLoggedOff) {
-                g_pApp->m_bLoggedOff = true;
-                g_pApp->OnSessionLogoff();
-            }
-            return 0;
-        }
-        break;
-    }
-    return DefWindowProcA(hWnd, msg, wParam, lParam);
-}
-
-// ---- Assets
-
-// AssetStream (game/ShipSpawn.h) types its entry as ArchiveEntry and its archive as void*; they are
-// core/VirtualStream's AssetEntry and FpkArchive (lead).
-static AssetEntry* StreamEntry(const AssetStream* file)
-{
-    return (AssetEntry*)file->m_pEntry;
-}
-
-static const String* EntryName(const AssetEntry* entry)
-{
-    return &entry->name;
-}
-
-// The folder (ending in a backslash) or the archive the entry is in.
-static const String* EntryContainer(const AssetEntry* entry)
-{
-    return entry->container != NULL ? entry->container : &g_emptyString;
-}
-
-// AssetStream does not declare OpenArchivedAsset as a member yet; until it does, this sets the stream's
-// protected mode (lead).
-struct AssetStreamModeAccess : AssetStream {
-    static void SetMode(AssetStream* file, eFileMode mode)
-    {
-        file->*(&AssetStreamModeAccess::m_mode) = mode;
-    }
-};
-
-// A path with a directory in it is looked for on disk before the asset indexes, unless they come first.
-static bool AssetPathIsOnDisk(const char* path)
-{
-    return !g_bAssetIndexesFirst && (strchr(path, '\\') != NULL || strchr(path, '/') != NULL);
-}
-
-int AssetStream::Open(const char* path, eFileMode mode, eFileFlags flags, int bufferSize)
-{
-    g_assetMutex.Lock();
-    int result = FR_OpenFailed;
-    if (path != NULL) {
-        bool triedDisk = false;
-        if (AssetPathIsOnDisk(path)) {
-            result = FileStream::Open(path, mode, (eFileFlags)(flags | FF_UNK_4), bufferSize);
-            triedDisk = true;
-        }
-        if (result != FR_Ok) {
-            AssetEntry* entry;
-            if (g_pBaseAssetIndex != NULL && (entry = FindAsset(path, (FpkArchive**)&m_pArchive)) != NULL) {
-                result = OpenArchivedAsset(this, entry, (FpkArchive*)m_pArchive, mode, flags, bufferSize, false);
-                if (m_pArchive != NULL) {
-                    SetPath(path);
-                    if (triedDisk && result != FR_Ok) {
-                        SetLastError(ERROR_FILE_NOT_FOUND);
-                    }
-                }
-            } else if (!triedDisk) {
-                result = FileStream::Open(path, mode, flags, bufferSize);
-            } else {
-                SetLastError(ERROR_FILE_NOT_FOUND);
-            }
-        }
-        if (result == FR_Ok) {
-            g_openAssetStreams++;
-        }
-    }
-    ReleaseMutex(g_assetMutex.m_handle);
-    return result;
-}
-
-int OpenArchivedAsset(AssetStream* file, AssetEntry* entry, FpkArchive* archive, eFileMode mode, eFileFlags flags,
-                      int bufferSize, bool lock)
-{
-    if (lock) {
-        g_assetMutex.Lock();
-    }
-    file->m_pArchive = archive;
-    if (archive == NULL) {
-        file->m_pArchive = FindAssetArchive(entry);
-    }
-    int result;
-    if (file->m_pArchive != NULL) {
-        if (mode != FM_Read) {
-            result = FR_BadMode;
-            goto done;
-        }
-        AssetStreamModeAccess::SetMode(file, FM_Read);
-        file->SetPath(EntryName(entry)->m_chars);
-        file->m_pEntry = (ArchiveEntry*)entry;
-        result = FR_Ok;
-    } else {
-        // A loose file: its path is the folder's root, the folder and the name.
-        String path;
-        String withFolder;
-        String fullPath;
-        path = *FUN_004b1130(string_concatCS(entry->path.m_chars, &withFolder, EntryContainer(entry)), &fullPath,
-                             EntryName(entry));
-        fullPath.Free();
-        withFolder.Free();
-        result = file->FileStream::Open(path.m_chars, mode, flags, bufferSize);
-        if (result != FR_Ok) {
-            goto done;
-        }
-    }
-    entry->unk24++;
-done:
-    if (lock) {
-        if (result == FR_Ok) {
-            g_openAssetStreams++;
-        }
-        ReleaseMutex(g_assetMutex.m_handle);
-    }
-    return result;
-}
-
-int AssetStream::Close()
-{
-    int result = 0;
-    if (!IsOpen()) {
-        return 0;
-    }
-    AssetEntry* entry = StreamEntry(this);
-    if (entry != NULL) {
-        entry->position = 0;
-        m_pEntry = NULL;
-        m_pArchive = NULL;
-        m_path.Clear();
-    } else {
-        result = FileStream::Close();
-    }
-    InterlockedDecrement(&g_openAssetStreams);
-    return result;
-}
-
-DWORD AssetStream::GetLength()
-{
-    if (m_pEntry != NULL) {
-        return StreamEntry(this)->size;
-    }
-    return FileStream::GetLength();
-}
-
-bool IsAssetStreamOpen(AssetStream* file)
-{
-    if (file->m_pEntry != NULL) {
-        return true;
-    }
-    return file->GetHandle() != NULL;
-}
-
-unsigned long SeekAssetStream(AssetStream* file, long distance, unsigned long method)
-{
-    if (file->m_pEntry != NULL) {
-        return AssetEntry_Seek(distance, method, StreamEntry(file));
-    }
-    return file->FileStream::Seek(distance, method);
-}
-
-unsigned long ReadAssetStream(AssetStream* file, void* dest, unsigned long byteCount)
-{
-    if (file->m_pEntry != NULL) {
-        return ((FpkArchive*)file->m_pArchive)->ReadEntry(byteCount, StreamEntry(file), dest);
-    }
-    return file->FileStream::Read(dest, byteCount);
-}
-
-bool AssetExists(const char* path)
-{
-    bool triedDisk = false;
-    if (AssetPathIsOnDisk(path)) {
-        triedDisk = true;
-        if (DoesPathExist(path)) {
-            return true;
-        }
-    }
-    if (g_pBaseAssetIndex != NULL && FindAsset(path, NULL) != NULL) {
-        return true;
-    }
-    if (triedDisk) {
-        return false;
-    }
-    return DoesPathExist(path);
-}
-
-unsigned long* ReadAssetFile(const char* path, eFileFlags flags)
-{
-    bool triedDisk = false;
-    unsigned long* data = NULL;
-    if (AssetPathIsOnDisk(path)) {
-        triedDisk = true;
-        data = ReadAllBytes(path, flags);
-        if (data != NULL) {
-            return data;
-        }
-    }
-    if (g_pBaseAssetIndex != NULL && FindAsset(path, NULL) != NULL) {
-        AssetStream file;
-        file.m_pArchive = NULL;
-        file.m_pEntry = NULL;
-        file.Open(path, FM_Read, (eFileFlags)0, FILE_STREAM_BUFFER_SIZE);
-        if (IsAssetStreamOpen(&file)) {
-            unsigned long read = 0;
-            unsigned long length = file.GetLength();
-            if (length != 0) {
-                data = (unsigned long*)operator new(length + sizeof(unsigned long));
-                if (data != NULL) {
-                    *data = length;
-                    read = ReadAssetStream(&file, data + 1, length);
-                }
-            }
-            file.Close();
-            if (read == 0 && data != NULL) {
-                operator delete[](data);
-                data = NULL;
-            }
-        }
-        return data;
-    }
-    if (!triedDisk) {
-        return ReadAllBytes(path, flags);
-    }
-    return data;
-}
-
-int CopyAssetFile(const char* srcPath, const char* destPath, bool overwrite)
-{
-    if (!overwrite && DoesPathExist(destPath)) {
-        SetLastError(ERROR_FILE_EXISTS);
-        return 2;
-    }
-    bool triedDisk = false;
-    if (AssetPathIsOnDisk(srcPath)) {
-        triedDisk = true;
-        if (CopyFileA(srcPath, destPath, !overwrite)) {
-            return 0;
-        }
-    }
-    if (g_pBaseAssetIndex == NULL) {
-        if (!triedDisk) {
-            return CopyFileA(srcPath, destPath, !overwrite) ? 0 : 1;
-        }
-        return 1;
-    }
-    AssetEntry* entry = FindAsset(srcPath, NULL);
-    if (entry != NULL && entry->container != NULL &&
-        EntryContainer(entry)->m_chars[EntryContainer(entry)->Length() - 1] != '\\') {
-        // In an archive: read it whole and write it out.
-        FileStream file;
-        int result = file.Open(destPath, FM_Write, (eFileFlags)0, FILE_STREAM_BUFFER_SIZE);
-        if (result == FR_Ok) {
-            result = 1;
-            unsigned long* data = ReadAssetFile(srcPath, (eFileFlags)0);
-            if (data != NULL) {
-                if (file.Write(data + 1, *data) == *data) {
-                    result = 0;
-                }
-                operator delete[](data);
-            }
-            file.Close();
-        }
-        return result;
-    }
-    if (triedDisk) {
-        return 1;
-    }
-    if (entry != NULL) {
-        String path;
-        string_concatCS(EntryContainer(entry)->m_chars, &path, EntryName(entry));
-        return CopyFileOnDisk(path.m_chars, destPath, overwrite);
-    }
-    return CopyFileOnDisk(srcPath, destPath, overwrite);
-}
-
-AssetIndex* MountAssetIndex(unsigned int unkArg0, unsigned int unkArg1)
-{
-    AssetIndex* index = NULL;
-    if (g_pAssetIndexes == NULL) {
-        g_pAssetIndexes = new NiTArray<AssetIndex*>;
-    }
-    void* memory = operator new(sizeof(AssetIndex));
-    if (memory != NULL) {
-        index = FUN_004d4b00(memory, unkArg0, unkArg1, 0, 0, 0);
-    }
-    g_pAssetIndexes->Add(index);
-    return index;
-}
-
-void UnmountAssetIndex(AssetIndex* index)
-{
-    NiTArray<AssetIndex*>* indexes = g_pAssetIndexes;
-    if (indexes == NULL) {
-        return;
-    }
-    for (unsigned int i = 0; i < indexes->GetAllocatedSize(); i++) {
-        if (indexes->GetAt(i) == index) {
-            indexes->RemoveAt(i);
-            delete index;
-            g_pAssetIndexes->Compact();
-            return;
-        }
-    }
-}
-
-void UnmountAllAssetIndexes(bool freeList)
-{
-    if (g_pAssetIndexes != NULL) {
-        for (unsigned int i = 0; i < g_pAssetIndexes->GetSize(); i++) {
-            AssetIndex* index = g_pAssetIndexes->GetAt(i);
-            if (index != NULL) {
-                delete index;
-            }
-        }
-        g_pAssetIndexes->RemoveAll();
-    }
-    if (freeList && g_pAssetIndexes != NULL) {
-        delete g_pAssetIndexes;
-        g_pAssetIndexes = NULL;
-    }
-}
-
-static AssetEntry* FindAssetIn(AssetIndex* index, const char* path, FpkArchive** archive)
-{
-    AssetEntry* entry = NULL;
-    if (*path != '\0') {
-        entry = index->Find(path);
-    }
-    if (archive != NULL) {
-        *archive = index->FindArchive(entry);
-    }
-    return entry;
-}
-
-// The mounted indexes are searched last mounted first, then the base index.
-AssetEntry* FindAsset(const char* path, FpkArchive** archive)
-{
-    if (path != NULL && *path != '\0') {
-        if (g_pAssetIndexes != NULL) {
-            for (int i = (int)g_pAssetIndexes->GetSize() - 1; i >= 0; i--) {
-                AssetEntry* entry = FindAssetIn(g_pAssetIndexes->GetAt(i), path, archive);
-                if (entry != NULL) {
-                    return entry;
-                }
-            }
-        }
-        if (g_pBaseAssetIndex != NULL) {
-            AssetEntry* entry = FindAssetIn(g_pBaseAssetIndex, path, archive);
-            if (entry != NULL) {
-                return entry;
-            }
-        }
-    }
-    if (archive != NULL) {
-        *archive = NULL;
-    }
-    return NULL;
-}
-
-FpkArchive* FindAssetArchive(AssetEntry* entry)
-{
-    if (g_pAssetIndexes != NULL) {
-        for (int i = (int)g_pAssetIndexes->GetSize() - 1; i >= 0; i--) {
-            FpkArchive* archive = g_pAssetIndexes->GetAt(i)->FindArchive(entry);
-            if (archive != NULL) {
-                return archive;
-            }
-        }
-    }
-    return g_pBaseAssetIndex->FindArchive(entry);
-}
 
 // ---- The text formatter
 
@@ -556,8 +25,7 @@ static void DeleteStringTable(TextFormatter* formatter)
 {
     StringTable* table = formatter->m_stringTable;
     if (table != NULL) {
-        FUN_004f7ed0(table);
-        operator delete(table);
+        delete table;
         formatter->m_stringTable = NULL;
     }
 }
@@ -579,31 +47,6 @@ static void SwapTexts(String** a, String** b)
     *b = t;
 }
 
-// The first count characters of text.
-static String LeftOfText(const String& text, int count)
-{
-    if (count < 0) {
-        count = 0;
-    }
-    int length = text.Length();
-    if (count > length) {
-        count = length;
-    }
-    if (length < 0) {
-        count = 0;
-    }
-    if (count == length) {
-        return text;
-    }
-    return String(text.m_chars, count);
-}
-
-// A name record's text: stringp::pssStr is the game's String (lead).
-static const String& RecordText(const stringp* record)
-{
-    return *(const String*)&record->pssStr;
-}
-
 TextFormatter::TextFormatter()
 {
     ReserveText(&m_format, TEXT_CAPACITY);
@@ -622,23 +65,17 @@ bool TextFormatter::LoadTokens(const char* iniPath)
 {
     String text;
     IniFile ini;
-    ini.groups.field_0 = (int)&g_iniGroupListVtbl;
-    ini.groups.array = NULL;
-    ini.groups.capacity = 0;
-    ini.groups.count = 0;
-    ini.groups.count2 = 0;
-    ini.groups.field_14 = 1;
     bool loaded = iniPath != NULL;
     if (loaded && (loaded = IniFile_Load(&ini, iniPath)) != false) {
-        TextFormatter_ClearVariables(this);
-        for (int i = 0; i < ini.groups.count; i++) {
+        ClearVariables();
+        for (unsigned int i = 0; i < ini.groups.GetSize(); i++) {
             TextVariable* variable = new TextVariable;
-            if (i >= 0 && i < ini.groups.count) {
-                text = ((IniGroup*)ini.groups.array[i])->name;
+            if (i < ini.groups.GetSize()) {
+                text = ini.groups.GetAt(i)->name;
             }
             variable->name = text.m_chars;
             IniFile_SetGroup(&ini, text.m_chars);
-            IniFile_GetString(&ini, "Type", &text.m_chars);
+            IniFile_GetString(&ini, "Type", &text);
             if (_stricmp(text.m_chars, "__NUM") == 0) {
                 variable->kind = TTK_NUMBER;
             } else if (_stricmp(text.m_chars, "__STR") == 0) {
@@ -649,10 +86,10 @@ bool TextFormatter::LoadTokens(const char* iniPath)
                 variable->kind = TTK_LIST;
                 IniGroup* group = ini.current;
                 text = "Value";
-                for (unsigned int k = 0; k < (unsigned int)group->keys.count; k++) {
-                    IniKey* key = (IniKey*)group->keys.array[k];
-                    if (_stricmp(text.m_chars, key->name) == 0) {
-                        string_unescape((String*)&key->value);
+                for (unsigned int k = 0; k < group->keys.GetSize(); k++) {
+                    IniKey* key = group->keys.GetAt(k);
+                    if (_stricmp(text.m_chars, key->name.m_chars) == 0) {
+                        string_unescape(&key->value);
                         TextVariable_AddValue(variable, &key->value);
                     }
                 }
@@ -687,7 +124,6 @@ bool TextFormatter::LoadTokens(const char* iniPath)
         }
     }
     text.Free();
-    IniFile_Destroy(&ini);
     return loaded;
 }
 
@@ -746,10 +182,9 @@ void TextFormatter::SetLanguage(int language, bool useBlockCache)
     GetStringTableName(language, &fileName);
     if (fileName.Length() != 0 && AssetExists(fileName.m_chars)) {
         if (m_stringTable == NULL) {
-            void* memory = operator new(sizeof(StringTable));
-            m_stringTable = memory != NULL ? FUN_004f7f80(memory) : NULL;
+            m_stringTable = new StringTable;
         }
-        if (StringTable_Open(&fileName, m_stringTable, useBlockCache, true) != STE_OK) {
+        if (m_stringTable->Open(&fileName, useBlockCache, true) != STE_OK) {
             DeleteStringTable(this);
             g_pStringTable = NULL;
         }
@@ -910,12 +345,12 @@ static const char* NamePlaceholderSuffix(int kind, const stringp* record)
 {
     switch (kind) {
     case TTK_GENERIC:
-        return GenderSuffix(record->field_0, record->field_4 != 0);
+        return GenderSuffix(record->gender, record->plural != 0);
     case TTK_PERSON:
-        if (record->field_0 == NG_FEMALE) {
+        if (record->gender == NG_FEMALE) {
             return "__FEMALE";
         }
-        if (record->field_0 == NG_MALE) {
+        if (record->gender == NG_MALE) {
             return "__MALE";
         }
         return NULL;
@@ -932,9 +367,9 @@ static const char* NamePlaceholderSuffix(int kind, const stringp* record)
     case TTK_NEUTER_PLURAL:
         return "__NEUTER_PLURAL";
     case TTK_SINGULAR:
-        return GenderSuffix(record->field_0, false);
+        return GenderSuffix(record->gender, false);
     case TTK_PLURAL:
-        return GenderSuffix(record->field_0, true);
+        return GenderSuffix(record->gender, true);
     }
     return NULL;
 }
@@ -954,7 +389,7 @@ void TextFormatter::ExpandTokens(String** in, String** out, va_list args)
     m_names.RemoveAll();
     (*out)->Clear();
     do {
-        **out += LeftOfText(**in, position);
+        **out += (*in)->Left(position);
         **in = (*in)->Mid(position + 1, (*in)->Length() - (position + 1));
 
         int index = FindVariable((*in)->m_chars);
@@ -1005,7 +440,7 @@ void TextFormatter::ExpandTokens(String** in, String** out, va_list args)
                 }
                 break;
             case TTK_LIST:
-                value = (const String*)variable->values->field_4 + va_arg(args, int);
+                value = variable->values->GetBase() + va_arg(args, int);
                 break;
             case TTK_GENERIC:
             case TTK_PERSON:
@@ -1019,12 +454,12 @@ void TextFormatter::ExpandTokens(String** in, String** out, va_list args)
             case TTK_PLURAL: {
                 const stringp* record = &va_arg(args, stringp);
                 if (!TextTranslates(this)) {
-                    value = &RecordText(record);
+                    value = &record->text;
                     break;
                 }
                 string_format(&g_numberText, "%d", m_names.GetSize());
                 String* text = new String;
-                *text = RecordText(record);
+                *text = record->text;
                 if (variable->kind <= TTK_PERSON) {
                     m_names.Add(text);
                 } else {
@@ -1065,7 +500,7 @@ void TextFormatter::Translate(String** in, String** out)
     for (const char* c = (*out)->m_chars; c != NULL && *c != '\0'; c++) {
         hash = hash * 33 + *c;
     }
-    if (!StringTable_Lookup(g_pStringTable, hash, *in)) {
+    if (!g_pStringTable->Lookup(hash, *in)) {
         **in = **out;
     }
 }
@@ -1108,9 +543,7 @@ void TextFormatter::ResolvePlaceholders(String** in, String** out)
     }
     (*out)->Clear();
     do {
-        String left;
-        **out += *FUN_00476050(&left, *in, position);
-        left.Free();
+        **out += (*in)->Left(position);
         **in = (*in)->Mid(position + 1, (*in)->Length() - (position + 1));
 
         const char* text = (*in)->m_chars;
@@ -1145,4 +578,20 @@ void TextFormatter::ResolvePlaceholders(String** in, String** out)
     if ((*in)->Length() != 0) {
         **out += **in;
     }
+}
+
+// The names in descending order, for qsort.
+int __cdecl CompareVariableNamesDescending(const void* a, const void* b)
+{
+    const TextVariable* first = *static_cast<TextVariable* const*>(a);
+    const TextVariable* second = *static_cast<TextVariable* const*>(b);
+    return -strcmp(first->name.m_chars, second->name.m_chars);
+}
+
+void TextVariable_AddValue(TextVariable* variable, const String* value)
+{
+    if (variable->values == NULL) {
+        variable->values = new NiTArray<String>;
+    }
+    variable->values->Add(*value);
 }

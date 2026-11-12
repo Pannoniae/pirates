@@ -537,3 +537,187 @@ What it means, as far as established:
   the matching build can serve as the per-function oracle but cannot become the complete, running game.
 - To do: read 0xDB0A0 and its callers; list every engine class whose vtable in the image has more slots than the
   SDK's; decide what the matching build is for in the light of that.
+
+## 2026-11-13: PIRATES_BUGFIX in OpenInputLog (u076)
+
+`OpenInputLog` (acb00) copies the command line from the `/Si` or `/So` option onwards into a 256-byte stack buffer
+with an inlined `strcpy` (the copy loop at acb20..acb28, no bound). A long command line after the option overruns the
+stack. The fix bounds the copy to the buffer; the token after the option is all the function uses.
+
+## 2026-11-13: PIRATES_BUGFIX in the ShipWake constructor (u100)
+
+The constructor (e0d80) never stores `m_lastTime` (+0x35c): it writes +0x4, +0x358, +0x350, +0x360, +0x368 and the
+points, nothing else, and the object comes from `operator new` (5a9b9, 0x36c bytes). `ShipWake::Update` (e1510)
+returns at once while `time < m_lastTime`, before it stores the time, and the first call after construction passes
+time 0 (5a9ff). A wake whose memory held a positive float there stays empty until the game time passes it. The fix
+starts `m_lastTime` at 0.
+
+## 2026-11-13: quest/VillainQuests (u032), bugs fixed under PIRATES_BUGFIX
+
+- `GetClosestVillainQuestInfo` (495a0), quest with a mission but no ship: the mission city's position is taken
+  from `g_cityStats` (lo units, +0 / +4) and divided by 1000 twice (`49709..4973c`, two 0x10624dd3 multiplies
+  each), as the hi positions of the ship branches are. That is 0 for every city, so the distance is measured from
+  the map corner. The fix uses the lo position as it is.
+- `ShowVillainQuestSummary` (4a710): `mapCity` starts at -1 and is set only when the base city or the last
+  location is known; `4b2c9..4b2f2` reads `g_cityStats[mapCity]` without a test, so with neither known the blinking
+  X, its click region and its hover text use `g_cityStats[-1]` / `g_cityNames[-1]`. The fix skips the X and its
+  region when `mapCity` is -1.
+
+## 2026-11-13: PIRATES_BUGFIX in LoadKeyMaps (u017)
+
+`LoadKeyMaps` (2dd40), first run (no KeyMap.ini in the user directory): the default map is read with
+`ReadAssetFile("KeyMap" + language suffix + ".ini", 0)` (2dec0), which returns NULL when the language has no such
+file; the write at 2dee4 reads the length word through that pointer without a test, while the `delete[]` after it
+(2defd) does test it. The fix opens the user's file only when the read succeeded.
+
+## 2026-11-13: land/LandBattleSetup (u019), bugs fixed under PIRATES_BUGFIX
+
+- `GetDirectionOfOffset` (31910) loops while the index is below 9 (`31925 CMP EAX,9; JL`) over `g_dirToXOffset` /
+  `g_dirToYOffset`, eight entries each (the image places `g_dir16ToXOffset` at 325310 and `g_dir16ToYOffset` at
+  325370 right after them). The ninth pass compares against the first 16-direction offsets. The fix stops at 8.
+- `PlaceLandTroops` (31ed0) tests a candidate cell's terrain (`32084 CMP byte ptr [ECX],2`, ECX
+  `&g_landTerrain[x][y]`) before its range test (`320d7..320f1`); the row is the start row plus or minus (n + 2) / 4
+  for n up to 1000, so the read can land up to about 250 bytes either side of the 256-byte grid. The result is then
+  thrown away by the range test, so the original behaves; the fix tests the range first.
+
+## 2026-11-13: quest/Missions (u033), bug fixed under PIRATES_BUGFIX
+
+- `HandleMissionOutcome` (4d2e0), Mendoza beaten at sea: "The governor's daughter is held hostage in the
+  forecastle. " is set (`4e2b9 CALL struct1_setF`) and then replaced by the daughter's "'Oh dear @RANK @PCNAME, ..."
+  with a second `struct1_setF` (`4e2f6`), so the first sentence never shows. The tavern's copy of the same scene
+  (town/Tavern.cpp, "held hostage in a back room") appends the daughter's words. The fix appends.
+- Left alone: `DescribeNearbyDeliveryMission` (4c700), invasion news (`4cd84`), passes the delivery mission's
+  `ship` (a ship index; MonthlyUpdate gives invasions a ship) as the `@NATIONALITY` argument. Plainly not a nation,
+  but whether the ship can be -1 there (and so what the right nation is) needs SpawnDeliveryMission (u034).
+
+## 2026-11-13: ui/MapScreen (u029, u030), bugs fixed under PIRATES_BUGFIX
+
+- `ShowShipRouteOnMap` (44e10): the route length and the map centre read `g_cityStats[startingCity]` and
+  `[destinationCity]` unconditionally (`44e8b` / `44ec4`), while the route finding beside them tests each for -1, so
+  a ship with no start or destination reads `g_cityStats[-1]`. The fix measures and centres on the ship's position
+  for a missing end. Same function: `strcpy` of g_strBuffer (4096) into a 2048-byte local; the fix bounds it.
+- `DrawShipRouteOverlay` (44b70): reads `g_ships[shipIndex]` for the position before its own `shipIndex != -1`
+  test; the fix returns after the dashes when there is no ship.
+- `DrawCityPrices` (456c0): `strcpy` of g_strBuffer (4096) into a 1024-byte local (`sub esp, 0x408`); the fix sizes
+  the local as g_strBuffer.
+- Left alone: `DrawMapImage` (458d0) seeks to row `height - top` of the bottom-up bitmap, so the first row it copies
+  is the image row above `top` (past the pixel data when top is 0); a one-pixel shift that ShowMap's origin may
+  compensate. `ShowMap` keeps zoom 1 as 1, and `DrawMapImage` / `LoadMapBitmapHeader` index their bitmap table by
+  zoom / 2 - 1, so a zoom of 1 would read entry -1 (the texture pointer); no caller is known to pass 1.
+
+## 2026-11-13: sailing/MoveShip (u047, fixed by u046), bugs fixed under PIRATES_BUGFIX
+
+- `MoveShip` (67f90), a top pirate sailing off the map: `rand() % 44` is rolled until it equals
+  `GetClosestCity(flagship cell, -1, 9999, invisible | ignored | without port)`. With the all-nations mask that
+  search covers cities 0..43 and returns -1 when none qualifies, and the loop then never ends (any value of 44 or
+  more would hang it too). The fix keeps the original's rolls and result whenever there is a qualifying port below
+  44, takes the port itself above that, and one roll of any major city when there is none.
+- `MoveShip`, a small trader fleeing the flagship: the local `heading` is overwritten with the compass direction
+  (0-7, GetDirectionFromVector) and then passed as ChooseSailingDirection's first argument, which converts a heading
+  with `((h >> 28) + 1) >> 1 & 7` (750c0), so every flight reads as north and the "keep going this way" shortcut only
+  ever applies to a ship fleeing north. The fix passes `direction << 29`.
+- Left alone: the nearest-city scans over cities 0..43 that add the destination only when it is `> 44` (and the
+  raider's settlement capture's `> 44`): the same `> MAJOR_CITY_COUNT` appears in ShipSpawn and CityEconomy, so it
+  may be a convention about city 44 rather than a slip.
+- Left alone (u046, `DrawMapCellFeatures` 65db0): the scenery placed on land cells by position (features 19..27 on
+  cells whose g_featureMap is 0) is drawn for the geyser, dead trees and palm trees from fixed models, but for the
+  temple, cabins, arch rock, stone head and totem pole with `g_landmarkModels[g_featureMap[cell]]`, which is model 0
+  on those cells (`668dc`, `66e85`). Whether model 0 draws anything, and so whether only trees and geysers were meant
+  to appear, is not known.
+
+## 2026-11-13: render/Water (u101) and render/Wake fixes, bugs under PIRATES_BUGFIX; the added scene-object slot
+
+- `WakeFunction::Sample` (e0a80): reads pixel `(int)(floor(x) + 1)` of row 0 with `x = (width - 1) * t`; at t = 1
+  that is pixel `width`, one past the row (the next row, or past the image when it has one row). Its weight is
+  `fmod(x, 1) = 0` there, so only the read is wrong. The fix clamps the index to `width - 1`.
+- `ShipWake::Update` (e1510), the fold pass: both ends of the tested segment are loaded from the same vertex
+  (`e2245`/`e2248` read `[EDI - 4]` and `[EDI]`, `vertices[first - 2]`, into both points). A zero-length segment
+  never intersects, so the pass never moves a vertex in the original. The response to a hit moves either
+  `vertices[first - 2]` or `vertices[first - 1]`, the section's two vertices, so the segment is the section from
+  one to the other: the fix makes the end `vertices[first - 1]`. Visual: wakes in tight turns stop folding over.
+- `Water::RenderReflection` (e3490): the saved "f4Depths" copy is allocated with `operator new[]` (133c9d) and freed
+  with scalar `operator delete` (1f08d6, not 1f08dc). Harmless for a char buffer with this CRT; the fix uses
+  `delete[]`.
+- Left alone: `Water::SetRotation` (e45e0) puts the identity back on `m_spSimpleWater` (+0x14) at detail 0, but
+  `Water::Update` turns `m_spRoot` (+8) at every detail, so the tiles stay tilted after a rotation is cleared at
+  detail 0. Only the duel calls it; whether it ever clears at detail 0 is not known.
+- The slot Firaxis added to the scene-object vtables is before +0x4c, not at +0x6c. e3330 calls +0x4c on a child
+  with `(0.0f, false)` (two pushes): that is `UpdateDownwardPass(float, bool)`, SDK +0x48. e3e70 calls +0x64 on an
+  NiGeometry with the renderer: `PurgeRendererData(NiRenderer*)`, SDK +0x60. `GetObjectByName` is at +0x40 in both.
+  So the added slot is +0x44 or +0x48 (NiGeometry's +0x48 and +0x4c are both 1340b0), and db0a0 at +0x6c in NiNode
+  and NiGeometry alike is most likely `NiAVObject::UpdateWorldData` (SDK +0x68, overridden by neither). AttachChild
+  / DetachChild at +0x70 / +0x74 and Click at +0x70 (SDK +0x6c) agree with either reading.
+
+## 2026-11-13: quest/DeliveryMissions (u034): g_deliveryMissions is never filled; oddities left alone
+
+- No code in either compile adds a delivery mission. A scan of the whole image for the addresses of
+  `g_deliveryMissions` (gog 85a8b0..85a96f; retail05 85c8b0.., the same 21 references) finds: ResetPlayer's memset
+  to -1 (1049), the save / load (17c8), the tavern's read of `.ship` (73ea), EndShipGroupMission clearing an entry
+  whose ship ended (14c83), DescribeNearbyDeliveryMission (4c716..4ce03) and OnNewMonth's resolution of entries
+  without a ship (60a9a). `type` is only ever written -1 and `targetCity` never, so after a new game every entry has
+  type -1 and everything that reads the table is dead code in practice (a save from elsewhere aside). Script:
+  build/scratch/u034_rawscan.py. The writer was probably cut; SpawnDeliveryMission (4eb10) only fills `g_missions`.
+- So the @NATIONALITY argument of DescribeNearbyDeliveryMission's invasion news (4cd84, `delivery.ship`) cannot be
+  settled from the code: every other reader takes `ship` as a ship index (the function's own tail sets
+  SF_UnkMissionDescribed on `g_ships[ship]`, EndShipGroupMission and OnNewMonth compare it with ship indices, and
+  the -1 "no ship yet" test), which makes the argument wrong, but for an invasion nothing launches a ship, so `ship`
+  may be -1 there and the right nation (the invader's) is not stored anywhere in the entry. Unreachable, and the fix
+  would be invented: left alone.
+- SpawnDeliveryMission's random upgrades (the delivery ship and the hunters) are `upgrades += 1 << rand() % 8`, not
+  `|=` as in ShipSpawn: a bit drawn twice carries into the next one (bit 7 twice gives 0x100, no upgrade). Left
+  alone: still a random set, and it could be deliberate.
+- GetDirectionFromVector (db150) takes x in ESI and y in EAX (dir 2 is +x: g_dirToXOffset[2] = 1; dir 0 is +y);
+  render/Sky.h's `(xPosLo, yPosLo)` order is right. sneak/SneakSupport.cpp calls it as `(dy, dx)`; not checked
+  whether the sneak scene's axes are swapped against the map's.
+
+## 2026-11-13: platform/WinMain (u094): start-up order, one bug under PIRATES_BUGFIX, oddities left alone
+
+- **Fixed (PIRATES_BUGFIX)**: WinMain restores the Num Lock state it read at start (SetNumLock, b0560) on every way
+  out (window not made: -1; InitEngine failed: 100; after the message loop) except the one at d4354: quitting during
+  the logo movies (g_bQuitting after 2c000) runs ShutdownEngine and returns 0 without it.
+- Left alone: LoadConfigFile, when Config.ini has no "DisableShaders", stores `!AreShadersSupported()` into 4cad10
+  (the database's g_bDisableShaders2, what GetSupportedShaderVersions consults), not into g_bDisableShaders; InitEngine
+  then overwrites 4cad10 with g_bDisableShaders, so the detection is lost and shaders stay on. It looks like the
+  wrong variable, but AreShadersSupported runs before the renderer exists here and "fixing" it could switch shaders
+  off on first runs (and WriteConfigFile would persist that): not changed.
+- Left alone: FormatFileTime (d3d70) clears its static buffer even when given a buffer, and appends to whatever the
+  given buffer holds (g_buildVersion is zero at start, so harmless). SetResolution and CreateGameWindow place the
+  window at (width / 8, height / 8). ShutdownEngine deletes WorldLabelManager and g_pShadowManager without clearing
+  them. PlayBikMovie's second argument (1.0 at every call) is not read.
+- SetNumLock (b0560, u078's, not written): on Windows 9x it ORs bit 0 into VK_NUMLOCK's keyboard state for on but ANDs
+  with 1 for off (keeps the toggle bit instead of clearing it): looks like a missing `~`. For whoever writes u078.
+- The interface camera (InitEngine, SetResolution): GameCamera with frustum left/right = -/+0.5 and top/bottom = +/-
+  (height / width) * 0.5 (non-orthographic, near 0.9 D, far 1.5 D, D = 640 at 326384), placed at (0, -D, 0) looking
+  along +y. The 640-unit interface plane is therefore always fully wide and shows 640 * height / width units of its
+  480 height: all of it at 4:3, 360 at 16:9 (the top and bottom 60 cut off).
+
+## 2026-11-13: duel/Duel (u011), the initialisation: one bug under PIRATES_BUGFIX
+
+- **Fixed (PIRATES_BUGFIX)**: Duel loads seven boarding crewmen through FUN_00481560, which writes three texture
+  variants per model into three [3][3] int arrays (ESP + 0x238, 0x214, 0x2d8: row = crewman pair, column = player's,
+  enemy's, extra). The seventh call (1cc2e, the extra crewman stored at ESP + 0xb8) passes 0x240 and 0x21c (row 0,
+  column 2) for the first two but 0x2e4 (row 1, column 0) for the third. The texture loop at 1d410 reads the extra's
+  "crew_6b" flag from 0x2e0 (row 0, column 2), which nothing writes, and crew[1]'s from 0x2e4, which the extra
+  overwrote: crew[1] gets the extra's crew_6b variant and the extra never gets one. The fix passes row 0, column 2.
+
+## 2026-11-13: land/LandBattleScene (u020), bugs fixed under PIRATES_BUGFIX, oddities left alone
+
+- `SetUpLandBattle` (33cf0), the defenders' loop: after each AddLandUnit(1, ...) it tests
+  `g_landUnits[1][placed].type == 2` through a pointer stepped by 0x14c per unit placed (`3500b CMP word ptr [ESI],2`,
+  ESI from 86fea8, `35037 ADD EAX,0x14c`) with no bound. The loop runs while garrison * 20 - men placed is at least
+  five figures' worth; with men per figure at its cap of 20, six-figure units (a small crew) and a garrison level
+  above 100 that is more than 16 units, so the 17th read is g_landTreeModels (471368) and, when the low half of a
+  pointer there is 2, the store writes 8 into it. AddLandUnit itself adds nothing past 16. The fix tests the index.
+- Same loop, the walk left over blocked cells (`34f00..34f79`): terrain, then FindLandUnitAt, then `x >= 0`, then x--
+  and the terrain of the new column, so a row blocked from column 10 to 0 reads `g_landTerrain[-1][y]` (a byte of
+  g_landCellHeight). The fix tests the column first. The FindLandUnitAt test in the same condition is a truth test
+  of its result, so only "the captain stands there" (0) stops the walk; -1 (nobody) does not. Left as it is: it
+  cannot matter, the party stands in columns 1..5 and only x > 8 is used.
+- Left alone: OrderLandUnit (32a60) moves `unit.x` / `unit.y` into a blocked cell before it finds it blocked and
+  only clears destX, so until the next move the unit's height for the melee "high ground" edge (u022) is the rock
+  cell's; and it shows a player's unit to the defenders once `gridX >= g_landTownY - 4` (`32fa8 MOV ESI,[0x72552c]`),
+  a column compared with the town's row (8, so column 4); could be meant.
+- Left alone: the defenders' last two units become natives (archers or scouts) two times in three in every battle,
+  not only at the native village; the first unit becomes officers (scouts at the village) on difficulty above 0.
+- GetLandTerrainAtCell's `% 16` of a negative cell (u019's note): no caller in u020 passes one (OrderLandUnit tests
+  the cell's range first), so nothing to fix here.

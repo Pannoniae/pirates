@@ -3,20 +3,25 @@
 #ifndef PEDIA_PEDIANAVIGATION_H
 #define PEDIA_PEDIANAVIGATION_H
 
+#include "core/String.h"
 #include "game/GameTypes.h"
+
+class Pedia;
 
 char FUN_004c4640();
 int FUN_004c4860(int Src);  // __fastcall
 int FUN_004c4980(unsigned int a1);  // __thiscall
 char FUN_004c4aa0();
 char FUN_004c5030();
-char FUN_004c56d0();
-char FUN_004c5770();
+void FUN_004c56d0(Pedia* pedia);
 int FUN_004c5840();
-char FUN_004c58c0();
-int FUN_004c5910(unsigned int a1);  // __thiscall
-int FUN_004c5960(unsigned int a1);  // __thiscall
-int FUN_004c59b0();
-int FUN_004c5a60();
+// A title the index lists: not empty and not ending in PEDIA_TITLE_MARK.
+bool IsListedTitle(String title);
+// The input layer calls these four for the mouse's X buttons (5910 X2, 5960 X1) and wheel (59b0 towards the user,
+// 5a60 away), count 1.
+int FUN_004c5910(Pedia* pedia);
+int FUN_004c5960(Pedia* pedia);
+int FUN_004c59b0(Pedia* pedia, int count);
+int FUN_004c5a60(Pedia* pedia, int count);
 
 #endif

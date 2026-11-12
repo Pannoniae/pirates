@@ -1,11 +1,12 @@
-// Provisional: seeded from the prototypes on record (tools/plan/headers.py), not yet written by its
-// unit's worker. Prototypes are earlier readings; FUN_ names are placeholders for functions nobody has named.
+// The land battle's per-frame update of one side: targeting, firing and melee with their on-screen breakdown, and
+// the movement and animation of the figures.
 #ifndef LAND_LANDBATTLECOMBAT_H
 #define LAND_LANDBATTLECOMBAT_H
 
-#include "game/GameTypes.h"
+#include "land/LandBattle.h"
 
-unsigned int FUN_00436ac0(unsigned int a1, unsigned int a2);
-int FUN_00436c30(size_t MaxCount);
+// The unit of the side whose leading figure is nearest to (x, y); -1 when the side has none.
+int FindNearestLandUnit(int side, int x, int y);
+void UpdateLandBattleSide(int side);
 
 #endif

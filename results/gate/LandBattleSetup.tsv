@@ -1,0 +1,30 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+??1?$NiPointer@VNiAVObject@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiD3DPass@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiD3DShaderConstantMapEntry@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenPolygon@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenTexture@@@@QAE@XZ		unclaimed					
+??_E?$NiPointer@VNiAVObject@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiD3DPass@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiD3DShaderConstantMapEntry@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenPolygon@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenTexture@@@@QAEPAXI@Z		unclaimed					
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
+?AddClickRegion@@YAXHHHHH@Z		unclaimed					
+?AddLandUnit@@YAXHHHHHH@Z	31c80	open	0.258	130/126		+0x530 +0x7fff +0xffff	-DAT_0086ea5c -DAT_0086ea8c -DAT_0086eaec +DAT_0086eb36
+?DecRefCount@NiD3DPass@@QAEXXZ		unclaimed					
+?DecRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?DrawLandModifierKeys@@YAXXZ	31510	match	0.531	279/271			
+?FindLandUnitAt@@YAHHHH@Z	31e50	match	0.392	50/47			
+?GetDirectionOfOffset@@YAHHH@Z	31910	match	0.870	13/10			
+?GetFormationPosition@@YAXH_NHHHHPAH1@Z	31bc0	match	0.559	73/63			
+?GetLandTerrain@@YAHHH@Z	319b0	match	0.720	38/37			
+?GetLandTerrainAtCell@@YAHHH@Z	31a30	match	0.929	15/13			
+?GetNearestLandUnitDistance@@YAHHHH@Z	32720	match	0.723	255/254			
+?HasLineOfSight@@YA_NHHHHHH@Z	31a60	inlined	0.335	108/113	+GetRoughDistanceFromComponents		
+?IsAnyLandUnitActing@@YA_NXZ	318c0	match	0.759	29/29			
+?LandGridX@@YAHH@Z	31930	match	0.706	17/17			
+?LandGridY@@YAHH@Z	31970	match	0.706	17/17			
+?PlaceLandTroops@@YAXH@Z	31ed0	open	0.605	611/666	-GetRawInput -sprintf +GetInputWithMap1 +GetRoughDistanceFromComponents	~-0xf	
+?StartLandTurn@@YAXH@Z	31840	open	0.321	81/31		-0x14c -0xff9d +0x530 +0xffffff9d ~-0x10 ~+0x4	

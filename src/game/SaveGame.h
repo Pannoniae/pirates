@@ -28,7 +28,7 @@ struct OldPlayerData {
 void ResetPlayer(bool bResetMissions, eResetPlayer resetType);
 bool LoadOrSaveStrings(stringp* strings, int count);
 bool LoadOrSaveGameCore(int mode);
-string** GetSaveFilePath(char* saveName, string** pPath);
+String GetSaveFilePath(const char* saveName);
 bool CopySavedGame(char* srcSaveName, char* destSaveName, bool bShowFeedbackMessage);
 bool SaveGame(char* saveName, char* confirmOverwriteGraphic, bool bShowFeedbackMessage);
 bool LoadSavedGame(int* pXPosLo, char* saveName, int bHeaderOnly, bool bShowFeedbackMessage, int* pYPosLo);

@@ -1,0 +1,40 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+??0?$NiPointer@VNiTexture@@@@QAE@PAVNiTexture@@@Z		unclaimed					
+??1?$BasicString@D@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiAVObject@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenPolygon@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenTexture@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiTexture@@@@QAE@XZ		unclaimed					
+??4?$BasicString@D@@QAEAAV0@ABV0@@Z		unclaimed					
+??4?$BasicString@D@@QAEAAV0@PBD@Z		unclaimed					
+??4?$NiPointer@VNiTexture@@@@QAEAAV0@PAVNiTexture@@@Z		unclaimed					
+??B?$NiPointer@VNiTexture@@@@QBEPAVNiTexture@@XZ		unclaimed					
+??_E?$NiPointer@VNiAVObject@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenPolygon@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenTexture@@@@QAEPAXI@Z		unclaimed					
+??_GFFont@@QAEPAXI@Z		unclaimed					
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
+?AddClickRegion@@YAXHHHHH@Z		unclaimed					
+?Append@?$BasicString@D@@QAEXPBDH@Z		unclaimed					
+?AppendChar@?$BasicString@D@@QAEAAV1@D@Z		unclaimed					
+?Assign@?$BasicString@D@@QAEXPBDH@Z		unclaimed					
+?BeginSignupSheet@@YAXXZ	71860	match	0.622	98/95			
+?ChooseSignupOptions@@YA_NXZ	6eb00	open	0.383	182/210	-sprintf +GetInputWithMap1	-0x106 +0x126 +0x128 ~-0xe ~-0x2	-g_inputMap1
+?DecRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?DrawSignupHint@@YAXH_N@Z	6e080	match	0.236	196/151			
+?DrawSignupSheet@@YAX_N@Z	6e300	open	0.320	581/587	-MeasureText	-0x3ff -0x803e2817 +0x7fc1d7e9 ~-0xa ~-0x78	-WorldLabelManager -INT_008c9de0 -g_windowWidth
+?EmptyChars@?$BasicString@D@@SAPADXZ		unclaimed					
+?EndSignupSheet@@YAXXZ	719a0	match	0.800	45/45			
+?EnterPlayerName@@YAXXZ	70b90	open	0.325	324/408	-MeasureText -sprintf -timeGetTime +FUN_0042c4b0 +GetInputWithMap1 +FUN_004aef70 +FUN_004f1b70	-0x3ff ~-0xa ~-0x78 ~-0x5f	-g_windowWidth3 -g_inputMap1 -WorldLabelManager -INT_008c9de0 -g_lastSystemTicksMs -g_bLastSystemTicksMsInitialized
+?EnterShipName@@YAXH@Z	71120	open	0.356	403/551	-MeasureText -sprintf -timeGetTime +FUN_0042c4b0 +GetInputWithMap1 +FUN_004aef70 +FUN_004aefd0 +FUN_004f1b70	-0x3ff ~-0x5f ~+0x10	-g_windowWidth3 -g_windowHeight3 -g_unkDisplayedMessage -g_inputMap1 -WorldLabelManager -INT_008c9de0 -g_lastSystemTicksMs -g_bLastSystemTicksMsInitialized
+?FlushInput@@YAXXZ		unclaimed					
+?Header@?$BasicString@D@@QBEPAUstring@@XZ		unclaimed					
+?IncRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?Length@?$BasicString@D@@QBEHXZ		unclaimed					
+?PopScreenState@@YAXXZ		unclaimed					
+?PushScreenState@@YAXH@Z		unclaimed					
+?RunSignupSheet@@YAXXZ	71a40	match	0.791	20/23			
+?TextLength@?$BasicString@D@@SAHPBD@Z		unclaimed					
+?TrimNameToFit@@YA_NPAV?$BasicString@D@@@Z	70a80	open	0.197	43/99	-MeasureText -memmove +FUN_004aef70 +FUN_004f1d50	-0x3ff ~-0xa	-g_windowWidth3 -WorldLabelManager -INT_008c9de0 -g_windowWidth
+?UnkPlaySound1@@YADHHHHHHM@Z		unclaimed					

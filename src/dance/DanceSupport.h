@@ -1,25 +1,13 @@
-// Provisional: seeded from the prototypes on record (tools/plan/headers.py), not yet written by its
-// unit's worker. Prototypes are earlier readings; FUN_ names are placeholders for functions nobody has named.
 #ifndef DANCE_DANCESUPPORT_H
 #define DANCE_DANCESUPPORT_H
 
-#include "game/GameTypes.h"
+class Reflection;
+class SceneModel;
 
-int FUN_00418dd0(int a1, int a2, int a3, int a4, float a5);
-int GetRandomDuelingSkill();
-char FUN_00419370();
-int FUN_004199e0();
-char FUN_00419a20();
-int FUN_00419a60(unsigned int a1);  // __thiscall
-unsigned int FUN_00419ac0(short a1);
-int FUN_00419c20();
-int FUN_00419cc0();
-int FUN_00419dc0(unsigned int a1);  // __thiscall
-unsigned int FUN_00419de0(unsigned int a1);
-unsigned int FUN_00419e90(unsigned int a1);
-unsigned int FUN_00419ec0(unsigned int a1);
-unsigned int FUN_0041a000(unsigned int a1, unsigned int a2, unsigned int a3);
-unsigned int FUN_0041a110(unsigned int a1);
-int FUN_0041a1e0(unsigned int a1);  // __thiscall
+// Plays one animation of the dance (an id in dance_intro_camera.kfm below 70, in dance_outro_camera.kfm from 70) with
+// that file's camera: draws the ballroom, and the player and the daughter where they have the animation, every frame
+// until it ends, the ballroom mirrored in the floor. False when the player skipped it (a key, a click, or quitting).
+bool PlayDanceCamera(int animation, SceneModel* player, SceneModel* daughter, SceneModel* ballroom,
+                     Reflection* floorReflection);
 
 #endif

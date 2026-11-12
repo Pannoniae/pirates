@@ -1,0 +1,15 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+??1?$NiPointer@VNiAVObject@@@@QAE@XZ		unclaimed					
+??C?$NiPointer@VSceneModel@@@@QBEPAVSceneModel@@XZ		unclaimed					
+??_E?$NiPointer@VNiAVObject@@@@QAEPAXI@Z		unclaimed					
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
+?DecRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?DrawLeaderScene@@YAIXZ	ae00	match	0.800	5/5			
+?FUN_0044ea50@@YA?AW4eNation@@H@Z		unclaimed					
+?GetAnimationDuration@SceneModel@@QAEMH@Z		unclaimed					
+?ReceiveGiftFromDaughter@@YAHHH@Z	be00	open	0.610	670/670	-FUN_00489130 +GetClosestCityMission		-g_cityLocations -DAT_008c7338 -DAT_008c733c -DAT_008c7340 ~-g_missions+34
+?SpeakToAbbot@@YAXH@Z	b340	inlined	0.471	524/529	+GetClosestCityMission		-g_cityLocations ~-g_missions+34
+?SpeakToIndianChief@@YAXH@Z	ba80	inlined	0.622	241/264	+GetRoughDistanceBetweenCities	~-0x3	
+?SpeakToMayor@@YAXH@Z	ae10	match	0.486	377/392		~+0x4	
+?SpeakToPirateCaptain@@YAXH@Z	a670	open	0.343	452/492	-FUN_004890c0 -FUN_004985e0 -FUN_004a14b0 +GetRoughDistanceBetweenCities +FUN_004a2080	-0xbf800000 ~-0xa ~+0x2 ~+0x7 ~+0x8 ~+0x9	-g_oldEventLog -g_emptyStr -DAT_008e67b4 -CHAR_00h_008e8eff -INT_008ed510 ~+g_topPirates+1c ~+g_topPirates+38 ~+g_topPirates+42 ~+g_topPirates+54 ~+g_topPirates+5e ~+g_topPirates+70 ~+g_topPirates+7a ~+g_topPirates+8c ~+g_topPirates+96 ~+g_topPirates+a8 ~+g_topPirates+b2 ~+g_topPirates+c4 ~+g_topPirates+ce ~+g_topPirates+e0 ~+g_topPirates+ea ~+g_topPirates+fc ~+g_topPirates+106

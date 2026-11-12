@@ -5,11 +5,18 @@
 
 #include "game/GameTypes.h"
 
+class NiAVObject;
+class SceneModel;
+
 char FUN_004c1480();
-char FUN_004c1a50(int a1, int a2);
-unsigned int FUN_004c1ac0(unsigned int a1, unsigned int a2, unsigned int a3, unsigned int a4, unsigned int a5, char* Str1);  // __stdcall
+class SceneModel;
+// Whether the two models' roots collide (an NiCollisionGroup of the one as collider and the other as collidee).
+bool ModelsCollide(SceneModel* collider, SceneModel* collidee);
+// Lays the texture on the ground with the model (land/ passes "Projected.nif"), at a world position and heading
+// (u020's reading of its callers; a7 in AL).
+void FUN_004c1ac0(SceneModel* model, int x, int y, int heading, int size, const char* texture, bool a7);
 unsigned int FUN_004c2120(unsigned int a1, unsigned int a2, unsigned int a3);  // __stdcall
-void FUN_004c2200(int this_, int a2, int a3);  // __thiscall
+// c2200 is SceneModel::SetOpacity (render/EffectManager.h).
 int FUN_004c2380();
 int FUN_004c23d0(void* a1, char a2);  // __thiscall
 unsigned int FUN_004c2470(unsigned int a1);  // __stdcall
@@ -19,7 +26,8 @@ char FUN_004c2600();
 char FUN_004c26f0();
 char FUN_004c2770();
 char FUN_004c27a0();
-unsigned int FUN_004c2810(unsigned int a1);
+// Alpha testing (greater than the reference) on every alpha property of the object and the nodes below it.
+void SetAlphaTestReference(NiAVObject* object, unsigned char reference);
 int FUN_004c28b0(void* a1, char a2);  // __thiscall
 int FUN_004c28f0(void* a1, char a2);  // __thiscall
 int FUN_004c2930(void* a1, char a2);  // __thiscall

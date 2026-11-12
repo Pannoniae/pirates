@@ -45,8 +45,7 @@ ff290	func	FileCopyJob_DeletingDtor	vtable 310ab0 slot 0	FUN_004ff290
 ff2b0	func	FileCopyJob_Destruct	body	FUN_004ff2b0
 ff350	func	FileCopyJob_Finished	vtable 310ab0 slot 2: deletes itself if deleteWhenDone	FUN_004ff350
 326c28	data	g_threadTlsIndex	body: TLS index of the current worker thread	DWORD_00726c28
-326c30	data	g_fileMutex	body: guards string tables and copy jobs	HANDLE_00726c30
-326c1c	data	g_assetMutex	body: guards the asset index; u109 open locks it	HANDLE_00726c1c
+326c2c	data	g_fileMutex	body: guards string tables and copy jobs; a Mutex object, its handle at 326c30 (consolidation)	HANDLE_00726c30
 4cace4	data	g_openAssetStreams	u109: incremented on asset open, InterlockedDecrement on close	DAT_008cace4
 4cacf8	data	g_assetNamesKeepFolders	guess: when set, copied files are named with folder and virtual root	DAT_008cacf8
 4cad00	data	g_openStringTables	body	DAT_008cad00

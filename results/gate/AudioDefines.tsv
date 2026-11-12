@@ -1,0 +1,12 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+??0VolumeChannel@@QAE@XZ		unclaimed					
+??1VolumeChannel@@QAE@XZ		unclaimed					
+??_EVolumeChannel@@QAEPAXI@Z		unclaimed					
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
+?Chain@VolumeChannel@@QAEXPAU1@@Z		unclaimed					
+?CsvTable_GetInt@@YAHABVCsvTable@@HH@Z		unclaimed					
+?Get@CsvTable@@QBEPBDHH@Z		unclaimed					
+?GetInt@CsvTable@@QBEHHH@Z		unclaimed					
+?LoadAudio2DScripts@@YA_NXZ	99810	open	0.489	790/715	-FUN_004fb1f0	-0x4d8 +0x136 ~-0x4	
+?LoadAudioDefines@@YA_NXZ	98b50	open	0.327	1102/1073	-FUN_004fb1f0 +ReadAudioNameList	-0xfffff860 -0xfffffffc ~-0x30 ~-0x44	

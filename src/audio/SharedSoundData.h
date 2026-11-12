@@ -1,18 +1,33 @@
 // Provisional: seeded from the prototypes on record (tools/plan/headers.py), not yet written by its
 // unit's worker. Prototypes are earlier readings; FUN_ names are placeholders for functions nobody has named.
+// 129f10, 129f60, 12a060 are AudioSystem::FindSoundType / FindSoundId / FindLoadType, 12c150 the out-of-line
+// VolumeChannel::Chain (audio/AudioSystem.h).
 #ifndef AUDIO_SHAREDSOUNDDATA_H
 #define AUDIO_SHAREDSOUNDDATA_H
 
+#include <vector>
+
+#include "audio/Sound.h"
 #include "game/GameTypes.h"
 
-unsigned int FUN_00529b50(char a1);  // __stdcall
+// A set of sounds played and faded together (AudioSystem::PlaySoundGroup, the audio commands 0x22, 0x23, 0x2c).
+// Only what the audio queue uses is declared; the rest of the object is not read.
+class SoundGroup {
+public:
+    // Stops every sound at once.
+    void StopAll();
+    void FadeOut(float time);
+    void SetVolume(float volume);
+
+    std::vector<Sound*> m_sounds;
+    unsigned char m_unk10[0x22];
+    bool m_unk32;  // the commands leave the group alone while it is clear
+};
+
 int FUN_00529d60(char* Str1);  // __stdcall
 int FUN_00529ec0(char* Str1);  // __stdcall
-int FUN_00529f10(char* Str1);  // __stdcall
-int FUN_00529f60(char* Str1);  // __stdcall
 int FUN_00529fb0(char* Str1);  // __stdcall
 char FUN_0052a000();
-char FUN_0052a060();
 char FUN_0052a0c0();
 char FUN_0052a140();
 char FUN_0052a1b0();
@@ -73,12 +88,8 @@ char FUN_0052bfb0();
 char FUN_0052c060();
 char FUN_0052c0c0();
 char FUN_0052c130();
-char FUN_0052c150();
 int FUN_0052c170(int a1, float a2);  // __thiscall
-char FUN_0052c350();
 char FUN_0052c400();
-char FUN_0052c4a0();
-char FUN_0052c4d0();
 char FUN_0052c550();
 char FUN_0052c5a0();
 char FUN_0052c5f0();

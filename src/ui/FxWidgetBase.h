@@ -3,7 +3,21 @@
 #ifndef UI_FXWIDGETBASE_H
 #define UI_FXWIDGETBASE_H
 
+#include <NiNode.h>
+
 #include "game/GameTypes.h"
+
+// The game's UI element (the image names the class "FxWidget"): a scene node, optionally loaded from a .nif or a
+// .kfm, registered by name with a FxWidgetManager while it is shown. Every Fx* control derives from it. The members
+// below are only what the callers written so far needed (u029); the fields are not read yet.
+class FxWidget : public NiNode {
+public:
+    // name: registered with the manager (-1: none, 0: generated); modelPath: .nif / .kfm / .dds or 0. unk7 is
+    // passed through from the derived constructors (0 for the scrollbar).
+    FxWidget(const char* name, const char* modelPath, float x, float y, float z, float scale, int unk7);
+
+    unsigned char m_unkFields[420];
+};
 
 int FUN_00506c30(void* a1, char a2);  // __thiscall
 char FUN_00506c60();
@@ -12,7 +26,6 @@ char FUN_00506d00();
 char FUN_00506d50();
 char FUN_00506db0();
 char FUN_00506e50();
-int FUN_00506e60(int a1, int a2, int a3, float a4, int a5, float a6, int a7);  // __stdcall
 int FUN_005071d0(void* a1, char a2);  // __thiscall
 char FUN_005071f0();
 int FUN_00507250(int a1, float a2, int a3);  // __stdcall
@@ -39,6 +52,5 @@ char FUN_00507e00();
 char FUN_00507ef0();
 char FUN_00507fa0();
 char FUN_00508110();
-int FUN_00508120(int result);
 
 #endif

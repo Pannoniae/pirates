@@ -1,0 +1,1061 @@
+#include "sneak/SneakSupport.h"
+
+#include <NiCamera.h>
+#include <NiPoint3.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "audio/AudioControl.h"
+#include "game/GameGlobals.h"
+#include "game/ShipSpawn.h"
+#include "input/Input.h"
+#include "platform/MovieAndGamepad.h"
+#include "render/CameraOrbit.h"
+#include "render/EffectManager.h"
+#include "render/HudDraw.h"
+#include "render/SceneLighting.h"
+#include "render/Sky.h"
+#include "town/TownScene.h"
+
+SneakActor g_sneakActors[SNEAK_ACTOR_COUNT];
+SneakTownsperson g_sneakTownspeople[SNEAK_TOWNSPERSON_COUNT];
+char g_sneakMap[SNEAK_MAP_SIZE][SNEAK_MAP_SIZE];
+int g_sneakPatrolCost[SNEAK_MAP_SIZE][SNEAK_MAP_SIZE];
+char g_sneakReached[SNEAK_MAP_SIZE][SNEAK_MAP_SIZE];
+char g_sneakCrowd[SNEAK_MAP_SIZE][SNEAK_MAP_SIZE];
+
+SceneModel* g_sneakTownspersonModels[SNEAK_TOWNSPERSON_TYPES];
+SceneModel* g_sneakGuardModels[SNEAK_ACTOR_COUNT];
+SceneModel* g_sneakPlayerModel;
+
+int g_sneakAnimPlayerCaughtLoop;
+int g_sneakAnimPlayerCaught;
+int g_sneakAnimGuardArrest;
+int g_sneakAnimGuardKnockedOut;
+int g_sneakAnimGuardRun;
+int g_sneakAnimGuardSpot;
+int g_sneakAnimGuardUnkA;
+int g_sneakAnimGuardUnkB;
+int g_sneakAnimGuardTurnLeft;
+int g_sneakAnimGuardTurnRight;
+int g_sneakAnimGuardLookAlert;
+int g_sneakAnimGuardLook;
+int g_sneakAnimGuardComeTo;
+int g_sneakAnimPlayerUnkC;
+int g_sneakAnimPlayerKnockOut;
+int g_sneakAnimPlayerBack;
+int g_sneakAnimPlayerWalk;
+int g_sneakAnimPlayerTurnLeft;
+int g_sneakAnimPlayerTurnRight;
+int g_sneakAnimPlayerStand;
+int g_sneakAnimPlayerRun;
+int g_sneakAnimPlayerHide = 40;
+int g_sneakAnimPlayerUnhide = 41;
+int g_sneakAnimGuardWalk = 4;
+
+int g_sneakIdleEndLength;
+int g_sneakIdleLoopLength;
+int g_sneakIdleStartLength;
+int g_sneakIdleTime;
+
+int g_sneakNearestGuardDistance;
+int g_sneakLastNearestGuardDistance;
+int g_sneakPlayerCellY;
+int g_sneakPlayerCellX;
+int g_sneakAlert;
+int g_sneakSpottedTime;
+int g_sneakFloodLimit;
+int g_sneakCaughtTime;
+int g_sneakFrame;
+
+int g_sneakExitX;
+int g_sneakExitY;
+int g_sneakShownExitX;
+int g_sneakShownExitY;
+int g_sneakExitMarkerX;
+int g_sneakExitMarkerY;
+int g_sneakExitMarkerFade;
+int g_sneakExitMarkerFadeStep;
+
+int g_sneakMansionCellX;
+int g_sneakMansionCellY;
+int g_sneakTavernCellX;
+int g_sneakTavernCellY;
+
+int g_sneakHideCellX;
+int g_sneakHideCellY;
+int g_sneakHideHeading;
+
+int g_sneakCameraDistance;
+int g_sneakCameraYaw;
+int g_sneakStalking;
+int g_sneakStalkSwing;
+int g_sneakUnkReset;
+int g_sneakAlertMusic;
+
+static const char* const s_sneakInputSection = "Sneak";
+// An axis counts as pushed beyond this.
+static const float s_sneakAxisThreshold = 0.5f;
+
+static const int s_sneakTurnAcceleration = 0x5b05b0;      // half a degree per update, per update
+static const int s_sneakMaxTurnRate = 0x38e38e3;          // 5 degrees per update
+static const int s_sneakClimbDistance = 1120;
+// The player climbs a wall only when heading this close to straight at it.
+static const int s_sneakClimbAngle = 0xaaaaaaa;           // 15 degrees
+static const int s_sneakGuardTurnAcceleration = 0xb60b60; // a degree
+static const int s_sneakGuardMaxTurnRate = 0x71c71c7;     // 10 degrees
+// A knocked-out guard stays down this long (ms) before its animation even starts.
+static const int s_sneakKnockedOutTime = 1050;
+
+static const int s_sneakSoundSpotted = 0xb0;
+static const int s_sneakSoundGuardComesTo = 0xbf;
+
+static __forceinline bool IsInSneakMap(int x, int y)
+{
+    return x >= 0 && x < SNEAK_MAP_SIZE && y >= 0 && y < SNEAK_MAP_SIZE;
+}
+
+// A cell of the map where the player or a guard may be past its edge. Past the edge is outside the wall: the exits
+// along the bottom edge are there (row -1).
+static __forceinline char SneakMapAt(int x, int y)
+{
+#ifdef PIRATES_BUGFIX
+    // The original reads whatever lies before or after the array there.
+    if (!IsInSneakMap(x, y)) {
+        return SNEAK_CELL_OUTSIDE;
+    }
+#endif
+    return g_sneakMap[x][y];
+}
+
+static __forceinline int SneakPatrolCostAt(int x, int y)
+{
+#ifdef PIRATES_BUGFIX
+    if (!IsInSneakMap(x, y)) {
+        return 0;
+    }
+#endif
+    return g_sneakPatrolCost[x][y];
+}
+
+void GenerateSneakMap()
+{
+    memset(g_sneakMap, SNEAK_CELL_BUILDING, sizeof(g_sneakMap));
+    // The wall: the outside eats into the edges, deeper toward the corners.
+    for (int x = 0; x < SNEAK_MAP_SIZE; x++) {
+        int depth = rand() % 3 + abs(x - SNEAK_MAP_SIZE / 2) / 3;
+        if (depth == 0) {
+            depth = 1;
+        }
+        for (int i = 0; i < depth; i++) {
+            g_sneakMap[x][SNEAK_MAP_SIZE - 1 - i] = SNEAK_CELL_OUTSIDE;
+        }
+    }
+    for (int y = 0; y < SNEAK_MAP_SIZE; y++) {
+        int fromMiddle = abs(y - SNEAK_MAP_SIZE / 2) / 3;
+        int depth = rand() % 3 + fromMiddle;
+        if (depth == 0) {
+            depth = 1;
+        }
+        for (int i = 0; i < depth; i++) {
+            g_sneakMap[i][y] = SNEAK_CELL_OUTSIDE;
+        }
+        depth = rand() % 3 + fromMiddle;
+        if (depth == 0) {
+            depth = 1;
+        }
+        for (int i = 0; i < depth; i++) {
+            g_sneakMap[SNEAK_MAP_SIZE - 1 - i][y] = SNEAK_CELL_OUTSIDE;
+        }
+    }
+    // Blocks of 2 by 2 on a 3-cell grid: one touched by the outside is cleared with the ground round it.
+    for (int x = 2; x < SNEAK_MAP_SIZE; x += 3) {
+        for (int y = 2; y < SNEAK_MAP_SIZE; y += 3) {
+            char cell = g_sneakMap[x][y];
+            if (cell == SNEAK_CELL_OUTSIDE) {
+                for (int i = x - 1; i <= x + 2; i++) {
+                    for (int j = y - 1; j <= y + 2; j++) {
+                        if (IsInSneakMap(i, j)) {
+                            g_sneakMap[i][j] = SNEAK_CELL_OUTSIDE;
+                        }
+                    }
+                }
+            } else {
+                for (int i = x; i <= x + 1; i++) {
+                    for (int j = y; j <= y + 1; j++) {
+                        if (IsInSneakMap(i, j)) {
+                            g_sneakMap[i][j] = cell;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Streets out from the grid's crossings: full ones near the middle, patchy ones far out.
+    for (int x = 1; x < SNEAK_MAP_SIZE; x += 3) {
+        for (int y = 1; y < SNEAK_MAP_SIZE; y += 3) {
+            if (g_sneakMap[x][y] == SNEAK_CELL_OUTSIDE) {
+                continue;
+            }
+            for (int dir = DIR_N; dir < 8; dir += 2) {
+                int length = rand() % 3 + 1;
+                int fromMiddle = GetRoughDistanceFromComponents(x - SNEAK_MAP_SIZE / 2, y - SNEAK_MAP_SIZE / 2);
+                if (fromMiddle < 5) {
+                    length = 3;
+                }
+                if (fromMiddle > 12) {
+                    length = rand() % 4;
+                }
+                int i = x;
+                int j = y;
+                for (int n = 0; n < length; n++) {
+                    if (IsInSneakMap(i, j)) {
+                        g_sneakMap[i][j] = SNEAK_CELL_STREET;
+                    }
+                    i += g_dirToXOffset[dir];
+                    j += g_dirToYOffset[dir];
+                }
+            }
+        }
+    }
+    // The Governor's mansion, with a street round it.
+    for (int x = 24; x >= 20; x--) {
+        for (int y = 20; y <= 24; y++) {
+            g_sneakMap[x][y] = SNEAK_CELL_BUILDING;
+        }
+    }
+    g_sneakExitX = -1;
+    g_sneakShownExitX = -1;
+    for (int x = 24; x >= 18; x--) {
+        g_sneakMap[x][19] = SNEAK_CELL_STREET;
+        g_sneakMap[x][25] = SNEAK_CELL_STREET;
+    }
+    for (int y = 24; y >= 18; y--) {
+        g_sneakMap[19][y] = SNEAK_CELL_STREET;
+        g_sneakMap[25][y] = SNEAK_CELL_STREET;
+    }
+    g_sneakTavernCellX = 27;
+    g_sneakTavernCellY = 30;
+    g_sneakMansionCellX = 22;
+    g_sneakMansionCellY = 19;
+    g_sneakExitMarkerFade = 0;
+    g_sneakUnkReset = 0;
+    g_sneakStalking = 0;
+    g_sneakStalkSwing = 0;
+    // The tavern's streets.
+    for (int i = 0; i < 4; i++) {
+        g_sneakMap[26 + i][31] = SNEAK_CELL_STREET;
+        g_sneakMap[26 + i][28] = SNEAK_CELL_STREET;
+        g_sneakMap[28][29 + i] = SNEAK_CELL_STREET;
+        g_sneakMap[25][29 + i] = SNEAK_CELL_STREET;
+    }
+}
+
+void FloodSneakMap(int x, int y, int distance)
+{
+    char cell = SneakMapAt(x, y);
+    if (cell == SNEAK_CELL_BUILDING || cell == SNEAK_CELL_OUTSIDE) {
+        return;
+    }
+    if (g_sneakFloodLimit == -1) {
+        if (g_sneakReached[x][y] != 0) {
+            return;
+        }
+    } else if (distance > g_sneakFloodLimit || g_sneakPatrolCost[x][y] <= distance) {
+        return;
+    }
+    if (!IsInSneakMap(x, y)) {
+        return;
+    }
+    g_sneakReached[x][y] = 1;
+    if (g_sneakFloodLimit != -1) {
+        g_sneakPatrolCost[x][y] = distance;
+    }
+    for (int dir = DIR_N; dir < 8; dir += 2) {
+        FloodSneakMap(x + g_dirToXOffset[dir], y + g_dirToYOffset[dir], distance + 1);
+    }
+}
+
+void UpdateSneakTownspeople()
+{
+    memset(g_sneakCrowd, 0, sizeof(g_sneakCrowd));
+    for (int i = 0; i < SNEAK_TOWNSPERSON_COUNT; i++) {
+        SneakTownsperson& person = g_sneakTownspeople[i];
+        if (person.type == 0) {
+            continue;
+        }
+        g_sneakCrowd[SneakCell(person.x)][SneakCell(person.y)] |= 1;
+        int speed = 1000 / (i % 10 + 50);
+        int duration = g_sneakTownspersonModels[person.type]->GetAnimationKeyTimeMs(person.animation, NULL);
+        person.animationTime += 50;
+        if (person.partner != -1) {
+            SneakTownsperson& partner = g_sneakTownspeople[person.partner];
+            if (person.animation == TPA_STAND && partner.animation == TPA_STAND && rand() % 10 == 0) {
+                person.animation = TPA_CHAT;
+                person.animationTime = 0;
+            }
+            if (person.animationTime >= duration) {
+                if (person.animation == TPA_CHAT && rand() % 4 == 0) {
+                    partner.animation = TPA_WALK;
+                    person.animation = TPA_WALK;
+                    partner.partner = -1;
+                    person.partner = -1;
+                    person.flags |= STF_JUST_PARTED;
+                    partner.flags |= STF_JUST_PARTED;
+                } else {
+                    person.animation = TPA_STAND;
+                }
+                person.animationTime = 0;
+            }
+        }
+        if (person.animation != TPA_WALK) {
+            continue;
+        }
+        // Someone near, coming the other way, a little off to the left: stop and talk.
+        if (!(person.flags & STF_JUST_PARTED)) {
+            for (int j = g_sneakFrame & 7; j < SNEAK_TOWNSPERSON_COUNT; j++) {
+                SneakTownsperson& other = g_sneakTownspeople[j];
+                if (other.type == 0 || other.partner != -1) {
+                    continue;
+                }
+                int dx = other.x - person.x;
+                int dy = other.y - person.y;
+                if (GetRoughDistanceFromComponents(dx, dy) < 750 && other.direction == (person.direction ^ DIR_S)
+                    && GetDirectionFromVector(dy, dx) == ((person.direction - 1) & 7)) {
+                    person.partner = j;
+                    other.partner = i;
+                    person.animation = TPA_STAND;
+                    other.animation = TPA_STAND;
+                    other.animationTime = 0;
+                    person.animationTime = 0;
+                    break;
+                }
+            }
+        }
+        int cellX = SneakCell(person.x);
+        int cellY = SneakCell(person.y);
+        if (g_sneakMap[SneakCell(person.x + g_dirToXOffset[person.direction] * 333)]
+                      [SneakCell(person.y + g_dirToYOffset[person.direction] * 333)] == SNEAK_CELL_BUILDING) {
+            int dir;
+            do {
+                dir = rand() % 4 * 2;
+                person.direction = dir;
+            } while (g_sneakMap[cellX + g_dirToXOffset[dir]][cellY + g_dirToYOffset[dir]] == SNEAK_CELL_BUILDING);
+            // A quarter cell to the right of the cell's middle.
+            int left = (dir - 2) & 7;
+            person.x = cellX * 1000 - g_dirToXOffset[left] * 1000 / 4;
+            person.y = cellY * 1000 - g_dirToYOffset[left] * 1000 / 4;
+        } else {
+            person.x += g_dirToXOffset[person.direction] * speed;
+            person.y += g_dirToYOffset[person.direction] * speed;
+            if (cellX != SneakCell(person.x)) {
+                person.flags &= ~STF_JUST_PARTED;
+            }
+            if (cellY != SneakCell(person.y)) {
+                person.flags &= ~STF_JUST_PARTED;
+            }
+        }
+    }
+}
+
+static __forceinline void UpdateSneakPlayer()
+{
+    SneakActor& player = g_sneakActors[SNEAK_PLAYER];
+    int duration = g_sneakPlayerModel->GetAnimationKeyTimeMs(player.animation, NULL);
+    if (player.animation == g_sneakAnimPlayerTurnRight || player.animation == g_sneakAnimPlayerTurnLeft) {
+        duration /= 4;
+        player.animationTime += 20;
+    }
+    if (player.flags & (SPF_RUNNING | SPF_CLIMBING)) {
+        player.animationTime += 25;
+    } else {
+        player.animationTime += g_sneakStalking != 0 ? 60 : 40;
+    }
+    int previous = player.animation;
+    if (g_sneakCaughtTime != 0) {
+        if (player.animation != g_sneakAnimPlayerCaught && player.animation != g_sneakAnimPlayerCaughtLoop) {
+            player.flags &= ~SPF_RUNNING;
+            player.animationTime = 0;
+            player.animation = g_sneakAnimPlayerCaught;
+        }
+        if (player.animation == g_sneakAnimPlayerCaught
+            && player.animationTime > g_sneakPlayerModel->GetAnimationKeyTimeMs(g_sneakAnimPlayerCaught, NULL)) {
+            player.animation = g_sneakAnimPlayerCaughtLoop;
+            player.animationTime = 0;
+        }
+        if (++g_sneakCaughtTime > 100) {
+            g_sneakAlert = SNEAK_ALERT_CAUGHT;
+        }
+        g_gameFlags |= GF_Unknown11;
+        goto animationDone;
+    }
+    g_gameFlags &= ~GF_Unknown11;
+    if (player.flags & SPF_KNOCKING_OUT) {
+        if (player.animationTime > 250) {
+            g_gameFlags |= GF_Unknown11;
+        }
+        previous = player.animation = g_sneakAnimPlayerKnockOut;
+        player.flags &= ~(SPF_MOVING | SPF_RUNNING);
+        goto animationDone;
+    }
+    if (player.flags & SPF_CLIMBING) {
+        previous = player.animation = SPA_CLIMB;
+        player.flags &= ~(SPF_MOVING | SPF_RUNNING);
+        if (player.animationTime < duration) {
+            goto animationDone;
+        }
+        // Over the top: down on the far side.
+        player.flags &= ~SPF_CLIMBING;
+        player.animationTime = 0;
+        player.x += SafeGetAxisAlignedDistance(player.heading, s_sneakClimbDistance);
+        player.y += SafeGetAxisAlignedDistance(player.heading + SNEAK_QUARTER_TURN, s_sneakClimbDistance);
+    }
+    if (player.animation != g_sneakAnimPlayerHide && player.animation != g_sneakAnimPlayerUnhide) {
+        player.animation = g_sneakAnimPlayerStand;
+    }
+    player.flags &= ~(SPF_MOVING | SPF_RUNNING | SPF_BACKWARDS);
+    if (player.waitTime == 0) {
+        float move = GetInputAxis(INPUT_AXIS_Y, s_sneakInputSection);
+        if (move > 0.0f && move > s_sneakAxisThreshold) {
+            gamepadState& pad = g_gamepads.pads[g_activeGamepadPort];
+            if (GetAsyncKeyState(VK_SHIFT) < 0 || pad.channels[GPAD_LEFT_TRIGGER].value != 0.0f
+                || pad.channels[GPAD_RIGHT_TRIGGER].value != 0.0f) {
+                player.flags |= SPF_RUNNING;
+                g_sneakHints |= SH_RUN;
+                player.animation = g_sneakAnimPlayerRun;
+            } else {
+                player.animation = g_sneakAnimPlayerWalk;
+            }
+            player.flags |= SPF_MOVING;
+        } else {
+            move = GetInputAxis(INPUT_AXIS_Y, s_sneakInputSection);
+            if (move < 0.0f && -move > s_sneakAxisThreshold) {
+                player.flags |= SPF_MOVING | SPF_BACKWARDS;
+                player.animation = g_sneakAnimPlayerBack;
+            } else {
+                player.animation = g_sneakAnimPlayerStand;
+            }
+        }
+    } else {
+        player.waitTime--;
+    }
+    if ((player.flags & SPF_MOVING) || player.animation == g_sneakAnimPlayerUnhide) {
+        if ((player.flags & SPF_HIDING) && player.animation != g_sneakAnimPlayerUnhide) {
+            player.animationTime = 0;
+            player.animation = g_sneakAnimPlayerUnhide;
+            player.waitTime = 100;
+        }
+    }
+    if (player.flags & SPF_HIDING) {
+        if (player.animation == g_sneakAnimPlayerHide
+            && player.animationTime >= g_sneakPlayerModel->GetAnimationKeyTimeMs(player.animation, NULL)) {
+            int dir = DirectionOfHeading(g_sneakHideHeading);
+            player.x = g_sneakHideCellX * 1000 - g_dirToXOffset[dir] * 1000 / 10;
+            player.y = g_sneakHideCellY * 1000 - g_dirToYOffset[dir] * 1000 / 10;
+            player.heading = g_sneakHideHeading;
+            player.turnRate = 0;
+            player.animation = SPA_IDLE;
+            player.waitTime = 0;
+            g_sneakCameraDistance = 14000;
+            g_sneakCameraYaw = SNEAK_HALF_TURN;
+        } else if (player.animation == g_sneakAnimPlayerUnhide) {
+            float time = (float)player.animationTime;
+            if (player.animationTime >= g_sneakPlayerModel->GetAnimationKeyTimeMs(player.animation, NULL)) {
+                int dir = DirectionOfHeading(player.heading);
+                int x = g_dirToXOffset[dir] * 1000 + player.x;
+                int y = player.y + g_dirToYOffset[dir] * 1000;
+                if (SneakMapAt(x / 1000, y / 1000) != SNEAK_CELL_BUILDING) {
+                    player.x = x;
+                    player.y = y;
+                    player.flags &= ~SPF_HIDING;
+                    player.waitTime = 0;
+                }
+                player.animation = g_sneakAnimPlayerStand;
+                g_sneakCameraYaw = 0;
+            } else {
+                // The camera swings back round behind the player as they come out.
+                int length = g_sneakPlayerModel->GetAnimationKeyTimeMs(player.animation, NULL);
+                g_sneakCameraYaw = (int)((1.0f - time / length) * 2147483648.0f);
+            }
+        } else if (player.animation == g_sneakAnimPlayerHide) {
+            g_gameFlags |= GF_Unknown11;
+        } else {
+            player.animation = SPA_IDLE;
+        }
+    }
+    // Standing still plays the idle animation, start then loop; moving off plays its end from the matching point.
+    g_sneakIdleTime += 30;
+    if (player.animation == g_sneakAnimPlayerStand) {
+        if (g_sneakIdleTime > 0) {
+            player.animationTime = g_sneakIdleTime;
+            player.animation = SPA_IDLE_START;
+            int intoLoop = g_sneakIdleTime - g_sneakIdleStartLength;
+            if (intoLoop >= 0) {
+                player.animation = SPA_IDLE;
+                g_sneakIdleTime = intoLoop % g_sneakIdleLoopLength + g_sneakIdleStartLength;
+                player.animationTime = g_sneakIdleTime - g_sneakIdleStartLength;
+            }
+        }
+    } else {
+        if (g_sneakIdleTime > 0) {
+            if (g_sneakIdleTime < g_sneakIdleStartLength) {
+                g_sneakIdleTime = g_sneakIdleStartLength * 2 - g_sneakIdleTime + g_sneakIdleLoopLength;
+            } else if (g_sneakIdleTime < g_sneakIdleLoopLength + g_sneakIdleStartLength) {
+                g_sneakIdleTime = g_sneakIdleLoopLength + g_sneakIdleStartLength;
+            }
+            if (g_sneakIdleTime < g_sneakIdleEndLength + g_sneakIdleLoopLength + g_sneakIdleStartLength) {
+                player.animationTime = g_sneakIdleTime - g_sneakIdleLoopLength - g_sneakIdleStartLength;
+                player.animation = SPA_IDLE_END;
+                g_sneakIdleTime += 10;
+                goto idleDone;
+            }
+        }
+        g_sneakIdleTime = -1500;
+    }
+idleDone:
+    if (!(player.flags & SPF_HIDING)) {
+        float turn = GetInputAxis(INPUT_AXIS_X, s_sneakInputSection);
+        if (turn > 0.0f && turn > s_sneakAxisThreshold) {
+            if (player.turnRate < s_sneakMaxTurnRate) {
+                player.turnRate += s_sneakTurnAcceleration;
+            }
+        } else {
+            turn = GetInputAxis(INPUT_AXIS_X, s_sneakInputSection);
+            if (turn < 0.0f && -turn > s_sneakAxisThreshold) {
+                if (player.turnRate > -s_sneakMaxTurnRate) {
+                    player.turnRate -= s_sneakTurnAcceleration;
+                }
+            } else {
+                player.turnRate -= Sign(player.turnRate) * s_sneakMaxTurnRate / 10;
+            }
+        }
+    }
+    player.heading += player.turnRate;
+    if (player.turnRate != 0 && g_sneakIdleTime < 0) {
+        g_sneakIdleTime = -1500;
+    }
+animationDone:
+    if (player.animationTime >= duration || player.animation != previous) {
+        player.animationTime = 0;
+        if (player.animation == g_sneakAnimPlayerTurnRight) {
+            player.heading = (player.heading + 2) % 8;
+        }
+        if (player.animation == g_sneakAnimPlayerTurnLeft) {
+            player.heading = (player.heading + 6) % 8;
+        }
+        if (player.animation == g_sneakAnimPlayerKnockOut) {
+            player.flags &= ~SPF_KNOCKING_OUT;
+        }
+    }
+    if (player.heading == player.targetDirection
+        && (player.animation == g_sneakAnimPlayerTurnRight || player.animation == g_sneakAnimPlayerTurnLeft)) {
+        if (player.flags & SPF_MOVING) {
+            player.animation = (player.flags & SPF_RUNNING) ? g_sneakAnimPlayerRun : g_sneakAnimPlayerWalk;
+        } else {
+            player.animation = g_sneakAnimPlayerStand;
+        }
+    }
+    if (player.animation == g_sneakAnimPlayerWalk || player.animation == g_sneakAnimPlayerRun
+        || player.animation == g_sneakAnimPlayerBack) {
+        int heading = player.heading;
+        int direction = DirectionOfHeading(heading);
+        unsigned int backwards = player.flags & SPF_BACKWARDS;
+        if (backwards) {
+            direction ^= DIR_S;
+            heading -= SNEAK_HALF_TURN;
+        }
+        int stride = 16;
+        if (player.flags & SPF_RUNNING) {
+            stride = 32;
+        } else if (g_sneakStalking != 0) {
+            stride = 21;
+        }
+        int side = heading + SNEAK_QUARTER_TURN;
+        int nextY = SafeGetAxisAlignedDistance(side, stride) + player.y;
+        int cellX = SneakCell(SafeGetAxisAlignedDistance(heading, stride) + player.x);
+        int cellY = SneakCell(nextY);
+        if (nextY < -500) {
+            cellY = -1;
+        }
+        if (SneakMapAt(cellX, cellY) != SNEAK_CELL_BUILDING) {
+            player.x += SafeGetAxisAlignedDistance(heading, stride);
+            player.y += SafeGetAxisAlignedDistance(side, stride);
+            if (SneakPatrolCostAt(cellX, cellY) == SNEAK_COST_HIDING_PLACE) {
+                g_sneakHints |= SH_HIDE;
+                player.flags |= SPF_HIDING;
+                player.animationTime = 0;
+                player.animation = g_sneakAnimPlayerHide;
+                player.waitTime = 1000;
+                g_sneakHideCellX = cellX;
+                g_sneakHideCellY = cellY;
+                // Back into the hiding place, facing out to the street.
+                for (unsigned int dir = DIR_N; dir < 8; dir += 2) {
+                    if (g_sneakMap[cellX + g_dirToXOffset[dir]][cellY + g_dirToYOffset[dir]] == SNEAK_CELL_STREET) {
+                        g_sneakHideHeading = dir << 29;
+                        player.heading = g_sneakHideHeading + SNEAK_HALF_TURN;
+                        player.x = g_dirToXOffset[dir] * 600 + cellX * 1000;
+                        player.y = g_dirToYOffset[dir] * 600 + cellY * 1000;
+                        player.turnRate = 0;
+                        break;
+                    }
+                }
+            }
+        } else {
+            int fromX = SneakCell(player.x);
+            int fromY = SneakCell(player.y);
+            int toward = GetDirectionFromVector(cellY - fromY, cellX - fromX) << 29;
+            if (cellX == fromX && cellY == fromY) {
+                toward = player.heading;
+            }
+            if (cellY < 0 || (direction & 1) != 0 || abs(toward - player.heading) >= s_sneakClimbAngle
+                || g_sneakPatrolCost[cellX][cellY] != SNEAK_COST_CLIMBABLE) {
+                // Slide along the wall, or stop.
+                if (SneakMapAt(fromX, SneakCell(player.y + SafeGetAxisAlignedDistance(side, stride)))
+                    != SNEAK_CELL_BUILDING) {
+                    player.y += SafeGetAxisAlignedDistance(side, stride);
+                } else if (SneakMapAt(SneakCell(player.x + SafeGetAxisAlignedDistance(heading, stride)), fromY)
+                           != SNEAK_CELL_BUILDING) {
+                    player.x += SafeGetAxisAlignedDistance(heading, stride);
+                } else {
+                    player.animation = g_sneakAnimPlayerStand;
+                }
+            } else if (backwards) {
+                player.animation = g_sneakAnimPlayerStand;
+            } else if (cellX % 3 == 1 && SneakMapAt(cellX, cellY + g_dirToYOffset[direction]) <= SNEAK_CELL_STREET
+                       && SneakMapAt(cellX, cellY - g_dirToYOffset[direction]) <= SNEAK_CELL_STREET) {
+                player.flags |= SPF_CLIMBING;
+                player.heading = (player.heading + SNEAK_QUARTER_TURN / 4) & ~(SNEAK_QUARTER_TURN - 1);
+                g_sneakHints |= SH_CLIMB;
+                player.animationTime = 0;
+            }
+        }
+    }
+    g_sneakPlayerCellX = SneakCell(player.x);
+    g_sneakPlayerCellY = SneakCell(player.y);
+    g_sneakStalking = 0;
+    g_sneakNearestGuardDistance = 0xffff;
+}
+
+static __forceinline void UpdateSneakGuard(int index)
+{
+    SneakActor& guard = g_sneakActors[index];
+    SneakActor& player = g_sneakActors[SNEAK_PLAYER];
+    int animation = guard.animation;
+    if (animation == g_sneakAnimGuardSpot && (guard.alertTime != 0 || (guard.flags & SGF_SUSPICIOUS))) {
+        if (g_sneakGuardModels[0]->GetAnimationKeyTimeMs(animation, NULL) <= guard.animationTime) {
+            animation = g_sneakAnimGuardRun;
+            guard.animation = animation;
+        }
+    }
+    if (animation == g_sneakAnimGuardLook && (guard.flags & SGF_SUSPICIOUS)) {
+        animation = g_sneakAnimGuardLookAlert;
+    }
+    int duration = g_sneakGuardModels[0]->GetAnimationKeyTimeMs(animation, NULL);
+    // Guards hurry more the higher the alert and the difficulty.
+    int pace;
+    if (g_sneakAlert < 500) {
+        pace = (g_sneakAlert + 199) / 200 + 4 + g_difficulty;
+    } else {
+        pace = g_difficulty + 7;
+    }
+    int distance = GetRoughDistanceFromComponents(guard.x - player.x, guard.y - player.y);
+    if (distance < g_sneakNearestGuardDistance) {
+        g_sneakNearestGuardDistance = distance;
+    }
+    if (g_unkSneak1 != 0) {
+        pace++;
+    }
+    int speed = pace * 1000 / 90 / 6;
+    if (guard.waitTime != 0) {
+        guard.waitTime--;
+    }
+    guard.animationTime += speed * 8 / 2;
+    unsigned int flags = guard.flags;
+    if (flags & SGF_KNOCKED_OUT) {
+        guard.animation = g_sneakAnimGuardKnockedOut;
+        if (guard.animationTime <= duration) {
+            return;
+        }
+        guard.animationTime = duration - 1;
+        // Comes to when another guard passes by.
+        if (g_sneakPatrolCost[SneakCell(guard.x)][SneakCell(guard.y)] > g_sneakFrame - 10) {
+            NiPoint3 position((float)guard.x, (float)guard.y, 0.0f);
+            guard.flags = (flags & ~SGF_KNOCKED_OUT) | SGF_COMING_TO;
+            guard.animation = g_sneakAnimGuardComeTo;
+            guard.animationTime = 0;
+            UnkAudio1(s_sneakSoundGuardComesTo, position, -1, -1, -1, -1, 0, -1.0f, -1);
+        }
+        return;
+    }
+    if (flags & SGF_ARRESTING) {
+        guard.heading = GetHeadingFromVector(player.x - guard.x, player.y - guard.y) - SNEAK_HALF_TURN;
+        g_sneakPatrolCost[SneakCell(guard.x)][SneakCell(guard.y)] = g_sneakFrame - 10;
+        if (guard.animation == g_sneakAnimGuardArrest) {
+            if (guard.animationTime > duration) {
+                guard.animation = g_sneakAnimGuardArrest + 1;
+                guard.animationTime = 0;
+            }
+        } else if (guard.animation != g_sneakAnimGuardArrest + 1) {
+            guard.animation = g_sneakAnimGuardArrest;
+            guard.animationTime = 0;
+        }
+        return;
+    }
+    if (flags & SGF_COMING_TO) {
+        guard.animation = g_sneakAnimGuardComeTo;
+        if (guard.animationTime > duration) {
+            guard.flags = flags & ~SGF_COMING_TO;
+            guard.animation = g_sneakAnimGuardLook;
+            guard.animationTime = 0;
+        }
+        return;
+    }
+    if (guard.animationTime >= duration) {
+        int finished = guard.animation;
+        guard.animationTime -= duration;
+        if (finished == g_sneakAnimGuardTurnRight) {
+            guard.heading = (guard.heading + 2) % 8;
+        }
+        if (finished == g_sneakAnimGuardTurnLeft) {
+            guard.heading = (guard.heading + 6) % 8;
+        }
+        if (finished == g_sneakAnimGuardLook) {
+            if (rand() % 2 != 0 && guard.waitTime == 0) {
+                guard.animation = g_sneakAnimGuardWalk;
+            }
+        }
+        if (rand() % 3 == 0 && !(guard.flags & SGF_SUSPICIOUS) && g_sneakAlert != 0) {
+            guard.flags |= SGF_SUSPICIOUS;
+        } else {
+            guard.flags &= ~SGF_SUSPICIOUS;
+        }
+        if (guard.animation == g_sneakAnimGuardWalk || guard.animation == g_sneakAnimGuardRun) {
+            guard.homeX = guard.x;
+            guard.homeY = guard.y;
+        }
+    }
+    if (guard.heading == guard.targetDirection
+        && (guard.animation == g_sneakAnimGuardTurnRight || guard.animation == g_sneakAnimGuardTurnLeft)) {
+        if (guard.alertTime == 0 && !(guard.flags & SGF_SUSPICIOUS) && g_sneakAlert == 0) {
+            guard.animation = g_sneakAnimGuardWalk;
+        } else {
+            guard.animation = g_sneakAnimGuardRun;
+        }
+    }
+    if (guard.animation == g_sneakAnimGuardWalk || guard.animation == g_sneakAnimGuardRun) {
+        int aheadX = ((g_dirToXOffset[guard.heading] + 1) * 500 + guard.x) / 1000;
+        int aheadY = ((g_dirToYOffset[guard.heading] + 1) * 500 + guard.y) / 1000;
+        int cellX = SneakCell(guard.x);
+        int cellY = SneakCell(guard.y);
+        if ((cellX == aheadX && cellY == aheadY)
+            || (SneakMapAt(aheadX, aheadY) != SNEAK_CELL_BUILDING
+                && SneakPatrolCostAt(aheadX, aheadY) != SNEAK_COST_HIDING_PLACE && aheadX > 0 && aheadY > 0
+                && aheadX < SNEAK_MAP_SIZE && aheadY < SNEAK_MAP_SIZE)) {
+            // Steer for the next cell, a fifth of a cell to the right of its middle.
+            int right = (guard.targetDirection + 2) & 7;
+            int toY = ((g_dirToYOffset[guard.targetDirection] + cellY) * 1000 + g_dirToYOffset[right] * 1000 / 5)
+                - guard.y;
+            int toX = ((g_dirToXOffset[guard.targetDirection] + cellX) * 1000 + g_dirToXOffset[right] * 1000 / 5)
+                - guard.x;
+            int wanted = GetHeadingFromVector(toX, toY);
+            int turn = StepTurnRate(guard.guardHeading, wanted, guard.guardTurnRate, s_sneakGuardTurnAcceleration,
+                                    s_sneakGuardMaxTurnRate, 0);
+            guard.guardTurnRate = turn;
+            guard.guardHeading += turn;
+            if (abs(wanted - guard.guardHeading) < s_sneakGuardMaxTurnRate) {
+                guard.heading = guard.targetDirection;
+            }
+            guard.x += SafeGetAxisAlignedDistance(guard.guardHeading, speed);
+            guard.y += SafeGetAxisAlignedDistance(guard.guardHeading + SNEAK_QUARTER_TURN, speed);
+            if (cellX != SneakCell(guard.x)) {
+                guard.flags &= ~SGF_TURN_CHOSEN;
+            }
+            if (cellY != SneakCell(guard.y)) {
+                guard.flags &= ~SGF_TURN_CHOSEN;
+            }
+        } else {
+            int dir;
+            int x;
+            int y;
+            do {
+                dir = rand() % 4 * 2;
+                x = g_dirToXOffset[dir] + cellX;
+                y = g_dirToYOffset[dir] + cellY;
+                guard.targetDirection = dir;
+            } while (SneakMapAt(x, y) == SNEAK_CELL_BUILDING || SneakPatrolCostAt(x, y) == SNEAK_COST_HIDING_PLACE
+                     || x <= 0 || y <= 0 || x >= SNEAK_MAP_SIZE || y >= SNEAK_MAP_SIZE);
+            guard.heading = dir;
+        }
+        // Near the middle of a new cell: choose the way on, the street cell least recently gone to.
+        if (!(guard.flags & SGF_TURN_CHOSEN)
+            && GetRoughDistanceFromComponents(guard.x - cellX * 1000, guard.y - cellY * 1000) < 333) {
+            int lowest = 0x7fffffff;
+            for (int dir = DIR_N; dir < 8; dir += 2) {
+                int x = cellX + g_dirToXOffset[dir];
+                int y = cellY + g_dirToYOffset[dir];
+                if (x < 4 || x >= SNEAK_MAP_SIZE - 4 || y < 4 || y >= SNEAK_MAP_SIZE - 4
+                    || g_sneakMap[x][y] != SNEAK_CELL_STREET) {
+                    continue;
+                }
+                int cost = g_sneakPatrolCost[x][y];
+                // Off alert, only into a street that goes on.
+                if (cost < lowest
+                    && (g_sneakAlert != 0
+                        || g_sneakMap[cellX + g_dirToXOffset[dir] * 2][cellY + g_dirToYOffset[dir] * 2]
+                               == SNEAK_CELL_STREET
+                        || g_sneakMap[cellX + g_dirToXOffset[(dir + 1) & 7]][cellY + g_dirToYOffset[(dir + 1) & 7]]
+                               == SNEAK_CELL_STREET
+                        || g_sneakMap[cellX + g_dirToXOffset[(dir - 1) & 7]][cellY + g_dirToYOffset[(dir - 1) & 7]]
+                               == SNEAK_CELL_STREET)) {
+                    guard.targetDirection = dir;
+                    lowest = cost;
+                }
+            }
+            guard.flags |= SGF_TURN_CHOSEN;
+            if (g_sneakAlert < 500) {
+                g_sneakPatrolCost[cellX + g_dirToXOffset[guard.targetDirection]]
+                                 [cellY + g_dirToYOffset[guard.targetDirection]] = g_sneakFrame;
+            }
+            if (guard.waitTime != 0
+                || (guard.targetDirection == guard.heading && rand1(g_unkSneak1 != 0 ? 6 : 3) == 0
+                    && g_sneakAlert == 0 && g_sneakPatrolCost[cellX][cellY] > 10)) {
+                guard.homeX = guard.x;
+                guard.homeY = guard.y;
+                guard.animation = g_sneakAnimGuardLook;
+            }
+        }
+    }
+    if (guard.alertTime != 0) {
+        guard.alertTime--;
+    }
+    int cellX = SneakCell(guard.x);
+    int cellY = SneakCell(guard.y);
+    int dx = guard.x - player.x;
+    int dy = guard.y - player.y;
+    // Looking down the street it faces, as far as a building, a hiding place or (by day) a crowd; further for a
+    // player who runs or climbs.
+    if (abs(guard.heading - GetDirectionFromVector(-dy, -dx)) < 2) {
+        for (int step = 0; step <= ((player.flags & (SPF_RUNNING | SPF_CLIMBING)) ? 9 : 5) / 2; step++) {
+            int x = g_dirToXOffset[guard.heading] * step + cellX;
+            int y = g_dirToYOffset[guard.heading] * step + cellY;
+            if (SneakMapAt(x, y) == SNEAK_CELL_BUILDING || SneakPatrolCostAt(x, y) == SNEAK_COST_HIDING_PLACE) {
+                break;
+            }
+            if (step != 0 && g_unkSneak1 != 0 && g_sneakCrowd[x][y] != 0 && !(player.flags & SPF_RUNNING)) {
+                break;
+            }
+            if (guard.alertTime <= 0 && g_sneakPlayerCellX == x && g_sneakPlayerCellY == y) {
+                if (g_sneakAlert < 700) {
+                    g_sneakAlert += 200;
+                }
+                NiPoint3 position((float)guard.x, (float)guard.y, 0.0f);
+                guard.alertTime = 100;
+                g_sneakSpottedTime = 100;
+                UnkAudio1(s_sneakSoundSpotted, position, -1, -1, -1, -1, 0, -1.0f, -1);
+                // The guards close in on where the player was seen.
+                memset(g_sneakReached, 0, sizeof(g_sneakReached));
+                memset(g_sneakPatrolCost, 2, sizeof(g_sneakPatrolCost));
+                g_sneakFloodLimit = 99;
+                FloodSneakMap(g_sneakPlayerCellX, g_sneakPlayerCellY, 5);
+            }
+            if (step <= 1 && g_sneakPlayerCellX == x && g_sneakPlayerCellY == y && distance < 1250
+                && !(player.flags & SPF_CLIMBING)) {
+                guard.flags |= SGF_ARRESTING;
+                g_sneakCaughtTime = 1;
+            }
+        }
+    }
+    if (g_sneakAlert == 0 && guard.animation != g_sneakAnimGuardTurnRight
+        && guard.animation != g_sneakAnimGuardTurnLeft) {
+        int behind = GetRoughDistanceFromComponents(dx, dy);
+        if (behind < 500) {
+            // Crept up on from behind: knocked out.
+            guard.flags |= SGF_KNOCKED_OUT;
+            guard.animationTime = -s_sneakKnockedOutTime;
+            player.flags |= SPF_KNOCKING_OUT;
+            player.animationTime = 0;
+            player.heading = GetHeadingFromVector(player.x - guard.x, player.y - guard.y) - SNEAK_HALF_TURN;
+            g_sneakPatrolCost[cellX][cellY] = 0;
+            g_sneakHints |= SH_KNOCK_OUT;
+            for (int dir = DIR_N; dir < 8; dir += 2) {
+                int x = cellX + g_dirToXOffset[dir];
+                int y = cellY + g_dirToYOffset[dir];
+                for (int n = 1; n <= 4; n++) {
+#ifdef PIRATES_BUGFIX
+                    // Near the edge the original writes past the map, over the model pointers before it.
+                    if (!IsInSneakMap(x, y) || g_sneakMap[x][y] == SNEAK_CELL_BUILDING) {
+#else
+                    if (g_sneakMap[x][y] == SNEAK_CELL_BUILDING) {
+#endif
+                        break;
+                    }
+                    g_sneakPatrolCost[x][y] = n + 100;
+                    x += g_dirToXOffset[dir];
+                    y += g_dirToYOffset[dir];
+                }
+            }
+        } else {
+            // The player moving about close behind: a walker makes the guard look about, a runner makes it turn.
+            if (behind < 2000) {
+                int direction = guard.heading;
+                if (GetDirectionFromVector(dy, dx) == direction && player.animation != SPA_IDLE) {
+                    guard.animationTime = 0;
+                    if (!(player.flags & SPF_RUNNING)) {
+                        guard.waitTime = 100;
+                        guard.animation = g_sneakAnimGuardLook;
+                        guard.flags |= SGF_SUSPICIOUS;
+                    } else {
+                        guard.targetDirection = (direction + 2) & 7;
+                    }
+                }
+            }
+            if (behind < 3000) {
+                int direction = guard.heading;
+                if (GetDirectionFromVector(dy, dx) == direction && DirectionOfHeading(player.heading) == direction
+                    && player.animation != SPA_IDLE && !(player.flags & SPF_CLIMBING)) {
+                    g_sneakStalking = 1;
+                }
+            }
+        }
+    }
+    // A guard left far behind is moved somewhere off screen nearer the player.
+    if (g_sneakFrame <= 100 || (g_sneakSpottedTime == 0 && g_difficulty == 0)) {
+        return;
+    }
+    int fraction;
+    if (g_sneakCameraDistance < 6000 || g_sneakSpottedTime != 0) {
+        fraction = 6;
+    } else {
+        fraction = g_difficulty / 2 + 3;
+    }
+    if (GetRoughDistanceFromComponents(g_sneakPlayerCellX - cellX, g_sneakPlayerCellY - cellY)
+            <= SNEAK_MAP_SIZE / fraction
+        || g_sneakLastNearestGuardDistance <= 2000) {
+        return;
+    }
+    int tries = 0;
+    int screenX;
+    int screenY;
+    do {
+        do {
+            guard.cellX = rand() % 40 + 4;
+            guard.cellY = rand() % 40 + 4;
+            NiPoint3 point((float)(guard.cellX * 1000), (float)(guard.cellY * 1000), 0.0f);
+            float pointX;
+            float pointY;
+            g_pCamera->WorldPtToScreenPt(point, pointX, pointY);
+            pointY = 1.0f - pointY;
+            screenX = (int)(g_windowWidth3 * pointX);
+            screenY = (int)(g_windowHeight3 * pointY);
+            if (++tries >= (g_difficulty * 5 + 5) * 2) {
+                goto placed;
+            }
+        } while (g_sneakReached[guard.cellX][guard.cellY] == 0
+                 || (screenX >= 0 && screenX < g_windowWidth2 && screenY >= 0 && screenY < g_windowHeight2));
+    } while (GetRoughDistanceFromComponents(g_sneakPlayerCellX - guard.cellX, g_sneakPlayerCellY - guard.cellY)
+             < (g_sneakCameraDistance >= 6000) * 2 + 4);
+placed:
+    if (tries >= (g_difficulty * 5 + 5) * 2) {
+        return;
+    }
+    for (int other = 1; other < SNEAK_ACTOR_COUNT; other++) {
+        if (other != index
+            && GetRoughDistanceFromComponents(guard.cellX - g_sneakActors[other].cellX,
+                                              guard.cellY - g_sneakActors[other].cellY) < 3) {
+            return;
+        }
+    }
+    guard.homeX = guard.x = guard.cellX * 1000;
+    guard.homeY = guard.y = guard.cellY * 1000;
+    guard.animationTime = rand() % 1000;
+    if (guard.alertTime == 0 && !(guard.flags & SGF_SUSPICIOUS) && g_sneakAlert == 0) {
+        guard.animation = g_sneakAnimGuardWalk;
+    } else {
+        guard.animation = g_sneakAnimGuardRun;
+    }
+    guard.active = 1;
+    g_sneakLastNearestGuardDistance = 0;
+}
+
+void UpdateSneakPlayerAndGuards()
+{
+    // On alert, a guard comes out of the mansion once its door is off screen.
+    SneakActor& alarmGuard = g_sneakActors[SNEAK_ALARM_GUARD];
+    int screenX;
+    int screenY;
+    if (g_sneakAlert != 0 && alarmGuard.x == 0
+        && !FUN_004ae7d0(g_sneakMansionCellX * 1000, g_sneakMansionCellY * 1000, 0, &screenX, &screenY)) {
+        alarmGuard.cellX = g_sneakMansionCellX;
+        alarmGuard.cellY = g_sneakMansionCellY;
+        alarmGuard.homeX = alarmGuard.x = g_sneakMansionCellX * 1000;
+        alarmGuard.homeY = alarmGuard.y = g_sneakMansionCellY * 1000;
+        alarmGuard.animationTime = rand() % 1000;
+        alarmGuard.active = 1;
+        alarmGuard.animation = g_sneakAnimGuardWalk;
+    }
+    // The nearest way out: an outside cell on a street line, or past the edge.
+    if (g_sneakExitX == -1 || (g_sneakFrame & 15) == 0) {
+        int nearest = 99999;
+        for (int x = 0; x < SNEAK_MAP_SIZE; x++) {
+            for (int y = -1; y < SNEAK_MAP_SIZE; y++) {
+                if ((x % 3 == 1 || y % 3 == 1) && (y < 0 || g_sneakMap[x][y] == SNEAK_CELL_OUTSIDE)) {
+                    int distance =
+                        GetRoughDistanceFromComponents((x - g_sneakPlayerCellX) * 2, (y - g_sneakPlayerCellY) * 2);
+                    if (distance < nearest) {
+                        nearest = distance;
+                        g_sneakExitX = x;
+                        g_sneakExitY = y;
+                    }
+                }
+            }
+        }
+    }
+    if (g_sneakExitX != g_sneakShownExitX || g_sneakExitY != g_sneakShownExitY) {
+        g_sneakShownExitX = g_sneakExitX;
+        g_sneakShownExitY = g_sneakExitY;
+        if (g_sneakExitX == -1) {
+            g_sneakExitMarkerX = g_sneakExitX;
+            g_sneakExitMarkerY = g_sneakExitY;
+            g_sneakExitMarkerFadeStep = 4;
+        } else {
+            g_sneakExitMarkerFadeStep = -4;
+        }
+    }
+    if (g_sneakExitMarkerFadeStep < 0) {
+        g_sneakExitMarkerFade += g_sneakExitMarkerFadeStep;
+        if (g_sneakExitMarkerFade <= 0) {
+            // Faded out: move it and fade in.
+            g_sneakExitMarkerFadeStep = -g_sneakExitMarkerFadeStep;
+            g_sneakExitMarkerX = g_sneakExitX;
+            g_sneakExitMarkerY = g_sneakExitY;
+            g_sneakExitMarkerFade = 0;
+        }
+    } else if (g_sneakExitMarkerFadeStep > 0) {
+        g_sneakExitMarkerFade += g_sneakExitMarkerFadeStep;
+        if (g_sneakExitMarkerFade >= 100) {
+            g_sneakExitMarkerFadeStep = 0;
+            g_sneakExitMarkerFade = 100;
+        }
+    }
+    for (int i = 0; i < SNEAK_ACTOR_COUNT; i++) {
+        if (i == SNEAK_PLAYER) {
+            UpdateSneakPlayer();
+        } else if (g_sneakActors[i].active != 0) {
+            UpdateSneakGuard(i);
+        }
+    }
+    g_sneakLastNearestGuardDistance = g_sneakNearestGuardDistance;
+    if (g_sneakAlert != 0) {
+        g_sneakAlertMusic = 1;
+        if (g_sneakSpottedTime == 0
+            || SneakPatrolCostAt(g_sneakPlayerCellX, g_sneakPlayerCellY) == SNEAK_COST_HIDING_PLACE) {
+            g_sneakAlert--;
+        }
+        if (g_sneakAlert == 0) {
+            g_sneakAlertMusic = FUN_004a49c0() ? 2 : 0;
+        }
+    }
+    if (g_sneakSpottedTime != 0) {
+        g_sneakSpottedTime--;
+    }
+}

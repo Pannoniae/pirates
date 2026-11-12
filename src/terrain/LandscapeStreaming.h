@@ -4,17 +4,18 @@
 #define TERRAIN_LANDSCAPESTREAMING_H
 
 #include "game/GameTypes.h"
+#include "terrain/LandscapeTypes.h"
+
+// Members declared in terrain/LandscapeTypes.h: FLandscapeStreamController::GetStreamController, Update,
+// RefreshLandscape.
 
 bool OutputBackgroundLoaderRemarksF(char* psFormat, ...);
 char FUN_00515680();
-char FUN_00515c30();
-bool FUN_00515cb0(int a1, int a2);
 char FUN_005163c0();
 int FUN_00516880(int a1, void* hHandle, int a3);  // __stdcall
 char FUN_00516c70();
-unsigned int FUN_00516e10(unsigned int a1, unsigned int a2);  // __stdcall
-char FUN_00517010();
-char FUN_00517050();
+char FUN_00517010(FLandscapeStreamController* controller);
+char FUN_00517050(FLandscapeStreamController* controller);
 char FUN_00517120();
 char FUN_005171a0();
 char FUN_00517320();

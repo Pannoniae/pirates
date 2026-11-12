@@ -1,14 +1,73 @@
-// Provisional: seeded from the prototypes on record (tools/plan/headers.py), not yet written by its
-// unit's worker. Prototypes are earlier readings; FUN_ names are placeholders for functions nobody has named.
 #ifndef MENU_NEWGAME_H
 #define MENU_NEWGAME_H
 
+#include <NiTexture.h>
+
+#include "core/String.h"
 #include "game/GameTypes.h"
 
-int FUN_0046e080(unsigned int a1);  // __thiscall
-void FUN_0046e300(char a1);
-bool FUN_0046eb00();
-char FUN_0046edc0();
-unsigned int FUN_0046ee50(unsigned int a1);
+class FFont;
+class PauseMenu;
+struct KfmButton;
+
+// The sign-up sheet of a new career: the player's name, then the difficulty ("Experience"), the special skill and
+// the start date. Each choice is a click region whose id is its item number; the cursor is an item number too.
+enum eSignupItem {
+    SI_Difficulty = 0,                    // + eDifficulty
+    SI_Skill = SI_Difficulty + 5,         // + ePlayerSkill
+    SI_Era = SI_Skill + 5,                // + the era: 1600, 1620, 1640, 1660, 1680
+    SI_EraEnd = SI_Era + 5,
+    SI_Continue = 16,
+};
+
+const int SIGNUP_CHOICE_COUNT = 5;
+// The era an Apprentice always starts in (1660).
+const int SIGNUP_APPRENTICE_ERA = 3;
+// The first era's start year, and the years from one era to the next.
+const int SIGNUP_FIRST_YEAR = 1600;
+const int SIGNUP_ERA_YEARS = 20;
+// The pause menu button id of the sheet's Continue button.
+const int SIGNUP_CONTINUE_BUTTON = 15;
+
+extern int g_signupCursor;                    // 325748: the item under the cursor or the keys, -1 for none
+extern bool g_signupChoicesEnabled;           // 32574c: false: the sheet asks for the name only
+extern const char* g_signupBoxOffTexture;     // 325750
+extern const char* g_signupBoxOnTexture;      // 325754
+extern const char* g_signupPortraits[SIGNUP_CHOICE_COUNT][SIGNUP_CHOICE_COUNT];  // 325758: [difficulty][skill]
+extern KfmButton* g_pSignupContinueButton;    // 4ca9f4
+extern FFont* g_pSignupFont;                  // 4ca9f8: "signupfont_48pt.fnt"
+extern NiTexturePtr g_spSignUpBackground;     // 4e64dc: "signUp_BG.dds"
+
+// The text under the sheet: what the item under the cursor means, or how to finish the name.
+void DrawSignupHint(int item, bool enteringName);
+// Draws the sheet; while the name is being typed the choices are shown but cannot be picked.
+void DrawSignupSheet(bool enteringName);
+// The choices after the name: true when the player goes on (Enter or Continue), false to go back to the name
+// (Escape).
+bool ChooseSignupOptions();
+
+// Shortens the name from its end until it is at most 25 characters and a quarter of the screen wide (at size 100 in
+// the default font); true when it was short enough already.
+bool TrimNameToFit(String* name);
+// Typing the player's name on the sheet (g_playerName); an empty name keeps the old one.
+void EnterPlayerName();
+// Typing a new name for the player's ship, over the pause menu's backdrop.
+void EnterShipName(int shipIndex);
+// The sheet's background, Continue button and fonts; the screen state is pushed.
+void BeginSignupSheet();
+void EndSignupSheet();
+// The whole sheet: name, choices, then g_eraStartYear becomes the start year.
+void RunSignupSheet();
+
+// For game/GameGlobals.h (after consolidation):
+extern int g_screenId;                    // 3263bc
+extern void* WorldLabelManager;           // 4c9dd8: the default font
+extern void* g_pCurrentFont;              // 4c9de0
+extern int g_menuSelectSound;             // 4c8270
+extern int g_menuHighlightSound;          // 4c8278
+// For ui/StatusScreen.h's names (after consolidation): the menu fonts that LoadMenuFont loads; [2] draws the
+// player's name on the sheet.
+extern void* g_fonts[3];                  // 4c9568
+extern PauseMenu* g_pPauseMenu;           // 4cabe8
 
 #endif

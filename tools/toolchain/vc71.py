@@ -3,7 +3,8 @@
 Nothing is installed and nothing is on PATH; this builds the environment from config.toml
 and runs a tool in it. INCLUDE and LIB carry, in this order: the Gamebryo 1.1.2 SDK, the
 DirectX Summer 2004 SDK, the compiler's own headers, the Platform SDK (February 2003), and
-the in-tree Miles SDK.
+the in-tree Miles SDK, and the Bink header (artifacts/extracted/bink-med2, NOTES.md "Bink and Miles in the modern
+build"; INCLUDE only).
 
     from vc71 import run, env
     run(['cl', '/nologo', '/c', 'x.cpp'], cwd=...)
@@ -34,6 +35,7 @@ def env():
         os.path.join(vc, 'include'),
         os.path.join(paths.PSDK, 'include'),
         os.path.join(paths.ROOT, 'milessrc', 'include'),
+        os.path.join(paths.ROOT, 'artifacts', 'extracted', 'bink-med2', 'include'),
     ])
     e['LIB'] = os.pathsep.join([
         GAMEBRYO_LIBDIR,

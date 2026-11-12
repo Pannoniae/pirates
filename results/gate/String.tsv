@@ -1,20 +1,31 @@
 #symbol	rva	verdict	sim	ins	calls	consts	globals
-??0?$BasicString@D@@QAE@ABV0@@Z		unclaimed					
-??0?$BasicString@D@@QAE@PBDH@Z	f3ca0	open	0.154	48/56	-string_clear -string_setLength -memmove +Assign	~-0x0 ~+0x8	
-??0?$BasicString@D@@QAE@XZ		unclaimed					
-??0?$BasicString@G@@QAE@ABV0@@Z	f3e30	open	0.157	13/38	-FUN_004f3c60 -FUN_004f3e10 -memmove +Assign	~-0x0 ~+0x4	
-??0?$BasicString@G@@QAE@PBGH@Z	f3ee0	open	0.217	12/34	-FUN_004f3c60 -FUN_004f3e10 -memmove +Assign	~-0x0 ~+0x8	
+??0?$BasicString@D@@QAE@ABV0@@Z	12df0	match	0.480	38/37		~+0x4	
+??0?$BasicString@D@@QAE@PBD@Z	12cb0	match	0.434	44/39		~+0x4	
+??0?$BasicString@D@@QAE@PBDH@Z	f3ca0	match	0.263	58/56		~-0x4 ~+0x8	
+??0?$BasicString@D@@QAE@XZ	12fe0	identical	1.000	3/3			
+??0?$BasicString@G@@QAE@ABV0@@Z	f3e30	match	0.494	39/38		~+0x4	
+??0?$BasicString@G@@QAE@PBG@Z		unclaimed					
+??0?$BasicString@G@@QAE@PBGH@Z	f3ee0	match	0.472	38/34		~+0x8	
 ??0?$BasicString@G@@QAE@XZ		unclaimed					
-??0LocaleSwitch@@QAE@HPBD@Z	f3d90	open	0.722	52/56	-kGameAlloc +operator_new	~-0x4 ~+0x8	
-??1?$BasicString@D@@QAE@XZ		unclaimed					
+??0LocaleSwitch@@QAE@HPBD@Z	f3d90	match	0.722	52/56		~-0x4 ~+0x8	
+??1?$BasicString@D@@QAE@XZ	12c90	match	0.870	13/10			
 ??1?$BasicString@G@@QAE@XZ		unclaimed					
 ??1LocaleSwitch@@QAE@XZ		unclaimed					
-??4?$BasicString@D@@QAEAAV0@ABV0@@Z		unclaimed					
-??4?$BasicString@G@@QAEAAV0@ABV0@@Z	f3e90	open	0.163	12/37	-FUN_004f3c60 -FUN_004f3e10 -memmove +Assign	~-0x0 ~+0x4	
-??Y?$BasicString@D@@QAEAAV0@ABV0@@Z		unclaimed					
+??4?$BasicString@D@@QAEAAV0@ABV0@@Z	12ec0	match	0.493	37/36		~+0x4	
+??4?$BasicString@D@@QAEAAV0@PBD@Z	12f10	match	0.439	43/39		~+0x4	
+??4?$BasicString@G@@QAEAAV0@ABV0@@Z	f3e90	match	0.507	38/37		~+0x4	
+??4?$BasicString@G@@QAEAAV0@PBG@Z		unclaimed					
+??8?$BasicString@D@@QBE_NABV0@@Z	b0fa0	match	0.868	39/37		~+0x4	
+??9?$BasicString@D@@QBE_NABV0@@Z	b0f10	match	0.868	39/37		~+0x4	
+??H@YA?AV?$BasicString@D@@ABV0@PBD@Z	12a60	match	0.351	86/85		~-0x8	
+??H@YA?AV?$BasicString@D@@PBDABV0@@Z	129c0	match	0.440	55/54			
+??Y?$BasicString@D@@QAEAAV0@ABV0@@Z	89300	match	0.338	38/39		~+0x4	
+??Y?$BasicString@D@@QAEAAV0@PBD@Z	12e50	match	0.484	48/47			
+??Y?$BasicString@G@@QAEAAV0@ABV0@@Z		unclaimed					
+??Y?$BasicString@G@@QAEAAV0@PBG@Z		unclaimed					
 ?Append@?$BasicString@D@@QAEXPBDH@Z		unclaimed					
 ?Append@?$BasicString@G@@QAEXPBGH@Z		unclaimed					
-?AppendChar@?$BasicString@D@@QAEAAV1@D@Z		unclaimed					
+?AppendChar@?$BasicString@D@@QAEAAV1@D@Z	75ff0	match	0.219	36/37			
 ?AppendChar@?$BasicString@G@@QAEAAV1@G@Z	f3d30	match	0.250	35/37			
 ?Assign@?$BasicString@D@@QAEXPBDH@Z		unclaimed					
 ?Assign@?$BasicString@G@@QAEXPBGH@Z		unclaimed					
@@ -24,7 +35,7 @@
 ?Capacity@?$BasicString@G@@QBEHXZ		unclaimed					
 ?CapacityFor@?$BasicString@D@@SAHH@Z		unclaimed					
 ?CapacityFor@?$BasicString@G@@SAHH@Z		unclaimed					
-?Clear@?$BasicString@D@@QAEXXZ		unclaimed					
+?Clear@?$BasicString@D@@QAEXXZ	12f90	identical	1.000	8/8			
 ?Clear@?$BasicString@G@@QAEXXZ	f3e10	identical	1.000	8/8			
 ?Delete@?$BasicString@D@@QAEHHH@Z	f1d50	match	0.816	54/49		~+0x8	
 ?EmptyChars@?$BasicString@D@@SAPADXZ		unclaimed					
@@ -32,30 +43,33 @@
 ?Find@?$BasicString@D@@QBEHDH@Z		unclaimed					
 ?Find@?$BasicString@D@@QBEHPBDH@Z		unclaimed					
 ?FindOneOf@?$BasicString@D@@QBEHPBDH@Z		unclaimed					
-?Free@?$BasicString@D@@QAEXXZ		unclaimed					
+?Free@?$BasicString@D@@QAEXXZ	12fb0	identical	1.000	13/13			
 ?Free@?$BasicString@G@@QAEXXZ		unclaimed					
 ?GetBuffer@?$BasicString@D@@QAEPADH@Z	f3050	match	0.200	40/30		~+0x4	
 ?GetBuffer@?$BasicString@G@@QAEPAGH@Z	f3a80	open	0.042	17/31	-FUN_004f3bf0 +FUN_004f3c60	-0x7ffffff0 ~-0x1 ~+0x4	
 ?Header@?$BasicString@D@@QBEPAUstring@@XZ		unclaimed					
 ?Header@?$BasicString@G@@QBEPAUstring@@XZ		unclaimed					
+?Left@?$BasicString@D@@QBE?AV1@H@Z	76050	match	0.463	44/38		~+0x8	
 ?Length@?$BasicString@D@@QBEHXZ		unclaimed					
 ?Length@?$BasicString@G@@QBEHXZ		unclaimed					
-?Mid@?$BasicString@D@@QBE?AV1@HH@Z	f1840	open	0.310	65/51	-string_setS2 +Assign	-0xfffffff8 ~+0xc	
-?Mid@?$BasicString@G@@QBE?AV1@HH@Z	f33d0	open	0.362	65/51	-FUN_004f3e30 +Assign	-0xfffffff8 ~+0xc	
-?Reallocate@?$BasicString@D@@QAEXH@Z	f32e0	open	0.903	47/46	-kGameAlloc +operator_new	-0xfffffff8 ~+0x4 ~+0x8	
-?Reallocate@?$BasicString@G@@QAEXH@Z	f3bf0	open	0.783	47/45	-kGameAlloc +operator_new	~+0x4 ~+0x8	
+?Mid@?$BasicString@D@@QBE?AV1@HH@Z	f1840	match	0.404	58/51		~+0xc	
+?Mid@?$BasicString@G@@QBE?AV1@HH@Z	f33d0	match	0.440	58/51		~+0xc	
+?Reallocate@?$BasicString@D@@QAEXH@Z	f32e0	open	0.903	47/46		-0xfffffff8 ~+0x4 ~+0x8	
+?Reallocate@?$BasicString@G@@QAEXH@Z	f3bf0	match	0.783	47/45		~+0x4 ~+0x8	
 ?ReleaseBuffer@?$BasicString@D@@QAEXH@Z	f30a0	match	0.810	21/21		~+0x4	
 ?ReleaseBuffer@?$BasicString@G@@QAEXH@Z	f3ad0	match	0.800	18/17		~+0x4	
 ?ReverseFind@?$BasicString@D@@QBEHDH@Z		unclaimed					
 ?SetLength@?$BasicString@D@@QAEXH@Z	f3350	match	0.151	31/22		~+0x4	
 ?SetLength@?$BasicString@G@@QAEXH@Z	f3c60	match	0.109	32/23		~+0x4	
+?TextLength@?$BasicString@D@@SAHPBD@Z		unclaimed					
+?TextLength@?$BasicString@G@@SAHPBG@Z		unclaimed					
 ?string_assignWide@@YAPAV?$BasicString@D@@PAV1@PBG@Z	f1810	match	0.324	19/18		~+0x0	
-?string_between@@YA?AV?$BasicString@D@@PBV1@PAHDD@Z	f1930	open	0.503	97/86	-string_setS2 -string_setS +Assign	~-0xc	
+?string_between@@YA?AV?$BasicString@D@@PBV1@PAHDD@Z	f1930	match	0.610	91/86		~-0xc	
 ?string_collapseRuns@@YAHPAV?$BasicString@D@@D@Z	f1f80	open	0.408	82/114	-memmove +FUN_004f1d50	~-0x4	
 ?string_countChar@@YAHPBV?$BasicString@D@@DH@Z	f24f0	match	0.508	33/30		~-0x4	
 ?string_findWord@@YAHPBV?$BasicString@D@@PBDH@Z	f2530	match	0.521	83/86		~-0x8	
 ?string_format@@YAXPAV?$BasicString@D@@PBDZZ	f2600	match	0.625	9/7			
-?string_getExtension@@YA?AV?$BasicString@D@@PBV1@@Z	f1a10	open	0.727	98/89	-string_setS2 -string_setS +Assign	~-0x4	
+?string_getExtension@@YA?AV?$BasicString@D@@PBV1@@Z	f1a10	match	0.829	92/89		~-0x4	
 ?string_initFormat@@YAPAV?$BasicString@D@@PAV1@PBDZZ	f17f0	match	0.636	13/9			
 ?string_insert@@YAHPAV?$BasicString@D@@HPBD@Z	f1ec0	open	0.203	67/81	-string_resize +string_setLength	-0xffffffe0 ~-0x8	
 ?string_insertChar@@YAHPAV?$BasicString@D@@HD@Z	f1e40	match	0.604	55/51		~-0x4	
@@ -63,7 +77,7 @@
 ?string_removeAll@@YAHPAV?$BasicString@D@@PBD@Z	f1dc0	match	0.569	58/51		~-0x4	
 ?string_replace@@YAHPAV?$BasicString@D@@PBD1@Z	f20d0	open	0.591	157/185	-string_resize +string_setLength	-0xffffffe0 ~-0xc	
 ?string_replaceChar@@YAHPAV?$BasicString@D@@DD@Z	f20a0	match	0.773	25/19			
-?string_setWide@@YAXPAV?$BasicString@D@@PBGHH@Z	f3130	open	0.554	54/47	-FUN_004f3ee0 +Assign	~-0x4	
+?string_setWide@@YAXPAV?$BasicString@D@@PBGHH@Z	f3130	match	0.566	52/47		~-0x4	
 ?string_shiftDown@@YAXPAV?$BasicString@D@@@Z	f32b0	match	0.571	19/23			
 ?string_shiftUp@@YAXPAV?$BasicString@D@@@Z	f3270	match	0.750	20/20			
 ?string_tokenize@@YA?AV?$BasicString@D@@PBV1@PAHD@Z	f18c0	match	0.505	53/50		~-0x8	
@@ -73,7 +87,7 @@
 ?string_trimStart@@YAXPAV?$BasicString@D@@@Z	f1c20	match	0.790	42/39			
 ?string_trimStartChar@@YAXPAV?$BasicString@D@@D@Z	f1c80	match	0.277	36/29			
 ?string_trimStartSet@@YAXPAV?$BasicString@D@@PBD@Z	f1cc0	match	0.904	59/56		~-0x4	
-?string_unescape@@YAXPAV?$BasicString@D@@@Z	f2aa0	open	0.201	457/450	-string_appendS -string_clear +string_appendChar	+0x80d0d0d +0xd090d0d +0xd0d030d +0xd0d0605 +0xd0d0d04 +0xd0d0d07 +0xd0d0d0d +0x2020d0d	~-g_emptysStr+4
+?string_unescape@@YAXPAV?$BasicString@D@@@Z	f2aa0	open	0.208	446/450	-string_appendS +string_appendChar	+0x80d0d0d +0xd090d0d +0xd0d030d +0xd0d0605 +0xd0d0d04 +0xd0d0d07 +0xd0d0d0d +0x2020d0d ~-0x4	
 ?string_vsformat@@YAXPAV?$BasicString@D@@PBDPAD@Z	f2620	open	0.432	396/387		+0x13e +0x5010505 +0x5040103 +0x5050501 +0x5050505 ~-0xc	
 ?string_wordWrap@@YAHPAV?$BasicString@D@@H@Z	f22c0	open	0.538	219/201	-FUN_004f24f0	~-0x8	
 ?wstring_assignNarrow@@YAPAV?$BasicString@G@@PAV1@PBD@Z	f3390	match	0.511	24/23		~+0x0	
@@ -81,4 +95,4 @@
 ?wstring_setNarrow@@YAXPAV?$BasicString@G@@PBDHH@Z	f3b00	match	0.495	52/45		~-0x4	
 ?wstring_trimEndSet@@YAXPAV?$BasicString@G@@PBG@Z	f3450	match	0.707	51/48		~-0x4	
 ?wstring_trimStartSet@@YAXPAV?$BasicString@G@@PBG@Z	f34c0	match	0.604	56/50			
-?wstring_vsformat@@YAXPAV?$BasicString@G@@PBGPAD@Z	f3560	open	0.338	437/422		+0x5010505 +0x5040103 +0x5050501 +0x5050505 ~-0xc	
+?wstring_vsformat@@YAXPAV?$BasicString@G@@PBGPAD@Z	f3560	open	0.340	438/422	-iswdigit +iswctype	+0x5010505 +0x5040103 +0x5050501 +0x5050505 ~-0xc	

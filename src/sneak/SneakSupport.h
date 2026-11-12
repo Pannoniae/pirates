@@ -1,16 +1,18 @@
-// Provisional: seeded from the prototypes on record (tools/plan/headers.py), not yet written by its
-// unit's worker. Prototypes are earlier readings; FUN_ names are placeholders for functions nobody has named.
 #ifndef SNEAK_SNEAKSUPPORT_H
 #define SNEAK_SNEAKSUPPORT_H
 
-#include "game/GameTypes.h"
+// The town sneaking game's map and the people on it; SneakAroundTown runs them.
 
-int FUN_00489360(int heading1, int a2, int heading2, int a4, int a5, int distance, int a7, int a8);
-unsigned int FUN_004893d0(unsigned int a1, unsigned int a2, unsigned int a3, unsigned int a4, unsigned int a5);
-int FUN_00489440(int heading1, int heading2, int a3, int a4, int a5, int a6);
-int FUN_004894d0();
-unsigned int FUN_00489940(unsigned int a1, unsigned int a2, unsigned int a3);
-int FUN_004899f0();
-int FUN_00489e70();
+#include "sneak/SneakState.h"
+
+// A new town: blocks of buildings in a 3-cell grid, streets between them, the wall round it narrowing toward the
+// middle of each side, the Governor's mansion and the tavern.
+void GenerateSneakMap();
+// Marks in g_sneakReached the street cells reachable from (x, y); with g_sneakFloodLimit set (not -1), only within
+// that many steps of distance, writing each cell's distance into g_sneakPatrolCost where it is the shorter one.
+void FloodSneakMap(int x, int y, int distance);
+void UpdateSneakTownspeople();
+// The player's controls and the guards: seeing, chasing, catching, being knocked out; the alert and the exit marker.
+void UpdateSneakPlayerAndGuards();
 
 #endif

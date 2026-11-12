@@ -1,0 +1,149 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+??0?$BasicString@D@@QAE@XZ		unclaimed					
+??0?$NiPointer@VNiAVObject@@@@QAE@ABV0@@Z		unclaimed					
+??0?$NiPointer@VNiAVObject@@@@QAE@PAVNiAVObject@@@Z		unclaimed					
+??0?$NiPointer@VNiNode@@@@QAE@PAVNiNode@@@Z		unclaimed					
+??0?$NiTArray@PAUIniGroup@@@@QAE@II@Z		unclaimed					
+??0?$NiTListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeFeature@@@@IAE@XZ		unclaimed					
+??0?$NiTListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeListItemA@@@@IAE@XZ		unclaimed					
+??0?$NiTMap@EPAV?$BasicString@D@@@@QAE@I@Z		unclaimed					
+??0?$NiTMapBase@V?$DFALL@PAV?$BasicString@D@@@@EPAV?$BasicString@D@@@@QAE@I@Z		unclaimed					
+??0?$NiTPointerList@PAUUnkLandscapeFeature@@@@QAE@XZ		unclaimed					
+??0?$NiTPointerList@PAUUnkLandscapeListItemA@@@@QAE@XZ		unclaimed					
+??0?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeFeature@@@@QAE@XZ		unclaimed					
+??0?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeListItemA@@@@QAE@XZ		unclaimed					
+??0IniFile@@QAE@XZ		unclaimed					
+??0LandscapeManager@@QAE@MMMMMMM@Z	e65a0	match	0.849	121/117			
+??0LandscapeRenderMode@@QAE@XZ		unclaimed					
+??0NiPoint2@@QAE@MM@Z		unclaimed					
+??0NiPoint3@@QAE@MMM@Z		unclaimed					
+??0NiPoint3@@QAE@XZ		unclaimed					
+??0UnkFadingFixedFunctionRenderMode@@QAE@XZ		unclaimed					
+??0UnkFadingShaderRenderMode@@QAE@XZ		unclaimed					
+??1?$BasicString@D@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiAVObject@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiD3DPass@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiD3DShaderConstantMapEntry@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiNode@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenPolygon@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenTexture@@@@QAE@XZ		unclaimed					
+??1?$NiTArray@PAUIniGroup@@@@UAE@XZ		unclaimed					
+??1?$NiTListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeFeature@@@@MAE@XZ		unclaimed					
+??1?$NiTListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeListItemA@@@@MAE@XZ		unclaimed					
+??1?$NiTListBase@V?$NiTPointerAllocator@I@@V?$NiPointer@VNiAVObject@@@@@@MAE@XZ		unclaimed					
+??1?$NiTMap@EPAV?$BasicString@D@@@@UAE@XZ		unclaimed					
+??1?$NiTMapBase@V?$DFALL@PAV?$BasicString@D@@@@EPAV?$BasicString@D@@@@UAE@XZ		unclaimed					
+??1?$NiTPointerList@PAUUnkLandscapeFeature@@@@UAE@XZ		unclaimed					
+??1?$NiTPointerList@PAUUnkLandscapeListItemA@@@@UAE@XZ		unclaimed					
+??1?$NiTPointerList@V?$NiPointer@VNiAVObject@@@@@@UAE@XZ		unclaimed					
+??1?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeFeature@@@@UAE@XZ		unclaimed					
+??1?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeListItemA@@@@UAE@XZ		unclaimed					
+??1?$NiTPointerListBase@V?$NiTPointerAllocator@I@@V?$NiPointer@VNiAVObject@@@@@@UAE@XZ		unclaimed					
+??1LandscapeManager@@QAE@XZ	e6770	open	0.579	332/297	-FUN_004e8500 -FUN_004e8560 -FUN_004ee250 +RemoveAll	~+0x8c ~+0x9c ~+0xac ~+0xbc	
+??1UnkLandscapeCanopy@@QAE@XZ		unclaimed					
+??4?$NiPointer@VLandscapeTexture@@@@QAEAAV0@PAVLandscapeTexture@@@Z		unclaimed					
+??4?$NiPointer@VNiAVObject@@@@QAEAAV0@PAVNiAVObject@@@Z		unclaimed					
+??4?$NiPointer@VNiNode@@@@QAEAAV0@PAVNiNode@@@Z		unclaimed					
+??8?$NiPointer@VNiNode@@@@QBE_NPAVNiNode@@@Z		unclaimed					
+??B?$NiPointer@VNiAVObject@@@@QBEPAVNiAVObject@@XZ		unclaimed					
+??B?$NiPointer@VNiNode@@@@QBEPAVNiNode@@XZ		unclaimed					
+??C?$NiPointer@VNiNode@@@@QBEPAVNiNode@@XZ		unclaimed					
+??_E?$NiPointer@VNiAVObject@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiD3DPass@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiD3DShaderConstantMapEntry@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenPolygon@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenTexture@@@@QAEPAXI@Z		unclaimed					
+??_ETerrain@@UAEPAXI@Z	e6fe0	identical	1.000	46/46			
+??_G?$BasicString@D@@QAEPAXI@Z		unclaimed					
+??_G?$NiTArray@PAUIniGroup@@@@UAEPAXI@Z		unclaimed					
+??_G?$NiTListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeFeature@@@@MAEPAXI@Z		unclaimed					
+??_G?$NiTListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeListItemA@@@@MAEPAXI@Z		unclaimed					
+??_G?$NiTListBase@V?$NiTPointerAllocator@I@@V?$NiPointer@VNiAVObject@@@@@@MAEPAXI@Z		unclaimed					
+??_G?$NiTMap@EPAV?$BasicString@D@@@@UAEPAXI@Z		unclaimed					
+??_G?$NiTMapBase@V?$DFALL@PAV?$BasicString@D@@@@EPAV?$BasicString@D@@@@UAEPAXI@Z		unclaimed					
+??_G?$NiTPointerList@PAUUnkLandscapeFeature@@@@UAEPAXI@Z		unclaimed					
+??_G?$NiTPointerList@PAUUnkLandscapeListItemA@@@@UAEPAXI@Z		unclaimed					
+??_G?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeFeature@@@@UAEPAXI@Z		unclaimed					
+??_G?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeListItemA@@@@UAEPAXI@Z		unclaimed					
+??_G?$NiTPointerListBase@V?$NiTPointerAllocator@I@@V?$NiPointer@VNiAVObject@@@@@@UAEPAXI@Z		unclaimed					
+??_GUnkLandscapeCanopy@@QAEPAXI@Z		unclaimed					
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
+?AddNodeTail@?$NiTListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeFeature@@@@IAEXPAV?$NiTListItem@PAUUnkLandscapeFeature@@@@@Z		unclaimed					
+?AddTail@?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeFeature@@@@QAEXABQAUUnkLandscapeFeature@@@Z		unclaimed					
+?Allocate@?$NiTPointerAllocator@I@@QAEPAXXZ		unclaimed					
+?ClearValue@?$NiTMapBase@V?$DFALL@PAV?$BasicString@D@@@@EPAV?$BasicString@D@@@@MAEXPAV?$NiTMapItem@EPAV?$BasicString@D@@@@@Z		unclaimed					
+?CountTerrainGroups@LandscapeManager@@SAHPAUIniFile@@@Z	e7a50	match	0.500	28/28			
+?CreateFreeMem@?$NiTAbstractPoolAllocator@I@@SAXXZ		unclaimed					
+?Current@Thread@@SAPAV1@XZ		unclaimed					
+?DecRefCount@NiD3DPass@@QAEXXZ		unclaimed					
+?DecRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?DeleteFeatures@LandscapeManager@@QAEXXZ	e8560	inlined	0.615	19/33	+RemoveAll	~-0x0 ~-0xbc	
+?DeleteItem@?$NiTMap@EPAV?$BasicString@D@@@@UAEXPAV?$NiTMapItem@EPAV?$BasicString@D@@@@@Z		unclaimed					
+?DeleteItem@?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeFeature@@@@MAEXPAV?$NiTListItem@PAUUnkLandscapeFeature@@@@@Z		unclaimed					
+?DeleteItem@?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeListItemA@@@@MAEXPAV?$NiTListItem@PAUUnkLandscapeListItemA@@@@@Z		unclaimed					
+?DeleteItem@?$NiTPointerListBase@V?$NiTPointerAllocator@I@@V?$NiPointer@VNiAVObject@@@@@@MAEXPAV?$NiTListItem@V?$NiPointer@VNiAVObject@@@@@@@Z		unclaimed					
+?DeleteUnkListA@LandscapeManager@@QAEXXZ	e8500	inlined	0.615	19/33	+RemoveAll	~-0x0 ~-0xac	
+?EmptyChars@?$BasicString@D@@SAPADXZ		unclaimed					
+?FindTerrainAt@LandscapeManager@@QAEHHMM@Z	e8770	match	0.584	76/78		~-0x8 ~+0xc	
+?GetAt@?$NiTArray@PAVFLandscape@@@@QBEABQAVFLandscape@@I@Z		unclaimed					
+?GetAt@?$NiTArray@V?$NiPointer@VNiAVObject@@@@@@QBEABV?$NiPointer@VNiAVObject@@@@I@Z		unclaimed					
+?GetAt@NiNode@@QBEPAVNiAVObject@@I@Z		unclaimed					
+?GetBase@?$NiTArray@M@@QAEPAMXZ		unclaimed					
+?GetCanopyDensityAt@LandscapeManager@@QAEMMM@Z	e7850	match	0.461	75/77			
+?GetCenter@NiBound@@QBEABVNiPoint3@@XZ		unclaimed					
+?GetFirstPos@?$NiTMapBase@V?$DFALL@PAV?$BasicString@D@@@@EPAV?$BasicString@D@@@@QBEPAXXZ		unclaimed					
+?GetGroundHeight@LandscapeManager@@QAEM_NMM0@Z	e7510	open	0.350	139/158	-FUN_004fac10 -ReleaseMutex -TlsGetValue -WaitForSingleObject +FUN_004ee310	-0xffffffff ~-0xc ~+0x10	-DWORD_00726c28
+?GetHeadPos@?$NiTListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeFeature@@@@QBEPAXXZ		unclaimed					
+?GetHeadPos@?$NiTListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeListItemA@@@@QBEPAXXZ		unclaimed					
+?GetNext@?$NiTMapBase@V?$DFALL@PAV?$BasicString@D@@@@EPAV?$BasicString@D@@@@QBEXAAPAXAAEAAPAV?$BasicString@D@@@Z		unclaimed					
+?GetNext@?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeFeature@@@@QBEABQAUUnkLandscapeFeature@@AAPAX@Z		unclaimed					
+?GetNext@?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeListItemA@@@@QBEABQAUUnkLandscapeListItemA@@AAPAX@Z		unclaimed					
+?GetRadius@NiBound@@QBEMXZ		unclaimed					
+?GetSize@?$NiTArray@M@@QBEIXZ		unclaimed					
+?GetSize@?$NiTArray@PAVFLandscape@@@@QBEIXZ		unclaimed					
+?GetSize@?$NiTArray@V?$NiPointer@VNiAVObject@@@@@@QBEIXZ		unclaimed					
+?GetSurfDistance@LandscapeManager@@QAEMMMM@Z	e85c0	match	0.419	139/138		~-0x8 ~+0xc	
+?GetSurfLines@Terrain@@QAEPAV?$NiTArray@M@@XZ		unclaimed					
+?GetSurfModel@Terrain@@QBE?AV?$NiPointer@VNiAVObject@@@@XZ		unclaimed					
+?GetValue@TlsSlot@@QBEPAXXZ		unclaimed					
+?GetWorldBound@NiAVObject@@QBEABVNiBound@@XZ		unclaimed					
+?GetWorldTranslate@NiAVObject@@QBEABVNiPoint3@@XZ		unclaimed					
+?Header@?$BasicString@D@@QBEPAUstring@@XZ		unclaimed					
+?IncRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?IsKeysEqual@?$NiTMapBase@V?$DFALL@PAV?$BasicString@D@@@@EPAV?$BasicString@D@@@@MBE_NEE@Z		unclaimed					
+?IsSurfaceTypeAt@LandscapeManager@@QAE_NMMPBD_N@Z	e7760	match	0.653	71/73			
+?KeyToHashIndex@?$NiTMapBase@V?$DFALL@PAV?$BasicString@D@@@@EPAV?$BasicString@D@@@@MBEIE@Z		unclaimed					
+?LoadLBTextureNames@LandscapeManager@@QAEXPAUIniFile@@@Z	e7f00	match	0.457	64/63		~-0x0 ~-0x8c ~-0x8	
+?LoadLPTextureNames@LandscapeManager@@QAEXPAUIniFile@@@Z	e7fe0	match	0.457	64/63		~-0x0 ~-0x9c ~-0x8	
+?LoadLandscape@LandscapeManager@@QAEXXZ	e6ac0	open	0.489	368/384	-CIfmod +CIfmod		
+?LoadLandscapeGlobals@LandscapeManager@@QAEXPAUIniFile@@@Z	e80c0	match	0.307	324/308		~-0x38 ~-0x8 ~+0x4	
+?LoadTerrainConfig@LandscapeManager@@QAEXPAUIniFile@@H@Z	e7a90	match	0.270	149/125		~-0x4 ~+0x8	
+?LoadTerrainModels@LandscapeManager@@QAEXPAUIniFile@@H@Z	e7c90	match	0.366	97/89			
+?LoadTerrainTextures@LandscapeManager@@QAEXPAUIniFile@@H@Z	e7db0	match	0.302	107/98		~+0x0	
+?Lock@Mutex@@QAEKXZ		unclaimed					
+?Lock@NiCriticalSection@@QAEXXZ		unclaimed					
+?NewItem@?$NiTMap@EPAV?$BasicString@D@@@@UAEPAV?$NiTMapItem@EPAV?$BasicString@D@@@@XZ		unclaimed					
+?NewItem@?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeFeature@@@@MAEPAV?$NiTListItem@PAUUnkLandscapeFeature@@@@XZ		unclaimed					
+?NewItem@?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeListItemA@@@@MAEPAV?$NiTListItem@PAUUnkLandscapeListItemA@@@@XZ		unclaimed					
+?NewItem@?$NiTPointerListBase@V?$NiTPointerAllocator@I@@V?$NiPointer@VNiAVObject@@@@@@MAEPAV?$NiTListItem@V?$NiPointer@VNiAVObject@@@@@@XZ		unclaimed					
+?ProbeLand@LandscapeManager@@QAEEHHH@Z	e7060	open	0.281	292/349	-FUN_004fac10 -OutputBackgroundLoaderRemarksF2 -ReleaseMutex -TlsGetValue -WaitForSingleObject	-0xffffffff ~-0x10 ~-0x2 ~-0x50 ~+0xc	-DWORD_00726c28
+?RemoveAll@?$NiTListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeFeature@@@@QAEXXZ		unclaimed					
+?RemoveAll@?$NiTListBase@V?$NiTPointerAllocator@I@@PAUUnkLandscapeListItemA@@@@QAEXXZ		unclaimed					
+?RemoveAll@?$NiTListBase@V?$NiTPointerAllocator@I@@V?$NiPointer@VNiAVObject@@@@@@QAEXXZ		unclaimed					
+?RemoveAll@?$NiTMapBase@V?$DFALL@PAV?$BasicString@D@@@@EPAV?$BasicString@D@@@@QAEXXZ		unclaimed					
+?RestoreNavTextures@LandscapeManager@@QAEXXZ	e8ea0	open	0.406	122/90	-FUN_004e8560 -CIfmod +CIfmod +operator_delete	~-0x4	
+?SetAppCulled@NiAVObject@@QAEX_N@Z		unclaimed					
+?SetAt@?$NiTMapBase@V?$DFALL@PAV?$BasicString@D@@@@EPAV?$BasicString@D@@@@QAEXEPAV?$BasicString@D@@@Z		unclaimed					
+?SetBit@NiAVObject@@AAEX_NG@Z		unclaimed					
+?SetTranslate@NiAVObject@@QAEXABVNiPoint3@@@Z		unclaimed					
+?SetValue@?$NiTMapBase@V?$DFALL@PAV?$BasicString@D@@@@EPAV?$BasicString@D@@@@MAEXPAV?$NiTMapItem@EPAV?$BasicString@D@@@@EPAV?$BasicString@D@@@Z		unclaimed					
+?Start@Thread@@QAEXPAVMutex@@@Z		unclaimed					
+?Unlock@NiCriticalSection@@QAEXXZ		unclaimed					
+?UpdateStreaming@LandscapeManager@@QAEXHH@Z	e7950	match	0.355	76/76		~-0xc ~+0x8	
+?UseLBTextures@LandscapeManager@@QAEXXZ	e8860	open	0.283	118/129	-CIfmod +GetNext +CIfmod		
+?UseLPTextures@LandscapeManager@@QAEXXZ	e8b60	open	0.401	211/233	-CIfmod +GetNext +CIfmod	-0xffffffee +0xffffffed ~-0x9c ~-0x9 ~+0x8	-DAT_0078ffd6 +DAT_008142f4
+?UseNavTextures@LandscapeManager@@QAEXXZ	e8a10	open	0.061	6/92	-FUN_00516e10 -FUN_004e8560 -FUN_004ea9a0 -FUN_004ec0a0 -FUN_004ece40 -CIfmod +FUN_004e8ea0	-0x124 -0x2cc ~-0x0 ~-0xa ~-0x4	
+?fmod@@YAMMM@Z		unclaimed					
+_fmodf		unclaimed					
+_sqrtf		unclaimed					

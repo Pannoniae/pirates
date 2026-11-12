@@ -1,0 +1,51 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+??0?$NiPointer@VNiNode@@@@QAE@PAVNiNode@@@Z		unclaimed					
+??0?$NiPointer@VNiTexture@@@@QAE@PAVNiTexture@@@Z		unclaimed					
+??0?$NiPointer@VSceneModel@@@@QAE@PAVSceneModel@@@Z		unclaimed					
+??0NiPoint3@@QAE@XZ		unclaimed					
+??0NiRefObject@@QAE@XZ		unclaimed					
+??0SceneModel@@QAE@PBDIPAVNiNode@@HHHHIHHHH@Z		unclaimed					
+??0WaitCursor@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiAVObject@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiD3DPass@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiD3DShaderConstantMapEntry@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiNode@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenPolygon@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenTexture@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiTexture@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VSceneModel@@@@QAE@XZ		unclaimed					
+??1NiRefObject@@UAE@XZ		unclaimed					
+??1WaitCursor@@QAE@XZ		unclaimed					
+??4?$NiPointer@VNiTexture@@@@QAEAAV0@PAVNiTexture@@@Z		unclaimed					
+??4?$NiPointer@VSceneModel@@@@QAEAAV0@PAVSceneModel@@@Z		unclaimed					
+??8?$NiPointer@VSceneModel@@@@QBE_NPAVSceneModel@@@Z		unclaimed					
+??B?$NiPointer@VNiTexture@@@@QBEPAVNiTexture@@XZ		unclaimed					
+??B?$NiPointer@VSceneModel@@@@QBEPAVSceneModel@@XZ		unclaimed					
+??C?$NiPointer@VSceneModel@@@@QBEPAVSceneModel@@XZ		unclaimed					
+??_E?$NiPointer@VNiAVObject@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiD3DPass@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiD3DShaderConstantMapEntry@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenPolygon@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenTexture@@@@QAEPAXI@Z		unclaimed					
+??_F?$NiPointer@VSceneModel@@@@QAEXXZ		unclaimed					
+??_GNiRefObject@@UAEPAXI@Z		unclaimed					
+??_GSceneModel@@UAEPAXI@Z		unclaimed					
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
+?AddClickRegion@@YAXHHHHH@Z		unclaimed					
+?BeginPirateCaptainScene@@YAXHH@Z	53030	match	0.422	376/378			
+?DecRefCount@NiD3DPass@@QAEXXZ		unclaimed					
+?DecRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?DrawPirateCaptainScene@@YAXXZ	534b0	match	0.606	163/157		~-0x17 ~+0x3	
+?DrawSceneModelScaled@@YAHPAVSceneModel@@HHM@Z		unclaimed					
+?EndPirateCaptainScene@@YAXXZ	536d0	match	0.751	111/110			
+?GetAnimationDuration@SceneModel@@QAEMH@Z		unclaimed					
+?IncRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?PopScreenId@@YAXXZ		unclaimed					
+?PopScreenState@@YAXXZ		unclaimed					
+?PopWorldLights@@YAXXZ		unclaimed					
+?PushScreenId@@YAXH@Z		unclaimed					
+?PushScreenState@@YAXH@Z		unclaimed					
+?PushWorldLightsOff@@YAXXZ		unclaimed					
+?ShowTopTenPirates@@YAXXZ	53a20	inlined	0.404	654/869	+DrawTopTenNumber	~-0x1a ~+0x1b ~+0x20	
+?SortTopPirates@@YAXXZ	538d0	match	0.734	83/86			

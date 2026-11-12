@@ -4,6 +4,10 @@
 #define TERRAIN_FLANDSCAPE_H
 
 #include "game/GameTypes.h"
+#include "terrain/LandscapeTypes.h"
+
+// Members declared in terrain/LandscapeTypes.h: FLandscape's constructor, destructor, OnContextLoaded,
+// InitLandscape, WorldToCell, GetHeight, SetShadowMap; LoadLandscapeTexture.
 
 int FUN_00510e60();
 int FUN_00510ed0();
@@ -21,29 +25,21 @@ int FUN_005117c0(void* a1, char a2);  // __thiscall
 int FUN_005117e0(void* a1, char a2);  // __thiscall
 char FUN_00511810();
 bool OutputLandscapeRemarksF(char* psFormat, ...);
-char FUN_00511900();
-int FUN_005119c0(void* a1, char a2);  // __thiscall
-char FUN_00511a00();
-char FUN_00511c80();
+void FUN_00511c80(FLandscape* landscape);
 char FUN_00511e50();
 int FUN_00511eb0();
-int FUN_00511f10();
-unsigned int FUN_00511f90(unsigned int a1);
+void FUN_00511f10(FLandscape* landscape);
 char FUN_005120c0();
-int FUN_00512180(int a1, char* Src, int a3);  // __stdcall
 char FUN_00512240();
 char FUN_005122b0();
 char FUN_00512330();
 int FUN_00512590();
 char FUN_005126a0();
-char FUN_00512780();
 int FUN_00512870();
 unsigned int FUN_005129a0(unsigned int a1);  // __stdcall
 char FUN_00512a90();
 char FUN_00512b00();
 unsigned int FUN_00512d70(unsigned int a1, unsigned int a2);  // __stdcall
-char FUN_00512e80(int a1, int a2, int a3, float a4, float a5);
-double FUN_00512f70(unsigned int a1);  // __stdcall
 int FUN_00513010(float a1, float a2, float a3, float a4, int a5, int a6);
 unsigned int FUN_00513540(unsigned int a1);  // __stdcall
 char FUN_00513730();

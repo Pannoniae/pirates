@@ -1,0 +1,22 @@
+#symbol	rva	verdict	sim	ins	calls	consts	globals
+??0NiPoint3@@QAE@MMM@Z		unclaimed					
+??1?$NiPointer@VNiAVObject@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiD3DPass@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiD3DShaderConstantMapEntry@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenPolygon@@@@QAE@XZ		unclaimed					
+??1?$NiPointer@VNiScreenTexture@@@@QAE@XZ		unclaimed					
+??_E?$NiPointer@VNiAVObject@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiD3DPass@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiD3DShaderConstantMapEntry@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenPolygon@@@@QAEPAXI@Z		unclaimed					
+??_E?$NiPointer@VNiScreenTexture@@@@QAEPAXI@Z		unclaimed					
+??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed					
+??_I@YGXPAXIHP6EX0@Z@Z		unclaimed					
+?DecRefCount@NiD3DPass@@QAEXXZ		unclaimed					
+?DecRefCount@NiRefObject@@QAEXXZ		unclaimed					
+?DirectionOfHeading@@YAHH@Z		unclaimed					
+?FloodSneakMap@@YAXHHH@Z	89940	inlined	0.930	57/57	+FUN_00489940		
+?GenerateSneakMap@@YAXXZ	894d0	open	0.668	304/319	+GetRoughDistanceFromComponents	-0xffffffe8 ~-0x18 ~-0x60 ~+0x5	
+?SneakCell@@YAHH@Z		unclaimed					
+?UpdateSneakPlayerAndGuards@@YAXXZ	89e70	open	0.342	2055/2243	-FUN_004bc0d0 +GetRoughDistanceFromComponents +rand1 +FUN_00412f70	-0xffa4fa50 -0x202 +0x400 +0x40000000 +0xfffffa24 +0xfffffbe6 +0x5b05b0 ~-0xc7 ~-0xfa	-FUN_005b05b0 +?s_sneakAxisThreshold ~-g_gamepads+e0 ~-g_gamepads+f0 ~+g_gamepads
+?UpdateSneakTownspeople@@YAXXZ	899f0	open	0.413	285/310	-ftol2 -FUN_004bc0d0 +GetRoughDistanceFromComponents +FUN_004bc160	-0x1c00 +0xfffffff7	
