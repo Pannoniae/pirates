@@ -3,18 +3,22 @@
 #include <NiFrustum.h>
 #include <string.h>
 
+#include "core/Angles.h"
 #include "core/TextFormat.h"
 #include "game/GameGlobals.h"
 #include "input/Input.h"
 #include "menu/PauseMenu.h"
 #include "pedia/PediaNavigation.h"
 #include "pedia/PediaScreen.h"
-#include "render/BackgroundObjects.h"
+#include "platform/WinMain.h"
+#include "render/FrameRender.h"
+#include "render/GameCamera.h"
 #include "render/HudDraw.h"
+#include "render/ModelParts.h"
 #include "render/Renderer.h"
 #include "render/SceneLighting.h"
 #include "render/Sky.h"
-#include "ui/Fonts.h"
+#include "render/Widescreen.h"
 
 // The English languages, from LANGUAGE_ENGLISH_US on, show the pedia's wind diagram as it is; the others have their
 // own.
@@ -42,22 +46,30 @@ int Pedia::GetScrollLine() {
 // The camera the article's model picture is drawn with; the main camera's near and far planes are kept for when the
 // article closes.
 void Pedia::SetUpPictureCamera() {
-    NiFrustum frustum = g_pCamera->GetViewFrustum();
+    NiFrustum frustum = g_spCamera->GetViewFrustum();
     g_pediaSavedCameraFar = frustum.m_fFar;
     g_pediaSavedCameraNear = frustum.m_fNear;
-    float halfWidth = (float)g_windowWidth / g_windowWidth4 * 0.5f;
-    float halfHeight = (float)g_windowHeight / g_windowWidth4 * 0.5f;
+#ifdef PIRATES_MODERN
+    // Widescreen: the interface camera's frustum, fitted to the screen's height on a wide one (WinMain InitEngine);
+    // vanilla's is fitted to the width, which cuts off the top and bottom of a wide screen.
+    float halfWidth;
+    float halfHeight;
+    GetInterfaceFrustum(&halfWidth, &halfHeight);
+#else
+    float halfWidth = (float)g_windowWidth / g_frustumWindowWidth * 0.5f;
+    float halfHeight = (float)g_windowHeight / g_frustumWindowWidth * 0.5f;
+#endif
     m_spCamera = new GameCamera(45.0f);
-    m_spCamera->SetScene(g_pUnkWaterArg);
-    m_spCamera->SetRenderer(g_pRenderer);
+    m_spCamera->SetScene(g_spSceneRoot);
+    m_spCamera->SetRenderer(g_spRenderer);
     m_spCamera->SetRotate(NiMatrix3(NiPoint3::UNIT_Y, NiPoint3::UNIT_Z, NiPoint3::UNIT_X));
-    m_spCamera->SetViewFrustum(NiFrustum(-halfWidth, halfWidth, halfHeight, -halfHeight, g_uiCameraDistance * 0.1f,
-                                         g_uiCameraDistance * 20.0f, false));
-    m_spCamera->SetTranslate(NiPoint3(0.0f, (float)-g_uiCameraDistance, 0.0f));
-    FUN_004ff6b0(m_spCamera, 0.0f);
+    m_spCamera->SetViewFrustum(NiFrustum(-halfWidth, halfWidth, halfHeight, -halfHeight, g_interfaceCameraDistance * 0.1f,
+                                         g_interfaceCameraDistance * 20.0f, false));
+    m_spCamera->SetTranslate(NiPoint3(0.0f, (float)-g_interfaceCameraDistance, 0.0f));
+    AnimateCamera(m_spCamera, 0.0f);
     PushCamera(m_spCamera);
-    m_spCamera->SetViewFrustum(NiFrustum(-halfWidth, halfWidth, halfHeight, -halfHeight, g_uiCameraDistance * 0.1f,
-                                         g_uiCameraDistance * 20.0f, false));
+    m_spCamera->SetViewFrustum(NiFrustum(-halfWidth, halfWidth, halfHeight, -halfHeight, g_interfaceCameraDistance * 0.1f,
+                                         g_interfaceCameraDistance * 20.0f, false));
 }
 
 void Pedia::AddScrollbar() {
@@ -160,7 +172,7 @@ void Pedia::LayOutText(String text) {
     int pos = 0;
     float lineWidth = 0.0f;
     int end = 0;
-    g_unkDisplayedMessage = 67;
+    g_hudTextSize = 67;
     float spaceWidth = (float)MeasureTextScaled(NULL, " ");
     m_lines.RemoveAll();
     ReadPicture(text, &pos, &end);
@@ -189,9 +201,15 @@ void Pedia::LayOutText(String text) {
         word = text.Mid(pos, brk - pos);
         plainWord = word;
         RemoveTags(&plainWord);
-        g_unkDisplayedMessage = 67;
+        g_hudTextSize = 67;
         float width = (float)MeasureTextScaled(NULL, plainWord.m_chars) + lineWidth;
+#ifdef PIRATES_BUGFIX
+        // A word wider than a whole line gets a line of its own; the original retried it on every new, empty line
+        // and never ended.
+        if (width < maxWidth || line.Length() == 0) {
+#else
         if (width < maxWidth) {
+#endif
             line.Append(word.m_chars, word.Length());
             lineWidth = width;
             pos += word.Length();
@@ -227,13 +245,19 @@ void Pedia::ReadPicture(const String& text, int* start, int* end) {
     int hash = text.Find('#');
     if (hash != -1) {
         *start = hash + 1;
+#ifdef PIRATES_BUGFIX
+        // The file name ends at the first ',' or line break after the '#'; the original searched from the text's
+        // start.
+        *end = text.FindOneOf(",\n", *start);
+#else
         *end = text.FindOneOf(",\n");
+#endif
         fileName = text.Mid(*start, *end - *start);
-        string_trimStart(&fileName);
-        string_trimEnd(&fileName);
-        if ((g_struct1.m_language < LANGUAGE_ENGLISH_US || g_struct1.m_language > PEDIA_LAST_ENGLISH_LANGUAGE) &&
+        fileName.TrimStart();
+        fileName.TrimEnd();
+        if ((g_textFormatter.m_language < LANGUAGE_ENGLISH_US || g_textFormatter.m_language > PEDIA_LAST_ENGLISH_LANGUAGE) &&
             _stricmp(fileName.m_chars, "pedia_diagram_wind.dds") == 0) {
-            fileName = "pedia_diagram_wind" + g_struct1.GetLanguageFileSuffix() + ".dds";
+            fileName = "pedia_diagram_wind" + g_textFormatter.GetLanguageCode() + ".dds";
         }
         m_pictureKind = GetPediaPictureKind(fileName);
         m_picture.startTime = GetElapsedTimeMs();
@@ -243,9 +267,9 @@ void Pedia::ReadPicture(const String& text, int* start, int* end) {
             m_picture.width = ReadPediaNumber(text, start, end);
             m_picture.height = ReadPediaNumber(text, start, end);
         } else {
-            m_picture.unk14[0] = ReadPediaNumber(text, start, end);
-            m_picture.unk14[1] = ReadPediaNumber(text, start, end);
-            m_picture.unk14[2] = ReadPediaNumber(text, start, end);
+            m_picture.offset[0] = ReadPediaNumber(text, start, end);
+            m_picture.offset[1] = ReadPediaNumber(text, start, end);
+            m_picture.offset[2] = ReadPediaNumber(text, start, end);
             m_picture.width = m_picture.left;
             m_picture.height = m_picture.top;
         }
@@ -260,7 +284,7 @@ void Pedia::ReadPicture(const String& text, int* start, int* end) {
         if (m_pictureKind == PEDIA_PICTURE_MODEL) {
             m_picture.left = 264 - m_picture.width / 2;
             m_picture.top = 144 - (int)m_lineHeight - m_picture.height;
-            m_spPictureModel = new SceneModel(g_pUnkSceneNode3, fileName.m_chars, 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            m_spPictureModel = new SceneModel(g_spActorRoot, fileName.m_chars, 0, 0, 0, 0, -1, 0, 0, 0, 0);
             SetAlphaTestReference(m_spPictureModel->GetRoot(), 0x80);
             m_spPictureModel->SetAnimationTime(m_picture.animation, GetElapsedTimeMs());
             m_spPictureModel->GetRoot()->Update(0.0f, true);
@@ -275,7 +299,7 @@ void Pedia::ReadPicture(const String& text, int* start, int* end) {
                                                    (float)(m_picture.angles[0] * PEDIA_DEGREES_TO_RADIANS),
                                                    (float)(m_picture.angles[1] * PEDIA_DEGREES_TO_RADIANS));
         } else {
-            m_spPictureModel = new SceneModel(g_pInterfaceRoot, fileName.m_chars, 0, 0, m_picture.width,
+            m_spPictureModel = new SceneModel(g_spInterfaceRoot, fileName.m_chars, 0, 0, m_picture.width,
                                               m_picture.height, -1, m_picture.left, m_picture.top,
                                               m_picture.left + m_picture.width, m_picture.top + m_picture.height);
             m_picture.width = (int)(m_picture.width * m_picture.scale);
@@ -288,11 +312,11 @@ void Pedia::ReadPicture(const String& text, int* start, int* end) {
 }
 
 int GetPediaPictureKind(const String& fileName) {
-    if (_stricmp(string_getExtension(&fileName).m_chars, ".nif") == 0 ||
-        _stricmp(string_getExtension(&fileName).m_chars, ".kfm") == 0) {
+    if (_stricmp(fileName.Extension().m_chars, ".nif") == 0 ||
+        _stricmp(fileName.Extension().m_chars, ".kfm") == 0) {
         return PEDIA_PICTURE_MODEL;
     }
-    bool texture = _stricmp(string_getExtension(&fileName).m_chars, ".dds") == 0;
+    bool texture = _stricmp(fileName.Extension().m_chars, ".dds") == 0;
     return texture ? PEDIA_PICTURE_TEXTURE : PEDIA_PICTURE_OTHER;
 }
 
@@ -301,9 +325,9 @@ int ReadPediaNumber(const String& text, int* start, int* end) {
     *start = *end + 1;
     *end = text.FindOneOf(",\n", *start);
     String number = text.Mid(*start, *end - *start);
-    string_trimStart(&number);
-    string_trimEnd(&number);
-    return string_parseInt(&number, 10);
+    number.TrimStart();
+    number.TrimEnd();
+    return number.ParseInt(10);
 }
 
 void RemoveTags(String* text) {
@@ -311,10 +335,10 @@ void RemoveTags(String* text) {
     String delimited;
     do {
         int pos = 0;
-        tag = string_between(text, &pos, '<', '>');
+        tag = text->Between(&pos, '<', '>');
         if (tag.Length() != 0) {
             delimited = '<' + tag + '>';
-            string_removeAll(text, delimited.m_chars);
+            text->EraseAll(delimited.m_chars);
         }
     } while (tag.Length() != 0);
 }
@@ -345,17 +369,17 @@ void Pedia::Run() {
 void Pedia::RunIndex() {
     OpenIndex();
     while (m_bIndexShown) {
-        FUN_004cb470(this);
-        m_lastCursorX = kCursorX;
-        m_lastCursorY = kCursorY;
+        DrawIndex();
+        m_lastCursorX = g_cursorX;
+        m_lastCursorY = g_cursorY;
         int input;
-        if (g_pPauseMenu->m_unkC) {
+        if (g_pPauseMenu->m_open) {
             input = GetPauseMenuInput(g_pPauseMenu, false);
         } else {
-            FUN_004d0cd0(0, 0.0f, 0);
+            RenderFrame(false, 0.0f, NULL);
             input = GetInput("Menu");
         }
-        FUN_004cad00(this, input);
+        HandleIndexInput(input);
         if (g_pPauseMenu == NULL) {
             Sleep(10);
         }
@@ -368,19 +392,19 @@ void Pedia::RunIndex() {
 
 void Pedia::OpenIndex() {
     m_bOpen = true;
-    kRegionN = 0;
+    g_clickRegionCount = 0;
     m_linkCount = 0;
-    g_unkDisplayedMessage = 67;
+    g_hudTextSize = 67;
     m_lineHeight = GetHudTextHeight(NULL, NULL);
     BuildIndexPage();
     if (m_currentTopic.Length() == 1) {
-        PushHistory(m_currentTopic, 0);
+        PushHistory(m_currentTopic, PEDIA_HISTORY_LETTER);
     } else {
-        PushHistory(m_currentTopic, 1);
+        PushHistory(m_currentTopic, PEDIA_HISTORY_INDEX_TITLE);
     }
     LayOutIndex();
     AddNavigationButtons();
-    FUN_004ccab0(this);
+    RefreshSelectedLink();
 }
 
 void Pedia::CloseIndex() {
@@ -390,25 +414,25 @@ void Pedia::CloseIndex() {
         delete m_pageTopics;
         m_pageTopics = NULL;
     }
-    kRegionN = 0;
+    g_clickRegionCount = 0;
 }
 
 // The links of the index page: the letters across the top, then the page's headings and titles in columns.
 void Pedia::LayOutIndex() {
     String letter;
-    g_unkDisplayedMessage = 100;
-    float x = 320.0f - (float)MeasureTextScaled(g_fonts[0], m_spacedLetters.m_chars) * 0.5f;
+    g_hudTextSize = 100;
+    float x = 320.0f - (float)MeasureTextScaled(g_fonts[MENU_FONT_HEADING], m_spacedLetters.m_chars) * 0.5f;
     int letterCount = m_letters.Length();
-    g_unkDisplayedMessage = 100;
-    float letterHeight = GetHudTextHeight(g_fonts[0], NULL);
+    g_hudTextSize = 100;
+    float letterHeight = GetHudTextHeight(g_fonts[MENU_FONT_HEADING], NULL);
     m_linkCount = PEDIA_FIRST_LINK;
     for (int i = 0; i < letterCount; i++) {
         letter = m_letters.Mid(i, 1);
-        g_unkDisplayedMessage = 100;
-        float right = (float)MeasureTextScaled(g_fonts[0], letter.m_chars) + x;
+        g_hudTextSize = 100;
+        float right = (float)MeasureTextScaled(g_fonts[MENU_FONT_HEADING], letter.m_chars) + x;
         AddClickRegionSized(m_linkCount, (int)x, 60, (int)(right - x), (int)letterHeight);
-        g_unkDisplayedMessage = 100;
-        x = (float)MeasureTextScaled(g_fonts[0], " ") + right;
+        g_hudTextSize = 100;
+        x = (float)MeasureTextScaled(g_fonts[MENU_FONT_HEADING], " ") + right;
         m_links[m_linkCount].Set(letter, m_linkCount);
         m_linkCount++;
     }
@@ -417,16 +441,16 @@ void Pedia::LayOutIndex() {
         if (topic == NULL) {
             break;
         }
-        int left = (g_windowWidth3 - 84) / PEDIA_INDEX_COLUMNS * column + 42;
+        int left = (g_interfaceWidth - 84) / PEDIA_INDEX_COLUMNS * column + 42;
         for (int row = 0; row < GetTopicsPerColumn(); row++) {
             if (topic == NULL) {
                 break;
             }
-            g_unkDisplayedMessage = 67;
+            g_hudTextSize = 67;
             int height = (int)GetHudTextHeight(NULL, NULL);
             int top = height * row + 100;
             String title = topic->m_title;
-            g_unkDisplayedMessage = 67;
+            g_hudTextSize = 67;
             int width = (int)MeasureTextScaled(NULL, title.m_chars);
             if (title.Length() == 1) {
                 width = 16;
@@ -481,7 +505,7 @@ void Pedia::BuildIndexPage() {
         heading->m_prev = last;
         last = last->m_next;
         m_pageTopicCount++;
-        string_setFromChar(&letter, start.m_chars[0]);
+        letter.AssignChar(start.m_chars[0]);
         for (int i = 0; i < m_sortedTopicCount; i++) {
             if (topic == NULL) {
                 topic = m_sortedTopics->m_next;
@@ -499,7 +523,7 @@ void Pedia::BuildIndexPage() {
             topic = topic->m_next;
         }
         if (m_pageTopicCount < capacity) {
-            string_setFromChar(&letter, start.m_chars[0]);
+            letter.AssignChar(start.m_chars[0]);
             int at = m_letters.Find(letter.m_chars);
             if (at != -1) {
                 start = m_letters.Mid((at + 1) % m_letterCount, 1);

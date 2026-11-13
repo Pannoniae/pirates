@@ -1,16 +1,16 @@
-// Provisional: seeded from the prototypes on record (tools/plan/headers.py), not yet written by its
-// unit's worker. Prototypes are earlier readings; FUN_ names are placeholders for functions nobody has named.
-// LandGroundDecals and FUN_004aa340's prototype are u020's reading of the callers and of aa340 / aa7b0 / aa950.
+// The land battle's ground decals (g_pLandGround): six layers of textured squares laid over the battlefield's cells
+// (tree shadows, rock ground, the move and attack squares, the grid, the target marker), each layer one strip mesh
+// whose cells are shown or hidden through their vertices' alpha.
 #ifndef LAND_LANDBATTLEGRID_H
 #define LAND_LANDBATTLEGRID_H
+
+#include <NiMain.h>
 
 #include "game/GameTypes.h"
 #include "land/LandBattle.h"
 
-class NiNode;
-class NiTexture;
+class QuadMeshBuilder;
 
-// The layers of textures laid over the land battle's cells (FUN_004aa950 loads them).
 enum eLandGroundLayer {
     LGL_TreeShadows = 0,  // "lb_treeshadows.dds", under the forest cells
     LGL_Rocks = 1,        // "lb_rockground.dds", under the blocked cells
@@ -21,9 +21,17 @@ enum eLandGroundLayer {
     LGL_COUNT = 6,
 };
 
-struct LandGroundPair {
-    unsigned short a;
-    unsigned short b;
+// A cell's run of the layer mesh's strip indices: [first, end).
+struct LandGroundRange {
+    unsigned short first;
+    unsigned short end;
+};
+
+// A pair of texture coordinates in tiles: how many tiles the layer's texture holds across and down, or which tile a
+// cell shows.
+struct LandGroundTile {
+    unsigned short u;
+    unsigned short v;
 };
 
 struct LandGroundOffset {
@@ -31,56 +39,73 @@ struct LandGroundOffset {
     short dy;
 };
 
-// The ground decals of the land battle (g_pLandGround): per layer and cell a run of vertices of the layer's mesh.
 class LandGroundDecals {
 public:
-    // Shows or hides one cell of the layer (the layer in EDI, the object in ESI).
-    void SetCell(int layer, unsigned short gridX, unsigned short gridY, bool on, float alpha);
-    void SetCellOffset(int layer, unsigned short gridX, unsigned short gridY, short dx, short dy)
-    {
+    LandGroundDecals();
+    ~LandGroundDecals();
+
+    // Makes the six layer meshes (cells whose layer is locked get none) and attaches them to the scene.
+    void Build();
+    // Shows the layers that are not hidden (m_layerHidden); hides all of them without show.
+    void ShowLayers(bool show);
+    __forceinline void HideLayers() {
+        for (int i = 0; i < LGL_COUNT; i++) {
+            if (m_layers[i] != NULL) {
+                m_layers[i]->SetAppCulled(true);
+            }
+        }
+    }
+    // Shows a cell of the layer at the alpha, or hides it; nothing for a cell whose layer is locked. Also sets the
+    // whole layer's material alpha.
+    void SetCell(unsigned short layer, unsigned short gridX, unsigned short gridY, bool on, float alpha);
+    // Loads the layer's texture (and puts it on the layer's mesh when there is one).
+    void SetLayerTexture(unsigned short layer, const char* path);
+    // The vertex positions (relative to the cell's corner, on the ground) and the ground's normals of a cell of the
+    // layer, m_resolution squared of each, made with new[].
+    void MakeCellPositions(unsigned short layer, unsigned short gridX, unsigned short gridY, NiPoint3** positions,
+                           NiPoint3** normals);
+    // The texture coordinates of a cell of the layer: its tile of the texture, less the border the layer's size
+    // leaves; made with new[].
+    void MakeCellUVs(unsigned short layer, unsigned short gridX, unsigned short gridY, NiPoint2** uvs);
+
+    void SetCellOffset(unsigned short layer, unsigned short gridX, unsigned short gridY, short dx, short dy) {
         LandGroundOffset& offset = m_cellOffset[layer][gridX % LAND_GRID_SIZE][gridY % LAND_GRID_SIZE];
         offset.dx = dx;
         offset.dy = dy;
     }
-    void SetCellMirror(int layer, unsigned short gridX, unsigned short gridY, unsigned short a, unsigned short b)
-    {
-        LandGroundPair& mirror = m_cellMirror[layer][gridX % LAND_GRID_SIZE][gridY % LAND_GRID_SIZE];
-        mirror.a = a;
-        mirror.b = b;
+    void SetCellTile(unsigned short layer, unsigned short gridX, unsigned short gridY, unsigned short u,
+                     unsigned short v) {
+        LandGroundTile& tile = m_cellTile[layer][gridX % LAND_GRID_SIZE][gridY % LAND_GRID_SIZE];
+        tile.u = u;
+        tile.v = v;
+    }
+    unsigned short& CellLocks(unsigned short gridX, unsigned short gridY) {
+        return m_cellLocks[gridX % LAND_GRID_SIZE][gridY % LAND_GRID_SIZE];
     }
 
-    unsigned char m_unk00[0x0c];
-    LandGroundPair m_cellVertices[LGL_COUNT][LAND_GRID_SIZE][LAND_GRID_SIZE];  // first and end vertex
-    LandGroundPair m_textureRepeat[LGL_COUNT];
-    LandGroundPair m_cellMirror[LGL_COUNT][LAND_GRID_SIZE][LAND_GRID_SIZE];    // 0 / 1 each, at random
-    unsigned short m_unk3024[LAND_GRID_SIZE][LAND_GRID_SIZE];
+    QuadMeshBuilder* m_pBuilder;  // while Build runs
+    bool m_bBuilt;
+    bool m_layerHidden[LGL_COUNT];  // kept hidden by ShowLayers
+    LandGroundRange m_cellRange[LGL_COUNT][LAND_GRID_SIZE][LAND_GRID_SIZE];
+    LandGroundTile m_textureTiles[LGL_COUNT];  // tiles across and down the layer's texture
+    LandGroundTile m_cellTile[LGL_COUNT][LAND_GRID_SIZE][LAND_GRID_SIZE];
+    unsigned short m_cellLocks[LAND_GRID_SIZE][LAND_GRID_SIZE];   // a bit per layer: the cell has none of it
     unsigned short m_cellLayers[LAND_GRID_SIZE][LAND_GRID_SIZE];  // a bit per layer shown
-    unsigned short m_unk3424[LGL_COUNT];
-    unsigned short m_unk3430[LGL_COUNT];
-    unsigned short m_unk343c[LGL_COUNT];
+    unsigned short m_layerSize[LGL_COUNT];        // a cell's square, percent of the cell
+    unsigned short m_textureSpan[LGL_COUNT];      // percent of its tile the square shows
+    unsigned short m_resolution[LGL_COUNT];       // vertices along a cell's side
     LandGroundOffset m_cellOffset[LGL_COUNT][LAND_GRID_SIZE][LAND_GRID_SIZE];  // world units off the cell's place
-    NiNode* m_layers[LGL_COUNT];
+    NiTriStrips* m_layers[LGL_COUNT];
     float m_originX;  // world, the corner of cell 0
     float m_originY;
-    NiTexture* m_textures[LGL_COUNT];
+    NiTexturePtr m_textures[LGL_COUNT];
 };
-typedef char _check_size_LandGroundDecals[sizeof(LandGroundDecals) == 0x4c80 ? 1 : -1];
+typedef char _check_size_LandGroundDecals[sizeof(void*) != 4 || sizeof(LandGroundDecals) == 0x4c80 ? 1 : -1];
 
-extern LandGroundDecals* g_pLandGround;  // 4ca984
+extern LandGroundDecals* g_pLandGround;
 
-char FUN_004a97f0();
-int FUN_004aa230(unsigned int a1, unsigned int a2);  // __fastcall
-char FUN_004aa460();
-char FUN_004aa560();
-char FUN_004aa7b0();
-void FUN_004aa950();
-char FUN_004aad20();
-char FUN_004aae40();
-char FUN_004aae50();
-char FUN_004aae80();
-char FUN_004aae90();
-char FUN_004aaec0();
-char FUN_004aaee0();
-char FUN_004aaef0();
+// Loads the layers' textures, locks the cells that get no tree shadow, rocks or squares, builds the meshes and
+// hides every square, the grid and the target layer.
+void SetUpLandGround();
 
 #endif

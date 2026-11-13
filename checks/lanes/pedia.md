@@ -154,3 +154,120 @@ GameCamera, g_uiCameraDistance, PlacePicture); m_lastCursorX's row is struck (Ru
 
 Next in the lane: u089 PediaText (c5b10 RunArticle mirrors RunIndex and calls the layout functions above; c5fa0
 restores the camera planes) or u088 PediaNavigation (PushHistory and the history fields are already in Pedia.h).
+
+## u089 pedia/PediaText and u088 pedia/PediaNavigation, 2026-11-13
+
+Both units finished; edges are the plan's (u089 c5b10..c79c0, u088 c4640..c5a60), all pedia code. Plus two Pedia.h
+type members in u091's range claimed in PediaText.tsv: ccb10 `PediaStyle::operator=` (implicit) and ccf00
+`PediaLink::Set`.
+
+u089 (15 claims): 2 match (HasArticle, PediaLink::Set), 1 inlined (CloseArticle), 12 open, 0 not written. Open, each
+inlining only: the original inlines PlayMenuSound (UnkPlaySound1 / FUN_004889c0 calls), MeasureTextScaled
+(MeasureText), GetHudTextHeight, GetElapsedTimeMs, GetInput (sprintf + map lookup), HasCursorMoved and String's
+operator= / Mid / Clear / SetLength, and calls PediaStyle::operator= out of line where ours inlines it; ours inlines
+IsClosingTag into DrawTaggedText; GetTagKind / IsClosingTag differ only by the destructor's `add -8` vs `lea`;
+HandleArticleInput's switch is lowered differently (-0xfffffed9).
+u088 (13 claims): 2 match (ApplyHistoryMove, IsListedTitle), 1 inlined (ClearHistory), 10 open, 0 not written. Open:
+PlayMenuSound inlined in the original (ShowNext / ShowPrevious / HistoryBack / Forward / ScrollDown / Up),
+IsListedTitle inlined in ours (ShowNext / Previous), MeasureText (DrawNavigationLabel), String Free (string_delete)
+vs our destructors (GetNextTopic, GetPreviousTopic, PushHistory).
+
+What the code showed (Pedia.h, layout checks updated):
+- The article's text has tags `<B>`, `<C:name>` (23 colour names, ParseColour), `<L:title>`, `</...>`; +0xdf0 is
+  the stack of open tags (`PediaStyleStack` of `PediaStyle` {kind, start, link}, was PediaUnkDF0), emptied each frame.
+- +0xd28 is `PediaLink m_selectedLink` (the link picked by the arrows or the mouse; -1 none), +0xdec
+  `m_spArticleOverlay` (PediaAlpha2.dds, a SceneModel), PediaPicture::unk14 -> `offset[3]` (x, up, unused).
+- History: entry values are `ePediaHistoryKind` (0 letter, 1 index from a title, 2 article); +0x6dc
+  `m_historyMove` (1 forward, 0 back, -1 none), +0x6e0 `m_bRecordHistory`.
+- GetNextTopic / GetPreviousTopic(page): page 1 the neighbouring sorted title; page 0 where the next / previous
+  index page starts, counting 280 / line height rows (one column's worth, not BuildIndexPage's four) through the
+  letter headings.
+
+Header changes outside the lane: menu/PauseMenu.h (the m_unk8 / m_unkC union forwarders dropped: the pedia now uses
+m_hoveredButton / m_open); input/Input.cpp calls g_pedia.ScrollDown / ScrollUp / HistoryBack / HistoryForward.
+FxScrollbar::StepForward / StepBack (103780 / 1037e0) were declared in ui/FxWidgets.h by another worker meanwhile
+(out of line, no body yet): names rows are in checks/names/u089.tsv. The after-consolidation blocks of
+PediaPages.h / PediaIndex.h are gone: GameGlobals has g_pPauseMenu, g_fonts, g_pInterfaceRoot; PediaPages.cpp now
+uses g_interfaceCameraDistance (platform/WinMain.h), g_spRenderer (render/Renderer.h), g_spSceneRoot. Forwarders
+dropped: PediaIndex.h FUN_004c3a50 (no caller), PediaNavigation.h's FUN_ declarations. buildcheck: Pedia.h,
+PediaPages.h, PediaIndex.h, PediaNavigation.h, PediaText.h pass; menu/PauseMenu.h's two failures (Dance.cpp
+FUN_00482ca0, CityEconomy.cpp FUN_004ad790) are other workers' renames.
+
+Bugs fixed under PIRATES_BUGFIX (NOTES 2026-11-13): DrawArticle read m_lines[m_lineCount]; DrawTaggedText's colour
+uninitialised for a colour tag carried to the next line; PushStyle's unbounded stack; and the three earlier
+candidates: LayOutText's endless loop on an over-wide word, ReadPicture's search for the file name's end,
+ReadArticle's uninitialised seek (reachable through HasArticle on link titles). OpenIndex's m_bOpen store: a dead
+store (both flags are already set), left.
+Oddities left: GetPreviousTopic(1) wraps forever and GetNextTopic(0) / GetPreviousTopic(0)'s title walks run off
+the list if m_currentTopic is not a sorted title (callers only pass listed titles); DrawTaggedText would loop on a
+'<' without '>' (LayOutText never lets one through); nested tags draw their text twice.
+
+Engine code: none. The added scene-object virtual is not called.
+Names unsure (provisional_names.tsv): m_spArticleOverlay, PediaPicture::offset. Struck: m_articleTitle, PediaLink,
+rootPosition, PlacePicture, g_uiCameraDistance (now g_interfaceCameraDistance).
+
+Next in the lane: u091 PediaScreen (cad00 the index page's input mirrors HandleArticleInput; cb470 draws the index
+and calls DrawNavigationLabel; ccf60 is a copy of string_trimEndChar; cd170 PediaPicture::Reset). Lead: units.tsv
+u088 / u089 file names stand as planned.
+
+## u091 pedia/PediaScreen, 2026-11-13 (the lane's last unit), and the lane's inlining pass
+
+The index page: cad00 HandleIndexInput, cb470 DrawIndex, cc0c0 ShortenToWidth, cc3c0 / cc4d0 / cc5e0 / cc760
+Select{Right,Left,Upper,Lower}Link (the arrow keys), cc8f0 SelectFirstLink, cc990 / cc9d0 GetIndexRow / Column,
+cca20 GetLetterColumn, cca70 GetColumnLetter, ccab0 RefreshSelectedLink (was FUN_004ccab0, OpenIndex), cd150
+PediaLink::Clear (inline in Pedia.h), cd170 PediaPicture::Reset. 15 claims: 0 identical, 10 match, 1 inlined
+(PediaLink::Clear), 4 open, 0 not written. Open, inlining only:
+- cad00 HandleIndexInput: PlayMenuSound, SetLength / Assign, HasCursorMoved inlined in the original; it calls
+  PediaLink::Clear out of line once (its only out-of-line caller; inline everywhere else, so it stays inline).
+- cb470 DrawIndex: PlayMenuSound, DrawHudImage (render/HudDraw; inlined here), Mid, SetLength, HasCursorMoved.
+- cc0c0 ShortenToWidth: String::Left inlined in the original.
+- cc8f0 SelectFirstLink: PlayMenuSound only.
+
+The rest of the range: ccb10 PediaStyle::operator= and ccf00 PediaLink::Set (PediaText.tsv); ccc10 / ccc30..ccd60 /
+cd100 / cd250 / cd2a0 Pedia.h types (PediaIndex.tsv; the two PediaUnkDF0 rows renamed to PediaStyleStack, so ~Pedia
+and the style stack now compare: cd250 / ccc10 identical). String functions, now in core/String with claims in
+String.tsv: ccf60 `string_trimChar` (trims both ends; not a copy of string_trimEndChar), ccfd0 / ccda0 operator+
+with a char, cd0a0 string_setFromChar (3 match; string_trimChar open: ours calls string_trimStartChar). Engine /
+compiler code, not transcribed: ccb70 / ccbb0 NiTMapBase / NiTMap deleting destructors, ccbf0 NiTMap::NewItem, cce40
+NiCamera::SetViewFrustum, ccef0 NiCamera::GetRTTI (the inline engine virtual, emitted here); ccec0 is GameCamera's
+implicit deleting destructor (vtable 30d868, `~NiCamera` + delete): to be claimed where GameCamera is written
+(render/GameCamera.cpp is being written by another worker now).
+
+Earlier range: c31e0 is `SetUpNameKeyboard`, new file **game/NameKeyboard** (lead: add to units.tsv notes; claims
+NameKeyboard.tsv, identical): a 4 x 10 key grid and a copy of the player's name that nothing reads. game/CityEconomy
+calls it by name; PediaIndex.h's FUN_004c31e0 is gone. c3150 / c31a0 were written meanwhile by the scene model lane
+(SceneModelName, SceneModel.tsv); c30a0 is declared in render/ShipModelSetup.h (`FUN_004c30a0(void*, void*)`), not
+written (the scene model lane's: it removes from SceneModel-side NiTArray<SceneModelNamePtr>*).
+
+The inlining pass (what our compile can see):
+- `PediaLink::Set` is `__declspec(noinline)` (out of line at 10 of its 12 call sites); `PediaStyle::operator=`
+  explicit and noinline (PushStyle now matches; operator= itself stays open: our compile calls String::operator=
+  out of line inside it); `IsListedTitle` noinline (ShowNext / ShowPrevious now differ only by PlayMenuSound;
+  SortTopics, which inlined it, now calls it); `Pedia::FindLink` (new, Pedia.h) forceinline; GetIndexRow / Column /
+  GetLetterColumn / GetColumnLetter noinline (the original never inlines them).
+- Left as they are: HasCursorMoved (inlined at 3 sites, called at 1, but moving it costs c3a20's claim and changes
+  no verdict: every inlining site is open for other helpers); `PediaLink::Clear` written out only in my file
+  (using it in PediaText / PediaIndex added a +0xd28 constant to their verdicts).
+- Not touched (other workers'): PlayMenuSound, MeasureTextScaled, MeasureText, GetHudTextHeight, GetElapsedTimeMs,
+  GetInput, String's operator= / Mid / Clear / SetLength / Left, AddClickRegion(Sized), DrawHudImage,
+  FxScrollbar::SetStepCount (forceinline in ui/FxWidgets.h, out of line in AddScrollbar).
+
+Lane totals after the pass (82 claims in the pedia's five files): 4 identical, 30 match, 8 inlined, 40 open, 0 not
+written. PediaIndex 4/7/3/6, PediaNavigation 0/2/1/10, PediaText 0/3/1/11, PediaPages 0/8/2/9, PediaScreen 0/10/1/4.
+Every open one is open on the helpers above or on String members; HandleArticleInput also on its switch lowering
+(-0xfffffed9: its escape *is* a case in the original, unlike the index's; not resolved).
+
+Header changes outside my own: core/String.h (the four String functions), pedia/Pedia.h (members above,
+PEDIA_TEXT_SIZE / PEDIA_PAGE_LEFT / RIGHT moved in from PediaText.cpp / PediaNavigation.cpp, PediaLink::Clear,
+noinlines), pedia/PediaIndex.h (emptied), render/ShipModelSetup.h (c30a0). Files: PediaPages.cpp (DrawIndex /
+HandleIndexInput / RefreshSelectedLink by name), PediaText.cpp (string_trimChar), core/String.cpp, game/CityEconomy.cpp.
+buildcheck pedia/Pedia.h, PediaIndex.h, PediaScreen.h, game/NameKeyboard.h, core/String.h: the only failures are
+others' (g_unkHudModelVariant in menu/PauseMenu, LoadSaveMenu, platform/WinMain; FUN_004bb2d0 / FUN_004bb3e0;
+render/GameCamera.cpp's GameCamera redefinition against render/Renderer.h). No forwarders left.
+
+Bugs fixed (NOTES 2026-11-13): RefreshSelectedLink copied the entry before m_links when the selection is not on the
+new page; SetUpNameKeyboard's unbounded strcpy into 40 bytes. Left: the arrow keys can select a link past
+m_linkCount (stale entries of an earlier page); "~ No Entries ~" centred on x 42.
+
+What is left in the lane: nothing unwritten. The 40 open functions wait on the helpers' and String members' inlining
+(another worker's pass); rerun the gate on the five files when it lands.

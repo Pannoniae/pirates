@@ -1,28 +1,34 @@
-// Provisional: seeded from the prototypes on record (tools/plan/headers.py), not yet written by its
-// unit's worker. Prototypes are earlier readings; FUN_ names are placeholders for functions nobody has named.
 #ifndef BATTLE_BATTLESETUP_H
 #define BATTLE_BATTLESETUP_H
 
+#include "game/GameGlobals.h"
 #include "game/GameTypes.h"
 
+// The sea battle with g_ships[shipIndex] (or the ship it escorts) and an escort (its own, or the nearest willing
+// ship of the area above the lowest difficulty): sets up the battle ships, runs DoShipBattleCore and writes the
+// damage, crews and guns back. Returns g_shipBattleOutcome, -1 when the game is quitting.
 int CreateBattleShipsAndDoBattle(int shipIndex);
-void FUN_00480a80();
-// Called as the battle ends or restarts (sets the "fWaterTexScale" shader constant back, ...).
-void FUN_00480cd0();
+// The battle's scene: the sea for a battle, the battle's sounds, the blowout effects, a screen pushed, the battle's
+// depths.
+void BeginBattleScene();
+// Takes the battle's scene down again; unless g_bKeepBattleModels, also releases the battle's models (and sets it,
+// so that only the first call does).
+void EndBattleScene();
 // How opaque a sinking ship of the type is (percent) sinkTimeMs into its sinking animation.
-int FUN_00480f90(int shipType, int sinkTimeMs);
-// The two world lights (render/SceneLighting's scene lights 4c97c0 / 4c97c4) off and detached from the world's
-// water node, or on and attached.
+int GetSinkingShipOpacity(int shipType, int sinkTimeMs);
+// The two world lights (g_pSceneLight and g_pAmbientLight) off and detached from the world's scene root, or on and
+// attached.
 void TurnOffWorldLights();
 void TurnOnWorldLights();
 
 // Whether the world lights are on (true at start), and the states saved by the scenes that turned them off.
 const int WORLD_LIGHTS_STACK_SIZE = 12;
-extern bool g_bWorldLightsOn;                                   // 325d98
-extern bool g_worldLightsStack[WORLD_LIGHTS_STACK_SIZE];        // 326814
-extern int g_worldLightsDepth;                                  // 326820
+extern bool g_bWorldLightsOn;
+extern bool g_worldLightsStack[WORLD_LIGHTS_STACK_SIZE];
+extern int g_worldLightsDepth;
 
-// A scene with lights of its own turns the world lights off for its time, and back to how they were after.
+// A scene with lights of its own turns the world lights off for its time, and back to how they were after. Every
+// push in the original is followed by the g_bUpdateEffects store (as RestoreWorldLights ends with it).
 inline void PushWorldLightsOff()
 {
     bool on = g_bWorldLightsOn;
@@ -31,6 +37,7 @@ inline void PushWorldLightsOff()
         TurnOffWorldLights();
     }
     g_bWorldLightsOn = false;
+    g_bUpdateEffects = 1;
 }
 
 // A screen drawn over the world with its lights (quest/VillainQuests' summary) turns them on for its time.
@@ -42,8 +49,10 @@ inline void PushWorldLightsOn()
         TurnOnWorldLights();
     }
     g_bWorldLightsOn = true;
+    g_bUpdateEffects = 1;
 }
 
+// Without the store: some scenes pop and make it themselves later, or not at all (dance/Dance).
 inline void PopWorldLights()
 {
     bool on = g_worldLightsStack[--g_worldLightsDepth];
@@ -56,9 +65,7 @@ inline void PopWorldLights()
     }
     g_bWorldLightsOn = on;
 }
-// PopWorldLights out of line, with g_bUnkSceneLightsAttached set after it.
+// PopWorldLights out of line, with g_bUpdateEffects set after it.
 void RestoreWorldLights();
-int FUN_004811d0();
-int FUN_00481280();
 
 #endif

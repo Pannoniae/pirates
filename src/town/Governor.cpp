@@ -3,8 +3,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "audio/TimeOfDayAudio.h"
+#include "audio/GameAudio.h"
+#include "audio/TownSounds.h"
+#include "core/Angles.h"
 #include "core/TextFormat.h"
+#include "core/TextWrap.h"
 #include "dance/Dance.h"
 #include "duel/Duel.h"
 #include "game/CrewAllocation.h"
@@ -17,55 +20,92 @@
 #include "quest/DeliveryMissions.h"
 #include "quest/Missions.h"
 #include "quest/TreasureMaps.h"
-#include "render/EffectManager.h"
 #include "render/SceneLighting.h"
+#include "render/SceneModel.h"
 #include "render/Sky.h"
 #include "sailing/MoveShip.h"
+#include "sailing/ShipNavigation.h"
 #include "scene/PlunderScene.h"
-#include "scene/Promotion.h"
+#include "scene/TownInterior.h"
+#include "scene/WeddingAndLostCity.h"
 #include "terrain/LandscapeConfig.h"
-#include "town/MerchantAndLoot.h"
+#include "town/TownMenu.h"
 #include "town/Tavern.h"
 #include "town/TownGossip.h"
 #include "town/TownLeaders.h"
-#include "town/TownScene.h"
 #include "ui/MapScreen.h"
 #include "ui/MessageBox.h"
 
-// The governor's animations (FUN_004841b0).
+// The governor's animations (PlayTownSceneAnimation), named after their sequences in the governor's .kfm.
 enum eGovernorAnimation {
     GOVERNOR_ANIM_GREETING = 1000,
-    GOVERNOR_ANIM_RESCUED = 1005,
-    GOVERNOR_ANIM_OFFER = 1010,       // a letter of marque, or a promotion up to captain
-    GOVERNOR_ANIM_NEWS = 1020,
+    GOVERNOR_ANIM_RESCUED = 1005,         // his daughter brought back
+    GOVERNOR_ANIM_LETTER = 1010,          // a letter of marque
+    GOVERNOR_ANIM_WAR = 1020,             // the nation's wars and treaties
     GOVERNOR_ANIM_MAP = 1030,
-    GOVERNOR_ANIM_SHIP = 1040,
-    GOVERNOR_ANIM_PLEASED = 1060,
-    GOVERNOR_ANIM_OFFER_HIGH = 1070,  // a promotion above captain
-    GOVERNOR_ANIM_KIDNAPPED = 1080,
-    GOVERNOR_ANIM_RESCUE_ACCEPTED = 1086,
-    GOVERNOR_ANIM_RESCUE_REFUSED = 1088,
-    GOVERNOR_ANIM_PAYMENT = 1090,     // a price named, or an estate granted
-    GOVERNOR_ANIM_FAREWELL = 1478,
-    GOVERNOR_ANIM_FAREWELL_BRIEF = 1498,
+    GOVERNOR_ANIM_PLUCK_PRIZES = 1040,    // a ship to prey on; also the fencing master's offer
+    GOVERNOR_ANIM_CONGRATS = 1060,
+    GOVERNOR_ANIM_PROMOTE = 1070,         // a promotion above a letter of marque
+    GOVERNOR_ANIM_RESCUE_PLEA = 1080,
+    GOVERNOR_ANIM_RESCUE_ACCEPT = 1086,
+    GOVERNOR_ANIM_RESCUE_DECLINE = 1088,
+    GOVERNOR_ANIM_AT_PEACE = 1090,        // played for a price named and for an estate granted
+    GOVERNOR_ANIM_EXIT_DAUGHTER = 1478,   // the player leaves, the daughter in the room
+    GOVERNOR_ANIM_EXIT = 1498,
 };
 
-// How the visit ends: no farewell (the daughter or the governor has closed it already), a brief one (the daughter
-// did not come in), or the governor's.
+// How the visit ends: no farewell (the daughter or a closing animation has ended the scene), the governor's with
+// the daughter not come in, or with her in the room.
 enum eGovernorFarewell {
     GOVERNOR_FAREWELL_NONE = -1,
-    GOVERNOR_FAREWELL_BRIEF = 0,
-    GOVERNOR_FAREWELL = 1,
+    GOVERNOR_FAREWELL_ALONE = 0,
+    GOVERNOR_FAREWELL_DAUGHTER = 1,
+};
+
+// The options of the visit's questions, as the box returns them.
+enum eLetterChoice {
+    LETTER_CHOICE_PAY = 0,       // "That seems reasonable."
+    LETTER_CHOICE_PASS = 1,      // "I'll pass."
+};
+enum eFencingChoice {
+    FENCING_CHOICE_SCRATCH = 0,  // "No, it is but a scratch."
+    FENCING_CHOICE_PRACTICE = 1,
+};
+enum eBallChoice {
+    BALL_CHOICE_ACCEPT = 0,
+    BALL_CHOICE_RETREAT = 1,     // "Beat a hasty retreat."
+};
+enum eJewelryChoice {
+    JEWELRY_CHOICE_GIVE = 0,     // "I just happen to have ..." (or "I hope that I shall" without one)
+};
+enum eSuitorChoice {
+    SUITOR_CHOICE_FIGHT = 0,     // "Have no fear madam, I will deal with him quickly."
+};
+enum eRescueChoice {
+    RESCUE_CHOICE_DECLINE = 0,   // "That's a real shame." (CreateMendozaQuest's options)
+    RESCUE_CHOICE_ACCEPT = 1,
+};
+enum eProposalChoice {
+    PROPOSAL_CHOICE_ASK = 0,     // "Sir, I ask for your daughter's hand in marriage."
+};
+enum eEscortChoice {
+    ESCORT_CHOICE_ESCORT = 0,    // "I will escort it personally."
+};
+
+// The level of her gift after a dance, by the dance's score: at least this much for each level (more than this for
+// level 1).
+enum {
+    DANCE_GIFT_SCORE_LEVEL1 = 50,
+    DANCE_GIFT_SCORE_LEVEL2 = 100,
+    DANCE_GIFT_SCORE_LEVEL3 = 150,
+    DANCE_GIFT_SCORE_LEVEL4 = 250,
+    DANCE_GIFT_SCORE_LEVEL5 = 500,
 };
 
 static const float s_governorBoxAnchor = -0.5f;
-static const int s_governorNoTimeout = -1;
 static const int s_governorWaitTimeout = 9999;
 static const int s_governorWeddingTimeout = 99999;
 static const int s_governorDaughterTop = 8;
-// In these languages (the English ones) the lists run on in a sentence; the others put each item on a line.
-static const int s_governorRunOnLanguageFirst = LANGUAGE_ENGLISH_US;
-static const int s_governorRunOnLanguageLast = 11;
 // The log events the governor looks back over for the player's deeds (pleasing, then offending), at most two told.
 static const int s_governorPleasedEvents = 15;
 static const int s_governorOffendedEvents = 16;
@@ -78,24 +118,34 @@ static const int s_governorLetterMaxCost = 5000;
 static const int s_governorPardonCostPerDisfavor = 1000;
 static const int s_governorFavorForLetter = 3;  // the letter is given unasked
 static const int s_governorAcresPerFavor = 50;
-static const int s_governorPromotionSound = 65;
+// Above these the governor's hopes for the player's promotion are less vague (standing is negative until then).
+static const int s_promotionSomedayBelow = -5;
+static const int s_promotionWellOnWayBelow = -2;
 static const int s_governorMapReach = 250;
 static const int s_governorShortDistance = 30;
 static const int s_governorMapWaitMs = 500;
 static const int s_governorBlockadeMinDistance = 8;
 static const int s_governorShipClasses = 9;  // the ship types are three tiers of nine classes
+static const int s_governorShipTiers = 3;
 static const int s_governorBrigManeuverability = 2;
 static const int s_governorTraderManeuverability = 1;
 static const int s_governorTraderCargo = 10;
 static const int s_governorTraderGold = 500;
 static const int s_governorTraderGoldSpread = 100;
 static const int s_governorTraderHeadStart = 150;  // MoveShip calls
-static const int s_governorShipHighlight = 0x1000;
+// g_tavernHighlightMask's bit that sets the study's props (the butler) going.
+static const int s_governorHighlightProps = 0x1000;
 static const int s_governorDeliveryReach = 154;
-static const int s_governorAnyDistance = 9999;
-static const int s_governorCameraModeTown = 10;
-static const int s_governorDuelMusic = 9;
-static const int s_governorWeddingMusic = 7;
+// The landscape manager's streaming interval: set to it, the landscape streams at its next update.
+static const unsigned int s_governorLandscapeStreamingInterval = 10;
+// The duels in the garden: the player's fighting level, the fencing master's, and the fiance's before her beauty.
+static const int s_governorDuelPlayerLevel = 4;
+static const int s_fencingMasterLevel = 2;
+static const int s_fianceBaseLevel = 3;
+static const int s_governorDuelNoCrew = -1;           // Duel: no crews fighting around the duel
+static const int s_governorDuelNoPirateCaptain = -1;
+// SetMessagePicture's nation for a picture without a flag.
+static const int s_governorPictureNoFlag = 4;
 static const float s_governorMusicFade = 2.0f;
 static const float s_governorFirstWeddingFade = 1.0f;
 static const float s_governorWeddingFade = 8.0f;
@@ -105,10 +155,14 @@ static const int s_daughterGiftScorePerLevel = 100;
 static const int s_daughterMinGift = 1;
 static const int s_daughterMaxGift = 5;
 static const int s_daughterMaxLostCityMaps = 4;
+// The stylish hat that makes up for too low a rank for the ball: at least this level, at most her beauty.
+static const int s_daughterHatLevelMin = 1;
+static const int s_daughterHatLevelMax = 2;
 
+// In the English languages the lists run on in a sentence; the others put each item on a line.
 static __forceinline bool GovernorListsRunOn()
 {
-    return g_struct1.m_language >= s_governorRunOnLanguageFirst && g_struct1.m_language <= s_governorRunOnLanguageLast;
+    return g_textFormatter.m_language >= LANGUAGE_ENGLISH_US && g_textFormatter.m_language <= LANGUAGE_ENGLISH_LAST;
 }
 
 // The player's rank with the nation, as the governor reads it (a byte of the 16-bit entry).
@@ -123,31 +177,31 @@ static __forceinline eWarPeace RelationOf(int nation, int other)
     return g_warPeace[nation * 8 + other];
 }
 
-static __forceinline int ShowGovernorBox(int x, int y, int timeout)
+static __forceinline int ShowGovernorBox(int x, int y, unsigned int timeoutMs)
 {
-    return UnkShowMsgOrAskPlayer(x, y, "", 0, timeout, (void*)FUN_00484bd0, 0, -1, 0, 0);
+    return ShowMessageBox(x, y, "", 0, timeoutMs, (MessageBoxSceneFn)DrawTownScene, NULL, -1, false, false);
 }
 
 // The town scene's sounds for the city last visited, by its nation and its daughter's beauty.
-static __forceinline void StartGovernorSceneSounds(int a3)
+static __forceinline void StartGovernorSceneSounds(bool newMusic)
 {
-    FUN_004a7cd0(g_cityStats[g_lastCityVisited].nation, g_cities[g_lastCityVisited].daughterBeauty % 4, a3);
+    StartMansionSounds(g_cityStats[g_lastCityVisited].nation, g_cities[g_lastCityVisited].daughterBeauty % 4, newMusic);
 }
 
 static __forceinline void RestoreTownCamera()
 {
-    if (g_unkTownCameraModel == 0) {
+    if (g_townSceneModels[TSC_CAMERA] == 0) {
         PopCamera();
     } else {
-        FUN_004ae5b0(g_unkTownCameraModel, "Camera All");
+        PushModelCamera(g_townSceneModels[TSC_CAMERA], "Camera All");
     }
 }
 
 void SpeakToLeader(int cityIndex)
 {
-    FUN_004890c0(&g_unkDialogSound4);
-    cityStats& stats = g_cityStats[cityIndex];
-    city& town = g_cities[cityIndex];
+    ForgetSound2D(&g_governorSpeech);
+    CityStats& stats = g_cityStats[cityIndex];
+    City& town = g_cities[cityIndex];
     if (stats.type == CT_PirateHaven) {
         SpeakToPirateCaptain(cityIndex);
         return;
@@ -168,12 +222,12 @@ void SpeakToLeader(int cityIndex)
         return;
     }
 
-    StartGovernorSceneSounds(0);
-    g_gameFlags |= GF_Unknown24;
+    StartGovernorSceneSounds(false);
+    g_gameFlags |= GF_InTownScene;
     int romance = town.romanceProgress;
     g_tavernHighlightMask = 0;
-    FUN_004842d0("", 1);
-    FUN_00482e60(1, cityIndex);
+    SetTownSceneText("", 1);
+    BeginTownScene(TOWN_SCENE_MANSION, cityIndex);
     int farewell;
     int atWarMask;
     int enemies;
@@ -187,65 +241,65 @@ void SpeakToLeader(int cityIndex)
     int danceRank;
 
     if (romance == RP_Rescued) {
-        FUN_004841b0(GOVERNOR_ANIM_RESCUED);
-        g_struct1.SetText("'Father, brave @RANK @PCNAME has rescued me from the evil Colonel Mendoza!'\n",
+        PlayTownSceneAnimation(GOVERNOR_ANIM_RESCUED);
+        g_textFormatter.SetText("'Father, brave @RANK @PCNAME has rescued me from the evil Colonel Mendoza!'\n",
                           RankWith(stats.nation), g_playerName);
         WordWrap(48, 0);
-        ShowGovernorBox(g_windowWidth2 / 8, s_governorDaughterTop, s_governorNoTimeout);
+        ShowGovernorBox(g_hudWidth / 8, s_governorDaughterTop, MESSAGE_BOX_NO_TIMEOUT);
         StopTownDialogSounds();
         town.totalDanceScore += s_daughterRescueDanceScore;
         town.romanceProgress++;
         town.playerFavor++;
         AddLogEvent(LE_PlayerRescuedDaughter, cityIndex, 0, 0);
         if (g_player.nLostCitiesFound < s_daughterMaxLostCityMaps) {
-            g_struct1.SetText("'I have an amazing story to tell you, my love. ");
-            g_struct1.AppendText("While held captive I managed to obtain this piece of a map to the legendary lost "
+            g_textFormatter.SetText("'I have an amazing story to tell you, my love. ");
+            g_textFormatter.AppendText("While held captive I managed to obtain this piece of a map to the legendary lost "
                                  "city of the @LOSTCITY! ",
                                  (int)g_player.nLostCitiesFound);
-            g_struct1.AppendText("I will trust it to you for safekeeping.'\n");
+            g_textFormatter.AppendText("I will trust it to you for safekeeping.'\n");
             WordWrap(56, 0);
-            g_unkMessageBoxAnchor = s_governorBoxAnchor;
-            FUN_004841b0(DAUGHTER_ANIM);
-            ShowGovernorBox(g_windowWidth2 / 8, s_governorDaughterTop, s_governorNoTimeout);
+            g_pendingScreenFlash = s_governorBoxAnchor;
+            PlayTownSceneAnimation(DAUGHTER_ANIM_REWARD_INFO);
+            ShowGovernorBox(g_hudWidth / 8, s_governorDaughterTop, MESSAGE_BOX_NO_TIMEOUT);
             StopTownDialogSounds();
             GiveMapPiece(MQ_LostCity, stats.xPosLo, stats.yPosLo, 1, 0);
         }
         if (!(g_gameFlags & GF_Married)) {
-            g_struct1.SetText("'Father, I have much to tell you. However, I believe when @RANK @PCNAME returns he will "
+            g_textFormatter.SetText("'Father, I have much to tell you. However, I believe when @RANK @PCNAME returns he will "
                               "have a very important question to ask you!'\n",
                               RankWith(stats.nation), g_playerName);
             WordWrap(48, 0);
-            g_unkMessageBoxAnchor = s_governorBoxAnchor;
-            FUN_004841b0(DAUGHTER_ANIM_CONFIDES);
-            ShowGovernorBox(g_windowWidth2 / 8, s_governorDaughterTop, s_governorNoTimeout);
+            g_pendingScreenFlash = s_governorBoxAnchor;
+            PlayTownSceneAnimation(DAUGHTER_ANIM_RING_REQUEST);
+            ShowGovernorBox(g_hudWidth / 8, s_governorDaughterTop, MESSAGE_BOX_NO_TIMEOUT);
             StopTownDialogSounds();
         }
-        farewell = GOVERNOR_FAREWELL;
+        farewell = GOVERNOR_FAREWELL_DAUGHTER;
         goto sayFarewell;
     }
 
-    FUN_004841b0(GOVERNOR_ANIM_GREETING);
-    g_struct1.SetText("My dear @RANK @PCNAME, please come in...\n", RankWith(stats.nation), g_playerName);
+    PlayTownSceneAnimation(GOVERNOR_ANIM_GREETING);
+    g_textFormatter.SetText("My dear @RANK @PCNAME, please come in...\n", RankWith(stats.nation), g_playerName);
     WordWrap(48, 0);
-    g_unkMessageBoxAnchor = s_governorBoxAnchor;
-    ShowGovernorBox(g_windowWidth2 / 8, g_windowHeight2 / 12, s_governorNoTimeout);
+    g_pendingScreenFlash = s_governorBoxAnchor;
+    ShowGovernorBox(g_hudWidth / 8, g_hudHeight / 12, MESSAGE_BOX_NO_TIMEOUT);
     StopTownDialogSounds();
 
     // The nation's wars and treaties.
     {
         const char* format;
         if (GovernorListsRunOn()) {
-            if (RankWith(stats.nation) == 0) {
+            if (RankWith(stats.nation) == R_None) {
                 format = "You may be interested to know that we are at War with ";
             } else {
                 format = "As you know we are at War with ";
             }
-        } else if (RankWith(stats.nation) == 0) {
+        } else if (RankWith(stats.nation) == R_None) {
             format = "You may be interested to know that we are at War with:";
         } else {
             format = "As you know we are at War with:";
         }
-        g_struct1.SetText(format);
+        g_textFormatter.SetText(format);
         atWarMask = 0;
         int warCount = 0;
         for (int other = 0; other < NAT_Pirate; ++other) {
@@ -261,33 +315,33 @@ void SpeakToLeader(int cityIndex)
                     strcat(g_strBuffer, "\n- ");
                 } else if (enemies != 0) {
                     if (enemies == warCount - 1) {
-                        g_struct1.AppendText(" and ");
+                        g_textFormatter.AppendText(" and ");
                     } else {
                         strcat(g_strBuffer, ", ");
                     }
                 }
                 switch (other) {
                     case NAT_Spanish:
-                        g_struct1.AppendText("the evil Spanish");
+                        g_textFormatter.AppendText("the evil Spanish");
                         break;
                     case NAT_English:
-                        g_struct1.AppendText("the perfidious English");
+                        g_textFormatter.AppendText("the perfidious English");
                         break;
                     case NAT_French:
-                        g_struct1.AppendText("the slimy French");
+                        g_textFormatter.AppendText("the slimy French");
                         break;
                     case NAT_Dutch:
-                        g_struct1.AppendText("the greedy Dutch");
+                        g_textFormatter.AppendText("the greedy Dutch");
                         break;
                 }
                 enemies++;
             }
         }
         if (enemies == 0) {
-            if (RankWith(stats.nation) == 0) {
-                g_struct1.SetText("You may be interested to know that we are at peace with our neighbors.");
+            if (RankWith(stats.nation) == R_None) {
+                g_textFormatter.SetText("You may be interested to know that we are at peace with our neighbors.");
             } else {
-                g_struct1.SetText("As you know we are at peace with our neighbors.");
+                g_textFormatter.SetText("As you know we are at peace with our neighbors.");
             }
         } else if (GovernorListsRunOn()) {
             strcat(g_strBuffer, ".");
@@ -305,19 +359,19 @@ void SpeakToLeader(int cityIndex)
             if (RelationOf(stats.nation, other) == WP_PeaceTreaty) {
                 if (GovernorListsRunOn()) {
                     if (treaties == 0) {
-                        g_struct1.AppendText(" We have a peace treaty with ");
+                        g_textFormatter.AppendText(" We have a peace treaty with ");
                     } else if (treaties == treatyCount - 1) {
-                        g_struct1.AppendText(" and ");
+                        g_textFormatter.AppendText(" and ");
                     } else {
                         strcat(g_strBuffer, ", ");
                     }
                 } else {
                     if (treaties == 0) {
-                        g_struct1.AppendText("We have a peace treaty with:");
+                        g_textFormatter.AppendText("We have a peace treaty with:");
                     }
                     strcat(g_strBuffer, "\n- ");
                 }
-                g_struct1.AppendText("the @NATIONALITY", other);
+                g_textFormatter.AppendText("the @NATIONALITY", other);
                 treaties++;
             }
         }
@@ -326,17 +380,17 @@ void SpeakToLeader(int cityIndex)
         }
         strcat(g_strBuffer, "\n");
         WordWrap(48, 0);
-        FUN_004841b0(GOVERNOR_ANIM_NEWS);
-        g_unkMessageBoxAnchor = s_governorBoxAnchor;
-        ShowGovernorBox(g_windowWidth2 / 12, g_windowHeight2 / 16, s_governorNoTimeout);
+        PlayTownSceneAnimation(GOVERNOR_ANIM_WAR);
+        g_pendingScreenFlash = s_governorBoxAnchor;
+        ShowGovernorBox(g_hudWidth / 12, g_hudHeight / 16, MESSAGE_BOX_NO_TIMEOUT);
         StopTownDialogSounds();
     }
 
     // The nearest enemy port among the major cities.
     enemyCity = -1;
-    enemyDistance = s_governorAnyDistance;
+    enemyDistance = ANY_DISTANCE;
     for (int other = 0; other < MAJOR_CITY_COUNT; ++other) {
-        if (!(g_cityStats[other].flags & (CF_Invisible | CF_UnkIgnored))) {
+        if (!(g_cityStats[other].flags & (CF_Invisible | CF_NoHarbour))) {
             int distance = GetRoughDistanceBetweenCities(cityIndex, other);
             if (distance < enemyDistance && RelationOf(stats.nation, g_cityStats[other].nation) == WP_War &&
                 (g_cityStats[other].flags & CF_HasPort)) {
@@ -350,9 +404,9 @@ void SpeakToLeader(int cityIndex)
     {
         rewarded = 0;
         if (GovernorListsRunOn()) {
-            g_struct1.SetText("I understand that recently ");
+            g_textFormatter.SetText("I understand that recently ");
         } else {
-            g_struct1.SetText("I understand that recently:\n");
+            g_textFormatter.SetText("I understand that recently:\n");
         }
         int told = -1;
         for (int event = g_logEventCount - 1; event > g_logEventCount - s_governorPleasedEvents; --event) {
@@ -363,7 +417,7 @@ void SpeakToLeader(int cityIndex)
                 (told == -1 || g_eventLog[event].type != g_eventLog[told].type ||
                  g_eventLog[event].arg1 != g_eventLog[told].arg1)) {
                 if (GovernorListsRunOn() && rewarded != 0) {
-                    g_struct1.AppendText(" and ");
+                    g_textFormatter.AppendText(" and ");
                 }
                 DescribeLogEvent(event);
                 rewarded++;
@@ -376,30 +430,30 @@ void SpeakToLeader(int cityIndex)
         unsigned char rank = RankWith(stats.nation);
         standing = g_player.favorWithNations[stats.nation] - (rank + 1) * (rank + 1) / 2 -
                    g_player.promotions[stats.nation] + town.playerFavor;
-        farewell = GOVERNOR_FAREWELL_BRIEF;
+        farewell = GOVERNOR_FAREWELL_ALONE;
         if (g_player.promotions[stats.nation] == R_Duke) {
             standing += R_Duke;
         }
-        if (RankWith(stats.nation) == 0) {
+        if (RankWith(stats.nation) == R_None) {
             standing = 0;
         }
         if (rewarded != 0) {
-            g_struct1.AppendText("Excellent! The King will be pleased.");
+            g_textFormatter.AppendText("Excellent! The King will be pleased.");
             rank = RankWith(stats.nation);
             if (rank < R_Duke && standing < 0) {
-                if (standing < -5) {
-                    g_struct1.AppendText(" Someday you might be promoted to @RANK.", rank + 1);
-                } else if (standing < -2) {
-                    g_struct1.AppendText(" You're well on your way to the rank of @RANK.", rank + 1);
+                if (standing < s_promotionSomedayBelow) {
+                    g_textFormatter.AppendText(" Someday you might be promoted to @RANK.", rank + 1);
+                } else if (standing < s_promotionWellOnWayBelow) {
+                    g_textFormatter.AppendText(" You're well on your way to the rank of @RANK.", rank + 1);
                 } else {
-                    g_struct1.AppendText(" Soon you will be promoted to @RANK.", rank + 1);
+                    g_textFormatter.AppendText(" Soon you will be promoted to @RANK.", rank + 1);
                 }
             }
             strcat(g_strBuffer, "\n");
-            FUN_004841b0(GOVERNOR_ANIM_PLEASED);
+            PlayTownSceneAnimation(GOVERNOR_ANIM_CONGRATS);
             WordWrap(52, 0);
-            g_unkMessageBoxAnchor = s_governorBoxAnchor;
-            ShowGovernorBox(g_windowWidth2 / 12, g_windowHeight2 / 16, s_governorNoTimeout);
+            g_pendingScreenFlash = s_governorBoxAnchor;
+            ShowGovernorBox(g_hudWidth / 12, g_hudHeight / 16, MESSAGE_BOX_NO_TIMEOUT);
             StopTownDialogSounds();
         }
         if (standing <= 0) {
@@ -415,7 +469,7 @@ void SpeakToLeader(int cityIndex)
             } else {
                 format = "I am troubled to hear that recently:\n";
             }
-            g_struct1.SetText(format);
+            g_textFormatter.SetText(format);
             int offences = 0;
             for (int event = g_logEventCount - 1; event > g_logEventCount - s_governorOffendedEvents; --event) {
                 if (event <= 0 || offences >= s_governorMaxEventsTold) {
@@ -423,7 +477,7 @@ void SpeakToLeader(int cityIndex)
                 }
                 if (g_eventLog[event].offended & (1 << stats.nation)) {
                     if (GovernorListsRunOn() && offences != 0) {
-                        g_struct1.AppendText(" and ");
+                        g_textFormatter.AppendText(" and ");
                     }
                     DescribeLogEvent(event);
                     offences++;
@@ -433,10 +487,10 @@ void SpeakToLeader(int cityIndex)
                 if (GovernorListsRunOn()) {
                     strcat(g_strBuffer, ". ");
                 }
-                g_struct1.AppendText(" Such offenses will not go unpunished!\n");
+                g_textFormatter.AppendText(" Such offenses will not go unpunished!\n");
                 WordWrap(52, 0);
-                g_unkMessageBoxAnchor = s_governorBoxAnchor;
-                ShowGovernorBox(g_windowWidth2 / 12, g_windowHeight2 / 16, s_governorNoTimeout);
+                g_pendingScreenFlash = s_governorBoxAnchor;
+                ShowGovernorBox(g_hudWidth / 12, g_hudHeight / 16, MESSAGE_BOX_NO_TIMEOUT);
                 StopTownDialogSounds();
             }
         }
@@ -446,31 +500,31 @@ void SpeakToLeader(int cityIndex)
     if (g_player.promotions[stats.nation] >= R_Duke) {
         goto grantEstate;
     }
-    if (RankWith(stats.nation) == 0 && g_player.favorWithNations[stats.nation] >= s_governorFavorForLetter) {
+    if (RankWith(stats.nation) == R_None && g_player.favorWithNations[stats.nation] >= s_governorFavorForLetter) {
         g_player.promotions[stats.nation]++;
     }
-    if (standing < 0 && RankWith(stats.nation) != 0) {
+    if (standing < 0 && RankWith(stats.nation) != R_None) {
         goto fencingMaster;
     }
-    if (enemies == 0 && RankWith(stats.nation) == 0) {
+    if (enemies == 0 && RankWith(stats.nation) == R_None) {
         goto fencingMaster;
     }
-    if (RankWith(stats.nation) == 0) {
+    if (RankWith(stats.nation) == R_None) {
         int cost = 0;
         for (int other = 0; other <= NAT_Dutch; ++other) {
-            if (other != stats.nation && RankWith(other) != 0) {
+            if (other != stats.nation && RankWith(other) != R_None) {
                 cost += cost == 0 ? s_governorLetterBaseCost : cost;
             }
         }
-        if (g_difficulty == 0) {
+        if (g_difficulty == DIF_Apprentice) {
             cost = 0;
         }
-        g_struct1.SetText("I am pleased to offer a Letter of Marque which authorizes you to plunder and sink the ships "
+        g_textFormatter.SetText("I am pleased to offer a Letter of Marque which authorizes you to plunder and sink the ships "
                           "of our enemies!");
         short favor = g_player.favorWithNations[stats.nation];
         if (favor < 0) {
             cost = favor * -s_governorPardonCostPerDisfavor;
-            g_struct1.AppendText(" A discreet payment of @NUM gold pieces will allow us to forgive your previous "
+            g_textFormatter.AppendText(" A discreet payment of @NUM gold pieces will allow us to forgive your previous "
                                  "offenses against the @NATIONALITY crown.\n 'That seems reasonable.'\n 'I'll pass.'\n",
                                  cost, (int)stats.nation);
         } else {
@@ -481,26 +535,26 @@ void SpeakToLeader(int cityIndex)
                 cost = s_governorLetterMaxCost;
             }
             if (cost != 0) {
-                g_struct1.AppendText(" The cost of this valuable document is a mere @NUM gold pieces.\n 'That seems "
+                g_textFormatter.AppendText(" The cost of this valuable document is a mere @NUM gold pieces.\n 'That seems "
                                      "reasonable.'\n 'I'll pass.'",
                                      cost);
             }
             strcat(g_strBuffer, "\n");
         }
         if (cost != 0) {
-            FUN_004841b0(GOVERNOR_ANIM_PAYMENT);
+            PlayTownSceneAnimation(GOVERNOR_ANIM_AT_PEACE);
         } else {
-            FUN_004841b0(RankWith(stats.nation) > R_LetterOfMarque ? GOVERNOR_ANIM_OFFER_HIGH : GOVERNOR_ANIM_OFFER);
+            PlayTownSceneAnimation(RankWith(stats.nation) > R_LetterOfMarque ? GOVERNOR_ANIM_PROMOTE : GOVERNOR_ANIM_LETTER);
         }
         WordWrap(48, 0);
         if (g_player.stock[GT_Gold] >= cost) {
-            g_unkMessageBoxAnchor = s_governorBoxAnchor;
-            int choice = ShowGovernorBox(g_windowWidth2 / 12, g_windowHeight2 / 16, s_governorNoTimeout);
+            g_pendingScreenFlash = s_governorBoxAnchor;
+            int choice = ShowGovernorBox(g_hudWidth / 12, g_hudHeight / 16, MESSAGE_BOX_NO_TIMEOUT);
             StopTownDialogSounds();
-            if (choice != 1) {
+            if (choice != LETTER_CHOICE_PASS) {
                 g_player.stock[GT_Gold] -= cost;
                 g_player.promotions[stats.nation]++;
-                if (g_difficulty == 0) {
+                if (g_difficulty == DIF_Apprentice) {
                     g_player.favorWithNations[stats.nation]++;
                 }
                 if (atWarMask != 0) {
@@ -515,14 +569,14 @@ void SpeakToLeader(int cityIndex)
     {
         if (g_player.promotions[stats.nation] < R_Duke) {
             g_player.promotions[stats.nation]++;
-            g_struct1.SetText("In recognition of your service to the @NATIONALITY crown, I am pleased to promote you "
+            g_textFormatter.SetText("In recognition of your service to the @NATIONALITY crown, I am pleased to promote you "
                               "to the rank of @RANK, Congratulations! ",
                               (int)stats.nation, (int)g_player.promotions[stats.nation]);
             g_player.promotionCities[stats.nation] = (short)cityIndex;
-            g_struct1.AppendText("(@RANKBONUS in @NATIONALITY ports)\n", RankWith(stats.nation), (int)stats.nation);
+            g_textFormatter.AppendText("(@RANKBONUS in @NATIONALITY ports)\n", RankWith(stats.nation), (int)stats.nation);
             town.playerFavor++;
-            UnkShowPromotion(cityIndex, (eNation)-1);
-            UnkPlaySound1(0, -1, -1, s_governorPromotionSound, -1, -1, -1.0f);
+            RedressTownScenePlayer(cityIndex, -1);
+            QueuePlaySound2D(S2D_Generic_FameSting, -1, -1, -1, NULL, -1.0f, -1);
             g_topPirates[0].promotionsEarned++;
         }
         bool highest = true;
@@ -534,12 +588,12 @@ void SpeakToLeader(int cityIndex)
         if (highest) {
             g_player.startingNation = stats.nation;
         }
-        stats.flags = (eCityFlags)(stats.flags | CF_UnkGavePromotion);
-        FUN_004841b0(RankWith(stats.nation) > R_LetterOfMarque ? GOVERNOR_ANIM_OFFER_HIGH : GOVERNOR_ANIM_OFFER);
+        stats.flags = (eCityFlags)(stats.flags | CF_PromotedThisVisit);
+        PlayTownSceneAnimation(RankWith(stats.nation) > R_LetterOfMarque ? GOVERNOR_ANIM_PROMOTE : GOVERNOR_ANIM_LETTER);
         WordWrap(48, 0);
         if (g_player.stock[GT_Gold] >= 0) {
-            g_unkMessageBoxAnchor = s_governorBoxAnchor;
-            ShowGovernorBox(g_windowWidth2 / 12, g_windowHeight2 / 16, s_governorNoTimeout);
+            g_pendingScreenFlash = s_governorBoxAnchor;
+            ShowGovernorBox(g_hudWidth / 12, g_hudHeight / 16, MESSAGE_BOX_NO_TIMEOUT);
             StopTownDialogSounds();
         }
         AddLogEvent(LE_PlayerGotPromoted, RankWith(stats.nation) | stats.nation << 4, 0, 0);
@@ -548,46 +602,50 @@ void SpeakToLeader(int cityIndex)
 grantEstate:
     if (standing > 0) {
         if (town.playerEstate == 0) {
-            g_struct1.SetText("I am also pleased to grant you an estate of @NUM acres on the outskirts of town.\n",
+            g_textFormatter.SetText("I am also pleased to grant you an estate of @NUM acres on the outskirts of town.\n",
                               standing * s_governorAcresPerFavor);
         } else {
-            g_struct1.SetText("I am happy to increase the size of your estate by @NUM acres.\n",
+            g_textFormatter.SetText("I am happy to increase the size of your estate by @NUM acres.\n",
                               standing * s_governorAcresPerFavor);
         }
         town.playerEstate += standing;
-        FUN_004841b0(GOVERNOR_ANIM_PAYMENT);
+        PlayTownSceneAnimation(GOVERNOR_ANIM_AT_PEACE);
         WordWrap(48, 0);
-        g_unkMessageBoxAnchor = s_governorBoxAnchor;
-        ShowGovernorBox(g_windowWidth2 / 12, g_windowHeight2 / 16, s_governorNoTimeout);
+        g_pendingScreenFlash = s_governorBoxAnchor;
+        ShowGovernorBox(g_hudWidth / 12, g_hudHeight / 16, MESSAGE_BOX_NO_TIMEOUT);
+#ifdef PIRATES_BUGFIX
+        // Every other box of the visit stops the dialog sounds it started; this one left them playing.
+        StopTownDialogSounds();
+#endif
         g_player.favorWithNations[stats.nation] -= standing;
     }
 
 nearestEnemy:
     // A new privateer is shown the nearest enemy port and, sailing for his first nation, a ship to follow there.
     if (enemyCity != -1 && RankWith(stats.nation) == R_LetterOfMarque && enemyDistance < s_governorMapReach) {
-        FUN_004841b0(GOVERNOR_ANIM_MAP);
-        const cityStats& enemy = g_cityStats[enemyCity];
+        PlayTownSceneAnimation(GOVERNOR_ANIM_MAP);
+        const CityStats& enemy = g_cityStats[enemyCity];
         int direction = GetDirectionFromVector(enemy.xPosLo - stats.xPosLo, enemy.yPosLo - stats.yPosLo);
         if (enemyDistance < s_governorShortDistance) {
-            g_struct1.SetText("As this map will show, the nearest enemy city is the @NATIONALITY city of @CITYNAME, "
+            g_textFormatter.SetText("As this map will show, the nearest enemy city is the @NATIONALITY city of @CITYNAME, "
                               "which lies a short distance to the @DIRECTION.\n",
                               (int)enemy.nation, g_cityNames[enemyCity], direction);
         } else {
-            g_struct1.SetText("As this map will show, the nearest enemy city is the @NATIONALITY city of @CITYNAME, "
+            g_textFormatter.SetText("As this map will show, the nearest enemy city is the @NATIONALITY city of @CITYNAME, "
                               "which lies a long distance to the @DIRECTION.\n",
                               (int)enemy.nation, g_cityNames[enemyCity], direction);
         }
         WordWrap(48, 0);
-        ShowGovernorBox(g_windowWidth2 / 12, g_windowHeight2 / 16, s_governorNoTimeout);
+        ShowGovernorBox(g_hudWidth / 12, g_hudHeight / 16, MESSAGE_BOX_NO_TIMEOUT);
         StopTownDialogSounds();
-        g_struct1.SetText("Nearest Enemy City: @CITYNAME", g_cityNames[enemyCity]);
+        g_textFormatter.SetText("Nearest Enemy City: @CITYNAME", g_cityNames[enemyCity]);
         ShowCityRouteOnMap(g_strBuffer, cityIndex, enemyCity);
         Sleep(s_governorMapWaitMs);
         FlushInput();
         if (g_player.startingNation == stats.nation &&
             GetRoughDistanceBetweenCities(enemyCity, cityIndex) > s_governorBlockadeMinDistance &&
             (stats.flags & CF_HasPort)) {
-            if (g_difficulty >= 2) {
+            if (g_difficulty >= DIF_Adventurer) {
                 int shipIndex = SpawnShip(cityIndex, ST_Brig);
 #ifdef PIRATES_BUGFIX
                 // SpawnShip returns -1 when every ship slot is taken; the original fills in g_ships[-1] first.
@@ -595,9 +653,9 @@ nearestEnemy:
                     goto fencingMaster;
                 }
 #endif
-                ship& brig = g_ships[shipIndex];
+                Ship& brig = g_ships[shipIndex];
                 brig.destinationCity = (short)enemyCity;
-                brig.flags = (eShipFlags)(brig.flags | SF_UnkToldPlayerAboutGold);
+                brig.flags = (eShipFlags)(brig.flags | SF_TippedOff);
                 brig.career = CAR_Raider;
                 brig.maneuverability = s_governorBrigManeuverability;
                 brig.startingCity = (short)GetCityNearShip(shipIndex);
@@ -605,20 +663,20 @@ nearestEnemy:
                     goto fencingMaster;
                 }
                 GetShipName(shipIndex);
-                g_struct1.SetText("I am about to send the Brig '@SHIPNAME' to blockade @CITYNAME. Perhaps you would "
+                g_textFormatter.SetText("I am about to send the Brig '@SHIPNAME' to blockade @CITYNAME. Perhaps you would "
                                   "like to tag along and pluck a few @NATIONALITY prizes!\n",
                                   g_sTmpShipName, g_cityNames[enemyCity], (int)enemy.nation);
-                FUN_0042f7d0(PIC_SHIP_CLASS + ST_Brig % s_governorShipClasses, stats.nation);
+                SetMessagePicture(PIC_SHIP_CLASS + ST_Brig % s_governorShipClasses, stats.nation);
             } else {
                 int shipIndex = SpawnTradeShip(cityIndex);
                 if (shipIndex == -1) {
                     goto fencingMaster;
                 }
-                ship& trader = g_ships[shipIndex];
+                Ship& trader = g_ships[shipIndex];
                 trader.nation = enemy.nation;
-                trader.type = (short)(rand() % 3 * s_governorShipClasses + ST_CoastalBarque);
+                trader.type = (short)(rand() % s_governorShipTiers * s_governorShipClasses + ST_CoastalBarque);
                 trader.destinationCity = (short)enemyCity;
-                trader.flags = (eShipFlags)(trader.flags | SF_UnkToldPlayerAboutGold);
+                trader.flags = (eShipFlags)(trader.flags | SF_TippedOff);
                 int quarter = g_shipTypes[trader.type].maxCrew / 4;
                 int extra = quarter > 0 ? rand() % quarter : 0;
                 trader.crewCount = (short)(g_shipTypes[trader.type].maxCrew / 4 + extra);
@@ -628,88 +686,89 @@ nearestEnemy:
                 trader.cannon = (short)((g_shipTypes[trader.type].maxCannons / 4 + extra + 1) & 0xfe);
                 int gold = rand() % s_governorTraderGoldSpread;
                 trader.stock.normal.spice = s_governorTraderCargo;
-                trader.stock.normal.goods = s_governorTraderCargo;
+                trader.stock.normal.luxuries = s_governorTraderCargo;
                 trader.maneuverability = s_governorTraderManeuverability;
                 trader.stock.normal.gold += (short)(gold + s_governorTraderGold);
-                g_struct1.SetText("In fact a juicy @NATIONALITY @SHIPTYPE was seen this morning headed in that "
+                g_textFormatter.SetText("In fact a juicy @NATIONALITY @SHIPTYPE was seen this morning headed in that "
                                   "direction!\n",
                                   (int)trader.nation, (int)trader.type);
-                g_unkCityTimes[cityIndex] = g_elapsedGameTicks;
-                FUN_0042f7d0(PIC_SHIP_CLASS + ST_CoastalBarque, enemy.nation);
-                g_gameFlags |= GF_UnkTimePassingRapidly;
+                g_cityLastShipTicks[cityIndex] = g_elapsedGameTicks;
+                SetMessagePicture(PIC_SHIP_CLASS + ST_CoastalBarque, enemy.nation);
+                g_gameFlags |= GF_PassingTime;
                 for (int move = 0; move < s_governorTraderHeadStart; ++move) {
                     MoveShip(shipIndex);
                 }
-                g_gameFlags &= ~GF_UnkTimePassingRapidly;
+                g_gameFlags &= ~GF_PassingTime;
             }
-            FUN_004841b0(GOVERNOR_ANIM_SHIP);
-            g_unkMessageBoxAnchor = s_governorBoxAnchor;
+            PlayTownSceneAnimation(GOVERNOR_ANIM_PLUCK_PRIZES);
+            g_pendingScreenFlash = s_governorBoxAnchor;
             WordWrap(40, 0);
-            ShowGovernorBox(g_windowWidth2 / 4, g_windowHeight2 / 16, s_governorNoTimeout);
+            ShowGovernorBox(g_hudWidth / 4, g_hudHeight / 16, MESSAGE_BOX_NO_TIMEOUT);
             StopTownDialogSounds();
-            g_tavernHighlightMask = s_governorShipHighlight;
+            g_tavernHighlightMask = s_governorHighlightProps;
         }
     }
 
 fencingMaster:
-    if ((g_gameFlags & GF_UnkLostDuel) && g_difficulty < 2) {
-        g_struct1.SetText("I see by the scar on your cheek that you have been wounded in battle. Perhaps a brief "
+    if ((g_gameFlags & GF_LostDuel) && g_difficulty < DIF_Adventurer) {
+        g_textFormatter.SetText("I see by the scar on your cheek that you have been wounded in battle. Perhaps a brief "
                           "session with my fencing master will sharpen your skills.");
-        g_struct1.AppendText("\n No, it is but a scratch.\n Well, practice makes perfect.\n");
-        FUN_004841b0(GOVERNOR_ANIM_SHIP);
-        g_unkMessageBoxAnchor = s_governorBoxAnchor;
+        g_textFormatter.AppendText("\n No, it is but a scratch.\n Well, practice makes perfect.\n");
+        PlayTownSceneAnimation(GOVERNOR_ANIM_PLUCK_PRIZES);
+        g_pendingScreenFlash = s_governorBoxAnchor;
         WordWrap(48, 0);
-        int choice = ShowGovernorBox(g_windowWidth2 / 12, g_windowHeight2 / 16, s_governorNoTimeout);
+        int choice = ShowGovernorBox(g_hudWidth / 12, g_hudHeight / 16, MESSAGE_BOX_NO_TIMEOUT);
         StopTownDialogSounds();
-        if (choice == 1) {
-            g_gameFlags |= GF_Unknown16;
-            FUN_004a7ee0(1);
+        if (choice == FENCING_CHOICE_PRACTICE) {
+            g_gameFlags |= GF_Practice;
+            StopMansionSounds(true);
             PopCamera();
-            g_struct1.SetText("Instructor");
-            duelOutcome result;
-            duelOutcome outcome =
-                *Duel(DST_GardenPool, &result, -1, 4, -1, 2, stats.nation, (eVillain)-1, -1, 0, 0);
+            g_textFormatter.SetText("Instructor");
+            DuelOutcome result;
+            DuelOutcome outcome =
+                *Duel(DST_GardenPool, &result, s_governorDuelNoCrew, s_governorDuelPlayerLevel, s_governorDuelNoCrew,
+                      s_fencingMasterLevel, stats.nation, V_None, s_governorDuelNoPirateCaptain, NULL, NULL);
             if (outcome.wonLost == DO_Won) {
-                g_gameFlags &= ~GF_UnkLostDuel;
+                g_gameFlags &= ~GF_LostDuel;
             }
             RestoreTownCamera();
-            StartGovernorSceneSounds(1);
-            FUN_00488d90(s_governorDuelMusic, 1, s_governorMusicFade, 1, -1, -1, -1, 0, g_unkTownSceneArg);
-            g_gameFlags &= ~GF_Unknown16;
+            StartGovernorSceneSounds(true);
+            QueuePlayMusic(S2D_Carib_Town_GovMansion_Music, true, s_governorMusicFade, true, -1, -1, -1, NULL, g_townMusicVariant);
+            g_gameFlags &= ~GF_Practice;
         }
-        g_gameFlags &= ~GF_UnkLostDuel;
+        g_gameFlags &= ~GF_LostDuel;
     }
 
     // The governor's daughter: she comes in once a visit, to a player of rank enough for her beauty (less for a
     // romancer), or one with a stylish hat, or one she knows.
     beauty = town.daughterBeauty % 4;
     danceRank = ((g_playerSkill != PS_Romance) + 1) * beauty + 2;
-    if (stats.flags & (CF_UnkDeclinedMarriage | CF_Unknown5)) {
+    if (stats.flags & (CF_DeclinedMarriage | CF_DaughterCameThisVisit)) {
         goto governorBusiness;
     }
-    if (town.romanceProgress == RP_None && !(stats.flags & CF_UnkGavePromotion) &&
+    if (town.romanceProgress == RP_None && !(stats.flags & CF_PromotedThisVisit) &&
         RankWith(stats.nation) < danceRank) {
         goto governorBusiness;
     }
-    stats.flags = (eCityFlags)(stats.flags | CF_Unknown5);
+    stats.flags = (eCityFlags)(stats.flags | CF_DaughterCameThisVisit);
     if (RankWith(stats.nation) != R_Captain && RankWith(stats.nation) < danceRank - 1 &&
         g_player.specialItems[IT_StylishHat] < beauty) {
         goto governorBusiness;
     }
-    FUN_004841b0(DAUGHTER_ANIM_ENTERS);
-    if (romance == RP_None || romance == RP_DancedWellAgain || (stats.flags & CF_UnkDaughterDanceSomething)) {
+    PlayTownSceneAnimation(DAUGHTER_ANIM_ENTERS);
+    if (romance == RP_None || romance == RP_DancedWellAgain || (stats.flags & CF_MarriedDaughter)) {
         // The ball.
         int animation;
         int needed;
         if (RankWith(stats.nation) < danceRank) {
             needed = beauty;
-            if (needed < 1) {
-                needed = 1;
-            } else if (needed > 2) {
-                needed = 2;
+            if (needed < s_daughterHatLevelMin) {
+                needed = s_daughterHatLevelMin;
+            } else if (needed > s_daughterHatLevelMax) {
+                needed = s_daughterHatLevelMax;
             }
             if (g_player.specialItems[IT_StylishHat] < needed) {
-                g_struct1.SetText("The governor's @BEAUTY daughter enters the room, 'My Mr. @PCNAME, you are quite a "
+                g_textFormatter.SetText("The governor's @BEAUTY daughter enters the room, 'My Mr. @PCNAME, you are quite a "
                                   "handsome young ruffian. Perhaps when you have achieved the rank of @RANK, you could "
                                   "escort me to the grand ball!'\n",
                                   beauty, g_playerName, danceRank);
@@ -718,81 +777,81 @@ fencingMaster:
             }
         }
         if (g_player.specialItems[IT_StylishHat] != 0) {
-            g_struct1.SetText("The governor's @BEAUTY daughter enters the room, she admires your stylish clothing and "
+            g_textFormatter.SetText("The governor's @BEAUTY daughter enters the room, she admires your stylish clothing and "
                               "invites you to this evening's grand ball. Do you...\n Accept her invitation.\n Beat a "
                               "hasty retreat.\n",
                               beauty);
         } else {
-            g_struct1.SetText("The governor's @BEAUTY daughter enters the room, she seems quite taken with you and "
+            g_textFormatter.SetText("The governor's @BEAUTY daughter enters the room, she seems quite taken with you and "
                               "invites you to this evening's grand ball. Do you...\n Accept her invitation.\n Beat a "
                               "hasty retreat.\n",
                               beauty);
         }
         animation = DAUGHTER_ANIM_INVITES;
     inviteShown:
-        FUN_004841b0(animation);
-        if (stats.flags & CF_UnkDaughterDanceSomething) {
-            g_struct1.SetText("'Darling! How wonderful to see you again. Surely you will accompany me to this evening's "
+        PlayTownSceneAnimation(animation);
+        if (stats.flags & CF_MarriedDaughter) {
+            g_textFormatter.SetText("'Darling! How wonderful to see you again. Surely you will accompany me to this evening's "
                               "grand ball.' Do you...\n Accept her invitation.\n Beat a hasty retreat.\n",
                               beauty);
         }
         WordWrap(48, 0);
-        g_unkMessageBoxAnchor = s_governorBoxAnchor;
-        int choice = ShowGovernorBox(g_windowWidth2 / 4 + 16, 12, s_governorNoTimeout);
+        g_pendingScreenFlash = s_governorBoxAnchor;
+        int choice = ShowGovernorBox(g_hudWidth / 4 + 16, 12, MESSAGE_BOX_NO_TIMEOUT);
         StopTownDialogSounds();
-        if (romance == RP_None && !(stats.flags & CF_UnkDaughterAvailable)) {
+        if (romance == RP_None && !(stats.flags & CF_MetDaughter)) {
             AddLogEvent(LE_PlayerMetDaughter, cityIndex, 0, 0);
-            stats.flags = (eCityFlags)(stats.flags | CF_UnkDaughterAvailable);
+            stats.flags = (eCityFlags)(stats.flags | CF_MetDaughter);
         }
-        if (choice == 0) {
-            if (g_difficulty == 0) {
-                FUN_004841b0(DAUGHTER_ANIM_LESSON);
-                g_struct1.SetText("Excellent! Just follow my hand gestures and you'll do just fine.\n");
-                g_unkMessageBoxAnchor = s_governorBoxAnchor;
+        if (choice == BALL_CHOICE_ACCEPT) {
+            if (g_difficulty == DIF_Apprentice) {
+                PlayTownSceneAnimation(DAUGHTER_ANIM_INVITE_IDLE);
+                g_textFormatter.SetText("Excellent! Just follow my hand gestures and you'll do just fine.\n");
+                g_pendingScreenFlash = s_governorBoxAnchor;
                 WordWrap(48, 0);
-                ShowGovernorBox(g_windowWidth2 / 4 + 16, 12, s_governorNoTimeout);
+                ShowGovernorBox(g_hudWidth / 4 + 16, 12, MESSAGE_BOX_NO_TIMEOUT);
                 StopTownDialogSounds();
             }
-            FUN_004841b0(DAUGHTER_ANIM_TO_BALL);
-            g_unkSceneWaitMode = 1;
+            PlayTownSceneAnimation(DAUGHTER_ANIM_TO_BALL);
+            g_sceneEndsBoxWait = 1;
             g_strBuffer[0] = '\0';
-            ShowGovernorBox(g_windowWidth2 / 8, g_windowHeight2 / 16, s_governorWaitTimeout);
+            ShowGovernorBox(g_hudWidth / 8, g_hudHeight / 16, s_governorWaitTimeout);
             StopTownDialogSounds();
-            g_unkSceneWaitMode = 0;
-            FUN_00483ca0();
-            if (g_townSceneModelChoice == 0) {
-                g_townSceneModel0->ClearLitNode(g_pUnkSceneNode3);
+            g_sceneEndsBoxWait = 0;
+            EndTownScene();
+            if (g_townSceneModelChoice == TOWN_SCENE_TAVERN) {
+                g_townSceneModel0->ClearLitNode(g_spActorRoot);
             }
-            FUN_004a7ee0(1);
+            StopMansionSounds(true);
             int score = Dance(beauty, TRUE, cityIndex);
-            StartGovernorSceneSounds(1);
-            if (g_townSceneModelChoice == 0) {
-                g_townSceneModel0->SetLitNode(g_pUnkSceneNode3);
+            StartGovernorSceneSounds(true);
+            if (g_townSceneModelChoice == TOWN_SCENE_TAVERN) {
+                g_townSceneModel0->SetLitNode(g_spActorRoot);
             }
-            FUN_00482e60(1, cityIndex);
-            if (score < DS_PassThreshold) {
-                g_struct1.SetText("Why, @RANK @PCNAME you are so witty and charming. However, I hope your seamanship "
+            BeginTownScene(TOWN_SCENE_MANSION, cityIndex);
+            if (score < DANCE_PASS_SCORE) {
+                g_textFormatter.SetText("Why, @RANK @PCNAME you are so witty and charming. However, I hope your seamanship "
                                   "is better than your terpsichory!\n",
                                   RankWith(stats.nation), g_playerName);
-                FUN_004841b0(DAUGHTER_ANIM);
+                PlayTownSceneAnimation(DAUGHTER_ANIM_REWARD_INFO);
             } else {
-                if (!(stats.flags & CF_UnkDaughterDanceSomething)) {
+                if (!(stats.flags & CF_MarriedDaughter)) {
                     town.romanceProgress++;
                 }
                 town.playerFavor++;
                 town.totalDanceScore += score;
                 // Her gift's level by the dance's score.
-                int level = score > 50;
-                if (score >= 100) {
+                int level = score > DANCE_GIFT_SCORE_LEVEL1;
+                if (score >= DANCE_GIFT_SCORE_LEVEL2) {
                     level = 2;
                 }
-                if (score >= 150) {
+                if (score >= DANCE_GIFT_SCORE_LEVEL3) {
                     level = 3;
                 }
-                if (score >= 250) {
+                if (score >= DANCE_GIFT_SCORE_LEVEL4) {
                     level = 4;
                 }
-                if (score >= 500) {
+                if (score >= DANCE_GIFT_SCORE_LEVEL5) {
                     level = 5;
                 }
                 if (level < 0) {
@@ -808,143 +867,144 @@ fencingMaster:
             }
             if (g_strBuffer[0] != '\0') {
                 WordWrap(56, 0);
-                g_unkMessageBoxAnchor = s_governorBoxAnchor;
-                ShowGovernorBox(g_windowWidth2 / 4, s_governorDaughterTop, s_governorNoTimeout);
+                g_pendingScreenFlash = s_governorBoxAnchor;
+                ShowGovernorBox(g_hudWidth / 4, s_governorDaughterTop, MESSAGE_BOX_NO_TIMEOUT);
                 StopTownDialogSounds();
             }
-        } else if (choice == 1) {
-            FUN_004841b0(DAUGHTER_ANIM_BALL_REFUSED);
+        } else if (choice == BALL_CHOICE_RETREAT) {
+            PlayTownSceneAnimation(DAUGHTER_ANIM_BALL_REFUSED);
             g_strBuffer[0] = '\0';
-            g_unkSceneWaitMode = 1;
-            ShowGovernorBox(g_windowWidth2 / 8, g_windowHeight2 / 16, s_governorWaitTimeout);
+            g_sceneEndsBoxWait = 1;
+            ShowGovernorBox(g_hudWidth / 8, g_hudHeight / 16, s_governorWaitTimeout);
             StopTownDialogSounds();
-            g_unkSceneWaitMode = 0;
+            g_sceneEndsBoxWait = 0;
             farewell = GOVERNOR_FAREWELL_NONE;
             goto sayFarewell;
         }
     } else if (romance != RP_Kidnapped) {
-        g_struct1.SetText("The governor's @BEAUTY daughter enters the room, '@RANK @PCNAME, how nice to see you "
+        g_textFormatter.SetText("The governor's @BEAUTY daughter enters the room, '@RANK @PCNAME, how nice to see you "
                           "again.'\n",
                           beauty, RankWith(stats.nation), g_playerName);
         if (romance > RP_Rescued) {
-            g_struct1.SetText("The governor's @BEAUTY daughter enters the room, 'Darling! How wonderful to see you "
+            g_textFormatter.SetText("The governor's @BEAUTY daughter enters the room, 'Darling! How wonderful to see you "
                               "again.'\n",
                               beauty);
         }
         WordWrap(40, 0);
-        g_unkMessageBoxAnchor = s_governorBoxAnchor;
-        ShowGovernorBox(g_windowWidth2 / 6, 16, s_governorNoTimeout);
+        g_pendingScreenFlash = s_governorBoxAnchor;
+        ShowGovernorBox(g_hudWidth / 6, 16, MESSAGE_BOX_NO_TIMEOUT);
         StopTownDialogSounds();
     }
 
     if (romance == RP_DancedWell) {
         // The jewelry she dreams of.
-        g_struct1.SetText("'@RANK @PCNAME, I understand you are quite a successful young swashbuckler. ",
+        g_textFormatter.SetText("'@RANK @PCNAME, I understand you are quite a successful young swashbuckler. ",
                           RankWith(stats.nation), g_playerName);
-        g_struct1.AppendText("I have always dreamt of wearing a flashing ruby ring or sparkling diamond necklace. "
+        g_textFormatter.AppendText("I have always dreamt of wearing a flashing ruby ring or sparkling diamond necklace. "
                              "Perhaps you shall come upon one in your travels.'");
         if (g_player.specialItems[IT_Jewelry] == 0) {
-            g_struct1.AppendText("\n I hope that I shall, madam.\n");
+            g_textFormatter.AppendText("\n I hope that I shall, madam.\n");
         } else {
             if (g_player.specialItems[IT_Jewelry] == 1) {
-                g_struct1.AppendText("\n I just happen to have @APROP1!\n", IT_Jewelry);
+                g_textFormatter.AppendText("\n I just happen to have @APROP1!\n", IT_Jewelry);
             }
             if (g_player.specialItems[IT_Jewelry] == 2) {
-                g_struct1.AppendText("\n I just happen to have @APROP2!\n", IT_Jewelry);
+                g_textFormatter.AppendText("\n I just happen to have @APROP2!\n", IT_Jewelry);
             }
-            g_struct1.AppendText(" Ummm, I wouldn't know where to look.\n");
+            g_textFormatter.AppendText(" Ummm, I wouldn't know where to look.\n");
         }
         WordWrap(56, 0);
-        g_unkMessageBoxAnchor = s_governorBoxAnchor;
-        FUN_004841b0(DAUGHTER_ANIM_CONFIDES);
-        int choice = ShowGovernorBox(g_windowWidth2 / 8, s_governorDaughterTop, s_governorNoTimeout);
+        g_pendingScreenFlash = s_governorBoxAnchor;
+        PlayTownSceneAnimation(DAUGHTER_ANIM_RING_REQUEST);
+        int choice = ShowGovernorBox(g_hudWidth / 8, s_governorDaughterTop, MESSAGE_BOX_NO_TIMEOUT);
         StopTownDialogSounds();
-        if (choice == 0 && g_player.specialItems[IT_Jewelry] != 0) {
-            g_struct1.SetText("Oh my goodness, you shouldn't.\nWell OK. I'm overwhelmed!\n");
+        if (choice == JEWELRY_CHOICE_GIVE && g_player.specialItems[IT_Jewelry] != 0) {
+            g_textFormatter.SetText("Oh my goodness, you shouldn't.\nWell OK. I'm overwhelmed!\n");
             char jewelry = g_player.specialItems[IT_Jewelry];
             town.romanceProgress++;
             town.playerFavor++;
             town.totalDanceScore += jewelry * s_daughterJewelryDanceScore;
             g_player.specialItems[IT_Jewelry] = jewelry - 1;
-            FUN_004841b0(DAUGHTER_ANIM_JEWELRY_GIVEN);
-            ShowGovernorBox(g_windowWidth2 / 4, 16, s_governorNoTimeout);
+            PlayTownSceneAnimation(DAUGHTER_ANIM_JEWELRY_GIVEN);
+            ShowGovernorBox(g_hudWidth / 4, 16, MESSAGE_BOX_NO_TIMEOUT);
             StopTownDialogSounds();
         } else {
-            FUN_004841b0(g_player.specialItems[IT_Jewelry] == 0 ? DAUGHTER_ANIM_HOPEFUL : DAUGHTER_ANIM_JEWELRY_KEPT);
+            PlayTownSceneAnimation(g_player.specialItems[IT_Jewelry] == 0 ? DAUGHTER_ANIM_RING_HOPE : DAUGHTER_ANIM_JEWELRY_KEPT);
             g_strBuffer[0] = '\0';
-            g_unkSceneWaitMode = 1;
-            ShowGovernorBox(g_windowWidth2 / 4, 16, s_governorWaitTimeout);
+            g_sceneEndsBoxWait = 1;
+            ShowGovernorBox(g_hudWidth / 4, 16, s_governorWaitTimeout);
             StopTownDialogSounds();
             town.totalDanceScore -= town.totalDanceScore / 10;
-            g_unkSceneWaitMode = 0;
+            g_sceneEndsBoxWait = 0;
         }
     } else if (romance == RP_GaveJewelry) {
         // The jealous fiance's challenge.
-        g_struct1.SetText("'@RANK @PCNAME, I was so hoping you would return. ", RankWith(stats.nation), g_playerName);
-        g_struct1.AppendText("However, your generous gift has come to the attention of my fiance, a very jealous senior "
+        g_textFormatter.SetText("'@RANK @PCNAME, I was so hoping you would return. ", RankWith(stats.nation), g_playerName);
+        g_textFormatter.AppendText("However, your generous gift has come to the attention of my fiance, a very jealous senior "
                              "lieutenant. ");
-        g_struct1.AppendText("In fact, he has challenged you to a duel upon your next visit!\n");
+        g_textFormatter.AppendText("In fact, he has challenged you to a duel upon your next visit!\n");
         WordWrap(56, 0);
-        FUN_004841b0(DAUGHTER_ANIM_FIANCE);
-        g_unkMessageBoxAnchor = s_governorBoxAnchor;
-        ShowGovernorBox(g_windowWidth2 / 8, s_governorDaughterTop, s_governorNoTimeout);
+        PlayTownSceneAnimation(DAUGHTER_ANIM_FIANCE);
+        g_pendingScreenFlash = s_governorBoxAnchor;
+        ShowGovernorBox(g_hudWidth / 8, s_governorDaughterTop, MESSAGE_BOX_NO_TIMEOUT);
         StopTownDialogSounds();
-        g_struct1.SetText("As much as I detest the thought of bloodshed, I do hope that you will prove yourself to be "
+        g_textFormatter.SetText("As much as I detest the thought of bloodshed, I do hope that you will prove yourself to be "
                           "a fearless swordsman upon your return.\n");
         WordWrap(48, 0);
-        ShowGovernorBox(g_windowWidth2 / 6, 16, s_governorNoTimeout);
+        ShowGovernorBox(g_hudWidth / 6, 16, MESSAGE_BOX_NO_TIMEOUT);
         StopTownDialogSounds();
-        stats.flags = (eCityFlags)(stats.flags & ~CF_Unknown5);
+        stats.flags = (eCityFlags)(stats.flags & ~CF_DaughterCameThisVisit);
         town.romanceProgress++;
     } else if (romance == RP_WonDuel) {
         // The duel with the fiance.
-        g_struct1.SetText("'@RANK @PCNAME, I knew that your courage would not desert you. ", RankWith(stats.nation),
+        g_textFormatter.SetText("'@RANK @PCNAME, I knew that your courage would not desert you. ", RankWith(stats.nation),
                           g_playerName);
-        g_struct1.AppendText("My jealous fiance awaits you by the fountain. ");
-        g_struct1.AppendText("I pray no harm will come to you.'\n");
-        g_struct1.AppendText(" Have no fear madam, I will deal with him quickly.\n");
-        g_struct1.AppendText(" Oh darn, I forgot my sword.\n");
+        g_textFormatter.AppendText("My jealous fiance awaits you by the fountain. ");
+        g_textFormatter.AppendText("I pray no harm will come to you.'\n");
+        g_textFormatter.AppendText(" Have no fear madam, I will deal with him quickly.\n");
+        g_textFormatter.AppendText(" Oh darn, I forgot my sword.\n");
         WordWrap(56, 0);
-        FUN_004841b0(DAUGHTER_ANIM_DUEL);
-        g_unkMessageBoxAnchor = s_governorBoxAnchor;
-        int choice = ShowGovernorBox(g_windowWidth2 / 8, s_governorDaughterTop, s_governorNoTimeout);
+        PlayTownSceneAnimation(DAUGHTER_ANIM_DUEL);
+        g_pendingScreenFlash = s_governorBoxAnchor;
+        int choice = ShowGovernorBox(g_hudWidth / 8, s_governorDaughterTop, MESSAGE_BOX_NO_TIMEOUT);
         StopTownDialogSounds();
-        if (choice != 0) {
-            FUN_004841b0(DAUGHTER_ANIM_DUEL_REFUSED);
+        if (choice != SUITOR_CHOICE_FIGHT) {
+            PlayTownSceneAnimation(DAUGHTER_ANIM_DUEL_REFUSED);
             g_strBuffer[0] = '\0';
-            g_unkSceneWaitMode = 1;
-            ShowGovernorBox(g_windowWidth2 / 4, 16, s_governorWaitTimeout);
+            g_sceneEndsBoxWait = 1;
+            ShowGovernorBox(g_hudWidth / 4, 16, s_governorWaitTimeout);
             StopTownDialogSounds();
-            g_unkSceneWaitMode = 0;
+            g_sceneEndsBoxWait = 0;
             farewell = GOVERNOR_FAREWELL_NONE;
             goto sayFarewell;
         }
-        FUN_004841b0(DAUGHTER_ANIM_DUEL_ACCEPTED);
+        PlayTownSceneAnimation(DAUGHTER_ANIM_DUEL_ACCEPTED);
         g_strBuffer[0] = '\0';
-        g_unkSceneWaitMode = 1;
-        ShowGovernorBox(g_windowWidth2 / 4, 16, s_governorWaitTimeout);
+        g_sceneEndsBoxWait = 1;
+        ShowGovernorBox(g_hudWidth / 4, 16, s_governorWaitTimeout);
         StopTownDialogSounds();
         PopScreenState();
-        g_unkSceneWaitMode = 0;
-        g_pUnkCameraController->m_framesSinceStreaming = s_governorCameraModeTown;
-        FUN_004a7ee0(1);
+        g_sceneEndsBoxWait = 0;
+        g_pLandscapeManager->m_framesSinceStreaming = s_governorLandscapeStreamingInterval;
+        StopMansionSounds(true);
         PopCamera();
-        g_struct1.SetText("Fiance");
-        duelOutcome result;
-        duelOutcome outcome =
-            *Duel(DST_GardenFountain, &result, -1, 4, -1, beauty + 3, stats.nation, (eVillain)-1, -1, 0, 0);
+        g_textFormatter.SetText("Fiance");
+        DuelOutcome result;
+        DuelOutcome outcome =
+            *Duel(DST_GardenFountain, &result, s_governorDuelNoCrew, s_governorDuelPlayerLevel, s_governorDuelNoCrew,
+                  s_fianceBaseLevel + beauty, stats.nation, V_None, s_governorDuelNoPirateCaptain, NULL, NULL);
         RestoreTownCamera();
-        FUN_00412710();
-        StartGovernorSceneSounds(1);
-        FUN_00488d90(s_governorDuelMusic, 1, s_governorMusicFade, 1, -1, -1, -1, 0, g_unkTownSceneArg);
+        PushTownScreenState();
+        StartGovernorSceneSounds(true);
+        QueuePlayMusic(S2D_Carib_Town_GovMansion_Music, true, s_governorMusicFade, true, -1, -1, -1, NULL, g_townMusicVariant);
         AddLogEvent(LE_PlayerDueledSuitor, cityIndex, 0, 0);
         if (outcome.wonLost != DO_Won) {
-            g_struct1.SetText("'My my, @RANK @PCNAME, I trust you are not seriously injured. ", RankWith(stats.nation),
+            g_textFormatter.SetText("'My my, @RANK @PCNAME, I trust you are not seriously injured. ", RankWith(stats.nation),
                               g_playerName);
-            g_struct1.AppendText("Perhaps you would do well to meet my younger sister. Good bye.'\n");
+            g_textFormatter.AppendText("Perhaps you would do well to meet my younger sister. Good bye.'\n");
             WordWrap(48, 0);
-            FUN_004841b0(DAUGHTER_ANIM_DUEL);
-            ShowGovernorBox(g_windowWidth2 / 8, s_governorDaughterTop, s_governorNoTimeout);
+            PlayTownSceneAnimation(DAUGHTER_ANIM_DUEL);
+            ShowGovernorBox(g_hudWidth / 8, s_governorDaughterTop, MESSAGE_BOX_NO_TIMEOUT);
             StopTownDialogSounds();
             town.romanceProgress = RP_None;
             town.totalDanceScore = 0;
@@ -956,24 +1016,24 @@ fencingMaster:
     } else if (romance == RP_Kidnapped) {
         // Mendoza has taken her: the plea is in g_strBuffer.
         CreateMendozaQuest(cityIndex);
-        FUN_004841b0(GOVERNOR_ANIM_KIDNAPPED);
+        PlayTownSceneAnimation(GOVERNOR_ANIM_RESCUE_PLEA);
         WordWrap(48, 0);
-        g_unkMessageBoxAnchor = s_governorBoxAnchor;
-        FUN_0042f7d0(PIC_MENDOZA, 4);
+        g_pendingScreenFlash = s_governorBoxAnchor;
+        SetMessagePicture(PIC_MENDOZA, s_governorPictureNoFlag);
         int animation;
-        if (ShowGovernorBox(g_windowWidth2 / 5, s_governorDaughterTop, s_governorNoTimeout) == 1) {
+        if (ShowGovernorBox(g_hudWidth / 5, s_governorDaughterTop, MESSAGE_BOX_NO_TIMEOUT) == RESCUE_CHOICE_ACCEPT) {
             StopTownDialogSounds();
-            animation = GOVERNOR_ANIM_RESCUE_ACCEPTED;
+            animation = GOVERNOR_ANIM_RESCUE_ACCEPT;
         } else {
             StopTownDialogSounds();
-            animation = GOVERNOR_ANIM_RESCUE_REFUSED;
+            animation = GOVERNOR_ANIM_RESCUE_DECLINE;
         }
-        FUN_004841b0(animation);
+        PlayTownSceneAnimation(animation);
         g_strBuffer[0] = '\0';
-        g_unkSceneWaitMode = 1;
-        ShowGovernorBox(g_windowWidth2 / 8, s_governorDaughterTop, s_governorWaitTimeout);
+        g_sceneEndsBoxWait = 1;
+        ShowGovernorBox(g_hudWidth / 8, s_governorDaughterTop, s_governorWaitTimeout);
         StopTownDialogSounds();
-        g_unkSceneWaitMode = 0;
+        g_sceneEndsBoxWait = 0;
         farewell = GOVERNOR_FAREWELL_NONE;
         g_strBuffer[0] = '\0';
         goto sayFarewell;
@@ -994,8 +1054,8 @@ fencingMaster:
             rewarded = ReceiveGiftFromDaughter(cityIndex, level);
             if (g_strBuffer[0] != '\0') {
                 WordWrap(48, 0);
-                g_unkMessageBoxAnchor = s_governorBoxAnchor;
-                ShowGovernorBox(g_windowWidth2 / 4, s_governorDaughterTop, s_governorNoTimeout);
+                g_pendingScreenFlash = s_governorBoxAnchor;
+                ShowGovernorBox(g_hudWidth / 4, s_governorDaughterTop, MESSAGE_BOX_NO_TIMEOUT);
                 StopTownDialogSounds();
             } else {
                 farewell = GOVERNOR_FAREWELL_NONE;
@@ -1008,76 +1068,76 @@ fencingMaster:
 
     if (romance == RP_GotRescueReward && !(g_gameFlags & GF_Married)) {
         // The proposal.
-        FUN_004841b0(DAUGHTER_ANIM_HOPEFUL);
-        g_struct1.SetText("'@RANK @PCNAME, I believe you have a very important question to ask my father...'\n Sir, "
+        PlayTownSceneAnimation(DAUGHTER_ANIM_RING_HOPE);
+        g_textFormatter.SetText("'@RANK @PCNAME, I believe you have a very important question to ask my father...'\n Sir, "
                           "I ask for your daughter's hand in marriage.\n Sorry, got to run.\n",
                           RankWith(stats.nation), g_playerName);
         WordWrap(48, 0);
-        if (ShowGovernorBox(g_windowWidth2 / 8, s_governorDaughterTop, s_governorNoTimeout) == 0) {
+        if (ShowGovernorBox(g_hudWidth / 8, s_governorDaughterTop, MESSAGE_BOX_NO_TIMEOUT) == PROPOSAL_CHOICE_ASK) {
             StopTownDialogSounds();
-            FUN_004841b0(DAUGHTER_ANIM_PROPOSAL_ACCEPTED);
-            g_struct1.SetText("'Oh @RANK @PCNAME, I am the luckiest woman in the Western Hemisphere!'\n",
+            PlayTownSceneAnimation(DAUGHTER_ANIM_PROPOSAL_ACCEPTED);
+            g_textFormatter.SetText("'Oh @RANK @PCNAME, I am the luckiest woman in the Western Hemisphere!'\n",
                               RankWith(stats.nation), g_playerName);
             WordWrap(48, 0);
-            g_unkSceneWaitMode = 1;
-            ShowGovernorBox(g_windowWidth2 / 8, s_governorDaughterTop, s_governorWeddingTimeout);
+            g_sceneEndsBoxWait = 1;
+            ShowGovernorBox(g_hudWidth / 8, s_governorDaughterTop, s_governorWeddingTimeout);
             StopTownDialogSounds();
-            g_struct1.SetText("'I now pronounce you man and wife - you may kiss the bride.'\n");
+            g_textFormatter.SetText("'I now pronounce you man and wife - you may kiss the bride.'\n");
             WordWrap(40, 0);
-            g_unkSceneWaitMode = 0;
-            FUN_0044f150(g_lastCityVisited, 0, 0);
+            g_sceneEndsBoxWait = 0;
+            PlayWeddingScene(g_lastCityVisited, 0, 0);
             float fade;
-            if (!g_bUnkWeddingSeen) {
+            if (!g_bWeddingMusicPlaying) {
                 fade = s_governorFirstWeddingFade;
-                g_bUnkWeddingSeen = 1;
+                g_bWeddingMusicPlaying = 1;
             } else {
                 fade = s_governorWeddingFade;
             }
-            FUN_00488d90(s_governorWeddingMusic, 1, fade, 1, -1, -1, -1, 0, g_unkTownSceneArg);
+            QueuePlayMusic(S2D_Carib_Town_Main_Music, true, fade, true, -1, -1, -1, NULL, g_townMusicVariant);
             g_gameFlags |= GF_Married;
             town.romanceProgress++;
-            stats.flags = (eCityFlags)(stats.flags | CF_UnkDaughterDanceSomething);
+            stats.flags = (eCityFlags)(stats.flags | CF_MarriedDaughter);
             AddLogEvent(LE_PlayerMarried, cityIndex, 0, 0);
         } else {
             StopTownDialogSounds();
-            FUN_004841b0(DAUGHTER_ANIM_PROPOSAL_DECLINED);
-            g_unkMessageBoxAnchor = s_governorBoxAnchor;
-            g_unkSceneWaitMode = 1;
+            PlayTownSceneAnimation(DAUGHTER_ANIM_PROPOSAL_DECLINED);
+            g_pendingScreenFlash = s_governorBoxAnchor;
+            g_sceneEndsBoxWait = 1;
             g_strBuffer[0] = '\0';
-            ShowGovernorBox(g_windowWidth2 / 8, s_governorDaughterTop, s_governorWeddingTimeout);
+            ShowGovernorBox(g_hudWidth / 8, s_governorDaughterTop, s_governorWeddingTimeout);
             StopTownDialogSounds();
-            stats.flags = (eCityFlags)(stats.flags | CF_UnkDeclinedMarriage);
-            g_unkSceneWaitMode = 0;
+            stats.flags = (eCityFlags)(stats.flags | CF_DeclinedMarriage);
+            g_sceneEndsBoxWait = 0;
         }
         farewell = GOVERNOR_FAREWELL_NONE;
         goto sayFarewell;
     }
 
     DescribeNearbyDeliveryMission(cityIndex, s_governorDeliveryReach, -1);
-    strcpy(g_unkTownSceneText, "");
-    g_unkTownSceneTextSet = 1;
-    farewell = GOVERNOR_FAREWELL;
+    strcpy(g_townSceneDialogText, "");
+    g_townSceneTextPending = 1;
+    farewell = GOVERNOR_FAREWELL_DAUGHTER;
 
 governorBusiness:
     // The nation's errand under way, or a new one: an ultimatum or an offer of peace to a nearby colony.
-    FUN_004841b0(GOVERNOR_ANIM_MAP);
+    PlayTownSceneAnimation(GOVERNOR_ANIM_MAP);
     if (town.escortOrAttackMission > 0) {
         int shipIndex = g_missions[town.escortOrAttackMission].ship;
         GetShipName(shipIndex);
         if (g_missions[town.escortOrAttackMission].detailedType == MT_DeliverUltimatum) {
-            g_struct1.SetText("I trust you will tend to the @SHIPTYPE '@SHIPNAME' which is delivering an ultimatum to "
+            g_textFormatter.SetText("I trust you will tend to the @SHIPTYPE '@SHIPNAME' which is delivering an ultimatum to "
                               "@CITYNAME.\n",
                               (int)g_ships[shipIndex].type, g_sTmpShipName,
                               g_cityNames[g_ships[shipIndex].destinationCity]);
         }
         if (g_missions[town.escortOrAttackMission].detailedType == MT_DeliverPeaceProposal) {
-            g_struct1.SetText("I trust you will tend to the @SHIPTYPE '@SHIPNAME' which is delivering a peace treaty to "
+            g_textFormatter.SetText("I trust you will tend to the @SHIPTYPE '@SHIPNAME' which is delivering a peace treaty to "
                               "@CITYNAME.\n",
                               (int)g_ships[shipIndex].type, g_sTmpShipName,
                               g_cityNames[g_ships[shipIndex].destinationCity]);
         }
         WordWrap(48, 0);
-        ShowGovernorBox(g_windowWidth2 / 8, g_windowHeight2 / 12, s_governorNoTimeout);
+        ShowGovernorBox(g_hudWidth / 8, g_hudHeight / 12, MESSAGE_BOX_NO_TIMEOUT);
         StopTownDialogSounds();
         ShowShipRouteOnMap("", shipIndex, SRK_ShipName);
     }
@@ -1089,42 +1149,42 @@ governorBusiness:
             if (rand() % 3 == 0) {
                 recipient = NAT_Spanish;
             } else {
-                recipient = rand() % 4;
+                recipient = rand() % (NAT_Dutch + 1);
             }
         } while (recipient == stats.nation);
         int hunter;
         do {
             hunter = rand() % (NAT_Pirate + 1);
         } while (RelationOf(hunter, stats.nation) != WP_War);
-        int target = GetClosestCity(stats.xPosLo, stats.yPosLo, 1 << recipient, s_governorAnyDistance,
-                                    CF_Invisible | CF_UnkIgnored | CF_UnkWithoutPort);
+        int target = GetClosestCity(stats.xPosLo, stats.yPosLo, 1 << recipient, ANY_DISTANCE,
+                                    CF_Invisible | CF_NoHarbour | CF_Inland);
         if (target != -1 && town.escortOrAttackMission <= 0) {
             int mission = SpawnDeliveryMission(cityIndex, target, rand() % 2 != 0 ? ST_MailRunner : ST_RoyalSloop,
-                                               (eNation)hunter, (eMissionType)-1);
+                                               (eNation)hunter, MT_Any);
             town.escortOrAttackMission = mission;
             int shipIndex = g_missions[mission].ship;
             GetShipName(shipIndex);
             if (RelationOf(stats.nation, g_cityStats[target].nation) == WP_War) {
-                g_struct1.SetText("The King has ordered me to dispatch an offer of peace to the @NATIONALITY city of "
+                g_textFormatter.SetText("The King has ordered me to dispatch an offer of peace to the @NATIONALITY city of "
                                   "@CITYNAME.",
                                   recipient, g_cityNames[target]);
-                g_struct1.AppendText(" The offer will be carried by the @SHIPTYPE '@SHIPNAME'.",
+                g_textFormatter.AppendText(" The offer will be carried by the @SHIPTYPE '@SHIPNAME'.",
                                      (int)g_ships[shipIndex].type, g_sTmpShipName);
                 g_missions[mission].detailedType = MT_DeliverPeaceProposal;
             } else {
-                g_struct1.SetText("The King has ordered me to dispatch an ultimatum to the @NATIONALITY city of "
+                g_textFormatter.SetText("The King has ordered me to dispatch an ultimatum to the @NATIONALITY city of "
                                   "@CITYNAME which will surely lead to war with @NATION.",
                                   recipient, g_cityNames[target], recipient);
-                g_struct1.AppendText(" The ultimatum will be carried by the @SHIPTYPE '@SHIPNAME'.",
+                g_textFormatter.AppendText(" The ultimatum will be carried by the @SHIPTYPE '@SHIPNAME'.",
                                      (int)g_ships[shipIndex].type, g_sTmpShipName);
                 g_missions[mission].detailedType = MT_DeliverUltimatum;
             }
-            g_struct1.AppendText(" Please insure that this vessel arrives safely at it's destination.\n");
-            g_struct1.AppendText(" I will escort it personally.\n I doubt an escort is necessary.\n");
+            g_textFormatter.AppendText(" Please insure that this vessel arrives safely at it's destination.\n");
+            g_textFormatter.AppendText(" I will escort it personally.\n I doubt an escort is necessary.\n");
             WordWrap(58, 0);
-            g_unkMessageBoxAnchor = s_governorBoxAnchor;
-            if (ShowGovernorBox(g_windowWidth2 / 5, s_governorDaughterTop, s_governorNoTimeout) == 0) {
-                g_ships[shipIndex].flags = (eShipFlags)(g_ships[shipIndex].flags | SF_UnkFollowPlayer);
+            g_pendingScreenFlash = s_governorBoxAnchor;
+            if (ShowGovernorBox(g_hudWidth / 5, s_governorDaughterTop, MESSAGE_BOX_NO_TIMEOUT) == ESCORT_CHOICE_ESCORT) {
+                g_ships[shipIndex].flags = (eShipFlags)(g_ships[shipIndex].flags | SF_FollowingPlayer);
             }
             StopTownDialogSounds();
         }
@@ -1132,7 +1192,7 @@ governorBusiness:
 
 sayFarewell:
     {
-        g_unkMessageBoxAnchor = s_governorBoxAnchor;
+        g_pendingScreenFlash = s_governorBoxAnchor;
         const char* format;
         switch (stats.nation) {
             case NAT_Spanish:
@@ -1148,21 +1208,21 @@ sayFarewell:
                 format = "Good day @RANK @PCNAME.\n";
                 break;
         }
-        g_struct1.SetText(format, RankWith(stats.nation), g_playerName);
-        if (farewell == GOVERNOR_FAREWELL) {
-            g_unkSceneWaitMode = 1;
-            FUN_004841b0(GOVERNOR_ANIM_FAREWELL);
-            ShowGovernorBox(g_windowWidth2 / 4, g_windowHeight2 / 12, s_governorWaitTimeout);
+        g_textFormatter.SetText(format, RankWith(stats.nation), g_playerName);
+        if (farewell == GOVERNOR_FAREWELL_DAUGHTER) {
+            g_sceneEndsBoxWait = 1;
+            PlayTownSceneAnimation(GOVERNOR_ANIM_EXIT_DAUGHTER);
+            ShowGovernorBox(g_hudWidth / 4, g_hudHeight / 12, s_governorWaitTimeout);
             StopTownDialogSounds();
-        } else if (farewell == GOVERNOR_FAREWELL_BRIEF) {
-            g_unkSceneWaitMode = 1;
-            FUN_004841b0(GOVERNOR_ANIM_FAREWELL_BRIEF);
-            ShowGovernorBox(g_windowWidth2 / 4, g_windowHeight2 / 12, s_governorWaitTimeout);
+        } else if (farewell == GOVERNOR_FAREWELL_ALONE) {
+            g_sceneEndsBoxWait = 1;
+            PlayTownSceneAnimation(GOVERNOR_ANIM_EXIT);
+            ShowGovernorBox(g_hudWidth / 4, g_hudHeight / 12, s_governorWaitTimeout);
             StopTownDialogSounds();
         }
-        g_unkSceneWaitMode = 0;
-        FUN_00483ca0();
-        g_gameFlags &= ~GF_Unknown24;
-        FUN_004a7ee0(0);
+        g_sceneEndsBoxWait = 0;
+        EndTownScene();
+        g_gameFlags &= ~GF_InTownScene;
+        StopMansionSounds(false);
     }
 }

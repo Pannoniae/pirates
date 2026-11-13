@@ -280,3 +280,236 @@ ms * 2 / 5 clamped 5..20, g_duelTimeStep 3268ec = 2 * dt), the advantage bar and
 - Names rows: checks/names/u011.tsv; provisional ones in checks/provisional_names.tsv.
 
 **Next in this lane:** continue Duel at 1e7a5 (above), into the frame loop, keeping the TODO marker moving.
+
+## 2026-11-13: u011 (duel/Duel), wave 3, session 3
+
+**State: 1 identical (GetDuelViewDeckPos) / 1 match (LoadDuelStage) / 1 open (GetDuelOpponentModel, as before) / Duel
+open, written 1b1d0..20715 plus the endings at 243d8..245c0 (7682 of 11423 instructions in the gate, sim 0.22).**
+UnkAttach / UnkDetachSceneLights (CityEconomy) still inlined / match after their SceneModel* change. buildcheck of
+every header changed: the only failures are other lanes' in-flight work (audio/AudioSystem.h OutputSoundRemarksF3,
+battle/ShipBattleCore.cpp BSND_*, town/Tavern.cpp FUN_004841b0, a NiTexture.h macro clash), none from these headers.
+
+### Pass 1: 1e7a5..2083c, the frame loop's head to the move switch
+
+Written: the wait cursor restored, the frame loop (`for (;;)`, head 1e7d3): water detail, near / far, the grey fade-in
+for the first 70 frames without an introduction, the timing (g_duelTimeStep), FUN_004a6d50, levels kept >= 0; the
+advantage bar (drift every 16 ticks, the shown value a step every other tick, clamp -50 / 0 .. 50), "Advantage"; the
+names and weapons (no crews) or the crew counters (blinking under 10); the crews' fight (a man falls on one side,
+sounds g_duelCrewSounds, crewResult when a crew is gone or front is 0 / 80, g_duelCrewFront); the deck sway; then
+the per-fighter loop (`for (int i ...)`, 1f2d0..2298f): animLength, the debug text (GF_Unknown5), the opponent's
+AI (its move by the player's, the allowed-moves fallback switch at 1f723, the cells), the player's input (mouse and
+keypad mappings, Escape = the pause menu on Options, P / 0x113 pause, the move keys through DuelFightersFree), the
+crews'-fight-over anims (0x5a / 0x5f), the keypad hint (switch 1fd31), the queue; the player breaking off a move; the
+salute when both are idle; a queued move starting (riposte variants 0x30 / 0x31 at the higher levels, the deck
+obstacles, the fighter's sounds); the deck-end endings (FUN_00425ad0 / FUN_00426f50 with `goto duelOver`); the sword
+effect on lunges; flags 0x1000 / 0x100; the contact moment (the "Contact" key) up to `switch (fighter.move)`.
+
+### Pass 2: the contact moment, 207d7..20715 with the whole move switch
+
+Written: the move switch at 20835 (all of 2083c..217f9 in the extra listing): move 8 (blocked by the other's 3 / 4 / 5
+in its window, or for the opponent's thrust by the player's armour, specialItems[2], with sound 0xaa / 0xab; both
+thrusting -> the salute; else a hit: other anim 6, front +-5); moves 1 / 7 (the ripostes 0x31 / 0x30, the parries
+0x13 / 0x16, the player's block catching the opponent's lunge, else a hit 0x19 / 0x1a, front +-10, then the anim
+switch at 21054 through 24d90 / 24d74); 3 / 5 (a riposte 0x30 / 0x31 lands); 9 (advantage +-20); then the shared
+tail 20c1f (`if (front != pushed)`: the stage features at g_duelUnkCC / g_duelUnkD0 on the first and third decks and
+the tavern, with the bytes 0x1c / 0x1d, the stage light set 0xa4 and the mask 0x16c), the other fighter's broken-off
+anim (209a6, the switches at 209f2 / 217ff: flag 0x20 by anim) and the push-back win (21832 -> 24437: FUN_00425ad0,
+the uber sword on the ramparts). Every path that left the switch for 20c1f only differs by front, so the source
+tests `front != pushed` after the switch.
+
+The cut: the single forward `TODO(u011): not transcribed from 20715 to 2298f` at the end of the per-fighter loop's
+written part (20715: the end of the fighter's animation, crewResult's anims, the 82-case switch at 21a1b ...), then
+2298f..243d3 (the rest of the frame, the camera and the drawing) is inside the same TODO; after the frame loop,
+`duelOver:` with `TODO(u011): not transcribed from 245c0 to 24c4c` (the end of the duel and the clean-up; every
+written exit of the loop is `goto duelOver`). 243d8..245c0 (the endings) is written where the loop reaches it.
+
+Locals named this pass (offsets from ESP after the four pushes): 0x40 tick, 0x30 advantage, 0x20 shownAdvantage,
+0x44 crewResult, 0x144 lastCrewLossTick, 0x64 front ((8 - player deckPos) * 5 each frame, (pistols + 4) * 10 at the
+start), 0x120 frame, 0x154 lastMs, 0x98 fade, 0xbc opponentStartedAnim, 0x2d8 deckObstacles (index deckPos + 8);
+in the per-fighter loop 0x14 i, 0x38 newAnim then the local animTime copy, 0x5c anim, 0x60 push (i ? 10 : -10),
+0x58 otherAnim, 0x48 otherAnimTime, 0x50 pushed (front at contact, then the steps), 0xa0 &other.anim, 0x54 unk54
+(-1, 0x74..0x76 at the tavern features; barY's slot reused), 0x6c deckSway; 0xa4 stageLightSet (0 at 1b5fc, 1 at the
+loop's start, 2 after the deck feature), 0x16c unk16C (a mask of moves), 0x1c / 0x1d unk1C / unk1D (the player's /
+the opponent's first fall at the feature). Not yet declared: 0x150, 0x174, 0x68, 0x34 (-1), 0x180, 0xf0 (-1), 0xdc,
+0x130, 0x178 (-1), 0x170, 0xe4 (-1).
+
+Header changes outside my own: game/ShipSpawn.h `WaitCursor::Restore()`; game/CityEconomy.h / .cpp
+UnkAttach/DetachSceneLights take the stage SceneModel* (claims renamed); render/ShipModelParts.h FUN_004beee0 /
+FUN_004bef50 take SceneModel*; render/Renderer.h FUN_00501cc0 takes NiAVObject*; render/BackgroundObjects.h
+FUN_004c2f00 / FUN_004c2f70 take the `SwordTrail` (SceneModel's +0x68, `m_pTrail` in render/SceneModel.h, which only
+forward-declared it): the class is now in render/FTrail.h (node first, +0x18 on);
+audio/AudioEmitters.h FUN_004a6ec0(sound, NiPointer<SceneModel>); land/RampartScene.h FUN_00425ad0 / FUN_00426f50
+(the endings, nine arguments). duel/Duel.h: DuelFighter +0x24 is `queuedAnim` (not a second move); g_duelAnims,
+g_duelMoveAnims, g_duelCrewFront, g_duelTimeStep, g_duelCrewSounds, g_duelNumberText; DuelOptions' constructor no
+longer sets unk18 (the quest lane's correction).
+
+Bugs: the player's frame reads g_duelMoveAnims[move & 0xfff] with move = -1 (64 KB past the table; unused):
+fixed under PIRATES_BUGFIX. Oddity left: without crews the opponent's name is kept left of the middle by
+`w/2 - width + 8` (crosses the middle by 8; the player's side uses +8 the other way); an unused rand() call in the
+hint flag 0x100 (20602).
+Left alone (could be tuning, could be a typo; say if you want it fixed): at contact, the opponent's riposte 0x31
+against lunge 1 needs g_difficulty != 0, the riposte 0x30 against lunge 7 needs g_difficulty == 0 (plus the deck
+check); the queued-move ripostes at 2006b both need != 0.
+
+### Consolidation clean-up and decisions
+
+- The lane's "after consolidation" blocks are gone from duel/Duel.h: g_timeOfDay, g_tavernBackgroundColor,
+  g_unkCameraDistance, g_unkDistToTargetInShipBattle were in GameGlobals.h already; g_bUnkFencingSword (4cac15) and
+  g_dialogFrameTexture (4e66f0) added there. **The camera globals were wrong in Duel.h**: 45a124 / 45a128 are
+  GameGlobals' g_cameraAimY / X and 45a134 / 45a138 its g_cameraTargetY / X; Duel.cpp now uses those, and u011's
+  names rows for 45a134 / 45a138 (g_unkCameraTarget*2) are dropped. UnkAttachSceneLights' block: done (above).
+- 4c9df4: neither name is right. Its one reader is the frame render (d0cd0): when set it runs FUN_00534350 (the
+  root's effects update) on the world root and clears it; Duel, AttachCrewSwords / AttachDuelSword,
+  UnkAttachSceneLights, RestoreWorldLights set it whenever lights or lit geometry change. It is a "scene effects
+  changed, update them" flag (g_bUpdateEffects would say it; 4c9df5 next to it is g_bUpdate). GameGlobals'
+  g_bUnkSceneLightsAttached is the closer of the two and stays (in-progress files use it); DuelSetup's
+  g_bSwordsAttached is deleted (DuelSetup.cpp uses the GameGlobals one, u010's names row dropped). Rename it across
+  the tree when its users are free.
+- DuelOptions' constructor no longer stores unk18 (the quest lane's correction; nothing in Duel contradicts it).
+  `villain` was already documented as an eMissionType by the quest lane.
+
+**Next in this lane:** continue Duel at 20715 (the `TODO(u011): not transcribed from 20715 to 2298f`, inside the
+per-fighter loop after the contact block): `unk54` and EBX = -1 there; `if (animTime < fighter.animLength)` goes to
+21ce5 (the anim still running), else the anim's end with crewResult (219fe / 218cb..21922, the 0x5b / 0x60 anims,
+0x174 counting), the 82-case switch at 21a1b (bytes 24de0), 21b0f, 21b93 / 21baf, 21dbf (48), 21ded, to 2298f; then
+the rest of the frame loop 2298f..243d3 (the "Camera All" view with GetDuelViewDeckPos at 2393a..23e97, timing at
+22e7a, the loop's end test at 243c2 -> 245c0); then `duelOver:` 245c0..24c4c. The asm's extra part ("not in the
+decompiler's body") has 21812..21820, 21a22..21a32, 21b16..21b46, 21bb6..21c2e, 21dc6..21dda, 21df4..21e35.
+
+## 2026-11-13: u011 (duel/Duel), wave 3, session 4
+
+**State: Duel is complete (1b1d0..24c4c, no TODO left).** 1 identical (GetDuelViewDeckPos) / 1 match (LoadDuelStage) /
+2 open: GetDuelOpponentModel (as before) and Duel, sim 0.335, 11819 instructions against 11423. Every callee of the
+written frame and clean-up is one the original calls, in the same numbers (a call-by-call count of the --diff:
+`build/scratch_u011/calls.py`); the constants >= 0x100 and the globals agree. What keeps Duel open is what one file
+compiled without /GL cannot reproduce: the original calls the WaitCursor, Reflection, NiPointer and String
+constructors / destructors and the vector iterators out of line (ours inline them), and ours inlines what the
+original called here (PopScreenState, MeasureTextScaled, AudioManager::Resume, TurnOffWorldLights' detach calls);
+NiPoint3::operator!= the other way. The gate's `-g_heightMap` / `-FUN_005b05b0` are the constants 0x800000 / 0x5b05b0
+read as addresses. Leave it.
+
+### What 20715..24c4c is (source order)
+
+The fighter's animation end: with the crews' fight decided, the winner's cheer 0x60 / loser's 0x5b (the player's
+second cheer ends the duel: `done`, or with g_bDuelUnkFlag the options' text1 / text2 "snap" message and straight to
+the end); otherwise the steps the animation took (the 82-case switch on anim at 21a1b; a man driven back with his
+crew down to one loses the crews' fight), the lunges' advance (switch on move 21b0f), the raised-part flag 0x20 by
+anim (21b93 / 21baf; the tavern's stage placement 1 / 2 follows the player), the stage light set 1 after the deck
+feature. Then the fighter drawn (fountain: round the circle, g_duelFountainRadius, heading by the 48-case switch at
+21dbf and the move switch 21ded; anims >= 1000: at the tavern's placement with unk54's sound), dizzy, the sword-hit
+effect (PlayEffectAtNode), the deck obstacles, the broken-off animation blended out (blendAnim / blendAnimTime), the
+three click bands, and the animation speed (level, age, fencing shirt + swords, crews, weapons, advantage, the
+reversal under flag 2). After the loop: the stage (tavern railing / crowd, tavern interior, stage, shadow points,
+water rotation by deck sway, smoke), the crewmen overboard (crewExtra, enemyCrew), the cannon-ball explosions, the
+deck crews' animations, the fountain / ramparts props, the camera, the 360-degree turn (g_duelUnk70), the fade, the
+tick, the pool reflection, the frame render and the 31 ms (120 debug) frame wait; `done || g_bQuitting` ends the
+loop. `duelOver:` undoes the stage and the water, frees the models, restores the camera, sky, time of day and screen,
+sets g_hintFlags 2 on a win / GF_UnkLostDuel on a loss and fills pOutcome (wonLost is the crews' / push-back result).
+
+Locals named this session: cheers 0x174, done 0x150, cameraTime 0x34 (-1: jump), cameraSet 0x68, cameraHeading 0xdc,
+cameraXRate 0x198 and cameraHeadingRate 0xd4 (were unk198 / unkD4), playerFallTime 0xf0 / playerFallHeading 0x278,
+enemyFallTime 0xe4 / enemyFallIndex 0x170 / enemyFallX 0x130 / enemyFallAnim 0x178, crewAnimTime 0x180,
+explosionTimes 0x148 (were unk148 / unk14C), explosionX 0x1fc, explosionY 0x320; in the fighter loop shift, advance,
+speed, screenX / screenY (0x2cc / 0x100). Two static __forceinline helpers in Duel.cpp: DrawDuelStageModel (a model
+at the stage placement) and PoseDuelCamera (the camera model's draw + SetAnimationTime + Animate + m_bDrawn = false).
+
+### Header changes outside my own (all buildchecked; the only failures are other lanes' in-flight work:
+render/SceneModel.h's SetFlagNodeTexture / SetNationTexture, FUN_004a2d50 / FUN_004a2c20 in game/MonthlyUpdate.cpp
+and game/CityQueries.cpp)
+
+- render/SceneModel.h: inline `float GetAnimationKeyTime(int animation, const char* textKey)` (the original inlines
+  bc160's body here: GetAnimation + SceneModelAnimation::GetKeyTime, 0.0f without the animation).
+- render/SceneLighting.h: FUN_004ad6f0 is `PoseSceneCameraAt(camera, animation, timeMs, x, y, z, angleX, angleY,
+  angleZ)` (cdecl, model in ESI; PoseSceneCamera with a place). Nobody else called it.
+- render/ShipModelParts.h: FUN_004c0b10 is `PlayEffectAtNode(model, nodeName, effect, durationMs, size,
+  ratePercent)` (provisional row). Nobody else called it.
+- duel/Duel.h: DuelFighter +0x2C / +0x30 are blendAnimTime / blendAnim; g_duelUnk74 is g_duelStepLength (26: a deck
+  position's length); g_duelFountainRadius (323878); g_duelStagePlacements has three records (the third, {100, -175,
+  0, 90}, is the tavern's with the player off the raised part); g_duelCrewSounds are Sound2D* (the audio lane's
+  QueuePlayOrResume2D, which renamed the calls in Duel.cpp); the fall globals g_pDuelFallingCrewman, g_duelFallSound,
+  g_duelEnemyFallStartMs, g_duelEnemyFallSound and g_duelFountainSound (4c7360..4c7394).
+- land/RampartScene.h moved to duel/DuelIntro.h (still provisional: u014 is not written); duel/Duel.cpp and
+  ui/CareerScreen.cpp include it (CareerScreen's include is where RampartScene's was, not re-sorted).
+- 4c9df4 renamed g_bUnkSceneLightsAttached -> g_bUpdateEffects (GameGlobals.h, with what it does), textually in
+  battle/BattleSetup.cpp / .h, dance/Dance.cpp, duel/Duel.cpp, duel/DuelSetup.cpp, game/CityEconomy.cpp,
+  land/LandBattleScene.cpp, menu/IntroScene.cpp, quest/VillainQuests.cpp, render/TimedEffects.cpp / .h,
+  scene/MaroonAndPrison.cpp, scene/PirateCaptainEncounter.cpp, scene/PlunderScene.cpp, scene/TownInterior.cpp,
+  scene/WeddingAndLostCity.cpp, sneak/SneakAroundTown.cpp, town/TradeScreen.cpp, ui/CareerScreen.cpp and the names
+  rows of u015 / u035 / u050 / u056.
+- Duel.cpp now includes audio/GameAudio.h, core/TextWrap.h, game/GameState.h, render/CameraOrbit.h,
+  render/TimedEffects.h, ui/Fonts.h (two of them for other lanes' renames that reached Duel.cpp without the include).
+
+### Bugs and candidates
+
+- Fixed under PIRATES_BUGFIX: the opponent's name without crews was clamped to `w/2 - width + 8` by a test that bounds
+  it at `w/2 - 8` (NOTES 2026-11-13, duel lane).
+- Settled, not fixed (NOTES): the contact ripostes. The `g_difficulty == 0` of the lunge-7 riposte (20d93) is almost
+  certainly the reversed one (the player can only be in move 3 / 5 with `g_difficulty != 0`, so his riposte against
+  lunge 7 can never land; the AI's lands against lunge 7 only at the lowest difficulty, against lunge 1 only above
+  it), but which test was meant cannot be proven and either fix changes play: the user's call.
+- Oddities left: the enemy crewman's fall is turned by `(int)(enemyFallX * degrees)`, his x read as degrees (22e01);
+  `g_duelLocation == DST_ShipDeck3 ? -g_duelUnkD4 : 0` and `(g_duelLocation == DST_ShipDeck3) * 8` are tested where
+  the location cannot be that (dead, as the original); the shown-advantage colour form (0x3fffff vs 0xffc00001) is
+  the compiler's.
+
+**Next in this lane:** u014 `duel/DuelIntro` (24f10..2833x: PlayDuelIntro 24f10, the endings 25ad0 / 26f50,
+FUN_00425600 / FUN_004259f0, WaitForBackgroundLoads 27db0, PreloadDuelIntro 27de0; corpus `build/prep/u014/`). Its
+header is `src/duel/DuelIntro.h` (provisional, moved from land/RampartScene.h); nothing of u014 is written yet. Name
+the two endings first (Duel's calls give their nine arguments).
+
+
+## 2026-11-13: u014 (duel/DuelIntro), wave 3
+
+**State: 1 identical / 3 match / 0 inlined / 4 open (inlining only) / 0 not written.** `src/duel/DuelIntro.cpp` is in
+`pirates.vcxproj`; claims `checks/claims/DuelIntro.tsv`, names `checks/names/u014.tsv`.
+
+- identical: WaitForBackgroundLoads (27db0). match: PreloadDuelIntro (27de0), RandomPirateEnding (259f0),
+  PreloadDuelAnimations (27e70, moved here from game/CityEconomy, where it was `UnkAddNodesToEffects`).
+- open, inlining only: PlayDuelIntro (24f10: the original inlines PreloadDuelIntro and SetCameraNearFar, calls
+  QueuePlayMusicIfIdle's inline body), DrawDuelVictoryBackground (25600, the ShowMessageBox scene callback of the
+  win ending), PlayDuelVictory (25ad0: inlines SetDuelShadowPoints, StopPreparedMusic with ReleaseSound2D,
+  SceneModel::GetRoot, RemoveTimedEffectsAttachedTo, Water::SetRotation), PlayDuelDefeat (26f50: GetRoot,
+  RemoveProperty, StopPreparedMusic, Water::SetRotation). Every register argument was read from the listing:
+  QueuePlaySound2D (handle EAX, unk4 ECX, unk5 ESI), PlayEffectAtNode, SetDuelShadowPoints, PreloadDuelAnimations
+  (first EAX, fighters EBX, props EDI), FUN_004a69b0 (intro EAX; second arg 1 intro / 3 won / 4 lost), SetCameraFov.
+
+### What the unit is
+
+24f10..27e70 plus 27e70 (the next function, u015's by the plan, the duel's animation preloader). The endings: the
+win camera's animations by stage (pirate captain: 0x5e7.. then a second sequence by his ending 0, 2 or 3, recorded
+in his top-pirate flags TPF_PirateEnding* and the deck's time of day TPF_DeckAt*; replayed by the career page through
+`DuelOptions::pirateEnding`, was unk20), the opponent's splash and fade (`s_duelSplashes`, 323ab0), the ramparts'
+torch / barrel / explosion effects, the crews; then options->text1 in a message box with DrawDuelVictoryBackground
+behind it (state `s_duelVictory`, 32cae0..32cb2c). The defeat: the tavern's window scene (the room drawn once and
+detached, the street picture and "tav_%c_duel_out.nif", the fighters moved to other roots), the player's splash,
+the opponent's crew, options->text2 over "snapall".
+
+### Header changes outside my own
+
+- game/GameGlobals.h: g_bDuelPirateMusic / g_bDuelMusicPending / g_duelMusicVariant / g_duelMusic (4c735d..4c7384,
+  the duel music PlayDuelIntro restarts); `g_unkSceneTriple` is now `NiPoint3 g_lightDirection` (326ae8) and
+  g_sceneSavedShadow a NiPoint3; `class NiPoint3;` forward declaration.
+- game/CityEconomy.h / .cpp: struct UnkSceneTriple deleted; SwapUnkSceneTriple is `NiPoint3 SwapLightDirection(const
+  NiPoint3&)` (claim and u015 names rows renamed); UnkAddNodesToEffects removed (claim moved to DuelIntro.tsv, u015
+  row dropped).
+- Retype, textual fixes: duel/Duel.cpp (float values 2125.174f / -1764.164f, the same bits), render/SceneLighting.cpp,
+  render/SceneModel.cpp, scene/PlunderScene.cpp (PLUNDER_SHADOW_* now floats 1335 / -591 / -4044, same bits),
+  scene/TownInterior.cpp ({0, 0, -1}), town/Shipwright.h / .cpp (m_savedLightDirection), town/TownScene.cpp.
+- game/GameTypes.h: TPF_PirateEnding0 / 2 / 3 (4 / 8 / 16; were TPF_DuelAtSunset / Night, a misreading of the test
+  menu) and TPF_DeckAtNoon (32); TOP_PIRATE_COUNT. duel/Duel.h: DuelOptions::pirateEnding. ui/CareerScreen.cpp and
+  duel/DuelSetup.cpp updated.
+- Forwarders: TPF_DuelAtSunset / TPF_DuelAtNight enumerator aliases and a `unk20` union member in DuelOptions, both
+  `TODO(handoff): remove when ui/RetirementScreen.cpp` (being written) is updated.
+- Duel.cpp calls PlayDuelVictory / PlayDuelDefeat.
+
+### Bugs and oddities (none fixed)
+
+- RandomPirateEnding indexes its two 9-entry tables by the count of top pirates 1..9 with no plunder (0..9): 9 reads
+  past them. Reachable only if all nine have no plunder while one is being fought; not shown, left.
+- PlayDuelVictory writes g_topPirates[pirate].flags for topPirateOwner 1..10; 10 is past the array. Whether an owner
+  can be 10 is not established; left.
+- PreloadDuelAnimations is called with the last animation as its (exclusive) end: the last one loads on first draw.
+- pirateEnding 1 (no caller sets it) replays the whole sequence once more.
+
+**Next in this lane:** the lane's files are written. Open questions for the lead: the riposte candidate (user's
+call); RetirementScreen's forwarders once it lands.

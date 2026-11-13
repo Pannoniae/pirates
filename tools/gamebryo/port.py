@@ -34,6 +34,9 @@ LIBS = collections.OrderedDict([
     ('NiAnimation', ('CoreLibs/NiAnimation', 'Release|Win32')),
     ('NiCollision', ('CoreLibs/NiCollision', 'Release|Win32')),
     ('NiParticle', ('CoreLibs/NiParticle', 'Release|Win32')),
+    # the pre-NiPSys particle classes (NiParticleSystemController and its modifiers): the game's effect NIFs use them
+    # and the image links them (1.1.2's NiOldParticle.lib)
+    ('NiOldParticle', ('CoreLibs/NiOldParticle', 'Release|Win32')),
     ('NiDX9Renderer', ('CoreLibs/NiDX9Renderer', 'Release|Win32')),
     ('NSBShaderLib', ('ToolLibs/D3DShaderLibs/NSBShaderLib', 'DX9 Release|Win32')),
     ('NiBinaryShaderLib', ('ToolLibs/D3DShaderLibs/NiBinaryShaderLib', 'DX9 Release|Win32')),

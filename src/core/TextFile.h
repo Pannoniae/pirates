@@ -26,6 +26,26 @@ public:
         return Seek(0, FILE_CURRENT) >= GetLength();
     }
 
+    // Reads the byte-order mark: sets m_bWide and leaves the stream after the mark.
+    void DetectEncoding();
+    // Reads the whole text (after the mark) into m_text or m_wideText.
+    void LoadText();
+    // A line without its line break, read as the file's characters and narrowed when they are wide.
+    int ReadLineNarrow(String* line);
+    // A line of an 8-bit file (0 for a wide one); returns its length.
+    int ReadLine(String* line);
+    // A line of a UTF-16 file (0 for an 8-bit one); returns its length.
+    int ReadLineWide(WideString* line);
+    // Writes the line and a line break in the file's characters.
+    int WriteLine(String* line);
+    int WriteNarrowLine(String* line);
+    int WriteWideLine(WideString* line);
+    bool ReadCharNarrow(char* c);
+    bool ReadChar(char* c);
+    bool ReadWideChar(wchar_t* c);
+    // Steps back over c (nothing for a NUL).
+    void UnreadChar(char c);
+
     int m_bWide;
     String m_text;
     WideString m_wideText;
@@ -33,30 +53,17 @@ public:
     int m_textStart;  // the first byte after the byte-order mark
 };
 
-void TextFile_DetectEncoding(TextFileStream* file);
-void TextFile_LoadText(TextFileStream* file);
-int TextFile_ReadLineNarrow(TextFileStream* file, String* line);
-int TextFile_ReadLine(TextFileStream* file, String* line);
-int TextFile_ReadLineWide(TextFileStream* file, WideString* line);
-int TextFile_WriteLine(TextFileStream* file, String* line);
-int TextFile_WriteNarrowLine(TextFileStream* file, String* line);
-int TextFile_WriteWideLine(TextFileStream* file, WideString* line);
-bool TextFile_ReadCharNarrow(TextFileStream* file, char* c);
-bool TextFile_ReadChar(TextFileStream* file, char* c);
-bool TextFile_ReadWideChar(TextFileStream* file, wchar_t* c);
-void TextFile_UnreadChar(TextFileStream* file, char c);
-
 __forceinline int TextFileStream::OpenText(const char* path, eFileMode mode, eFileFlags flags, int bufferSize) {
     int result = AssetStream::Open(path, mode, flags, bufferSize);
     if (result == FR_Ok) {
-        TextFile_DetectEncoding(this);
+        DetectEncoding();
         if (m_entry != NULL) {
             m_textStart = m_entry->position;
         } else {
             m_textStart = FileStream::Seek(0, FILE_CURRENT);
         }
         if (GetMode() == FM_Read) {
-            TextFile_LoadText(this);
+            LoadText();
         }
     }
     return result;
@@ -64,5 +71,7 @@ __forceinline int TextFileStream::OpenText(const char* path, eFileMode mode, eFi
 
 // Reads the rest of a text file into lines, one String per line; returns the length of the longest line.
 unsigned int ReadTextLines(NiTArray<String>* lines, TextFileStream* file, bool unescape);
+// Opens the text asset and reads its lines (ReadTextLines); 0 when it cannot be opened.
+unsigned int ReadTextAssetLines(NiTArray<String>* lines, const char* path, bool unescape);
 
 #endif

@@ -9,18 +9,17 @@
 #include <string.h>
 #include <wchar.h>
 
+#include "core/Crc32Table.h"
 #include "core/FileStream.h"
 #include "core/String.h"
 #include "core/StringTable.h"
 #include "core/Thread.h"
-#include "core/VirtualStream.h"
 #include "game/GameGlobals.h"
 
 enum {
     ASSET_ARCHIVE_EXTENSION_LENGTH = 4,  // ".FPK"
     ASSET_MAP_HASH_SIZE = 0x1fff,
     FPK_MAX_VERSION = 2,
-    FF_UNK_4 = 4,  // added when a path is tried on disk before the asset indexes
 };
 
 // ---- The asset index
@@ -119,7 +118,7 @@ int AssetMap::ScanFolder(const char* dir, bool mountArchives, const char* virtua
     String root;
     if (virtualRoot != NULL && *virtualRoot != '\0') {
         root = virtualRoot;
-        string_replaceChar(&root, '/', '\\');
+        root.Replace('/', '\\');
     }
     String* folder = new String(path);
     AddFolder(folder);
@@ -215,8 +214,15 @@ FpkArchive::~FpkArchive() {
     CloseArchive();
 }
 
-// Scans dir and virtualRoot's folder into the index, then (when there is a copy source) starts the job that copies
-// matching files from sourceDir into dir; *copyJob gets the job.
+AssetIndex::AssetIndex(const char* sourceDir, const char* virtualRoot, const char* dir, const char* patterns,
+                       Thread** copyJob)
+    : AssetMap(ASSET_MAP_HASH_SIZE) {
+    Mount(dir, virtualRoot, sourceDir, patterns, copyJob);
+}
+
+// Scans dir (when given) and sourceDir into the index, then (when there is a destination and patterns) starts the
+// job that copies matching files from sourceDir into dir; *copyJob gets the job. sourceDir is scanned unguarded: the
+// game always passes one.
 void AssetIndex::Mount(const char* dir, const char* virtualRoot, const char* sourceDir, const char* patterns,
                        Thread** copyJob) {
     if (dir != NULL && *dir != '\0') {
@@ -353,16 +359,49 @@ bool AssetMissing(const char* path) {
 
 // ---- AssetFile
 
-AssetFile* AssetFile::Create(const char* path, int niFileMode, unsigned int bufferSize) {
+#ifdef PIRATES_MODERN
+NiFile* AssetFile::Create(const char* path, NiFile::OpenMode niFileMode, unsigned int bufferSize) {
     return new AssetFile(path, niFileMode, bufferSize);
 }
 
+bool AssetFile::Accessible(const char* path, NiFile::OpenMode niFileMode) {
+    return !AssetMissing(path);
+}
+
+unsigned int AssetFile::GetFileSize() const {
+    return m_stream != NULL ? m_stream->GetLength() : 0;
+}
+
+// The original's engine was built with these as NiFile's callbacks (statically initialised: docs/engine_changes.md,
+// 9); 1.2.2 takes them at run time, before anything is loaded.
+static struct AssetFileRegistration {
+    AssetFileRegistration() {
+        NiFile::SetFileCreateFunc(AssetFile::Create);
+        NiFile::SetFileAccessFunc(AssetFile::Accessible);
+    }
+} s_assetFileRegistration;
+#else
+AssetFile* AssetFile::Create(const char* path, int niFileMode, unsigned int bufferSize) {
+    return new AssetFile(path, niFileMode, bufferSize);
+}
+#endif
+
 AssetFile::AssetFile(const char* path, int niFileMode, unsigned int bufferSize) {
+#ifdef PIRATES_MODERN
+    // NiFile's own buffer and FILE are unused; its destructor sees them empty.
+    m_uiBufferAllocSize = 0;
+    m_uiBufferReadSize = 0;
+    m_uiPos = 0;
+    m_pBuffer = NULL;
+    m_pFile = NULL;
+    m_eMode = (NiFile::OpenMode)niFileMode;
+    m_bGood = false;
+#endif
     m_stream = NULL;
     AssetStream* stream = new AssetStream;
     if (stream != NULL) {
         if (path != NULL) {
-            stream->Open(path, (eFileMode)(niFileMode + 1), (eFileFlags)0, bufferSize);
+            stream->Open(path, (eFileMode)(niFileMode + 1), FF_None, bufferSize);
         }
         m_stream = stream;
         return;
@@ -398,32 +437,28 @@ void AssetFile::Seek(int offset, int whence) {
 // ---- Assets
 
 // The folder (ending in a backslash) or the archive the entry is in.
-static const String* EntryContainer(const AssetEntry* entry)
-{
+static const String* EntryContainer(const AssetEntry* entry) {
     return entry->container != NULL ? entry->container : &g_emptyString;
 }
 
-int AssetStream::OpenWide(const wchar_t* path, eFileMode mode, eFileFlags flags, int bufferSize)
-{
+int AssetStream::OpenWide(const wchar_t* path, eFileMode mode, eFileFlags flags, int bufferSize) {
     String narrowPath;
-    string_setWide(&narrowPath, path, 0, path != NULL ? (int)wcslen(path) : 0);
+    narrowPath.AssignWide(path, 0, path != NULL ? (int)wcslen(path) : 0);
     return Open(narrowPath.m_chars, mode, flags, bufferSize);
 }
 
 // A path with a directory in it is looked for on disk before the asset indexes, unless they come first.
-static bool AssetPathIsOnDisk(const char* path)
-{
+static bool AssetPathIsOnDisk(const char* path) {
     return !g_assetsByPath && (strchr(path, '\\') != NULL || strchr(path, '/') != NULL);
 }
 
-int AssetStream::Open(const char* path, eFileMode mode, eFileFlags flags, int bufferSize)
-{
+int AssetStream::Open(const char* path, eFileMode mode, eFileFlags flags, int bufferSize) {
     g_assetMutex.Lock();
     int result = FR_OpenFailed;
     if (path != NULL) {
         bool triedDisk = false;
         if (AssetPathIsOnDisk(path)) {
-            result = FileStream::Open(path, mode, (eFileFlags)(flags | FF_UNK_4), bufferSize);
+            result = FileStream::Open(path, mode, flags | FF_TriedOnDisk, bufferSize);
             triedDisk = true;
         }
         if (result != FR_Ok) {
@@ -451,8 +486,7 @@ int AssetStream::Open(const char* path, eFileMode mode, eFileFlags flags, int bu
 }
 
 int AssetStream::OpenEntry(AssetEntry* entry, FpkArchive* archive, eFileMode mode, eFileFlags flags,
-                           int bufferSize, bool lock)
-{
+                           int bufferSize, bool lock) {
     if (lock) {
         g_assetMutex.Lock();
     }
@@ -479,7 +513,7 @@ int AssetStream::OpenEntry(AssetEntry* entry, FpkArchive* archive, eFileMode mod
             goto done;
         }
     }
-    entry->unk24++;
+    entry->openCount++;
 done:
     if (lock) {
         if (result == FR_Ok) {
@@ -490,8 +524,7 @@ done:
     return result;
 }
 
-int AssetStream::Close()
-{
+int AssetStream::Close() {
     int result = 0;
     if (!IsOpen()) {
         return 0;
@@ -509,40 +542,35 @@ int AssetStream::Close()
     return result;
 }
 
-DWORD AssetStream::GetLength()
-{
+DWORD AssetStream::GetLength() {
     if (m_entry != NULL) {
         return m_entry->size;
     }
     return FileStream::GetLength();
 }
 
-bool AssetStream::IsOpen()
-{
+bool AssetStream::IsOpen() {
     if (m_entry != NULL) {
         return true;
     }
     return GetHandle() != NULL;
 }
 
-DWORD AssetStream::Seek(LONG distance, DWORD method)
-{
+DWORD AssetStream::Seek(LONG distance, DWORD method) {
     if (m_entry != NULL) {
         return m_entry->Seek(distance, method);
     }
     return FileStream::Seek(distance, method);
 }
 
-DWORD AssetStream::Read(void* dest, DWORD count)
-{
+DWORD AssetStream::Read(void* dest, DWORD count) {
     if (m_entry != NULL) {
         return m_archive->ReadEntry(count, m_entry, dest);
     }
     return FileStream::Read(dest, count);
 }
 
-bool AssetExists(const char* path)
-{
+bool AssetExists(const char* path) {
     bool triedDisk = false;
     if (AssetPathIsOnDisk(path)) {
         triedDisk = true;
@@ -559,8 +587,7 @@ bool AssetExists(const char* path)
     return DoesPathExist(path);
 }
 
-unsigned long* ReadAssetFile(const char* path, eFileFlags flags)
-{
+unsigned long* ReadAssetFile(const char* path, eFileFlags flags) {
     bool triedDisk = false;
     unsigned long* data = NULL;
     if (AssetPathIsOnDisk(path)) {
@@ -572,7 +599,7 @@ unsigned long* ReadAssetFile(const char* path, eFileFlags flags)
     }
     if (g_pBaseAssetIndex != NULL && FindAsset(path, NULL) != NULL) {
         AssetStream file;
-        file.Open(path, FM_Read, (eFileFlags)0, FILE_STREAM_BUFFER_SIZE);
+        file.Open(path, FM_Read, FF_None, FILE_STREAM_BUFFER_SIZE);
         if (file.AssetStream::IsOpen()) {
             unsigned long read = 0;
             unsigned long length = file.GetLength();
@@ -597,8 +624,7 @@ unsigned long* ReadAssetFile(const char* path, eFileFlags flags)
     return data;
 }
 
-int CopyAssetFile(const char* srcPath, const char* destPath, bool overwrite)
-{
+int CopyAssetFile(const char* srcPath, const char* destPath, bool overwrite) {
     if (!overwrite && DoesPathExist(destPath)) {
         SetLastError(ERROR_FILE_EXISTS);
         return 2;
@@ -621,10 +647,10 @@ int CopyAssetFile(const char* srcPath, const char* destPath, bool overwrite)
         EntryContainer(entry)->m_chars[EntryContainer(entry)->Length() - 1] != '\\') {
         // In an archive: read it whole and write it out.
         FileStream file;
-        int result = file.Open(destPath, FM_Write, (eFileFlags)0, FILE_STREAM_BUFFER_SIZE);
+        int result = file.Open(destPath, FM_Write, FF_None, FILE_STREAM_BUFFER_SIZE);
         if (result == FR_Ok) {
             result = 1;
-            unsigned long* data = ReadAssetFile(srcPath, (eFileFlags)0);
+            unsigned long* data = ReadAssetFile(srcPath, FF_None);
             if (data != NULL) {
                 if (file.Write(data + 1, *data) == *data) {
                     result = 0;
@@ -645,19 +671,17 @@ int CopyAssetFile(const char* srcPath, const char* destPath, bool overwrite)
     return CopyFileOnDisk(srcPath, destPath, overwrite);
 }
 
-AssetIndex* MountAssetIndex(unsigned int unkArg0, unsigned int unkArg1)
-{
+AssetIndex* MountAssetIndex(const char* dir, const char* virtualRoot) {
     AssetIndex* index = NULL;
     if (g_pAssetIndexes == NULL) {
         g_pAssetIndexes = new NiTArray<AssetIndex*>;
     }
-    index = new AssetIndex(unkArg0, unkArg1, 0, 0, 0);
+    index = new AssetIndex(dir, virtualRoot, NULL, NULL, NULL);
     g_pAssetIndexes->Add(index);
     return index;
 }
 
-void UnmountAssetIndex(AssetIndex* index)
-{
+void UnmountAssetIndex(AssetIndex* index) {
     NiTArray<AssetIndex*>* indexes = g_pAssetIndexes;
     if (indexes == NULL) {
         return;
@@ -672,8 +696,7 @@ void UnmountAssetIndex(AssetIndex* index)
     }
 }
 
-void UnmountAllAssetIndexes(bool freeList)
-{
+void UnmountAllAssetIndexes(bool freeList) {
     if (g_pAssetIndexes != NULL) {
         for (unsigned int i = 0; i < g_pAssetIndexes->GetSize(); i++) {
             AssetIndex* index = g_pAssetIndexes->GetAt(i);
@@ -689,8 +712,15 @@ void UnmountAllAssetIndexes(bool freeList)
     }
 }
 
-static AssetEntry* FindAssetIn(AssetIndex* index, const char* path, FpkArchive** archive)
-{
+void ShutdownAssetIndexes() {
+    if (g_pBaseAssetIndex != NULL) {
+        delete g_pBaseAssetIndex;
+        g_pBaseAssetIndex = NULL;
+    }
+    UnmountAllAssetIndexes(true);
+}
+
+static AssetEntry* FindAssetIn(AssetIndex* index, const char* path, FpkArchive** archive) {
     AssetEntry* entry = NULL;
     if (*path != '\0') {
         entry = index->Find(path);
@@ -702,8 +732,7 @@ static AssetEntry* FindAssetIn(AssetIndex* index, const char* path, FpkArchive**
 }
 
 // The mounted indexes are searched last mounted first, then the base index.
-AssetEntry* FindAsset(const char* path, FpkArchive** archive)
-{
+AssetEntry* FindAsset(const char* path, FpkArchive** archive) {
     if (path != NULL && *path != '\0') {
         if (g_pAssetIndexes != NULL) {
             for (int i = (int)g_pAssetIndexes->GetSize() - 1; i >= 0; i--) {
@@ -726,8 +755,7 @@ AssetEntry* FindAsset(const char* path, FpkArchive** archive)
     return NULL;
 }
 
-FpkArchive* FindAssetArchive(AssetEntry* entry)
-{
+FpkArchive* FindAssetArchive(AssetEntry* entry) {
     if (g_pAssetIndexes != NULL) {
         for (int i = (int)g_pAssetIndexes->GetSize() - 1; i >= 0; i--) {
             FpkArchive* archive = g_pAssetIndexes->GetAt(i)->FindArchive(entry);
@@ -741,8 +769,7 @@ FpkArchive* FindAssetArchive(AssetEntry* entry)
 
 // Opens an FPK archive (".FPK" is added to a name without an extension) and reads its directory into entries,
 // which is created if NULL; returns the number of entries added.
-int FpkArchive::OpenArchive(const char* path, AssetMap* entries, bool replaceNewer)
-{
+int FpkArchive::OpenArchive(const char* path, AssetMap* entries, bool replaceNewer) {
     int added = 0;
     String name;
     name = path;
@@ -750,7 +777,7 @@ int FpkArchive::OpenArchive(const char* path, AssetMap* entries, bool replaceNew
         name += ".";
         name += "FPK";
     }
-    if (Open(name.m_chars, FM_Read, (eFileFlags)0, 0) == 0) {
+    if (Open(name.m_chars, FM_Read, FF_None, 0) == 0) {
         MapIntoMemory();
         if (entries == NULL) {
             entries = new AssetMap(ASSET_MAP_HASH_SIZE);
@@ -761,8 +788,7 @@ int FpkArchive::OpenArchive(const char* path, AssetMap* entries, bool replaceNew
     return added;
 }
 
-void FpkArchive::CloseArchive()
-{
+void FpkArchive::CloseArchive() {
     Close();
     if (m_entries != NULL) {
         delete m_entries;
@@ -770,8 +796,7 @@ void FpkArchive::CloseArchive()
     }
 }
 
-int FpkArchive::ReadDirectory(AssetMap* entries, bool replaceNewer)
-{
+int FpkArchive::ReadDirectory(AssetMap* entries, bool replaceNewer) {
     int added = 0;
     if (entries == NULL || !IsOpen()) {
         return added;
@@ -793,8 +818,7 @@ int FpkArchive::ReadDirectory(AssetMap* entries, bool replaceNewer)
 }
 
 // Reads from an archive member at its position; a count of 0 reads the whole member.
-DWORD FpkArchive::ReadEntry(DWORD count, AssetEntry* entry, void* dest)
-{
+DWORD FpkArchive::ReadEntry(DWORD count, AssetEntry* entry, void* dest) {
     m_lock.Lock();
     DWORD done = 0;
     if (entry != NULL && dest != NULL) {
@@ -814,8 +838,7 @@ DWORD FpkArchive::ReadEntry(DWORD count, AssetEntry* entry, void* dest)
     return done;
 }
 
-unsigned int AssetEntry::Seek(LONG distance, DWORD method)
-{
+unsigned int AssetEntry::Seek(LONG distance, DWORD method) {
     AssetEntry* entry = this;
     unsigned int target = 0;
     if (entry == NULL) {
@@ -865,8 +888,7 @@ unsigned int AssetEntry::Seek(LONG distance, DWORD method)
 }
 
 void AssetEntry::Set(String* container, const char* name, const FILETIME* time, unsigned int size,
-                     const char* path)
-{
+                     const char* path) {
     this->container = container;
     this->name = name;
     _strlwr(this->name.m_chars);
@@ -882,8 +904,7 @@ void AssetEntry::Set(String* container, const char* name, const FILETIME* time, 
     HashName();
 }
 
-void AssetEntry::HashName()
-{
+void AssetEntry::HashName() {
     const unsigned char* p = (const unsigned char*)name.m_chars;
     unsigned int crc = 0xffffffff;
     for (int n = name.Length(); n != 0; n--) {
@@ -895,15 +916,14 @@ void AssetEntry::HashName()
 
 // An FPK directory entry: the name's length, the name (each byte stored plus one, padded to four bytes), the
 // file time, the size and the offset.
-bool FpkArchive::ReadEntryHeader(AssetEntry* entry)
-{
+bool FpkArchive::ReadEntryHeader(AssetEntry* entry) {
     bool ok = IsOpen();
     int nameLength;
     ok &= Read(&nameLength, 4) == 4;
     if (nameLength > 0) {
         ok &= Read(entry->name.GetBuffer(nameLength), nameLength) == (DWORD)nameLength;
         entry->name.ReleaseBuffer(nameLength);
-        string_shiftDown(&entry->name);
+        entry->name.Decrypt();
     } else {
         ok = false;
     }
@@ -920,8 +940,7 @@ bool FpkArchive::ReadEntryHeader(AssetEntry* entry)
 
 FileCopyJob::FileCopyJob(AssetIndex* assetIndex, const char* sourceDir, const char* destDir, const char* patterns,
                          const char* virtualRoot, bool deleteWhenDone)
-    : Thread(4, 0)
-{
+    : Thread(4, 0) {
     m_assetIndex = assetIndex;
     m_patterns = patterns;
     m_destDir = destDir;
@@ -939,8 +958,7 @@ FileCopyJob::FileCopyJob(AssetIndex* assetIndex, const char* sourceDir, const ch
     m_deleteWhenDone = deleteWhenDone;
 }
 
-void FileCopyJob::Run()
-{
+void FileCopyJob::Run() {
     g_fileMutex.Lock();
     int start = 0;
     do {
@@ -959,8 +977,7 @@ void FileCopyJob::Run()
 }
 
 // Copies the files of dir that match pattern, then recurses into its subfolders.
-void FileCopyJob::CopyMatching(const char* dir, const char* pattern)
-{
+void FileCopyJob::CopyMatching(const char* dir, const char* pattern) {
     String path;
     if (*pattern == '\0') {
         return;
@@ -1001,8 +1018,7 @@ void FileCopyJob::CopyMatching(const char* dir, const char* pattern)
 
 // Copies one file into the same relative folder under destDir and adds it to the asset index, unless the copy there
 // is current, the copy fails or the job is told to stop.
-void FileCopyJob::CopyOneFile(const char* dir, const WIN32_FIND_DATAA* found)
-{
+void FileCopyJob::CopyOneFile(const char* dir, const WIN32_FIND_DATAA* found) {
     String drive;
     String relative;
     relative = dir;
@@ -1073,8 +1089,7 @@ void FileCopyJob::CopyOneFile(const char* dir, const WIN32_FIND_DATAA* found)
 }
 
 // True if dest exists with src's size and write time; a dest that differs is deleted.
-bool IsFileCopyCurrent(const char* src, const char* dest)
-{
+bool IsFileCopyCurrent(const char* src, const char* dest) {
     bool current = false;
     if (DoesPathExist(dest)) {
         WIN32_FIND_DATAA srcData;
@@ -1099,8 +1114,7 @@ bool IsFileCopyCurrent(const char* src, const char* dest)
 }
 
 // Creates each folder of relativeDir under destDir.
-void FileCopyJob::CreateDirs(const char* relativeDir)
-{
+void FileCopyJob::CreateDirs(const char* relativeDir) {
     String path;
     String relative;
     relative = relativeDir;
@@ -1118,8 +1132,7 @@ void FileCopyJob::CreateDirs(const char* relativeDir)
 
 DWORD CALLBACK ProgressRoutine(LARGE_INTEGER totalSize, LARGE_INTEGER transferred, LARGE_INTEGER streamSize,
                                LARGE_INTEGER streamTransferred, DWORD streamNumber, DWORD reason, HANDLE src,
-                               HANDLE dest, LPVOID data)
-{
+                               HANDLE dest, LPVOID data) {
     if (static_cast<FileCopyJob*>(data)->m_stopRequested) {
         return PROGRESS_CANCEL;
     }
@@ -1127,13 +1140,11 @@ DWORD CALLBACK ProgressRoutine(LARGE_INTEGER totalSize, LARGE_INTEGER transferre
     return PROGRESS_CONTINUE;
 }
 
-FileCopyJob::~FileCopyJob()
-{
+FileCopyJob::~FileCopyJob() {
     StopAndWait();
 }
 
-void FileCopyJob::OnExit()
-{
+void FileCopyJob::OnExit() {
     if (m_deleteWhenDone) {
         delete this;
     }

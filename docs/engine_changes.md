@@ -214,6 +214,10 @@ per-array accumulation). Who sets it non-zero is open (probably game code).
 
 ## 8. Vertex packing: PackingParameters, RegisterPackingFunction, game packers
 
+**Correction (2026-11-13, terrain u106 / u121):** `RegisterPackingFunction` is not new: the 1.1.2 eval SDK's
+`NiD3DShaderDeclaration.h` declares it and its NiDX9Renderer.lib defines it (NOTES.md 2026-11-13 u106). What below
+says is "absent from the 1.1.2 SDK" or "added" about it is wrong; the member `m_eInput` and the game's packers stand.
+
 **(a) Edits** in `NiD3DShaderDeclaration`:
 1. `PackingParameters` gains a first member `ShaderParameter m_eInput;` (name ours), so every field moves +4
    (sizeof 0x28 -> 0x2C);
@@ -234,6 +238,20 @@ on `params.m_eInput == 0`. 1.2.2's `PackingParameters` is identical to 1.1.2's, 
 
 **(d)** Add the member first in `PackingParameters`, set it in `PackEntry`, port `RegisterPackingFunction` from
 1.2.2 with an `InitializePackingFunctions()` call at its start.
+
+## 9. NiFile: the game's files by default (2026-11-13, build lane; missed by the first inventory)
+
+`NiFile::GetFile` (fcad0) is `jmp [326594]`, and 326594 holds fcaa0 (`AssetFile::Create`, core/AssetIndex) in
+the image: the create callback is the game's from the start (statically initialised, no `SetFileCreateFunc` call
+anywhere), so every engine load (NIF, KF, KFM, textures, shaders) opens through the asset index and the FPKs. The
+access test was constant-folded the same way: `AssetMissing` (fca80, 0 when the file exists) is called directly
+from NiSourceTexture / NiBltSource::LoadBinary, the effect factory and others (539ee6, 54b30c, 561ec7, 5c8932); no
+pointer to it is stored. `AssetFile` has stock 1.1.2 NiFile's virtuals (destructor, bool, Read, Write, Seek).
+
+Port: `AssetFile` derives from 1.2.2's NiFile under `PIRATES_MODERN`; core/AssetIndex.cpp installs
+`AssetFile::Create` and `AssetFile::Accessible` (true when it exists, 1.2.2's sense) with `SetFileCreateFunc` /
+`SetFileAccessFunc` from a static initialiser, before any engine load; port.patch makes `NiFile::GetFileSize`
+virtual (NiDX9SourceTextureData asks a file it got from `GetFile` for its size).
 
 ---
 

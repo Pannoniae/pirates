@@ -82,3 +82,58 @@ All in `checks/provisional_names.tsv`: `PlayDanceCamera`'s parameter roles, `IsS
 
 u009, `Dance` (one 13.7 KB function at 15860): it calls `PlayDanceCamera`; read its call to name the three models
 (which is the player, which the daughter) and correct `PlayDanceCamera`'s parameter names.
+
+## 2026-11-13: u009 (dance/Dance), wave 3
+
+**State: 1 function written, whole.** 0 identical / 0 match / 0 inlined / 1 open / 0 not written.
+
+- `Dance` (15860, `src/dance/Dance.cpp`, claims `Dance.tsv`): open, sim 0.40, only inlining: the original inlines
+  SceneModel::GetRoot (the BackgroundLoad* wait), the inline SceneModel constructor (bdca0 instead of our call),
+  SetUnk8000 (the -0x8000), RemoveTimedEffectsOfModel (ab3c0 walk), GetAnimationKeyTimeMs (ba7c0), SetBackgroundColor
+  (kRendererPtr), TurnOnWorldLights (the lights' AttachAffectedNode), AudioManager::Pause / Resume, GetElapsedTimeMs
+  (g_lastSystemTicksMs), GetCrewModelNation (725fd8 / 725fdf), rand1; and it calls PopWorldLights out of line (81180)
+  where ours inlines BattleSetup.h's copy. No missing call, constant or global otherwise.
+- `PlayDanceCamera` (u010's, now `(animation, player, daughter, ballroom, floorReflection)`, from Dance's calls):
+  still open for the inline constructor only.
+
+### What the unit is
+
+15860..18cdf, the whole of u009. Layout: 18 dancers (`s_dancers`, 0x30 bytes, at 32c780; even gentlemen, odd
+ladies; the player and the daughter are 0 and 1; only couples 0, 2, 4, 6, 8 are drawn), 10 step patterns of 8
+(`s_dancePatterns`, 322a50), the beats from the music's .cue file (`AudioManager::LoadDanceCues` / `GetCueTimeMs`),
+the bar judged a beat into the step, the daughter cueing the next step over the two beats before it, flourishes for
+the right key early / late, hearts for runs of them, her reactions (anims 20 / 21), the governor and butler watching.
+
+### Header changes outside my own
+
+- `game/GameGlobals.h`: `g_pInterfaceRoot` (4ea008), `g_tavernBackgroundColor` (327424), `g_musicPositionMs`,
+  `g_musicStartMs`, `g_danceMusicSound`; removed `g_pUnkInputDevice` (3268dc is `render/TimedEffects.h`'s
+  `g_timedEffects`, a TimedEffectList; game/CityEconomy.cpp now calls `ClearTimedEffects(&g_timedEffects)`, and
+  `FUN_004ab230` (= ClearTimedEffects) left platform/MovieAndGamepad.h).
+- `audio/AudioManager.h`: inline `GetCueTimeMs(cue)`.
+- `render/EffectManager.h`: `SceneModel::BlendAnimation` (bbea0, replaces `FUN_004bbea0`); bbc10's a8 is the
+  animation. `render/TimedEffects.h`: `g_timedEffects`.
+- `scene/CrewModels.h`: FUN_00482200 (governor) / FUN_004826a0 (butler) typed; `g_bCrewModelHasPirateNation[8]`
+  (325fd8) and the inline `GetCrewModelNation(kind, city)` (also inlined by 82a00 CreateCrewModel and u058).
+- `audio/AudioEmitters.h`: `FUN_004a77e0(int score, int beauty)`. `render/ShipModelSetup.h`: `FUN_004be140(model, a2)`.
+- buildcheck: my headers fail nothing of their own. Open across the tree, not mine to fix: `src/duel/Duel.cpp` (in
+  progress) uses `g_pUnkOverlayNode`, which menu/IntroScene.h no longer declares: it is 4ea008, now
+  `g_pInterfaceRoot` in GameGlobals.h (scene/PirateCaptainEncounter.h still has the old name). Input.h was mid-edit.
+
+No forwarders. No "after consolidation" blocks left in the lane's headers. I do not call or override db0a0.
+
+### Bugs
+
+Under PIRATES_BUGFIX (NOTES 2026-11-13): PlayDanceCamera's failed camera allocation (return false instead of the
+stray PopCamera and the null read); Dance's leaked governor and butler models (deleted). Left alone: see NOTES.
+
+### Names I am unsure of
+
+In checks/provisional_names.tsv: the Dancer fields, the step names (left / right may be mirrored), the cue and
+reaction animation ids, the three file statics, the music globals, GetCrewModelNation's table, g_tavernBackgroundColor
+(probably NiColor::BLACK).
+
+### Next in this lane
+
+Nothing left in u009 / u010. The dance's callers: dd82 (u006, the governor's visit) passes beauty = daughterBeauty
+% 4. If the lead wants Dance closer: the inline SceneModel constructor (u083) is the largest single difference.

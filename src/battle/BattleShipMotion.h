@@ -1,24 +1,46 @@
 #ifndef BATTLE_BATTLESHIPMOTION_H
 #define BATTLE_BATTLESHIPMOTION_H
 
+#include "game/GameGlobals.h"
 #include "game/GameTypes.h"
-#include "render/EffectManager.h"
+#include "render/SceneModel.h"
 
 class LandscapeManager;
 
 enum {
     BATTLE_SIDE_SLOTS = 4,     // g_battleShips is two sides of four: side * BATTLE_SIDE_SLOTS + slot
-    SHIP_KINDS = 9,            // eShipType % SHIP_KINDS is the hull, the same in each of the three tiers
     WAKE_LENGTH = 90,          // samples of a battle ship's wake history, newest first
     DEBRIS_COUNT = 40,
     BATTLE_EFFECT_COUNT = 20,
+    SHOT_RANGE_UNIT = 100000,  // battle units per unit of g_shotRanges
+    WRECK_DAMAGE = 100,        // hull damage (or sail damage) at which a battle ship is a wreck
 };
 
-// battleShip.selectedShotType
+// BattleShip.selectedShotType
 enum eShotType {
     SHT_Round = 0,
     SHT_Chain = 1,
     SHT_Grape = 2,
+};
+
+// The ship models' animations (the event codes of <hull>.kfm and <hull>-battle.kfm).
+enum eShipAnimation {
+    SHA_SailTrim = 0,     // base_fs
+    SHA_Dismasted = 1,
+    SHA_Destruction = 2,  // the sinking
+    SHA_GunsFore = 3,     // run_out_guns (guns_fore on the big hulls)
+    SHA_GunsAft = 4,
+    SHA_MainFlag = 9,
+    SHA_AftFlag = 11,
+    SHA_Rudder = 12,
+    SHA_DeckCrew = 13,
+};
+
+// A debris model's animations (crewman_in_water_a.kfm; the other debris has none).
+enum eDebrisAnimation {
+    DBA_Flying = 0,
+    DBA_FloatingOnPlank = 1,
+    DBA_Swimming = 2,
 };
 
 enum eDebrisType {
@@ -40,9 +62,9 @@ struct BattleDebris {
     int spin[3];      // added to rotation each tick in the air (the last at half rate)
     int animationTimeMs;
     int ticksInWater;  // the splash plays from the first
-    int splashSound;   // the sound handle of the splash
+    Sound3D* screamSound;  // a crewman's, thrown overboard
 };
-typedef char _check_size_BattleDebris[sizeof(BattleDebris) == 0x40 ? 1 : -1];
+typedef char _check_size_BattleDebris[sizeof(void*) != 4 || sizeof(BattleDebris) == 0x40 ? 1 : -1];
 
 // An effect that plays where it was spawned, for 40 ticks.
 struct BattleEffect {
@@ -71,52 +93,51 @@ enum eBattleButton {
     BB_Status = 15,
 };
 
-extern BattleDebris g_debris[DEBRIS_COUNT];               // 4b99d8
-extern SceneModel* g_debrisModels[DEBRIS_COUNT];          // 4caa00
-extern int g_unkDebrisThrownCount;                        // 4c73c8
-extern BattleEffect g_battleEffects[BATTLE_EFFECT_COUNT]; // 4ba3d8
-extern BattleButton g_battleButtons[];                    // 32581c
-extern int g_hoveredBattleButton;                         // 325828: the button id under the cursor, -1 for none
-extern int g_battleButtonHoverFrames;                     // 4caab4
-extern SceneModel g_battleButtonModels[28];               // 4d1058, by button id
-extern SceneModel g_battleCompassRose;                    // 4d2558
-extern SceneModel g_battleWindArrow;                      // 4d2618
-extern SceneModel g_battleCompassFrame;                   // 4d2798
-extern SceneModel g_sailButtonModels[2][2];               // 4d2e58: [full sails][not hovered]
-extern SceneModel g_statusButtonModels[2];                // 4d3d58: [hovered]
-extern SceneModel g_bowFrothModel;                        // 326648
-extern SceneModel g_bowWaveModels[9];                     // 4d0998: by hull kind
-extern float g_bowFrothScales[9];                         // 3256fc: by hull kind
-extern float g_bowWaveScales[9];                          // 3256b4: by hull kind
-extern void* g_wakeMaterial;                              // 460970
-extern void* g_wakeFoamMaterial;                          // 460974
-extern NiNode* g_battleModelParent;                        // 4e9ff0: passed to the models made here (a node)
-extern const char g_battleLandSurfaces[8];                // 325814: surface types 30 40 20 21 10 11, 0-terminated
+extern BattleDebris g_debris[DEBRIS_COUNT];
+extern SceneModel* g_debrisModels[DEBRIS_COUNT];
+extern int g_debrisThrownCount;
+extern BattleEffect g_battleEffects[BATTLE_EFFECT_COUNT];
+extern BattleButton g_battleButtons[];
+extern int g_hoveredBattleButton;                         // the button id under the cursor, -1 for none
+extern int g_battleButtonHoverFrames;
+extern SceneModel g_battleButtonModels[28];               // , by button id
+extern SceneModel g_battleCompassFrame;
+extern SceneModel g_sailButtonModels[2][2];               // [full sails][not hovered]
+extern SceneModel g_systemButtonModels[2];                // [hovered]
+extern SceneModel g_bowFrothModel;
+extern SceneModel g_sideFrothModels[SHIP_KINDS];          // by hull kind
+extern float g_bowFrothScales[SHIP_KINDS];                // by hull kind
+extern float g_sideFrothScales[SHIP_KINDS];               // by hull kind
+extern float g_sideFrothDepths[SHIP_KINDS];               // by hull kind, below the froth (world map only)
+extern SceneModel* g_wakeMaterial;                        // Wake3unique.dds, 128 x 128
+extern SceneModel* g_wakeFoamMaterial;                    // Wake3unique.dds, 128 x 128
+extern const char g_battleLandSurfaces[8];                // surface types 30 40 20 21 10 11, 0-terminated
 
-// For game/GameGlobals.h (after consolidation):
-extern int kCursorX;                                      // 4dc30c
-extern int kCursorY;                                      // 4dc310
-extern signed char g_pointsOfSail[9][16];                 // 324238: speed / 100 by hull kind and wind angle
-extern const char* g_nationCodes[8];                      // 325694: "spa" "eng" "fre" "dut" "pir" "ind" "mis" "set"
-extern LandscapeManager* g_pUnkCameraController;          // 32cd78: CityEconomy.cpp's UnkCameraController
+// Battle coordinates (hundredths) to the scene's.
+__forceinline int SceneX(int battleX)
+{
+    return battleX / 100 / 4 + g_battleOriginXPosMed;
+}
 
-// For game/GameTypes.h (after consolidation): battleShip.field_50 is two shorts, and +0x52 (read here as
-// HIWORD(field_50)) turns the sail keypad buttons off when nonzero; field_70, field_1D8 and field_340 are the
-// wake history (x, y, heading; WAKE_LENGTH samples, newest first).
+__forceinline int SceneY(int battleY)
+{
+    return battleY / 100 / 4 + g_battleOriginYPosMed;
+}
+
+// How far the ship's guns carry the shot (eShotType), in SHOT_RANGE_UNITs; fine powder carries further.
+__forceinline int GetShotRange(const BattleShip& ship, int shotType)
+{
+    return g_shotRanges[shotType + (ship.upgrades >> 6 & 1) * 4];
+}
 
 bool IsLandAt(int x, int y);
 void DrawBattleButtons();
 bool DrawBowFroth(SceneModel* model, int side, int slot);
 void DrawShipWake(SceneModel* model, int side, int slot, int frame);
 void SpawnBattleEffect(int x, int y, int z, int angleX, int angleY, int angleZ, int kind);
-void BlastOverboard(int type, int x, int y, int height, int slow, int splashSometimes);
+// Throws debris (eDebrisType) overboard from (x, y, height) into a free slot of g_debris, if the random one is free;
+// a crewman screams (only now and then with screamSometimes).
+void BlastOverboard(int type, int x, int y, int height, int slow, int screamSometimes);
 int GetPointOfSailSpeed(int shipHeading, int windFromHeading, eShipType shipType);
-
-// TODO(handoff): remove when sailing/MoveShip.cpp is updated
-inline int UnkSpeedVsWind(int shipHeading, int windFromHeading, eShipType shipType) { return GetPointOfSailSpeed(shipHeading, windFromHeading, shipType); }
-
-// String::AppendChar (75ff0) and String::Left (76050) sit in this unit's range and belong to core/String.
-// TODO(handoff): remove when core/Remarks.cpp is updated
-void** string_appendChar(void** this_, char c);
 
 #endif

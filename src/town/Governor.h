@@ -11,13 +11,4 @@
 // the nation's own ultimatums and peace offers to escort, and the farewell.
 void SpeakToLeader(int cityIndex);
 
-// For game/GameTypes.h eCityFlags (after consolidation): the player turned down the daughter's hand; the daughter
-// does not come in again.
-enum {
-    CF_UnkDeclinedMarriage = 0x4000,
-};
-
-// For game/GameGlobals.h (after consolidation):
-extern char g_bUnkWeddingSeen;  // 4c7328: set at the first wedding, whose music gets 1.0 for FUN_00488d90's a3 (8.0 after)
-
 #endif

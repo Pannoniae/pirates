@@ -1,6 +1,7 @@
 #ifndef CORE_ASSETINDEX_H
 #define CORE_ASSETINDEX_H
 
+#include <NiFile.h>
 #include <NiTPointerList.h>
 #include <NiTPointerMap.h>
 #include <NiTStringMap.h>
@@ -23,14 +24,14 @@ struct AssetEntry {
     unsigned int size;
     unsigned int offset;
     unsigned int nameCrc;
-    int unk24;
+    int openCount;  // incremented by every open; never read
 
-    AssetEntry() : container(NULL), position(0), size(0), offset(0), nameCrc(0), unk24(0) {
+    AssetEntry() : container(NULL), position(0), size(0), offset(0), nameCrc(0), openCount(0) {
         time.dwLowDateTime = 0;
         time.dwHighDateTime = 0;
     }
     AssetEntry(String* container, const char* name, const FILETIME* time, unsigned int size, const char* path)
-        : unk24(0) {
+        : openCount(0) {
         Set(container, name, time, size, path);
     }
     ~AssetEntry();
@@ -78,11 +79,11 @@ struct AssetMap {
     NiTPointerList<String*> m_folders;
 };
 
-// All the game's assets: the loose files, and each mounted FPK archive by its upper-case file name. Constructed in
-// render/ShipShaders.
+// All the game's assets: the loose files, and each mounted FPK archive by its upper-case file name.
 struct AssetIndex : AssetMap {
-    AssetIndex(unsigned int unkArg0, unsigned int unkArg1, unsigned int unkArg2, unsigned int unkArg3,
-               unsigned int unkArg4);
+    // Mounts sourceDir (and dir, the copy destination, when there is one): Mount with the folders in this order.
+    AssetIndex(const char* sourceDir, const char* virtualRoot, const char* dir, const char* patterns,
+               Thread** copyJob);
     ~AssetIndex() {
         UnmountAll();
     }
@@ -155,15 +156,38 @@ unsigned long* ReadAssetFile(const char* path, eFileFlags flags);
 // 0 when copied; 2 when the destination exists and overwrite is false; else 1.
 int CopyAssetFile(const char* srcPath, const char* destPath, bool overwrite);
 
-AssetIndex* MountAssetIndex(unsigned int unkArg0, unsigned int unkArg1);
+AssetIndex* MountAssetIndex(const char* dir, const char* virtualRoot);
 void UnmountAssetIndex(AssetIndex* index);
 void UnmountAllAssetIndexes(bool freeList);
+// Deletes g_pBaseAssetIndex and unmounts every other asset index.
+void ShutdownAssetIndexes();
 AssetEntry* FindAsset(const char* path, FpkArchive** archive);
 FpkArchive* FindAssetArchive(AssetEntry* entry);
 // Gamebryo's existence test for the files it loads, answered from the asset index (true when missing).
 bool AssetMissing(const char* path);
 
-// Gamebryo's file interface over an asset stream (the class NiFile's create callback makes).
+// Gamebryo's file interface over an asset stream (the class NiFile's create callback makes). The engine opens every
+// file it loads (NIF, KF, KFM, textures, shaders) through it, so they come from the asset index and the FPKs.
+#ifdef PIRATES_MODERN
+// Gamebryo 1.2.2's NiFile: the same virtuals as the original's (destructor, bool, Seek, Read, Write), plus the file
+// size, virtual in our engine port (the texture loader asks for it).
+class AssetFile : public NiFile {
+public:
+    AssetFile(const char* path, int niFileMode, unsigned int bufferSize);
+    virtual ~AssetFile();
+    virtual operator bool() const;
+    virtual unsigned int Read(void* buffer, unsigned int bytes);
+    virtual unsigned int Write(const void* buffer, unsigned int bytes);
+    virtual void Seek(int offset, int whence);
+    virtual unsigned int GetFileSize() const;
+
+    static NiFile* Create(const char* path, NiFile::OpenMode niFileMode, unsigned int bufferSize);
+    // NiFile's existence test: the asset index's answer (AssetMissing's, the other way round).
+    static bool Accessible(const char* path, NiFile::OpenMode niFileMode);
+
+    AssetStream* m_stream;
+};
+#else
 class AssetFile {
 public:
     AssetFile(const char* path, int niFileMode, unsigned int bufferSize);
@@ -177,5 +201,6 @@ public:
 
     AssetStream* m_stream;
 };
+#endif
 
 #endif

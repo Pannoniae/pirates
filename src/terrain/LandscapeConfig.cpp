@@ -5,18 +5,20 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <NiD3DShaderFactory.h>
+#include <NiIntegersExtraData.h>
 #include <NiPoint2.h>
 
 #include "core/IniFile.h"
+#include "core/MathUtil.h"
 #include "core/Remarks.h"
 #include "game/GameGlobals.h"
+#include "game/GameState.h"
 #include "render/Renderer.h"
 #include "terrain/FLandscape.h"
 #include "terrain/FLandscapeCells.h"
-#include "terrain/LandscapeShader.h"
 #include "terrain/LandscapeStreaming.h"
 #include "terrain/TerrainShader.h"
-#include "ui/Fonts.h"
 
 static const int s_landscapeTerrainMax = 100;
 static const unsigned int s_landscapeStreamingInterval = 10;  // calls of UpdateStreaming
@@ -27,12 +29,13 @@ static const DWORD s_landscapeContextPollMs = 10;
 #define LANDSCAPE_MID_HEIGHT 127.5f
 // A heightmap sample at least this high is land.
 #define LANDSCAPE_LAND_LEVEL 127.0f
-static const int s_landscapeMapHeight = 293;  // g_heightMap is s_landscapeMapHeight cells per column
-static const int s_landscapeMapWidth = 462;
 static const int s_landscapeMapCellSize = 1000;  // world units per map cell
 static const unsigned int s_landscapeCanopyDefaultPool = 20;  // instances made at once when CanopyPoolSize is 0
 static const int s_featureRadiusDefault = 500;
-static const int s_featureRadius13 = 1000;
+static const int s_featureRadiusLarge = 1000;
+// PrepareTerrains' flat spots at the cities.
+#define CITY_FLAT_SPOT_HEIGHT 5.0f
+#define CITY_FLAT_SPOT_RADIUS 500.0f
 static const int s_featureRadiusSmall = 250;
 
 // A terrain's texture offsets kept where they are on the ground while its texture scale changes.
@@ -46,7 +49,7 @@ static __forceinline void SetTerrainTextureScale(Terrain* terrain, float scale)
 
 static __forceinline void RefreshStreamedLandscapes(FLandscapeStreamController* controller)
 {
-    controller->m_bUnkCD = true;
+    controller->m_bFullPassPending = true;
     for (unsigned int i = 0; i < controller->m_landscapes.GetSize(); i++) {
         FLandscape* landscape = controller->m_landscapes.GetAt(i);
         if (landscape != NULL) {
@@ -55,14 +58,14 @@ static __forceinline void RefreshStreamedLandscapes(FLandscapeStreamController* 
     }
 }
 
-LandscapeManager::LandscapeManager(float unk10, float scalePercent, float unitsX, float unitsY, float unitsZ,
-                                   float worldDivisorX, float worldDivisorY)
+LandscapeManager::LandscapeManager(float unused10Default, float scalePercent, float unitsX, float unitsY,
+                                   float unitsZ, float worldDivisorX, float worldDivisorY)
 {
-    m_unk10 = unk10;
-    m_unk14 = unk10;
-    m_unk60 = NiPoint3(-1000000.0f, -1000000.0f, 0.0f);
-    m_unk18 = -1000000.0f;
-    m_unk1C = -1000000.0f;
+    m_unused10 = unused10Default;
+    m_unused10Default = unused10Default;
+    m_unused60 = NiPoint3(-1000000.0f, -1000000.0f, 0.0f);
+    m_unused18 = -1000000.0f;
+    m_unused1C = -1000000.0f;
     m_unitsX = unitsX;
     m_unitsY = unitsY;
     m_unitsZ = unitsZ;
@@ -74,13 +77,13 @@ LandscapeManager::LandscapeManager(float unk10, float scalePercent, float unitsX
     m_worldDivisorX = worldDivisorX;
     m_worldDivisorY = worldDivisorY;
     m_waterLevel = LANDSCAPE_MID_HEIGHT;
-    m_bUnk79 = false;
+    m_bUnused79 = false;
     m_bActive = true;
     m_unitsX = m_scale * m_unitsX;
     m_framesSinceStreaming = s_landscapeStreamingInterval;
     m_bSurfEnabled = true;
     m_bTerrainsDirty = false;
-    m_bUnk7F = true;
+    m_bDrawTrees = true;
     m_unitsY = m_scale * m_unitsY;
     m_unitsZ = m_scale * m_unitsZ;
     m_pStreamController = FLandscapeStreamController::GetStreamController();
@@ -94,16 +97,16 @@ LandscapeManager::~LandscapeManager()
 {
     LandscapeRenderMode* ownRenderMode = NULL;
     DeleteFeatures();
-    DeleteUnkListA();
-    FUN_004ee510();
+    DeleteFlatSpots();
+    StopLandscapeStreaming();
     if (m_bOwnsRenderModes) {
         ownRenderMode = m_terrains[0].m_pRenderMode;
     }
     for (int i = 0; i < m_terrainCount; i++) {
-        FUN_00511c80(&m_terrains[i]);
+        m_terrains[i].Shutdown();
     }
-    FUN_004ebf70();
-    FUN_004eeff0();
+    DeleteCausticImages();
+    DeleteTerrainShaders();
 
     unsigned char id;
     String* name;
@@ -150,7 +153,7 @@ void LandscapeManager::LoadLandscape()
     if (!m_bLoaded) {
         m_spRoot = new NiNode;
         IniFile ini;
-        if (IniFile_Load(&ini, "assets\\data\\Landscape.ini")) {
+        if (ini.Load("assets\\data\\Landscape.ini")) {
             LoadLandscapeGlobals(&ini);
             m_terrainCount = CountTerrainGroups(&ini);
             m_terrains = new Terrain[m_terrainCount];
@@ -172,7 +175,7 @@ void LandscapeManager::LoadLandscape()
             switch (renderModeId) {
             case LRM_FixedFunction:
                 if (m_bFadingEnabled) {
-                    renderMode = new UnkFadingFixedFunctionRenderMode;
+                    renderMode = new FadingFixedFunctionRenderMode;
                     m_bOwnsRenderModes = true;
                 } else {
                     renderMode = GetFixedFunctionRenderMode();
@@ -180,8 +183,8 @@ void LandscapeManager::LoadLandscape()
                 break;
             case LRM_Shader:
                 if (m_bFadingEnabled) {
-                    renderMode = new UnkFadingShaderRenderMode;
-                    FUN_004eee00();
+                    renderMode = new FadingShaderRenderMode;
+                    CreateTerrainShaders();
                     m_bOwnsRenderModes = true;
                 } else {
                     renderMode = GetShaderRenderMode();
@@ -222,12 +225,12 @@ void LandscapeManager::LoadLandscape()
                 terrain.m_textureOffsetY =
                     fmod(terrain.m_textureOffsetY / terrain.m_textureScaleY * textureScale, 1.0f);
                 terrain.m_textureScaleY = textureScale;
-                terrain.m_bUnkA4 = false;
-                FUN_004ea9a0(&terrain);
+                terrain.m_bUnscaledTexCoords = false;
+                terrain.UpdateShaderConstants();
                 terrain.m_spNode->SetTranslate(NiPoint3(config.xPos, config.yPos, config.zPos));
                 m_spRoot->AttachChild(terrain.m_spNode, true);
                 m_pStreamController->AddLandscape(&terrain);
-                FUN_004ec000(&terrain);
+                terrain.SaveTextures();
             }
             for (int i = 0; i < m_terrainCount; i++) {
                 if (m_shadowMaps != 0) {
@@ -299,11 +302,9 @@ unsigned char LandscapeManager::ProbeLand(int x, int y, int samples)
                 Sleep(s_landscapeContextPollMs);
             }
             float height = terrain.GetHeight(NiPoint3(centreX, centreY, 0.0f), NULL) - m_waterLevel * m_unitsZ;
-            int cell = x / (int)(1.0f / m_scale * m_unitsX) * s_landscapeMapHeight +
+            int cell = x / (int)(1.0f / m_scale * m_unitsX) * MAP_HEIGHT +
                        y / (int)(1.0f / m_scale * m_unitsY);
-            // TODO(handoff): g_heightMap is signed in the original; drop the casts when game/GameGlobals.h has
-            // it as short.
-            if (height > (short)g_heightMap[cell]) {
+            if (height > g_heightMap[cell]) {
                 g_heightMap[cell] = (short)height;
             }
         }
@@ -395,7 +396,7 @@ void LandscapeManager::UpdateStreaming(int x, int y)
         return;
     }
     if (m_bForceStreaming) {
-        m_pStreamController->m_bUnkCD = true;
+        m_pStreamController->m_bFullPassPending = true;
         m_bForceStreaming = false;
     }
     m_framesSinceStreaming = 0;
@@ -410,7 +411,7 @@ void LandscapeManager::UpdateStreaming(int x, int y)
     }
     if (m_bTerrainsDirty) {
         for (int i = 0; i < m_terrainCount; i++) {
-            FUN_004eb5b0(&m_terrains[i]);
+            m_terrains[i].UpdateCanopyHeights();
         }
         m_bTerrainsDirty = false;
     }
@@ -423,7 +424,7 @@ int LandscapeManager::CountTerrainGroups(IniFile* ini)
     int count;
     for (count = 0; count < s_landscapeTerrainMax; count++) {
         sprintf(group, "Terrain%d", count);
-        if (!IniFile_SetGroup(ini, group)) {
+        if (!ini->SetGroup(group)) {
             break;
         }
     }
@@ -436,26 +437,26 @@ void LandscapeManager::LoadTerrainConfig(IniFile* ini, int index)
     char group[16];
     sprintf(group, "Terrain%d", index);
     config.shadowMap[0] = '\0';
-    if (IniFile_SetGroup(ini, group)) {
-        IniFile_GetText(ini, "Heightmap", config.heightMap);
-        IniFile_GetText(ini, "Terrainmap", config.terrainMap);
-        IniFile_GetText(ini, "Normalmap", config.normalMap);
-        IniFile_GetText(ini, "Blendmap", config.blendMap);
-        IniFile_GetText(ini, "Shadowmap", config.shadowMap);
-        IniFile_GetInt(ini, "CellWidth", &config.cellWidth);
-        IniFile_GetInt(ini, "CellHeight", &config.cellHeight);
-        IniFile_GetFloat(ini, "XYScale", &config.scaleX);
-        IniFile_GetFloat(ini, "ZScale", &config.scaleZ);
-        IniFile_GetFloat(ini, "XPos", &config.xPos);
-        IniFile_GetFloat(ini, "YPos", &config.yPos);
-        IniFile_GetFloat(ini, "ZPos", &config.zPos);
-        IniFile_GetInt(ini, "FadeStart", &config.fadeStart);
-        IniFile_GetInt(ini, "FadeEnd", &config.fadeEnd);
-        IniFile_GetFloat(ini, "TextureOffX", &config.textureOffX);
-        IniFile_GetFloat(ini, "TextureOffY", &config.textureOffY);
-        IniFile_GetFloat(ini, "TextureScale", &config.textureScale);
-        IniFile_GetFloat(ini, "LBTextureScale", &config.lbTextureScale);
-        IniFile_GetFloat(ini, "LPTextureScale", &config.lpTextureScale);
+    if (ini->SetGroup(group)) {
+        ini->GetText("Heightmap", config.heightMap);
+        ini->GetText("Terrainmap", config.terrainMap);
+        ini->GetText("Normalmap", config.normalMap);
+        ini->GetText("Blendmap", config.blendMap);
+        ini->GetText("Shadowmap", config.shadowMap);
+        ini->GetInt("CellWidth", &config.cellWidth);
+        ini->GetInt("CellHeight", &config.cellHeight);
+        ini->GetFloat("XYScale", &config.scaleX);
+        ini->GetFloat("ZScale", &config.scaleZ);
+        ini->GetFloat("XPos", &config.xPos);
+        ini->GetFloat("YPos", &config.yPos);
+        ini->GetFloat("ZPos", &config.zPos);
+        ini->GetInt("FadeStart", &config.fadeStart);
+        ini->GetInt("FadeEnd", &config.fadeEnd);
+        ini->GetFloat("TextureOffX", &config.textureOffX);
+        ini->GetFloat("TextureOffY", &config.textureOffY);
+        ini->GetFloat("TextureScale", &config.textureScale);
+        ini->GetFloat("LBTextureScale", &config.lbTextureScale);
+        ini->GetFloat("LPTextureScale", &config.lpTextureScale);
         config.lpTextureScale = m_lpTextureScaling * config.lpTextureScale;
         config.lbTextureScale = m_lbTextureScaling * config.lbTextureScale;
         config.textureScale = m_navTextureScaling * config.textureScale;
@@ -472,20 +473,20 @@ void LandscapeManager::LoadTerrainModels(IniFile* ini, int index)
     char group[16];
     char path[1024];
     sprintf(group, "Terrain%d", index);
-    if (IniFile_SetGroup(ini, group)) {
-        if (IniFile_GetText(ini, "Surfmodel", path)) {
+    if (ini->SetGroup(group)) {
+        if (ini->GetText("Surfmodel", path)) {
             m_terrains[index].SetSurfModel(path);
         }
-        if (IniFile_GetText(ini, "Surflines", path)) {
+        if (ini->GetText("Surflines", path)) {
             m_terrains[index].LoadSurfLines(path);
         }
-        if (IniFile_GetText(ini, "Treemodel", path)) {
+        if (ini->GetText("Treemodel", path)) {
             m_terrains[index].SetTreeModel(path);
         }
-        if (IniFile_GetText(ini, "Causticmodel", path)) {
+        if (ini->GetText("Causticmodel", path)) {
             m_terrains[index].SetCausticModel(path);
         }
-        if (IniFile_GetText(ini, "Canopymap", path)) {
+        if (ini->GetText("Canopymap", path)) {
             m_terrains[index].LoadCanopyMap(path);
         }
     }
@@ -498,12 +499,12 @@ void LandscapeManager::LoadTerrainTextures(IniFile* ini, BOOL reload)
     char path[256];
     for (int i = 0; i < LANDSCAPE_TEXTURE_COUNT; i++) {
         sprintf(group, "Texture%d", i);
-        if (!IniFile_SetGroup(ini, group)) {
+        if (!ini->SetGroup(group)) {
             return;
         }
-        IniFile_GetText(ini, "TextureMap", path);
+        ini->GetText("TextureMap", path);
         int id;
-        IniFile_GetInt(ini, "TextureID", &id);
+        ini->GetInt("TextureID", &id);
         if (reload) {
             g_landscapeTextures[id] = 0;
             LoadLandscapeTexture(path, id);
@@ -512,11 +513,11 @@ void LandscapeManager::LoadTerrainTextures(IniFile* ini, BOOL reload)
                 LoadLandscapeTexture(path, id);
             }
         }
-        if (IniFile_GetText(ini, "Color", color) && id == LANDSCAPE_TEXTURE_SAND) {
+        if (ini->GetText("Color", color) && id == LANDSCAPE_TEXTURE_SAND) {
             ParseColorText(color, &g_sandColor);
             UpdateSandColorConstants();
         }
-        if (IniFile_GetText(ini, "Color", color) && id == LANDSCAPE_TEXTURE_WET_SAND) {
+        if (ini->GetText("Color", color) && id == LANDSCAPE_TEXTURE_WET_SAND) {
             ParseColorText(color, &g_sandWetColor);
             UpdateSandColorConstants();
         }
@@ -529,12 +530,12 @@ void LandscapeManager::LoadLBTextureNames(IniFile* ini)
     int id;
     char path[512];
     for (unsigned int i = 0; i < LANDSCAPE_TEXTURE_COUNT; i++) {
-        string_format(&group, "%s%d", "LBTexture", i);
-        if (!IniFile_SetGroup(ini, group.m_chars)) {
+        group.Format("%s%d", "LBTexture", i);
+        if (!ini->SetGroup(group.m_chars)) {
             break;
         }
-        IniFile_GetInt(ini, "TextureID", &id);
-        IniFile_GetText(ini, "TextureMap", path);
+        ini->GetInt("TextureID", &id);
+        ini->GetText("TextureMap", path);
         m_lbTextureNames.SetAt((unsigned char)id, new String(path));
     }
 }
@@ -545,12 +546,12 @@ void LandscapeManager::LoadLPTextureNames(IniFile* ini)
     int id;
     char path[512];
     for (unsigned int i = 0; i < LANDSCAPE_TEXTURE_COUNT; i++) {
-        string_format(&group, "%s%d", "LPTexture", i);
-        if (!IniFile_SetGroup(ini, group.m_chars)) {
+        group.Format("%s%d", "LPTexture", i);
+        if (!ini->SetGroup(group.m_chars)) {
             break;
         }
-        IniFile_GetInt(ini, "TextureID", &id);
-        IniFile_GetText(ini, "TextureMap", path);
+        ini->GetInt("TextureID", &id);
+        ini->GetText("TextureMap", path);
         m_lpTextureNames.SetAt((unsigned char)id, new String(path));
     }
 }
@@ -560,51 +561,51 @@ void LandscapeManager::LoadLandscapeGlobals(IniFile* ini)
     NiNodePtr spCanopyModel;
     int value;
     char text[256];
-    if (IniFile_SetGroup(ini, "Global")) {
-        IniFile_GetFloat(ini, "WaterLevel", &m_waterLevel);
-        IniFile_GetInt(ini, "ShadowMaps", &m_shadowMaps);
-        IniFile_GetInt(ini, "ShadowResolution", &m_shadowResolution);
-        IniFile_GetInt(ini, "StraddleHeight", &m_straddleHeight);
-        IniFile_GetInt(ini, "SurfEnabled", &value);
+    if (ini->SetGroup("Global")) {
+        ini->GetFloat("WaterLevel", &m_waterLevel);
+        ini->GetInt("ShadowMaps", &m_shadowMaps);
+        ini->GetInt("ShadowResolution", &m_shadowResolution);
+        ini->GetInt("StraddleHeight", &m_straddleHeight);
+        ini->GetInt("SurfEnabled", &value);
         m_bSurfEnabled = value != 0;
-        IniFile_GetInt(ini, "FadingEnabled", &value);
+        ini->GetInt("FadingEnabled", &value);
 #ifdef PIRATES_BUGFIX
         // NumCausticImages went into FadingEnabled's value: with caustics, fading was always on.
         int causticImages;
-        if (IniFile_GetText(ini, "CausticImages", text) && IniFile_GetInt(ini, "NumCausticImages", &causticImages) &&
+        if (ini->GetText("CausticImages", text) && ini->GetInt("NumCausticImages", &causticImages) &&
             causticImages > 0) {
             LoadCausticImages(text, causticImages);
         }
 #else
-        if (IniFile_GetText(ini, "CausticImages", text) && IniFile_GetInt(ini, "NumCausticImages", &value) &&
+        if (ini->GetText("CausticImages", text) && ini->GetInt("NumCausticImages", &value) &&
             value > 0) {
             LoadCausticImages(text, value);
         }
 #endif
         m_bFadingEnabled = value != 0;
-        IniFile_GetFloat(ini, "NAVTextureScaling", &m_navTextureScaling);
-        IniFile_GetFloat(ini, "LBTextureScaling", &m_lbTextureScaling);
-        IniFile_GetFloat(ini, "LPTextureScaling", &m_lpTextureScaling);
+        ini->GetFloat("NAVTextureScaling", &m_navTextureScaling);
+        ini->GetFloat("LBTextureScaling", &m_lbTextureScaling);
+        ini->GetFloat("LPTextureScaling", &m_lpTextureScaling);
     }
-    if (IniFile_SetGroup(ini, "Canopy")) {
+    if (ini->SetGroup("Canopy")) {
         float dimX;
         float dimY;
         float scale;
-        IniFile_GetInt(ini, "CanopyPoolSize", &value);
-        IniFile_GetText(ini, "CanopyModel", text);
-        IniFile_GetFloat(ini, "CanopyDimX", &dimX);
-        IniFile_GetFloat(ini, "CanopyDimY", &dimY);
-        IniFile_GetFloat(ini, "CanopyScale", &scale);
-        spCanopyModel = FUN_00500600(text);
+        ini->GetInt("CanopyPoolSize", &value);
+        ini->GetText("CanopyModel", text);
+        ini->GetFloat("CanopyDimX", &dimX);
+        ini->GetFloat("CanopyDimY", &dimY);
+        ini->GetFloat("CanopyScale", &scale);
+        spCanopyModel = LoadNif(text);
         if (spCanopyModel == NULL) {
             OutputMainRemarksF(RL_Info, "Error loading canopy model: %s", text);
         } else {
-            m_pCanopy = new UnkLandscapeCanopy(spCanopyModel->GetAt(0), value);
+            m_pCanopy = new CanopyPool(spCanopyModel->GetAt(0), value);
             m_pCanopy->FillPool(value != 0 ? value / 2 : s_landscapeCanopyDefaultPool);
             InitCanopy(m_pCanopy, dimX, dimY, scale);
         }
     }
-    if (IniFile_SetGroup(ini, "TerrainPaging")) {
+    if (ini->SetGroup("TerrainPaging")) {
         for (unsigned int i = 0; i < TP_COUNT; i++) {
             for (unsigned int j = 0; j < TPP_COUNT; j++) {
                 switch (i) {
@@ -633,7 +634,7 @@ void LandscapeManager::LoadLandscapeGlobals(IniFile* ini)
                     break;
                 }
                 float param;
-                if (IniFile_GetFloat(ini, text, &param)) {
+                if (ini->GetFloat(text, &param)) {
                     FLandscapeStreamController* controller = m_pStreamController;
                     g_landscapeMutex.Lock();
                     controller->m_pagingParams[i][j] = param;
@@ -644,13 +645,13 @@ void LandscapeManager::LoadLandscapeGlobals(IniFile* ini)
     }
 }
 
-void LandscapeManager::DeleteUnkListA()
+void LandscapeManager::DeleteFlatSpots()
 {
-    NiTListIterator pos = m_unkListA.GetHeadPos();
+    NiTListIterator pos = m_flatSpots.GetHeadPos();
     while (pos != NULL) {
-        delete m_unkListA.GetNext(pos);
+        delete m_flatSpots.GetNext(pos);
     }
-    m_unkListA.RemoveAll();
+    m_flatSpots.RemoveAll();
 }
 
 void LandscapeManager::DeleteFeatures()
@@ -727,22 +728,22 @@ void LandscapeManager::UseLBTextures()
         Terrain* terrain = &m_terrains[i];
         if (terrain != NULL) {
             SetTerrainTextureScale(terrain, m_configs[i].lbTextureScale);
-            terrain->m_bUnkA4 = false;
-            FUN_004ea9a0(terrain);
-            FUN_00511f10(terrain);
-            FUN_004ec790(terrain);
+            terrain->m_bUnscaledTexCoords = false;
+            terrain->UpdateShaderConstants();
+            terrain->UpdateCellTextures();
+            terrain->FlattenFeatures();
         }
     }
     m_framesSinceStreaming = s_landscapeStreamingInterval;
     m_bForceStreaming = true;
     RefreshStreamedLandscapes(m_pStreamController);
-    m_bUnk7F = false;
+    m_bDrawTrees = false;
 }
 
 void LandscapeManager::UseNavTextures()
 {
     RestoreNavTextures();
-    m_bUnk7F = true;
+    m_bDrawTrees = true;
 }
 
 void LandscapeManager::UseLPTextures()
@@ -754,34 +755,32 @@ void LandscapeManager::UseLPTextures()
         m_lpTextureNames.GetNext(pos, id, name);
         LoadLandscapeTexture(name->m_chars, id);
     }
-    for (int column = 0; column < s_landscapeMapWidth; column++) {
-        for (int row = 0; row < s_landscapeMapHeight; row++) {
-            int cell = column * s_landscapeMapHeight + row;
+    for (int column = 0; column < MAP_WIDTH; column++) {
+        for (int row = 0; row < MAP_HEIGHT; row++) {
+            int cell = column * MAP_HEIGHT + row;
             char feature = g_featureMap[cell];
-            if (feature > 0x10 && feature != 0x12) {
+            if (feature > MFE_NamedLandmark && feature != MFE_TreasureTemple) {
                 int radius;
                 switch (feature) {
-                case 0x13:
-                    radius = s_featureRadius13;
+                case MFE_IncaTemple:
+                    radius = s_featureRadiusLarge;
                     break;
-                case 0x16:
-                case 0x1a:
-                case 0x1b:
+                case MFE_Geyser:
+                case MFE_StoneHead:
+                case MFE_TotemPole:
                     radius = s_featureRadiusSmall;
                     break;
                 default:
                     radius = s_featureRadiusDefault;
                     break;
                 }
-                // TODO(handoff): g_heightMap is signed in the original; drop the cast when game/GameGlobals.h has
-                // it as short.
-                short height = (short)g_heightMap[cell];
-                UnkLandscapeFeature* item = new UnkLandscapeFeature();
+                short height = g_heightMap[cell];
+                LandscapeFeature* item = new LandscapeFeature();
                 item->x = (float)(column * s_landscapeMapCellSize);
                 item->y = (float)(row * s_landscapeMapCellSize);
                 item->height = (float)height;
                 item->radius = (float)radius;
-                g_pUnkCameraController->m_features.AddTail(item);
+                g_pLandscapeManager->m_features.AddTail(item);
             }
         }
     }
@@ -789,10 +788,10 @@ void LandscapeManager::UseLPTextures()
         Terrain* terrain = &m_terrains[i];
         if (terrain != NULL) {
             SetTerrainTextureScale(terrain, m_configs[i].lpTextureScale);
-            terrain->m_bUnkA4 = false;
-            FUN_004ea9a0(terrain);
-            FUN_00511f10(terrain);
-            FUN_004ec790(terrain);
+            terrain->m_bUnscaledTexCoords = false;
+            terrain->UpdateShaderConstants();
+            terrain->UpdateCellTextures();
+            terrain->FlattenFeatures();
         }
     }
     RefreshStreamedLandscapes(m_pStreamController);
@@ -807,16 +806,123 @@ void LandscapeManager::RestoreNavTextures()
         TerrainConfig& config = m_configs[i];
         if (terrain != NULL) {
             SetTerrainTextureScale(terrain, config.textureScale);
-            terrain->m_bUnkA4 = false;
-            FUN_004ea9a0(terrain);
+            terrain->m_bUnscaledTexCoords = false;
+            terrain->UpdateShaderConstants();
             terrain->SetTextureOffsetX(config.textureOffX);
             terrain->SetTextureOffsetY(config.textureOffY);
-            FUN_004ec0a0(terrain);
-            FUN_004ece40(terrain);
+            terrain->RestoreTextures();
+            terrain->RestoreFeatures();
         }
     }
     DeleteFeatures();
     m_framesSinceStreaming = s_landscapeStreamingInterval;
     m_bForceStreaming = true;
     RefreshStreamedLandscapes(m_pStreamController);
+}
+
+void LandscapeManager::DrawShaderTerrains(NiCamera* camera)
+{
+    if (!m_bTerrainShader) {
+        return;
+    }
+    for (unsigned int i = 0; i < m_spRoot->GetArrayCount(); i++) {
+        NiNode* node = NiStaticCast(NiNode, m_spRoot->GetAt(i));
+        if (node == NULL || node->GetChildCount() == 0) {
+            continue;
+        }
+        unsigned int size;
+        int* values;
+        NiStaticCast(NiIntegersExtraData, node->GetExtraData("LM_SHADER"))->GetArray(size, values);
+        NiD3DShaderFactory::UpdateGlobalShaderConstant("f4LandscapeParams", 4 * sizeof(float), values);
+        NiStaticCast(NiIntegersExtraData, node->GetExtraData("LM_SHADER2"))->GetArray(size, values);
+        NiD3DShaderFactory::UpdateGlobalShaderConstant("f4LandscapeValues", 4 * sizeof(float), values);
+        node->CullShow(camera);
+    }
+}
+
+void LandscapeManager::DrawTerrainModels(NiCamera* camera)
+{
+    for (int i = 0; i < m_terrainCount; i++) {
+        m_terrains[i].DrawModels(m_bDrawTrees, camera);
+    }
+}
+
+void LandscapeManager::AddFeature(bool flatSpot, float x, float y, float height, float radius)
+{
+    if (!flatSpot) {
+        LandscapeFeature* feature = new LandscapeFeature();
+        feature->x = x;
+        feature->y = y;
+        feature->height = height;
+        feature->radius = radius;
+        m_features.AddTail(feature);
+    } else {
+        LandscapeFlatSpot* spot = new LandscapeFlatSpot();
+        spot->x = x;
+        spot->y = y;
+        spot->height = height;
+        spot->radius = radius;
+        m_flatSpots.AddTail(spot);
+    }
+}
+
+void LandscapeManager::PrepareTerrains(bool atFlagship)
+{
+    if (!(g_gameFlags & GF_InLandingParty)) {
+        if (atFlagship) {
+            RestoreNavTextures();
+        }
+        for (int i = 0; i < m_terrainCount; i++) {
+            m_terrains[i].SetCanopyHidden(false);
+        }
+    }
+    DeleteFlatSpots();
+    for (int i = MAJOR_CITY_COUNT; i < CITY_COUNT; i++) {
+        LandscapeFlatSpot* spot = new LandscapeFlatSpot();
+        spot->x = (float)(g_cityStats[i].xPosLo * s_landscapeMapCellSize);
+        spot->y = (float)(g_cityStats[i].yPosLo * s_landscapeMapCellSize);
+        spot->height = CITY_FLAT_SPOT_HEIGHT;
+        spot->radius = CITY_FLAT_SPOT_RADIUS;
+        m_flatSpots.AddTail(spot);
+    }
+    for (int column = 0; column < MAP_WIDTH; column++) {
+        for (int row = 0; row < MAP_HEIGHT; row++) {
+            int cell = column * MAP_HEIGHT + row;
+            char feature = g_featureMap[cell];
+            // Only the temples: the radii of the other features are never used here.
+            if (feature == MFE_TreasureTemple) {
+                int radius;
+                switch (feature) {
+                case MFE_IncaTemple:
+                    radius = s_featureRadiusLarge;
+                    break;
+                case MFE_Geyser:
+                case MFE_StoneHead:
+                case MFE_TotemPole:
+                    radius = s_featureRadiusSmall;
+                    break;
+                default:
+                    radius = s_featureRadiusDefault;
+                    break;
+                }
+                short height = g_heightMap[cell];
+                LandscapeFlatSpot* spot = new LandscapeFlatSpot();
+                spot->x = (float)(column * s_landscapeMapCellSize);
+                spot->y = (float)(row * s_landscapeMapCellSize);
+                spot->radius = (float)radius;
+                spot->height = (float)height;
+                g_pLandscapeManager->m_flatSpots.AddTail(spot);
+            }
+        }
+    }
+    for (int i = 0; i < m_terrainCount; i++) {
+        m_terrains[i].FlattenSpots();
+    }
+    m_framesSinceStreaming = s_landscapeStreamingInterval;
+    m_bForceStreaming = true;
+    if (atFlagship) {
+        UpdateStreaming(g_ships[0].xPosHi / 1000, g_ships[0].yPosHi / 1000);
+        return;
+    }
+    UpdateStreaming(g_landingParty.xPosHi[0], g_landingParty.yPosHi[0]);
 }

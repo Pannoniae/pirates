@@ -2,11 +2,9 @@
 
 #include <new>
 
-#include "audio/Audio3DScripts.h"
 #include "audio/AudioControl.h"
 #include "audio/AudioDefines.h"
 #include "audio/SharedSoundData.h"
-#include "audio/SoundStreams.h"
 #include "core/AssetIndex.h"
 #include "platform/WinMain.h"
 
@@ -31,9 +29,9 @@ static __forceinline bool PlaysScript3D(Sound3D* sound, int script) {
 
 void AudioThread::Run() {
     while (!m_stopRequested) {
-        if (g_audioManager.m_unk274E) {
-            g_audioManager.m_unk274E = false;
-            g_audioManager.m_unk274D = false;
+        if (g_audioManager.m_musicStarted) {
+            g_audioManager.m_musicStarted = false;
+            g_audioManager.m_unused274D = false;
         }
         g_audioManager.m_contextMutex.Lock();
         g_audioManager.m_queue.Process();
@@ -50,20 +48,12 @@ void AudioThread::Run() {
     }
 }
 
-static __forceinline void FreeCues(CueList& cues) {
-    if (cues.points != NULL) {
-        delete[] cues.points;
-        cues.points = NULL;
-    }
-    cues.count = 0;
-}
-
 static void ReleaseContextVector(std::vector<int>& contexts) {
     std::vector<int>().swap(contexts);
 }
 
 // The sound handles the game keeps for the whole session; Init forgets them, Shutdown stops them.
-static __forceinline void PostSessionSoundCommand(AudioQueue& queue, int type, int* handle) {
+static __forceinline void PostSessionSoundCommand(AudioQueue& queue, int type, Sound2D** handle) {
     AudioCommand command;
     command.type = type;
     command.objects[0] = handle;
@@ -80,24 +70,24 @@ AudioManager::AudioManager() {
 }
 
 AudioManager::~AudioManager() {
-    FreeCues(m_cues);
+    m_cues.Free();
 }
 
 bool AudioManager::Init() {
     ReleaseContextVector(m_loadedContexts);
     ReleaseContextVector(m_scenes);
     m_paused = false;
-    m_unk274D = false;
-    m_unk274E = false;
+    m_unused274D = false;
+    m_musicStarted = false;
     m_queueDisabled = false;
-    FreeCues(m_cues);
+    m_cues.Free();
     m_pauseCount = 0;
     m_musicStartTime = -1;
     SetAudio3DDriver(g_audio3DDriverName);
     LoadAudioDefines();
     LoadAudio2DScripts();
-    FUN_0049a010();
-    FUN_0049aa50();
+    LoadAudio3DScripts();
+    LoadSoundScapes();
     if (!InitAudioSystem(true)) {
         g_audioSystem.FreeNameLists(false);
         return false;
@@ -109,32 +99,32 @@ bool AudioManager::Init() {
     m_thread = new AudioThread;
     SetThreadPriority(m_thread->m_handle, THREAD_PRIORITY_HIGHEST);
     m_thread->Start(NULL);
-    PostSessionSoundCommand(m_queue, AC_ForgetSound, &g_menuHighlightSound);
-    PostSessionSoundCommand(m_queue, AC_ForgetSound, &g_menuUnkSound);
-    PostSessionSoundCommand(m_queue, AC_ForgetSound, &g_menuSelectSound);
-    PostSessionSoundCommand(m_queue, AC_ForgetSound, &g_musicSound);
-    PostSessionSoundCommand(m_queue, AC_ForgetSound, &g_music2Sound);
-    PostSessionSoundCommand(m_queue, AC_ForgetSound, &g_unkSound6);
+    PostSessionSoundCommand(m_queue, AC_ForgetSound2D, &g_menuHighlightSound);
+    PostSessionSoundCommand(m_queue, AC_ForgetSound2D, &g_menuRefusedSound);
+    PostSessionSoundCommand(m_queue, AC_ForgetSound2D, &g_menuSelectSound);
+    PostSessionSoundCommand(m_queue, AC_ForgetSound2D, &g_musicSound);
+    PostSessionSoundCommand(m_queue, AC_ForgetSound2D, &g_music2Sound);
+    PostSessionSoundCommand(m_queue, AC_ForgetSound2D, &g_menuMusicSound);
     g_bMusicPlaying = false;
     g_bMusic2Playing = false;
     g_bOutOfPrison = false;
-    g_bUnkHunterGoneCueFlag = true;
-    g_bUnkHunterGoneCuePending = false;
+    g_bLeavePortMusicArmed = true;
+    g_bHunterGoneCuePending = false;
     ApplyVolumeSettings();
     return true;
 }
 
 void AudioManager::Shutdown() {
-    PostSessionSoundCommand(m_queue, AC_ReleaseSound, &g_menuHighlightSound);
-    PostSessionSoundCommand(m_queue, AC_ReleaseSound, &g_menuUnkSound);
-    PostSessionSoundCommand(m_queue, AC_ReleaseSound, &g_menuSelectSound);
-    PostSessionSoundCommand(m_queue, AC_ReleaseSound, &g_musicSound);
-    PostSessionSoundCommand(m_queue, AC_ReleaseSound, &g_music2Sound);
-    PostSessionSoundCommand(m_queue, AC_ReleaseSound, &g_unkSound6);
+    PostSessionSoundCommand(m_queue, AC_ReleaseSound2D, &g_menuHighlightSound);
+    PostSessionSoundCommand(m_queue, AC_ReleaseSound2D, &g_menuRefusedSound);
+    PostSessionSoundCommand(m_queue, AC_ReleaseSound2D, &g_menuSelectSound);
+    PostSessionSoundCommand(m_queue, AC_ReleaseSound2D, &g_musicSound);
+    PostSessionSoundCommand(m_queue, AC_ReleaseSound2D, &g_music2Sound);
+    PostSessionSoundCommand(m_queue, AC_ReleaseSound2D, &g_menuMusicSound);
     g_bMusicPlaying = false;
     g_bMusic2Playing = false;
-    g_bUnkHunterGoneCueFlag = true;
-    g_bUnkHunterGoneCuePending = false;
+    g_bLeavePortMusicArmed = true;
+    g_bHunterGoneCuePending = false;
     while (m_queue.Pending() != 0) {
         Sleep(1);
     }
@@ -144,7 +134,7 @@ void AudioManager::Shutdown() {
     }
     m_queue.Close();
     UnloadSoundContexts(0, NULL);
-    GetAudioSystem().Unk2();
+    GetAudioSystem().Shutdown();
 }
 
 void AudioManager::Set3DAudioDriver(String name) {
@@ -158,38 +148,12 @@ float GetMovieVolume() {
     return g_audioSystem.GetChannel(VC_Sound)->m_volume * g_audioSystem.GetChannel(VC_Master)->m_volume;
 }
 
-bool AudioManager::InitAudioSystem(bool unk) {
+bool AudioManager::InitAudioSystem(bool use3D) {
     AudioSettings settings;
-    settings.m_unk8 = unk;
+    settings.m_use3D = use3D;
     settings.m_3dDriverName = m_3dDriverName;
-    settings.m_unk48 = 0;
+    settings.m_cacheLimit = 0;
     return GetAudioSystem().Init(&settings);
-}
-
-void AudioManager::Pause(bool queued, bool keepGeneric) {
-    if (queued) {
-        AudioCommand command;
-        command.args[0] = keepGeneric;
-        command.type = AC_Pause;
-        m_queue.Post(command);
-    } else {
-        GetAudioSystem().Pause(keepGeneric);
-        m_pauseCount++;
-        m_paused = true;
-    }
-}
-
-void AudioManager::Resume(bool queued) {
-    if (queued) {
-        AudioCommand command;
-        command.type = AC_Resume;
-        m_queue.Post(command);
-    } else if (m_paused) {
-        if (--m_pauseCount == 0) {
-            GetAudioSystem().Resume();
-            m_paused = false;
-        }
-    }
 }
 
 void AudioManager::AttachListener(bool queued, NiAVObjectPtr spNode) {
@@ -259,7 +223,51 @@ void AudioManager::PopScene(int scene) {
     }
 }
 
-void AudioManager::PlaySound2D(bool queued, int script, int volume, int pan, int unk4, int unk5, Sound2D** handle,
+bool AudioManager::LoadSoundContext(int context, int variant) {
+    m_contextMutex.Lock();
+    if (context == -1) {
+        ReleaseMutex(m_contextMutex.m_handle);
+        return false;
+    }
+    if (!g_audioSystem.LoadContext(context, variant)) {
+        ReleaseMutex(m_contextMutex.m_handle);
+        return false;
+    }
+    m_loadedContexts.push_back(context);
+    ReleaseMutex(m_contextMutex.m_handle);
+    return true;
+}
+
+bool AudioManager::UnloadSoundContexts(int keepMask, const int* keepContexts) {
+    m_contextMutex.Lock();
+    if (!g_audioSystem.UnloadContexts(keepMask)) {
+        ReleaseMutex(m_contextMutex.m_handle);
+        return false;
+    }
+    if (keepContexts == NULL) {
+        ReleaseContextVector(m_loadedContexts);
+    } else {
+        std::vector<int>::iterator it = m_loadedContexts.begin();
+        while (it != m_loadedContexts.end()) {
+            const int* keep;
+            for (keep = keepContexts; *keep != -1; keep++) {
+                if (*it == *keep) {
+                    break;
+                }
+            }
+            if (*keep != -1) {
+                ++it;
+            } else {
+                m_loadedContexts.erase(it);
+                it = m_loadedContexts.begin();
+            }
+        }
+    }
+    ReleaseMutex(m_contextMutex.m_handle);
+    return true;
+}
+
+void AudioManager::PlaySound2D(bool queued, int script, int volume, int pan, int pitch, int variant, Sound2D** handle,
                                float fadeIn) {
     if (!m_queueDisabled) {
         if (queued) {
@@ -268,8 +276,8 @@ void AudioManager::PlaySound2D(bool queued, int script, int volume, int pan, int
             command.args[0] = script;
             command.args[1] = volume;
             command.args[2] = pan;
-            command.args[3] = unk4;
-            command.args[4] = unk5;
+            command.args[3] = pitch;
+            command.args[4] = variant;
             command.objects[0] = handle;
             command.values[0] = fadeIn;
             m_queue.Post(command);
@@ -280,16 +288,16 @@ void AudioManager::PlaySound2D(bool queued, int script, int volume, int pan, int
     }
     float soundVolume = PercentToVolume(volume);
     float soundPan = PercentToPan(pan);
-    Sound2D* sound = g_audioSystem.PlayScript2D(script, false, false, soundVolume, soundPan, unk4, unk5, false);
+    Sound2D* sound = g_audioSystem.PlayScript2D(script, false, false, soundVolume, soundPan, pitch, variant, false);
     if (sound != NULL && handle != NULL) {
         *handle = sound;
         if (fadeIn > 0.0f) {
-            sound->FadeIn(fadeIn, -1.0f, false, -1.0f);
+            sound->FadeIn(fadeIn, -1.0f, 0.0f, -1.0f);
         }
     }
 }
 
-void AudioManager::PlayStreamed2D(bool queued, int script, int volume, int pan, int unk4, int unk5,
+void AudioManager::PlayStreamed2D(bool queued, int script, int volume, int pan, int pitch, int variant,
                                   Sound2D** handle, float fadeIn) {
     if (m_queueDisabled && queued) {
         return;
@@ -301,8 +309,8 @@ void AudioManager::PlayStreamed2D(bool queued, int script, int volume, int pan, 
         command.args[0] = script;
         command.args[1] = volume;
         command.args[2] = pan;
-        command.args[3] = unk4;
-        command.args[4] = unk5;
+        command.args[3] = pitch;
+        command.args[4] = variant;
         command.objects[0] = handle;
         command.values[0] = fadeIn;
         m_queue.Post(command);
@@ -310,18 +318,18 @@ void AudioManager::PlayStreamed2D(bool queued, int script, int volume, int pan, 
     }
     float soundVolume = PercentToVolume(volume);
     float soundPan = PercentToPan(pan);
-    Sound2D* sound = g_audioSystem.PlayScript2D(script, true, false, soundVolume, soundPan, unk4, unk5, true);
+    Sound2D* sound = g_audioSystem.PlayScript2D(script, true, false, soundVolume, soundPan, pitch, variant, true);
     if (sound == NULL || handle == NULL) {
         g_audioSystem.m_startPosition = -2;
     } else {
         *handle = sound;
         if (fadeIn > 0.0f) {
-            sound->FadeIn(fadeIn, -1.0f, false, -1.0f);
+            sound->FadeIn(fadeIn, -1.0f, 0.0f, -1.0f);
         }
     }
 }
 
-void AudioManager::PlayOrResume2D(bool queued, int script, int volume, int pan, int unk4, int unk5,
+void AudioManager::PlayOrResume2D(bool queued, int script, int volume, int pan, int pitch, int variant,
                                   Sound2D** handle, float fadeIn) {
     if (!m_queueDisabled) {
         if (queued) {
@@ -330,8 +338,8 @@ void AudioManager::PlayOrResume2D(bool queued, int script, int volume, int pan, 
             command.args[0] = script;
             command.args[1] = volume;
             command.args[2] = pan;
-            command.args[3] = unk4;
-            command.args[4] = unk5;
+            command.args[3] = pitch;
+            command.args[4] = variant;
             command.objects[0] = handle;
             command.values[0] = fadeIn;
             m_queue.Post(command);
@@ -349,12 +357,12 @@ void AudioManager::PlayOrResume2D(bool queued, int script, int volume, int pan, 
         if ((*handle)->IsPlaying() && same) {
             return;
         }
-        if (*handle != NULL && (*handle)->IsReady() && same) {
+        if (*handle != NULL && (*handle)->IsPaused() && same) {
             (*handle)->Play();
             return;
         }
     }
-    PlaySound2D(false, script, volume, pan, unk4, unk5, handle, fadeIn);
+    PlaySound2D(false, script, volume, pan, pitch, variant, handle, fadeIn);
 }
 
 void AudioManager::StopSound2D(bool queued, int script, Sound2D** handle, float fadeTime) {
@@ -369,7 +377,7 @@ void AudioManager::StopSound2D(bool queued, int script, Sound2D** handle, float 
     }
     if (handle != NULL && *handle != NULL && PlaysScript2D(*handle, script)) {
         if (fadeTime > 0.0f) {
-            (*handle)->FadeOut(fadeTime, -1.0f, false, -1.0f);
+            (*handle)->FadeOut(fadeTime, -1.0f, 0.0f, -1.0f);
             *handle = NULL;
         } else {
             (*handle)->Stop(true);
@@ -392,25 +400,25 @@ void AudioManager::FadeOutSound2D(bool queued, int script, Sound2D** handle, flo
         return;
     }
     if (handle != NULL && *handle != NULL && PlaysScript2D(*handle, script)) {
-        (*handle)->FadeOut(time, -1.0f, false, -1.0f);
+        (*handle)->FadeOut(time, -1.0f, 0.0f, -1.0f);
     }
 }
 
-void AudioManager::SetSound3DPitch(bool queued, int script, Sound3D** handle, float pitch) {
+void AudioManager::SetSound3DVolumeScale(bool queued, int script, Sound3D** handle, float scale) {
     if (!GetAudioSystem().IsInitialised()) {
         return;
     }
     if (queued) {
         AudioCommand command;
-        command.type = AC_SetSound3DPitch;
+        command.type = AC_SetSound3DVolumeScale;
         command.objects[0] = handle;
         command.args[0] = script;
-        command.values[0] = pitch;
+        command.values[0] = scale;
         m_queue.Post(command);
         return;
     }
     if (handle != NULL && *handle != NULL && PlaysScript3D(*handle, script)) {
-        (*handle)->SetPitch(pitch);
+        (*handle)->SetVolumeScale(scale);
     }
 }
 
@@ -432,78 +440,80 @@ void AudioManager::SetSound2DVolume(bool queued, int script, Sound2D** handle, f
     }
 }
 
-void AudioManager::SetSound2DPitch(bool queued, int script, Sound2D** handle, float pitch) {
+void AudioManager::SetSound2DVolumeScale(bool queued, int script, Sound2D** handle, float scale) {
     if (!GetAudioSystem().IsInitialised()) {
         return;
     }
     if (queued) {
         AudioCommand command;
-        command.type = AC_SetSound2DPitch;
+        command.type = AC_SetSound2DVolumeScale;
         command.objects[0] = handle;
         command.args[0] = script;
-        command.values[0] = pitch;
+        command.values[0] = scale;
         m_queue.Post(command);
         return;
     }
     if (handle != NULL && *handle != NULL && PlaysScript2D(*handle, script)) {
+        (*handle)->SetVolumeScale(scale);
+    }
+}
+
+void AudioManager::SetSound2DPitchShift(bool queued, int script, Sound2D** handle, int pitch) {
+    if (!GetAudioSystem().IsInitialised()) {
+        return;
+    }
+    if (queued) {
+        AudioCommand command;
+        command.args[1] = pitch;
+        command.type = AC_SetSound2DPitchShift;
+        command.objects[0] = handle;
+        command.args[0] = script;
+        m_queue.Post(command);
+        return;
+    }
+    if (handle != NULL && *handle != NULL && PlaysScript2D(*handle, script)) {
+        (*handle)->AddFlags(SPF_Pitch);
         (*handle)->SetPitch(pitch);
     }
 }
 
-void AudioManager::SeekSound2D(bool queued, int script, Sound2D** handle, int offset) {
+void AudioManager::SetSound2DPitchShiftAndScale(bool queued, int script, Sound2D** handle, int pitch,
+                                                float volumeScale) {
     if (!GetAudioSystem().IsInitialised()) {
         return;
     }
     if (queued) {
         AudioCommand command;
-        command.args[1] = offset;
-        command.type = AC_SeekSound2D;
+        command.args[1] = pitch;
+        command.type = AC_SetSound2DPitchShiftAndScale;
         command.objects[0] = handle;
         command.args[0] = script;
+        command.values[0] = volumeScale;
         m_queue.Post(command);
         return;
     }
     if (handle != NULL && *handle != NULL && PlaysScript2D(*handle, script)) {
-        (*handle)->AddFlags(SOUND_FLAG_SEEK);
-        (*handle)->SetOffset(offset);
-    }
-}
-
-void AudioManager::SeekSound2DWithPitch(bool queued, int script, Sound2D** handle, int offset, float pitch) {
-    if (!GetAudioSystem().IsInitialised()) {
-        return;
-    }
-    if (queued) {
-        AudioCommand command;
-        command.args[1] = offset;
-        command.type = AC_SeekSound2DWithPitch;
-        command.objects[0] = handle;
-        command.args[0] = script;
-        command.values[0] = pitch;
-        m_queue.Post(command);
-        return;
-    }
-    if (handle != NULL && *handle != NULL && PlaysScript2D(*handle, script)) {
-        (*handle)->AddFlags(SOUND_FLAG_SEEK);
+        (*handle)->AddFlags(SPF_Pitch);
+        (*handle)->SetVolumeScale(volumeScale);
         (*handle)->SetPitch(pitch);
-        (*handle)->SetOffset(offset);
     }
 }
 
 void AudioManager::PlaySound3D(bool queued, int script, NiAVObjectPtr spNode, NiPoint3 position, int volume,
-                               int unk6, int unk7, int unk8, int unk9, Sound3D** handle, float fadeIn) {
+                               int pitch, int minDistance, int maxDistance, int variant, Sound3D** handle,
+                               float fadeIn) {
     if (!m_queueDisabled) {
         if (queued) {
             AudioCommand command;
-            command.args[2] = unk6;
-            command.args[5] = unk9;
-            command.args[3] = unk7;
+            command.args[2] = pitch;
+            command.args[5] = variant;
+            command.args[3] = minDistance;
             command.args[1] = volume;
             command.objects[1] = handle;
             command.points[0] = position;
             command.type = AC_PlaySound3D;
             command.args[0] = script;
-            command.args[4] = unk8;
+            command.args[4] = maxDistance;
             command.objects[0] = spNode;
             command.values[0] = fadeIn;
             m_queue.Post(command);
@@ -513,30 +523,31 @@ void AudioManager::PlaySound3D(bool queued, int script, NiAVObjectPtr spNode, Ni
         return;
     }
     float soundVolume = PercentToVolume(volume);
-    float unk8f = unk8 == -1 ? -1.0f : (float)unk8;
-    float unk7f = unk7 == -1 ? -1.0f : (float)unk7;
-    Sound3D* sound = g_audioSystem.PlayScript3D(script, false, spNode, position, soundVolume, unk6, unk7f, unk8f,
-                                                unk9);
+    float soundMaxDistance = maxDistance == -1 ? -1.0f : (float)maxDistance;
+    float soundMinDistance = minDistance == -1 ? -1.0f : (float)minDistance;
+    Sound3D* sound = g_audioSystem.PlayScript3D(script, false, spNode, position, soundVolume, pitch, soundMinDistance,
+                                                soundMaxDistance, variant);
     if (sound != NULL && handle != NULL) {
         *handle = sound;
         if (fadeIn > 0.0f) {
-            sound->FadeIn(fadeIn, -1.0f, false, -1.0f);
+            sound->FadeIn(fadeIn, -1.0f, 0.0f, -1.0f);
         }
     }
 }
 
 void AudioManager::PlayOrResume3D(bool queued, int script, NiAVObjectPtr spNode, NiPoint3 position, int volume,
-                                  int unk6, int unk7, int unk8, int unk9, Sound3D** handle, float fadeIn) {
+                                  int pitch, int minDistance, int maxDistance, int variant, Sound3D** handle,
+                                  float fadeIn) {
     if (!m_queueDisabled) {
         if (queued) {
             AudioCommand command;
             command.args[1] = volume;
-            command.args[2] = unk6;
-            command.args[3] = unk7;
-            command.args[4] = unk8;
+            command.args[2] = pitch;
+            command.args[3] = minDistance;
+            command.args[4] = maxDistance;
             command.objects[0] = handle;
             command.points[0] = position;
-            command.args[5] = unk9;
+            command.args[5] = variant;
             command.type = AC_PlayOrResume3D;
             command.args[0] = script;
             command.objects[1] = spNode;
@@ -555,20 +566,21 @@ void AudioManager::PlayOrResume3D(bool queued, int script, NiAVObjectPtr spNode,
     if (handle != NULL && *handle != NULL && (*handle)->IsPlaying() && same) {
         return;
     }
-    PlaySound3D(false, script, spNode, position, volume, unk6, unk7, unk8, unk9, handle, fadeIn);
+    PlaySound3D(false, script, spNode, position, volume, pitch, minDistance, maxDistance, variant, handle, fadeIn);
 }
 
-void AudioManager::PlaySoundFile3D(bool queued, const char* name, NiPoint3 position, int volume, int unk5,
-                                   int unk6, int unk7, NiAVObjectPtr spNode, int unk9, Sound3D** handle) {
+void AudioManager::PlaySoundFile3D(bool queued, const char* name, NiPoint3 position, int volume, int pitch,
+                                   int minDistance, int maxDistance, NiAVObjectPtr spNode, int unused,
+                                   Sound3D** handle) {
     if (!m_queueDisabled) {
         if (queued) {
             AudioCommand command;
             command.args[0] = volume;
-            command.args[1] = unk5;
+            command.args[1] = pitch;
             command.type = AC_PlaySoundFile3D;
-            command.args[2] = unk6;
-            command.args[3] = unk7;
-            command.args[4] = unk9;
+            command.args[2] = minDistance;
+            command.args[3] = maxDistance;
+            command.args[4] = unused;
             command.text = name;
             command.points[0] = position;
             command.objects[0] = spNode;
@@ -579,8 +591,8 @@ void AudioManager::PlaySoundFile3D(bool queued, const char* name, NiPoint3 posit
     } else if (queued) {
         return;
     }
-    Sound3D* sound = g_audioSystem.PlaySoundFile3D(name, position, volume * 0.01f, unk5, (float)unk6, (float)unk7,
-                                                   spNode);
+    Sound3D* sound = g_audioSystem.PlaySoundFile3D(name, position, volume * 0.01f, pitch, (float)minDistance,
+                                                   (float)maxDistance, spNode);
     if (handle != NULL) {
         *handle = sound;
     }
@@ -598,7 +610,7 @@ void AudioManager::StopSound3D(bool queued, int script, Sound3D** handle, float 
     }
     if (handle != NULL && *handle != NULL && PlaysScript3D(*handle, script)) {
         if (fadeTime > 0.0f) {
-            (*handle)->FadeOut(fadeTime, -1.0f, false, -1.0f);
+            (*handle)->FadeOut(fadeTime, -1.0f, 0.0f, -1.0f);
             *handle = NULL;
         } else {
             (*handle)->Stop(true);
@@ -621,7 +633,7 @@ void AudioManager::FadeOutSound3D(bool queued, int script, Sound3D** handle, flo
         return;
     }
     if (handle != NULL && *handle != NULL && PlaysScript3D(*handle, script)) {
-        (*handle)->FadeOut(time, -1.0f, false, -1.0f);
+        (*handle)->FadeOut(time, -1.0f, 0.0f, -1.0f);
     }
 }
 
@@ -643,7 +655,7 @@ void AudioManager::SetSound3DPosition(bool queued, int script, Sound3D** handle,
             *handle = NULL;
             return;
         }
-        (*handle)->SetPosition(position);
+        (*handle)->SetPosition3D(position);
     }
 }
 
@@ -665,61 +677,44 @@ void AudioManager::SetSound3DVolume(bool queued, int script, Sound3D** handle, f
     }
 }
 
-void AudioManager::SeekSound3D(bool queued, int script, Sound3D** handle, int offset) {
+void AudioManager::SetSound3DPitchShift(bool queued, int script, Sound3D** handle, int pitch) {
     if (!GetAudioSystem().IsInitialised()) {
         return;
     }
     if (queued) {
         AudioCommand command;
-        command.args[1] = offset;
-        command.type = AC_SeekSound3D;
+        command.args[1] = pitch;
+        command.type = AC_SetSound3DPitchShift;
         command.objects[0] = handle;
         command.args[0] = script;
         m_queue.Post(command);
         return;
     }
     if (handle != NULL && *handle != NULL && PlaysScript3D(*handle, script)) {
-        (*handle)->AddFlags(SOUND_FLAG_SEEK);
-        (*handle)->SetOffset(offset);
-    }
-}
-
-void AudioManager::SeekSound3DWithPitch(bool queued, int script, Sound3D** handle, int offset, float pitch) {
-    if (!GetAudioSystem().IsInitialised()) {
-        return;
-    }
-    if (queued) {
-        AudioCommand command;
-        command.args[1] = offset;
-        command.type = AC_SeekSound3DWithPitch;
-        command.objects[0] = handle;
-        command.args[0] = script;
-        command.values[0] = pitch;
-        m_queue.Post(command);
-        return;
-    }
-    if (handle != NULL && *handle != NULL && PlaysScript3D(*handle, script)) {
-        (*handle)->AddFlags(SOUND_FLAG_SEEK);
+        (*handle)->AddFlags(SPF_Pitch);
         (*handle)->SetPitch(pitch);
-        (*handle)->SetOffset(offset);
     }
 }
 
-void AudioManager::StopSoundGroup(bool queued, SoundGroup** group, float fadeTime) {
+void AudioManager::SetSound3DPitchShiftAndScale(bool queued, int script, Sound3D** handle, int pitch,
+                                                float volumeScale) {
+    if (!GetAudioSystem().IsInitialised()) {
+        return;
+    }
     if (queued) {
         AudioCommand command;
-        command.objects[0] = group;
-        command.type = AC_StopSoundGroup;
-        command.values[0] = fadeTime;
+        command.args[1] = pitch;
+        command.type = AC_SetSound3DPitchShiftAndScale;
+        command.objects[0] = handle;
+        command.args[0] = script;
+        command.values[0] = volumeScale;
         m_queue.Post(command);
         return;
     }
-    if (group != NULL && *group != NULL && (*group)->m_unk32) {
-        if (fadeTime > 0.0f) {
-            (*group)->FadeOut(fadeTime);
-        } else {
-            (*group)->StopAll();
-        }
+    if (handle != NULL && *handle != NULL && PlaysScript3D(*handle, script)) {
+        (*handle)->AddFlags(SPF_Pitch);
+        (*handle)->SetVolumeScale(volumeScale);
+        (*handle)->SetPitch(pitch);
     }
 }
 
@@ -738,21 +733,21 @@ void AudioManager::SetSoundGroupVolume(bool queued, SoundGroup** group, int volu
     }
 }
 
-void AudioManager::PlayMusic(bool queued, int script, int volume, int pan, int unk4, bool unk5, float fadeTime,
-                             bool unk7, void* unk8, int unk9) {
+void AudioManager::PlayMusic(bool queued, int script, int volume, int pan, int pitch, bool loop, float fadeTime,
+                             bool fullFadeOut, Sound2D** handle, int variant) {
     if (!m_queueDisabled) {
         if (queued) {
             AudioCommand command;
-            command.args[1] = unk7;
+            command.args[1] = fullFadeOut;
             command.args[2] = volume;
-            command.args[6] = unk9;
+            command.args[6] = variant;
             command.args[3] = pan;
             command.values[0] = fadeTime;
             command.type = AC_PlayMusic;
             command.args[0] = script;
-            command.args[4] = unk4;
-            command.args[5] = unk5;
-            command.objects[0] = unk8;
+            command.args[4] = pitch;
+            command.args[5] = loop;
+            command.objects[0] = handle;
             m_queue.Post(command);
             return;
         }
@@ -761,21 +756,21 @@ void AudioManager::PlayMusic(bool queued, int script, int volume, int pan, int u
     }
     float musicVolume = PercentToVolume(volume);
     float musicPan = PercentToPan(pan);
-    g_audioSystem.PlayMusic(script, musicVolume, musicPan, unk4, unk5, fadeTime, unk7, unk8, unk9);
-    m_unk274E = true;
+    g_audioSystem.PlayMusic(script, musicVolume, musicPan, pitch, loop, fadeTime, fullFadeOut, handle, variant);
+    m_musicStarted = true;
 }
 
-void AudioManager::StartMusicTrack(bool queued, int script, int volume, void* unk8, int unk9) {
+void AudioManager::StartMusicTrack(bool queued, int script, int volume, Sound2D** handle, int variant) {
     if (m_queueDisabled && queued) {
         return;
     }
     m_musicStartTime = -1;
     if (queued) {
         AudioCommand command;
-        command.args[1] = unk9;
+        command.args[1] = variant;
         command.type = AC_StartMusicTrack;
         command.args[0] = script;
-        command.objects[0] = unk8;
+        command.objects[0] = handle;
         command.args[2] = volume;
         m_queue.Post(command);
         return;
@@ -784,17 +779,17 @@ void AudioManager::StartMusicTrack(bool queued, int script, int volume, void* un
     if (!CheckAudioSystem()) {
         return;
     }
-    g_audioSystem.m_music.Play(script, musicVolume, 0.5f, 0, false, 0.0f, false, unk8, unk9, true, 1);
+    g_audioSystem.m_music.Play(script, musicVolume, 0.5f, 0, false, 0.0f, false, handle, variant, true, true);
 }
 
-void AudioManager::QueueMusicTrack(bool queued, int script, int volume, void* unk8, int unk9) {
+void AudioManager::QueueMusicTrack(bool queued, int script, int volume, Sound2D** handle, int variant) {
     if (!m_queueDisabled) {
         if (queued) {
             AudioCommand command;
-            command.args[1] = unk9;
+            command.args[1] = variant;
             command.type = AC_QueueMusicTrack;
             command.args[0] = script;
-            command.objects[0] = unk8;
+            command.objects[0] = handle;
             command.args[2] = volume;
             m_queue.Post(command);
             return;
@@ -806,33 +801,7 @@ void AudioManager::QueueMusicTrack(bool queued, int script, int volume, void* un
     if (!CheckAudioSystem()) {
         return;
     }
-    g_audioSystem.m_music.Play(script, musicVolume, 0.5f, 0, false, 0.0f, false, unk8, unk9, true, 0);
-}
-
-void AudioManager::PlayMusicIfIdle(bool queued, int script, int volume, int pan, int unk4, bool unk5,
-                                   float fadeTime, bool unk7, void* unk8, int unk9) {
-    if (!m_queueDisabled) {
-        if (queued) {
-            AudioCommand command;
-            command.args[1] = unk7;
-            command.args[2] = volume;
-            command.args[6] = unk9;
-            command.args[3] = pan;
-            command.values[0] = fadeTime;
-            command.type = AC_PlayMusicIfIdle;
-            command.args[0] = script;
-            command.args[4] = unk4;
-            command.args[5] = unk5;
-            command.objects[0] = unk8;
-            m_queue.Post(command);
-            return;
-        }
-    } else if (queued) {
-        return;
-    }
-    float musicVolume = PercentToVolume(volume);
-    float musicPan = PercentToPan(pan);
-    g_audioSystem.PlayMusicIfIdle(script, musicVolume, musicPan, unk4, unk5, fadeTime, unk7, unk8, unk9);
+    g_audioSystem.m_music.Play(script, musicVolume, 0.5f, 0, false, 0.0f, false, handle, variant, true, false);
 }
 
 void AudioManager::StopMusic(bool queued, int script, float fadeTime) {
@@ -914,17 +883,18 @@ bool AudioManager::LoadDanceCues(int script, int variant) {
 #endif
         return false;
     }
-    if (m_cues.points != NULL) {
-        delete[] m_cues.points;
-        m_cues.points = NULL;
-    }
-    m_cues.count = 0;
+    m_cues.Free();
     filename = g_audioSystem.GetSoundDefine(g_audioSystem.m_scripts2D[script].soundId)->filename;
     cueName = MakeSoundFileName(filename.m_chars, ".cue", variant);
     waveName = MakeSoundFileName(filename.m_chars, ".wav", variant);
     AssetEntry* cueFile = FindAsset(cueName.m_chars, NULL);
     AssetEntry* waveFile = FindAsset(waveName.m_chars, NULL);
+#ifdef PIRATES_BUGFIX
+    // A .cue file without its .wav read the missing wave's time through NULL; the .cue file is used as it is.
+    if (cueFile == NULL || (waveFile != NULL && CompareFileTime(&cueFile->time, &waveFile->time) < 0)) {
+#else
     if (cueFile == NULL || CompareFileTime(&cueFile->time, &waveFile->time) < 0) {
+#endif
         m_cues.LoadWaveCues(waveName.m_chars);
     }
     if (m_cues.count == 0 && m_cues.LoadCueFile(cueName.m_chars) != CLR_Ok) {

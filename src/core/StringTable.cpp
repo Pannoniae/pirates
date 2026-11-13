@@ -13,24 +13,20 @@ static const DWORD STRING_TABLE_MAGIC = 0x4c425453;
 static const unsigned int STRING_TABLE_BLOCK = 16;
 static const unsigned int STRING_TABLE_KEY_HASH_SIZE = 101;
 
-StringCacheSlot::StringCacheSlot(String text, DWORD lastUsed) : text(text), lastUsed(lastUsed)
-{
+StringCacheSlot::StringCacheSlot(String text, DWORD lastUsed) : text(text), lastUsed(lastUsed) {
 }
 
-bool StringCacheSlot::operator==(const StringCacheSlot& other) const
-{
+bool StringCacheSlot::operator==(const StringCacheSlot& other) const {
     return strcmp(text.m_chars, other.text.m_chars) == 0 && lastUsed == other.lastUsed;
 }
 
-StringTableCache::StringTableCache(int ownership)
-{
+StringTableCache::StringTableCache(int ownership) {
     slots.SetSize(STRING_TABLE_CACHE_SIZE);
     this->ownership = ownership;
 }
 
 // What an evicted slot's string becomes, by the cache's ownership rule.
-static void ReleaseCachedText(int ownership, StringCacheSlot& removed)
-{
+static void ReleaseCachedText(int ownership, StringCacheSlot& removed) {
     switch (ownership) {
     case CO_DELETE:
         operator delete(removed.text.m_chars);
@@ -39,13 +35,12 @@ static void ReleaseCachedText(int ownership, StringCacheSlot& removed)
         operator delete[](removed.text.m_chars);
         break;
     case CO_EMPTY:
-        removed.text.Assign(String::EmptyChars(), g_emptysStr.length);
+        removed.text.Assign(String::EmptyChars(), g_emptyStringBlock.header.length);
         break;
     }
 }
 
-void StringTableCache::Clear()
-{
+void StringTableCache::Clear() {
     for (unsigned int i = 0; i < slots.GetSize(); i++) {
         StringCacheSlot removed = slots.RemoveAt(i);
         ReleaseCachedText(ownership, removed);
@@ -53,18 +48,15 @@ void StringTableCache::Clear()
     indexToSlot.RemoveAll();
 }
 
-StringTable::StringTable() : m_cache(CO_NONE), m_block(NULL), m_keys(NULL)
-{
+StringTable::StringTable() : m_cache(CO_NONE), m_block(NULL), m_keys(NULL) {
     Close();
 }
 
-StringTable::~StringTable()
-{
+StringTable::~StringTable() {
     Close();
 }
 
-int StringTable::Open(const String* path, bool useBlockCache, bool makeCurrent)
-{
+int StringTable::Open(const String* path, bool useBlockCache, bool makeCurrent) {
     Close();
     if (path->Length() == 0) {
         return STE_NO_PATH;
@@ -72,7 +64,7 @@ int StringTable::Open(const String* path, bool useBlockCache, bool makeCurrent)
     g_fileMutex.Lock();
     int result;
     FileStream* file = &m_file;
-    if (file->Open(path->m_chars, FM_Read, (eFileFlags)0, FILE_STREAM_BUFFER_SIZE) != 0) {
+    if (file->Open(path->m_chars, FM_Read, FF_None, FILE_STREAM_BUFFER_SIZE) != 0) {
         result = STE_OPEN_FAILED;
     } else {
         if (g_openStringTables == NULL) {
@@ -102,8 +94,7 @@ int StringTable::Open(const String* path, bool useBlockCache, bool makeCurrent)
     return result;
 }
 
-int StringTable::ReadHeader()
-{
+int StringTable::ReadHeader() {
     FileStream* file = &m_file;
     if (!file->IsOpen()) {
         return STE_OPEN_FAILED;
@@ -116,7 +107,7 @@ int StringTable::ReadHeader()
         return STE_BAD_MAGIC;
     }
     bool failed = file->Read(&m_version, 4) != 4;
-    failed |= file->Read(&m_unk0C, 4) != 4;
+    failed |= file->Read(&m_language, 4) != 4;
     failed |= file->Read(&m_wideChars, 4) != 4;
     failed |= file->Read(&m_count, 4) != 4;
     failed |= file->Read(&m_entrySize, 4) != 4;
@@ -124,8 +115,7 @@ int StringTable::ReadHeader()
     return failed ? STE_READ_FAILED : STE_OK;
 }
 
-int StringTable::ReadIndex()
-{
+int StringTable::ReadIndex() {
     FileStream* file = &m_file;
     if (!file->IsOpen()) {
         return STE_OPEN_FAILED;
@@ -151,11 +141,10 @@ int StringTable::ReadIndex()
     return failed ? STE_INDEX_READ_FAILED : STE_OK;
 }
 
-void StringTable::Close()
-{
+void StringTable::Close() {
     m_version = 1;
     m_wideChars = 0;
-    m_unk0C = 6;
+    m_language = 6;
     m_cache.Clear();
     FileStream* file = &m_file;
     file->Close();
@@ -197,8 +186,7 @@ void StringTable::Close()
     }
 }
 
-bool StringTable::Lookup(unsigned int keyHash, String* out)
-{
+bool StringTable::Lookup(unsigned int keyHash, String* out) {
     unsigned int index = keyHash;
     if (m_keys != NULL && !m_keys->GetAt(keyHash, index)) {
         return false;
@@ -218,8 +206,7 @@ bool StringTable::Lookup(unsigned int keyHash, String* out)
     return found;
 }
 
-bool StringTable::ReadEntry(unsigned int index, String* out)
-{
+bool StringTable::ReadEntry(unsigned int index, String* out) {
     bool ok = false;
     g_fileMutex.Lock();
     FileStream* file = &m_file;
@@ -234,7 +221,7 @@ bool StringTable::ReadEntry(unsigned int index, String* out)
                 WideString wide;
                 ok = file->Read(wide.GetBuffer(length), length * 2) == (DWORD)(length * 2);
                 wide.ReleaseBuffer(length);
-                string_assignWide(out, wide.m_chars);
+                out->AssignWide(wide.m_chars);
             }
         }
     }
@@ -242,8 +229,7 @@ bool StringTable::ReadEntry(unsigned int index, String* out)
     return ok;
 }
 
-bool StringTable::GetFromBlock(unsigned int index, String* out)
-{
+bool StringTable::GetFromBlock(unsigned int index, String* out) {
     bool refilled = false;
     if (m_block != NULL) {
 #ifdef PIRATES_BUGFIX
@@ -258,8 +244,7 @@ bool StringTable::GetFromBlock(unsigned int index, String* out)
     return refilled;
 }
 
-bool StringTable::FillBlock(unsigned int index)
-{
+bool StringTable::FillBlock(unsigned int index) {
     bool ok = false;
     String text;
     if (m_block != NULL) {
@@ -277,8 +262,7 @@ bool StringTable::FillBlock(unsigned int index)
 }
 
 // Closes every string table's file and keeps the file mutex until ResumeStringTables.
-void SuspendStringTables()
-{
+void SuspendStringTables() {
     if (g_openStringTables != NULL) {
         g_fileMutex.Lock();
         for (unsigned int i = 0; i < g_openStringTables->GetSize(); i++) {
@@ -288,20 +272,18 @@ void SuspendStringTables()
     }
 }
 
-void ResumeStringTables()
-{
+void ResumeStringTables() {
     if (g_openStringTables != NULL) {
         for (unsigned int i = 0; i < g_openStringTables->GetSize(); i++) {
             StringTable* table = g_openStringTables->GetAt(i);
             FileStream* file = &table->m_file;
-            file->Open(table->m_path.m_chars, FM_Read, (eFileFlags)0, FILE_STREAM_BUFFER_SIZE);
+            file->Open(table->m_path.m_chars, FM_Read, FF_None, FILE_STREAM_BUFFER_SIZE);
         }
         ReleaseMutex(g_fileMutex.m_handle);
     }
 }
 
-bool StringTableCache::Find(unsigned int index, String* out)
-{
+bool StringTableCache::Find(unsigned int index, String* out) {
     unsigned int slot;
     if (!indexToSlot.GetAt(index, slot)) {
         return false;
@@ -311,16 +293,14 @@ bool StringTableCache::Find(unsigned int index, String* out)
     return true;
 }
 
-void StringTableCache::Insert(unsigned int index, const String* text)
-{
+void StringTableCache::Insert(unsigned int index, const String* text) {
     unsigned int slot = EvictOldest();
     slots.SetAt(slot, StringCacheSlot(*text, GetTickCount()));
     indexToSlot.SetAt(index, slot);
 }
 
 // When the cache is full, frees the slot read longest ago and returns it; else returns the next unused slot.
-unsigned int StringTableCache::EvictOldest()
-{
+unsigned int StringTableCache::EvictOldest() {
     unsigned int slot = slots.GetSize();
     if (slot != STRING_TABLE_CACHE_SIZE) {
         return slot;

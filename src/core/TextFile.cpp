@@ -15,13 +15,13 @@ unsigned int ReadTextLines(NiTArray<String>* lines, TextFileStream* file, bool u
         while (file->Seek(0, FILE_CURRENT) < file->GetLength()) {
             if (file->m_bWide == 1) {
                 WideString wideLine;
-                TextFile_ReadLineWide(file, &wideLine);
-                string_assignWide(&line, wideLine.m_chars);
+                file->ReadLineWide(&wideLine);
+                line.AssignWide(wideLine.m_chars);
             } else {
-                TextFile_ReadLine(file, &line);
+                file->ReadLine(&line);
             }
             if (unescape) {
-                string_unescape(&line);
+                line.Unescape();
             }
             if ((unsigned int)line.Length() > longest) {
                 longest = line.Length();
@@ -32,22 +32,29 @@ unsigned int ReadTextLines(NiTArray<String>* lines, TextFileStream* file, bool u
     return longest;
 }
 
-// ---- Text files
-
-TextFileStream::~TextFileStream()
-{
+unsigned int ReadTextAssetLines(NiTArray<String>* lines, const char* path, bool unescape) {
+    unsigned int longest = 0;
+    TextFileStream file;
+    if (file.OpenText(path, FM_Read, FF_None, 0) == FR_Ok) {
+        longest = ReadTextLines(lines, &file, unescape);
+        file.Close();
+    }
+    return longest;
 }
 
-int TextFileStream::Close()
-{
+// ---- Text files
+
+TextFileStream::~TextFileStream() {
+}
+
+int TextFileStream::Close() {
     m_text.Free();
     m_wideText.Free();
     return AssetStream::Close();
 }
 
 // In characters: of the text held when reading, of what has been written otherwise.
-DWORD TextFileStream::GetLength()
-{
+DWORD TextFileStream::GetLength() {
     if (GetMode() == FM_Read) {
         if (m_bWide == 0) {
             return m_text.Length();
@@ -59,8 +66,7 @@ DWORD TextFileStream::GetLength()
 }
 
 // Positions the stream over the raw bytes; a pack entry's position is clamped to it.
-static void SeekRawText(TextFileStream* file, int offset)
-{
+static void SeekRawText(TextFileStream* file, int offset) {
     AssetEntry* entry = file->m_entry;
     if (entry != NULL) {
         if (offset <= 0) {
@@ -74,8 +80,7 @@ static void SeekRawText(TextFileStream* file, int offset)
     }
 }
 
-static DWORD ReadRawText(TextFileStream* file, void* dest, DWORD count)
-{
+static DWORD ReadRawText(TextFileStream* file, void* dest, DWORD count) {
     AssetEntry* entry = file->m_entry;
     if (entry != NULL) {
         return file->m_archive->ReadEntry(count, entry, dest);
@@ -83,55 +88,52 @@ static DWORD ReadRawText(TextFileStream* file, void* dest, DWORD count)
     return file->FileStream::Read(dest, count);
 }
 
-void TextFile_DetectEncoding(TextFileStream* file)
-{
+void TextFileStream::DetectEncoding() {
     unsigned char bom[4] = { 0xCC, 0xCC, 0xCC, 0xCC };
-    ReadRawText(file, bom, sizeof(bom));
+    ReadRawText(this, bom, sizeof(bom));
     if (bom[0] == 0xEF) {
         if (bom[1] == 0xBB && bom[2] == 0xBF) {
 #ifdef PIRATES_BUGFIX
             // A UTF-8 mark: the text is 8-bit, not UTF-16.
-            file->m_bWide = 0;
+            m_bWide = 0;
 #else
-            file->m_bWide = 1;
+            m_bWide = 1;
 #endif
-            SeekRawText(file, 3);
+            SeekRawText(this, 3);
             return;
         }
     } else if ((bom[0] == 0xFF && bom[1] == 0xFE) || (bom[0] == 0xFE && bom[1] == 0xFF)) {
-        file->m_bWide = 1;
-        SeekRawText(file, 2);
+        m_bWide = 1;
+        SeekRawText(this, 2);
         return;
     } else if (bom[0] == 0x00 && bom[1] == 0x00 && bom[2] == 0xFE && bom[3] == 0xFF) {
-        file->m_bWide = 1;
-        file->AssetStream::Seek(4, FILE_BEGIN);
+        m_bWide = 1;
+        AssetStream::Seek(4, FILE_BEGIN);
         return;
     }
-    file->m_bWide = 0;
-    SeekRawText(file, 0);
+    m_bWide = 0;
+    SeekRawText(this, 0);
 }
 
-void TextFile_LoadText(TextFileStream* file)
-{
-    if (file->AssetStream::GetLength() == 0) {
-        file->m_readPos = 0;
+void TextFileStream::LoadText() {
+    if (AssetStream::GetLength() == 0) {
+        m_readPos = 0;
         return;
     }
-    DWORD byteCount = file->AssetStream::GetLength() - file->m_textStart;
-    SeekRawText(file, file->m_textStart);
-    if (file->m_bWide == 0) {
-        ReadRawText(file, file->m_text.GetBuffer(byteCount), byteCount);
-        file->m_text.ReleaseBuffer(byteCount);
+    DWORD byteCount = AssetStream::GetLength() - m_textStart;
+    SeekRawText(this, m_textStart);
+    if (m_bWide == 0) {
+        ReadRawText(this, m_text.GetBuffer(byteCount), byteCount);
+        m_text.ReleaseBuffer(byteCount);
     } else {
         int count = byteCount >> 1;
-        ReadRawText(file, file->m_wideText.GetBuffer(count), byteCount);
-        file->m_wideText.ReleaseBuffer(count);
+        ReadRawText(this, m_wideText.GetBuffer(count), byteCount);
+        m_wideText.ReleaseBuffer(count);
     }
-    file->m_readPos = 0;
+    m_readPos = 0;
 }
 
-DWORD TextFileStream::Seek(LONG distance, DWORD method)
-{
+DWORD TextFileStream::Seek(LONG distance, DWORD method) {
     if (GetMode() != FM_Read) {
         if (m_bWide) {
             distance *= 2;
@@ -192,33 +194,31 @@ DWORD TextFileStream::Seek(LONG distance, DWORD method)
     return m_readPos;
 }
 
-int TextFile_ReadLineNarrow(TextFileStream* file, String* line)
-{
-    if (file->m_bWide != 1) {
-        return TextFile_ReadLine(file, line);
+int TextFileStream::ReadLineNarrow(String* line) {
+    if (m_bWide != 1) {
+        return ReadLine(line);
     }
     WideString wideLine;
-    int result = TextFile_ReadLineWide(file, &wideLine);
-    string_setWide(line, wideLine.m_chars, 0, wideLine.m_chars != NULL ? wcslen(wideLine.m_chars) : 0);
+    int result = ReadLineWide(&wideLine);
+    line->AssignWide(wideLine.m_chars, 0, wideLine.m_chars != NULL ? wcslen(wideLine.m_chars) : 0);
     return result;
 }
 
-int TextFile_ReadLine(TextFileStream* file, String* line)
-{
-    if (file->m_bWide != 0) {
+int TextFileStream::ReadLine(String* line) {
+    if (m_bWide != 0) {
         return 0;
     }
     String* text = line;
-    if (file->GetMode() == FM_Read) {
-        int end = file->m_text.Find('\n', file->m_readPos);
+    if (GetMode() == FM_Read) {
+        int end = m_text.Find('\n', m_readPos);
         if (end == -1) {
-            end = file->m_text.Length();
+            end = m_text.Length();
         }
-        String part = file->m_text.Mid(file->m_readPos, end - file->m_readPos);
+        String part = m_text.Mid(m_readPos, end - m_readPos);
         *text = part;
-        file->m_readPos = end + 1;
-        if ((DWORD)file->m_readPos > file->GetLength()) {
-            file->m_readPos = file->GetLength();
+        m_readPos = end + 1;
+        if ((DWORD)m_readPos > GetLength()) {
+            m_readPos = GetLength();
         }
     } else {
         if (text->Length() != 0) {
@@ -228,35 +228,34 @@ int TextFile_ReadLine(TextFileStream* file, String* line)
         char c;
         bool failed;
         do {
-            failed = !TextFile_ReadChar(file, &c);
+            failed = !ReadChar(&c);
             if (!failed) {
                 text->AppendChar(c);
             }
         } while (c != '\n' && !failed);
     }
-    string_trimStartSet(text, "\r\n");
-    string_trimEndSet(text, "\r\n");
+    text->TrimStart("\r\n");
+    text->TrimEnd("\r\n");
     return text->Length();
 }
 
-int TextFile_ReadLineWide(TextFileStream* file, WideString* line)
-{
-    if (file->m_bWide != 1) {
+int TextFileStream::ReadLineWide(WideString* line) {
+    if (m_bWide != 1) {
         return 0;
     }
     WideString* text = line;
-    if (file->GetMode() == FM_Read) {
+    if (GetMode() == FM_Read) {
         int end;
         const wchar_t* newline;
-        if (file->m_readPos >= file->m_wideText.Length() || file->m_readPos < 0
-            || (newline = wcschr(file->m_wideText.m_chars + file->m_readPos, L'\n')) == NULL
-            || (end = newline - file->m_wideText.m_chars) == -1) {
-            end = file->m_wideText.Length();
+        if (m_readPos >= m_wideText.Length() || m_readPos < 0
+            || (newline = wcschr(m_wideText.m_chars + m_readPos, L'\n')) == NULL
+            || (end = newline - m_wideText.m_chars) == -1) {
+            end = m_wideText.Length();
         }
-        *text = file->m_wideText.Mid(file->m_readPos, end - file->m_readPos);
-        file->m_readPos = end + 1;
-        if ((DWORD)file->m_readPos > file->GetLength()) {
-            file->m_readPos = file->GetLength();
+        *text = m_wideText.Mid(m_readPos, end - m_readPos);
+        m_readPos = end + 1;
+        if ((DWORD)m_readPos > GetLength()) {
+            m_readPos = GetLength();
         }
     } else {
         if (text->Length() != 0) {
@@ -266,19 +265,18 @@ int TextFile_ReadLineWide(TextFileStream* file, WideString* line)
         wchar_t c;
         bool failed;
         do {
-            failed = !TextFile_ReadWideChar(file, &c);
+            failed = !ReadWideChar(&c);
             if (!failed) {
                 text->AppendChar(c);
             }
         } while (c != L'\n' && !failed);
     }
-    wstring_trimStartSet(text, L"\r\n");
-    wstring_trimEndSet(text, L"\r\n");
+    text->TrimStart(L"\r\n");
+    text->TrimEnd(L"\r\n");
     return text->Length();
 }
 
-DWORD TextFileStream::Read(void* dest, DWORD count)
-{
+DWORD TextFileStream::Read(void* dest, DWORD count) {
     if (count == 0) {
         return 0;
     }
@@ -307,44 +305,40 @@ DWORD TextFileStream::Read(void* dest, DWORD count)
     return bytesRead / ((m_bWide != 0) + 1);
 }
 
-int TextFile_WriteLine(TextFileStream* file, String* line)
-{
-    if (file->m_bWide != 1) {
-        return TextFile_WriteNarrowLine(file, line);
+int TextFileStream::WriteLine(String* line) {
+    if (m_bWide != 1) {
+        return WriteNarrowLine(line);
     }
     WideString wideLine;
-    wstring_setNarrow(&wideLine, line->m_chars, 0, line->m_chars != NULL ? strlen(line->m_chars) : 0);
-    return TextFile_WriteWideLine(file, &wideLine);
+    wideLine.AssignNarrow(line->m_chars, 0, line->m_chars != NULL ? strlen(line->m_chars) : 0);
+    return WriteWideLine(&wideLine);
 }
 
-int TextFile_WriteNarrowLine(TextFileStream* file, String* line)
-{
-    if (file->m_bWide != 0) {
+int TextFileStream::WriteNarrowLine(String* line) {
+    if (m_bWide != 0) {
         return 0;
     }
     String* text = line;
     int length = text->Length();
     text->Unlock();
-    int written = file->Write(text->m_chars, length);
-    file->Write("\r\n", 2);
+    int written = Write(text->m_chars, length);
+    Write("\r\n", 2);
     return written;
 }
 
-int TextFile_WriteWideLine(TextFileStream* file, WideString* line)
-{
-    if (file->m_bWide != 1) {
+int TextFileStream::WriteWideLine(WideString* line) {
+    if (m_bWide != 1) {
         return 0;
     }
     WideString* text = line;
     int length = text->Length();
     text->Unlock();
-    int written = file->Write(text->m_chars, length);
-    file->Write(L"\r\n", 2);
+    int written = Write(text->m_chars, length);
+    Write(L"\r\n", 2);
     return written;
 }
 
-DWORD TextFileStream::Write(const void* data, DWORD count)
-{
+DWORD TextFileStream::Write(const void* data, DWORD count) {
     if (count == 0) {
         return 0;
     }
@@ -354,65 +348,61 @@ DWORD TextFileStream::Write(const void* data, DWORD count)
     return FileStream::Write(data, count * 2) >> 1;
 }
 
-bool TextFile_ReadCharNarrow(TextFileStream* file, char* c)
-{
-    if (file->m_bWide != 1) {
-        return TextFile_ReadChar(file, c);
+bool TextFileStream::ReadCharNarrow(char* c) {
+    if (m_bWide != 1) {
+        return ReadChar(c);
     }
     wchar_t wc;
-    bool read = TextFile_ReadWideChar(file, &wc);
+    bool read = ReadWideChar(&wc);
     if (read) {
         wchar_t single = wc;
         String narrow;
-        string_setWide(&narrow, &single, 0, single != 0);
+        narrow.AssignWide(&single, 0, single != 0);
         *c = narrow.m_chars[0];
     }
     return read;
 }
 
-bool TextFile_ReadChar(TextFileStream* file, char* c)
-{
+bool TextFileStream::ReadChar(char* c) {
     *c = '\0';
-    if (file->m_bWide != 0) {
+    if (m_bWide != 0) {
         return false;
     }
-    if (file->GetMode() == FM_Read) {
-        if ((DWORD)file->m_readPos < (DWORD)file->m_text.Length()) {
-            *c = file->m_text.m_chars[file->m_readPos++];
+    if (GetMode() == FM_Read) {
+        if ((DWORD)m_readPos < (DWORD)m_text.Length()) {
+            *c = m_text.m_chars[m_readPos++];
             return true;
         }
         return false;
     }
-    if (ReadRawText(file, c, 1) == 1) {
+    if (ReadRawText(this, c, 1) == 1) {
         return true;
     }
     *c = '\0';
     return false;
 }
 
-bool TextFile_ReadWideChar(TextFileStream* file, wchar_t* c)
-{
+bool TextFileStream::ReadWideChar(wchar_t* c) {
     *c = 0;
-    if (file->m_bWide != 1) {
+    if (m_bWide != 1) {
         return false;
     }
-    if (file->GetMode() == FM_Read) {
+    if (GetMode() == FM_Read) {
         // Bounded by the 8-bit text's length, which is 0 for a UTF-16 file: in memory this never reads.
-        if ((DWORD)file->m_readPos < (DWORD)file->m_text.Length()) {
-            *c = file->m_wideText.m_chars[file->m_readPos++];
+        if ((DWORD)m_readPos < (DWORD)m_text.Length()) {
+            *c = m_wideText.m_chars[m_readPos++];
             return true;
         }
         return false;
     }
-    if (ReadRawText(file, c, sizeof(wchar_t)) == sizeof(wchar_t)) {
+    if (ReadRawText(this, c, sizeof(wchar_t)) == sizeof(wchar_t)) {
         return true;
     }
     *c = 0;
     return false;
 }
 
-static void StepBackText(TextFileStream* file)
-{
+static void StepBackText(TextFileStream* file) {
     if (file->GetMode() == FM_Read) {
         if (file->m_readPos != 0) {
             --file->m_readPos;
@@ -422,15 +412,14 @@ static void StepBackText(TextFileStream* file)
     }
 }
 
-void TextFile_UnreadChar(TextFileStream* file, char c)
-{
-    if (file->m_bWide == 1) {
+void TextFileStream::UnreadChar(char c) {
+    if (m_bWide == 1) {
         WideString wideChar;
-        wstring_setNarrow(&wideChar, &c, 0, c != '\0');
-        if (wideChar.m_chars[0] != 0 && file->m_bWide == 1) {
-            StepBackText(file);
+        wideChar.AssignNarrow(&c, 0, c != '\0');
+        if (wideChar.m_chars[0] != 0 && m_bWide == 1) {
+            StepBackText(this);
         }
-    } else if (c != '\0' && file->m_bWide == 0) {
-        StepBackText(file);
+    } else if (c != '\0' && m_bWide == 0) {
+        StepBackText(this);
     }
 }

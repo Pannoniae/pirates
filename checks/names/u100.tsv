@@ -21,7 +21,7 @@ e0910	type	WakeFunction	12 bytes: NiPixelDataPtr, scale, offset; strings say "wa
 4cac5c	data	g_bRenderWaypointLines	ini key RenderWaypointLines (WAKE group); no reader found in the prepared units	DAT_008cac5c
 4ea04c	data	g_wakeFunctions	two 12-byte WakeFunction, keys WakeSpreadFunc / WakeAlphaFunc	DAT_008ea04c
 327308	data	s_wakeFunctionKeys	{"WakeSpreadFunc", "WakeAlphaFunc"}	PTR_s_WakeSpreadFunc_00727308
-4e9fe8	data	g_spSceneRoot	smart pointer set in InitEngine; nodes are attached to it all over the game (u015 called it g_pUnkWaterArg)	INT_008e9fe8
+4e9fe8	data	g_spSceneRoot	smart pointer set in InitEngine; nodes are attached to it all over the game (u015 called it g_pSceneRoot)	INT_008e9fe8
 4e9fe8	data	?g_spSceneRoot@@3V?$NiPointer@VNiNode@@@@A	decorated name of the above	INT_008e9fe8
 31779c	data	?WHITE@NiColorA@@2V1@B	engine: (1, 1, 1, 1)	INT_0071779c
 327430	data	?ZERO@NiPoint3@@2V1@B	engine: (0, 0, 0)	FLOAT_00727430

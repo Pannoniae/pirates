@@ -9,3 +9,4 @@
 ?Wait@Thread@@QAEKPAXK@Z	fac10	was FUN_004fac10
 ?Entry@Thread@@SGIPAX@Z	fac80	was FUN_004fac80
 ??_GTlsSlot@@UAEPAXI@Z	fad30	was FUN_004fad30
+?Lock@Mutex@@QAEKXZ	fad90	inline in core/Thread.h; the out-of-line copy (gap sweep)

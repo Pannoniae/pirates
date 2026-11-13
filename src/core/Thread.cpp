@@ -23,7 +23,7 @@ Thread::Thread(int priority, unsigned int stackSize) {
     m_stopRequested = false;
     m_exited = false;
     m_resumed = 0;
-    m_unk24Bit1 = 1;
+    m_unusedBit1 = 1;
     m_handle = NULL;
     m_stopEvent = NULL;
     m_stopEvent = CreateEventA(NULL, TRUE, FALSE, NULL);
@@ -94,14 +94,7 @@ void Thread::Exit() {
 }
 
 void Thread::Idle() {
-    Thread* current = Current();
-    if (current != NULL && current->m_state != TS_Created && current->m_state != TS_Exiting) {
-        if (WaitForSingleObject(current->m_stopEvent, 1) == WAIT_OBJECT_0) {
-            current->ExitIfCurrent();
-        }
-        return;
-    }
-    SleepEx(1, FALSE);
+    Pause(1);
 }
 
 void Thread::SetPriority(int priority) {

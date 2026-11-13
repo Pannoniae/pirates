@@ -9,8 +9,8 @@ bb500	func	?Clone@SceneModel@@QAEPAV1@H@Z	body: ECX the source model, one stack 
 bcac0	func	?SetHullDamage@SceneModel@@QAEXH@Z	caller: ECX model, EAX the ship's hullDamage; body clamps it at 0	FUN_004bcac0
 bca60	func	?SetSailDamage@SceneModel@@QAEXH@Z	caller: ECX model, EAX the ship's sailDamage; body clamps it at 0	FUN_004bca60
 bc740	func	?SetCopperPlating@SceneModel@@QAEXE@Z	body: recurses into m_pLowDetail, sets / clears bit 0 of +0x3c and refreshes (bc5c0); caller passes upgrades & SU_CopperPlating	FUN_004bc740
-bc950	func	?FUN_004bc950@SceneModel@@QAEXPBDH@Z	body: recurses into m_pLowDetail, then bf9c0 on the root with both arguments	FUN_004bc950
-bcd00	func	?SetUnk4c@SceneModel@@QAEX_N@Z	body: recurses into m_pLowDetail, stores the byte at +0x4c; inlined for the model itself in u032	FUN_004bcd00
+bc950	func	?SetFlagTexture@SceneModel@@QAEXPBDH@Z	body: recurses into m_pLowDetail, then bf9c0 on the root with both arguments	FUN_004bc950
+bcd00	func	?SetHullShader@SceneModel@@QAEX_N@Z	body: recurses into m_pLowDetail, stores the byte at +0x4c; inlined for the model itself in u032	FUN_004bcd00
 bbe10	func	?SetAnimationTime@SceneModel@@QAEPAV1@HH@Z	body: recurses into +0xbc, finds the animation (bc0d0), sets its time, flags |= 0x2000, returns this	FUN_004bbe10
 81140	func	TurnOnWorldLights	body: m_bOn = 1 on both scene lights (4c97c0 / 4c97c4), AttachAffectedNode(4e9fe8) on each	FUN_00481140
 3270bc	data	g_f4DepthsDefault	body: float[4] {0, 0.02, 5, 0.04} passed to UpdateGlobalShaderConstant("f4Depths") when the summary screen ends	DAT_007270bc

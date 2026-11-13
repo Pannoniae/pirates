@@ -6,34 +6,30 @@
 
 #include "core/String.h"
 
-#pragma pack(push, 1)
-
-struct shipType;
-struct shopData;
-struct topPirate;
-struct ship;
-struct battleShip;
-struct gamepadState;
-struct gamepadChannel;
-struct gamepads;
-struct cityStats;
-struct city;
-struct playerData;
-struct stringp;
-struct logEntry;
-struct mission;
-struct deliveryMission;
-struct villianQuest;
-struct cityLocation;
-struct mapQuest;
-struct oldLogEvent;
-struct landingParty;
-struct duelOutcome;
-struct normalShipStock;
-struct topPirateShipStock;
-union shipStock;
-struct cannonBall;
-struct shipwright;
+struct ShipType;
+struct TopPirate;
+struct Ship;
+struct BattleShip;
+struct GamepadInput;
+struct GamepadChannel;
+struct GamepadInputs;
+struct CityStats;
+struct City;
+struct PlayerData;
+struct NameRecord;
+struct LogEntry;
+struct Mission;
+struct DeliveryMission;
+struct VillainQuest;
+struct CityLocation;
+struct MapQuest;
+struct LandmarkRecord;
+struct LandingParty;
+struct DuelOutcome;
+struct CargoStock;
+struct TopPirateStock;
+union ShipStock;
+struct CannonBall;
 
 enum eGoodType
 {
@@ -44,6 +40,11 @@ enum eGoodType
     GT_Spice = 4,
     GT_Sugar = 5,
     GT_Cannons = 6,
+};
+
+enum {
+    SPECIAL_ITEM_COUNT = 17,  // PlayerData::specialItems
+    GOOD_TYPE_COUNT = GT_Cannons + 1,
 };
 
 enum ePlayerSkill
@@ -85,6 +86,7 @@ enum eItemType
 
 enum eSpecialists
 {
+    SP_None = 0,
     SP_Carpenter = 1,
     SP_Sailmaker = 2,
     SP_Cooper = 4,
@@ -95,14 +97,28 @@ enum eSpecialists
     SP_Cook = 128,
 };
 
+enum {
+    SPECIALIST_COUNT = 8,  // the eSpecialists bits
+};
+
 enum eTopPirateFlags
 {
     TPF_PlayerGotTreasure = 1,
     TPF_HasVillainQuest = 2,
+    // The duel the player won against the pirate, for the career page's replay: how the pirate went (his ending, 0, 2
+    // or 3: duel/DuelIntro's RandomPirateEnding), and the deck's and the sky's time of day.
+    TPF_PirateEnding0 = 4,
+    TPF_PirateEnding2 = 8,
+    TPF_PirateEnding3 = 16,
+    TPF_DeckAtNoon = 32,
+    TPF_DeckAtSunset = 64,
+    TPF_DeckAtNight = 128,
+    TPF_None = 0,
 };
 
 enum eShipUpgrades
 {
+    SU_None = 0,
     SU_CopperPlating = 1,
     SU_CottonSails = 2,
     SU_TripleHammocks = 4,
@@ -111,11 +127,12 @@ enum eShipUpgrades
     SU_GrapeShot = 32,
     SU_FinePowder = 64,
     SU_BronzeCannon = 128,
+    SU_GunUpgrades = SU_ChainShot | SU_GrapeShot | SU_FinePowder | SU_BronzeCannon,  // shot, powder and cannon
+    SU_AllUpgrades = SU_CopperPlating | SU_CottonSails | SU_TripleHammocks | SU_IronScantlings | SU_GunUpgrades,
 };
 
 enum eFileMode
 {
-    MM_3h_eFileMode = 3,
     FM_Read = 1,
     FM_Write = 2,
     FM_ReadWrite = 3,
@@ -123,7 +140,9 @@ enum eFileMode
 
 enum eFileFlags
 {
+    FF_None = 0,
     FF_RandomAccess = 2,
+    FF_TriedOnDisk = 4,
 };
 
 enum eInputLoggingMode
@@ -163,32 +182,33 @@ enum eShipType
     ST_ShipOfTheLine = 24,
     ST_FlagGalleon = 25,
     ST_TreasureGalleon = 26,
+    ST_None = -1,  // a free g_ships slot
 };
 
 enum eGameFlags
 {
-    GF_Unknown0 = 1,
-    GF_Unknown1 = 2,
-    GF_UnkPaused = 4,
-    GF_Unknown4 = 16,
-    GF_Unknown5 = 32,  // if set, a time in ms is displayed? among other effects?
-    GF_Unknown6 = 64,
+    GF_None = 0,
+    GF_Paused = 4,
+    GF_NoFrameLimit = 8,  // the sneak's frame limiter does not wait; nothing in the game sets it
+    // Debug displays (the map cells', the land battle's, the duel's), and the sea battle and the duel run at slower
+    // frames (100 and 120 ms). Nothing in the game sets it.
+    GF_DebugMode = 32,
+    GF_CloseView = 64,
     GF_InLandingParty = 128,
-    GF_Unknown9 = 512,
-    GF_UnkTimePassingRapidly = 1024,  // used, for instance, after dividing plunder or while the character is in prison
-    GF_Unknown11 = 2048,
-    GF_Unknown12 = 4096,
-    GF_UnkLostMostRecentShipBattle = 8192,
-    GF_Unknown14 = 16384,
-    GF_Unknown15 = 32768,
-    GF_Unknown16 = 65536,
-    GF_UnkLostDuel = 131072,
-    GF_UnkFailedDance = 262144,
+    GF_CrewComplained = 512,
+    GF_PassingTime = 1024,  // used, for instance, after dividing plunder or while the character is in prison
+    GF_CloseUpCamera = 2048,
+    GF_Digging = 4096,
+    GF_LostShipBattle = 8192,
+    GF_ShortOfCrew = 16384,
+    GF_Spyglass = 32768,
+    GF_Practice = 65536,
+    GF_LostDuel = 131072,
+    GF_FailedDance = 262144,
     GF_DefeatedMontalban = 524288,
-    GF_Unknown24 = 1048576,
+    GF_InTownScene = 1048576,
     GF_Married = 2097152,
-    GF_Unknown28 = 268435456,
-    GF_Unknown31 = (-2147483647 - 1),
+    GF_HalfScale = 268435456,
 };
 
 enum eNation
@@ -200,30 +220,44 @@ enum eNation
     NAT_Pirate = 4,
     NAT_Indian = 5,
     NAT_Jesuit = 6,
+    NAT_None = -1,
 };
 
 enum eCityFlags
 {
+    CF_None = 0,
     CF_DetailsKnown = 1,
+    // A coastal city: ships trade and carry missions to it. The 41 coastal major cities and every generated place
+    // have it; the inland major cities do not.
     CF_HasPort = 2,
-    CF_Unknown2 = 4,
-    CF_UnkDaughterDanceSomething = 8,
-    CF_Unknown5 = 32,
-    CF_Unknown7 = 128,  // set upon getting a buried treasure quest from traveler (?)
-    CF_Unknown8 = 256,
-    CF_UnkGavePromotion = 512,
-    CF_UnkIndianOrJesuitSavedOrAttackedSmth = 1024,
-    CF_UnkHoldsGrudgeSpawedPirateHunter = 2048,
-    CF_UnkRecentNews = 4096,
+    CF_SmallTown = 4,
+    CF_MarriedDaughter = 8,  // the player married the governor's daughter
+    CF_DaughterCameThisVisit = 32,
+    CF_TravelerSoldMap = 128,  // the tavern's traveller sold the player a treasure map; the monthly update clears it
+    CF_LocationKnown = 256,
+    CF_PromotedThisVisit = 512,
+    CF_FriendlyToPlayer = 1024,
+    CF_SentPirateHunter = 2048,
+    CF_HadMonthlyEvent = 4096,
     CF_HasAnnoyingCaptainInTavern = 8192,
-    CF_UnkWithoutPort = 32768,
-    CF_VisitedRecently = 65536,
-    CF_UnkGratefulCapturedHideFlavor = 131072,  // set when the player changes the government
-    CF_UnkDaughterAvailable = 262144,
-    CF_Unknown19 = 524288,  // set when the player changes the government
-    CF_Unknown29 = 536870912,
-    CF_UnkIgnored = 1073741824,  // possibly related to minor (>44) cities?
-    CF_Invisible = (-2147483647 - 1),
+    CF_DeclinedMarriage = 16384,  // the player turned down the daughter's hand; she does not come in again
+    CF_Inland = 32768,
+    // A minor place has done its one thing for the player for now (the pirate haven's raid is out, the mayor has told
+    // of a delivery) or has been let down (its relic, seedlings or immigrants lost). The monthly update clears it at
+    // random; a Jesuit mission or an Indian village shows as friendly on the map only without it.
+    CF_Cooldown = 65536,
+    CF_ChangedHands = 131072,  // the city has been taken, by the player or by another nation
+    CF_MetDaughter = 262144,
+    // The player took the city and put in its governor; cleared when another nation takes it, and when the player
+    // is reset.
+    CF_PlayerInstalledGovernor = 524288,
+    CF_SpecialAbbot = 268435456,  // one random Jesuit mission (MarkRandomMission)
+    CF_SpecialStranger = 536870912,  // one random settlement (MarkRandomSettlement)
+    CF_NoHarbour = 1073741824,  // set at the world's creation on each major city without CF_HasPort
+    CF_Invisible = (-2147483647 - 1),  // a major city that does not exist in the game's era
+    // The cities no ship can reach, and the hidden and inland ones.
+    CF_Unreachable = CF_Invisible | CF_NoHarbour | CF_Inland,
+    CF_HiddenOrInland = CF_Invisible | CF_Inland,
 };
 
 enum eCityType
@@ -236,6 +270,16 @@ enum eCityType
     CT_IndianVillage = 5,
     CT_JesuitMission = 6,
     CT_Settlement = 7,
+};
+
+// A nation's town models (g_cityModels).
+enum eCityModel
+{
+    CM_Small = 0,       // nav_<n>_small: a city with CF_HasPort
+    CM_Settlement = 1,
+    CM_Scattered = 2,   // one of the buildings around a city
+    CM_Port = 3,        // nav_puerto_<n>: a city without CF_HasPort (the inland ones), despite the file's name
+    CITY_MODEL_COUNT = 4,
 };
 
 enum eLogEntryType
@@ -314,19 +358,20 @@ enum eMissionType
     MT_DeliverMilitaryPayroll = 13,
     MT_DeliverGrain = 14,
     MT_DeliverWarship = 15,
-    MT_Unknown3 = 16,
     MT_DeliverHolyRelic = 20,
     MT_NationAttacksIndians = 21,  // bombard indian village
     MT_ApprehendCriminal = 30,
     MT_DefeatRaymondo = 40,
     MT_DefeatMendoza = 41,
     MT_DefeatMontalban = 42,
+    MT_Any = -1,
 };
 
 enum eMissionStatus
 {
     MS_ShipDestroyed = 0,
     MS_ShipArrived = 1,
+    MS_ShipLost = 2,
     MS_ShipCaptured = 3,
     MS_Canceled = 99,
     MS_Dismiss = -1,
@@ -334,9 +379,9 @@ enum eMissionStatus
 
 enum eResetPlayer
 {
-    RP_PlayerLostEverything = 0,
-    RP_KeepAllShips = 1,
-    RP_KeepFlagship = -1,
+    RST_LoseEverything = 0,
+    RST_KeepAllShips = 1,
+    RST_KeepFlagship = -1,
 };
 
 enum eVillainQuestType
@@ -368,52 +413,58 @@ enum eVillain
     V_Mendoza = 40,
     V_Raymondo = 41,
     V_Montalban = 42,
+    V_None = -1,
 };
 
+// The duel's moves, as text.ini [DUELINGSKILL] names them.
 enum eDuelingSkill
 {
-    DS_Unknown1 = 1,
-    DS_Unknown2 = 2,
-    DS_Unknown3 = 3,
-    DS_Unknown4 = 4,
-    DS_Unknown5 = 5,
-    DS_Unknown6 = 6,
-    DS_Unknown7 = 7,
-    DS_Unknown8 = 8,
+    DS_Idle = 0,
+    DS_HighChop = 1,
+    DS_Jump = 2,
+    DS_Swing = 3,
+    DS_Parry = 4,
+    DS_Dodge = 5,
+    DS_Duck = 6,
+    DS_LowSlash = 7,
+    DS_QuickThrust = 8,
+    DS_Taunt = 9,
     DS_None = -1,
 };
 
 enum eShipFlags
 {
-    SF_UnkIsEscort = 1,  // also set for ships following the player?
-    SF_InPort = 2,
-    SF_Unknown2 = 4,
-    SF_UnkMission2 = 8,  // set on captured ships...
-    SF_Unknown4 = 16,
-    SF_Unknown5 = 32,
-    SF_Unkown6 = 64,
-    SF_UnkReturningToStartCity = 128,
-    SF_Unknown8 = 256,  // something to do with movement, wind, and/or maneuverability?
-    SF_Unknown9 = 512,  // indicates that a top pirate is out of his home port?
-    SF_UnkMission1 = 1024,  // set on captured ships...
-    SF_Unknown11 = 2048,
-    SF_UnkTreasureFleet = 4096,
-    SF_UnkHasVillain = 8192,  // evil villains only??
+    SF_None = 0,
+    SF_Escorting = 1,  // the escort of another ship (escortEscorting)
+    SF_ColorsAnnounced = 4,
+    SF_InView = 8,  // in view of the player (the ship has a model; DrawMapShip); also set on captured ships
+    SF_SnapToCourse = 16,
+    SF_Fighting = 32,
+    SF_Attacker = 64,
+    SF_ReturningHome = 128,
+    SF_EnteringPort = 256,
+    SF_Docked = 512,  // created at its port and not sailed yet
+    // Stays in the world however long it is out of view: the player's ships, top pirates, villains, the treasure fleet.
+    SF_Persistent = 1024,
+    SF_Warship = 2048,
+    SF_TreasureFleet = 4096,
+    SF_HasVillain = 8192,  // carries Mendoza, Raymondo or Montalban
     SF_HasTopPirate = 16384,
-    SF_UnkToldPlayerAboutGold = 32768,
-    SF_Unknown16 = 65536,
-    SF_UnkMissionDescribed = 131072,  // if set, the ship carries less gold (population of starting city is not factored in)
-    SF_Unknown18 = 262144,
-    SF_UnkHasSpecialist = 524288,
-    SF_UnkNoValuables = 1048576,
-    SF_UnkFollowPlayer = 4194304,
-    SF_UnkShipDescribedHasDeliveryMission = 8388608,
-    SF_Unknown24 = 16777216,
-    SF_Unknown25 = 33554432,
+    SF_TippedOff = 32768,
+    SF_BeyondSightRange = 65536,  // beyond one and a half times the sight range (DrawMapShip)
+    SF_Rumoured = 131072,  // the player has heard of the ship (the tavern's news, a mission's)
+    SF_NoCargo = 262144,
+    SF_HasSpecialist = 524288,
+    SF_Plundered = 1048576,
+    SF_FollowingPlayer = 4194304,
+    SF_MissionUnseen = 8388608,
+    SF_AttackOffered = 16777216,
+    SF_DirectCourseBlocked = 33554432,
 };
 
 enum eVillainQuestFlags
 {
+    VQF_None = 0,
     VQF_Active = 1,
     VQF_ShipNameKnown = 2,
     VQF_ShipUpgradeKnown = 4,
@@ -428,16 +479,6 @@ enum eMissionPleased
     MP_GreatlyAffected = 128,
 };
 
-enum eTimeConst
-{
-    TC_OneTenthMonth = 600,
-    TC_OneThirdMonth = 2000,
-    TC_HalfMonth = 3000,
-    TC_TicksPerMonth = 6000,
-    TC_TicksPerTwoMonths = 12000,
-    TC_TicksPerYear = 72000,
-};
-
 enum eNationMask
 {
     NM_Spanish = 1,
@@ -447,6 +488,7 @@ enum eNationMask
     NM_Pirate = 16,
     NM_Indian = 32,
     NM_Jesuit = 64,
+    NM_All = -1,
 };
 
 enum eShipClass
@@ -522,9 +564,41 @@ enum eCity
     C_Trinidad = 41,
     C_VeraCruz = 42,
     C_VillaHermosa = 43,
-    C_FloridaChannel = 44,
+    C_FloridaChannel = 44,  // CityNames' "Florida Chan."; the land battle at Montalban's hideout is fought as this place
     C_Europe1 = 45,
     C_Europe2 = 46,
+};
+
+enum {
+    // The world map, in cells (lo units). Map tables are indexed x * MAP_HEIGHT + y.
+    MAP_WIDTH = 462,
+    MAP_HEIGHT = 293,
+    MAP_CELL_COUNT = MAP_WIDTH * MAP_HEIGHT,
+    // Positions come in three units: lo (a map cell), med and hi.
+    MED_PER_LO = 1000,
+    HI_PER_MED = 1000,
+    HI_PER_LO = HI_PER_MED * MED_PER_LO,
+
+    SHIP_COUNT = 256,                           // g_ships; slots below FLEET_SIZE are the player's fleet
+    FLEET_SIZE = 8,                             // the player's ships are g_ships[0 .. FLEET_SIZE - 1], the flagship first
+    SHIP_TYPE_COUNT = ST_TreasureGalleon + 1,
+    SHIP_KINDS = ST_Pinnace - ST_WarCanoe,      // eShipType % SHIP_KINDS is the hull, the same in each tier
+    SHIP_TIERS = SHIP_TYPE_COUNT / SHIP_KINDS,  // eShipType / SHIP_KINDS
+    CITY_COUNT = 128,
+    MAJOR_CITY_COUNT = 44,                      // the cities with fixed data; the rest are placed per game
+    FIXED_PLACE_COUNT = C_Europe2 + 1,          // eCity's places: the major cities and the three special ones
+    NATION_SLOTS = 8,                           // per-nation tables: eNation's seven and the settlements'
+    MISSION_COUNT = 64,
+    DELIVERY_MISSION_COUNT = 16,
+    VILLAIN_QUEST_COUNT = 32,
+    EVENT_LOG_CAPACITY = 1000,                  // g_eventLog keeps the last ones; once it is full the oldest is dropped
+    OLD_EVENT_LOG_SIZE = 256,
+    BATTLE_SHIP_COUNT = 8,
+    CANNONBALLS_PER_SHIP = 24,                  // g_cannonBalls: battle ship index * CANNONBALLS_PER_SHIP + ball
+    CANNON_BALL_COUNT = BATTLE_SHIP_COUNT * CANNONBALLS_PER_SHIP,
+
+    TICKS_PER_MONTH = 6000,
+    TICKS_PER_YEAR = 12 * TICKS_PER_MONTH,
 };
 
 enum eDifficulty
@@ -538,8 +612,9 @@ enum eDifficulty
 
 enum eHintFlags
 {
-    HF_UnkGaveAttackHint = 1,
-    HF_Unknown1 = 2,
+    HF_None = 0,
+    HF_CapturedShip = 1,
+    HF_WonDuel = 2,
     HF_GaveSpanishPromotionHint = 4096,
     HF_GaveEnglishPromotionHint = 8192,
     HF_GaveFrenchPromotionHint = 16384,
@@ -550,16 +625,33 @@ enum eHintFlags
 
 enum eMapQuestFlag
 {
-    MQF_Unknown0 = 1,
-    MQF_Unknown1 = 2,
-    MQF_UnkDontShowCity = 4,
-    MQF_UnkNotExtraEasy = 8,
-    MQF_Unknown4 = 16,
+    MQF_None = 0,
+    MQF_HideNearestCity = 1,
+    MQF_HideOddFeatures = 2,
+    MQF_HideSearchHint = 4,
+    MQF_HideEvenFeatures = 8,
+    MQF_HideAllFeatures = 16,
     MQF_MissingNWCorner = 256,
     MQF_MissingNECorner = 512,
     MQF_MissingSECorner = 1024,
     MQF_MissingSWCorner = 2048,
     MQF_Found = (-2147483647 - 1),
+    // A map quest with any of these still has pieces to find.
+    MQF_MissingPieces = MQF_MissingNWCorner | MQF_MissingNECorner | MQF_MissingSECorner | MQF_MissingSWCorner,
+};
+
+// g_questIcons: the HUD's quest and villain icons.
+enum eQuestIcon
+{
+    QI_FirstRelative = 0,    // sister, uncle, aunt, father
+    QI_FirstTopPirate = 4,   // by top-pirate index (the player first): + eVillain for the pirates
+    QI_FirstCriminal = 13,   // + the mission's reward / 1000: degenerate .. evil foreigner
+    QI_LostCity = 20,
+    QI_MontalbansHideout = 21,
+    QI_PirateCaptain = 22,
+    QI_TreasureMap = 23,
+    QI_FirstEvilSpaniard = 24,  // + eVillain - V_Mendoza
+    QUEST_ICON_COUNT = 27,
 };
 
 enum eMapQuestType
@@ -608,7 +700,7 @@ enum eWarPeace
 
 enum eDanceScore
 {
-    DS_PassThreshold = 50,
+    DANCE_PASS_SCORE = 50,
 };
 
 enum eBeauty
@@ -631,8 +723,9 @@ enum eDuelOutcome
     DO_Lost = -1,
 };
 
-enum eGameFlags2
+enum ePlayerGameFlags
 {
+    PGF_None = 0,
     PGF_FullSails = 1,
     PGF_PlayerHasDancedBefore = 2,
 };
@@ -659,27 +752,21 @@ enum eCityRank
     CL_Outpost = 7,
 };
 
-enum eConst
-{
-    C_TurnRateToHeading = 119304647,  // multiply by turn rate (-2 to 2) to get heading change. or divide
-};
-
 enum eShipBattleOutcome
 {
     SBO_PlayerShipSunk = 0,
     SBO_MaroonedOrImprisoned = 1,
     SBO_SunkShip = 2,
     SBO_PlayerCapturedShip = 3,
-    SBO_PlayerCapturedShip2 = 4,  // only seems to be used in training battles (?)
+    SBO_EnemySurrendered = 4,
     SBO_Draw = 5,
-    SBO_UnkBadOutcome = 6,  // seems unused (?)
+    SBO_PlayerWentAshore = 6,  // nothing in the game sets it; the battle's end handles it
     SBO_Undecided = -1,
 };
 
 enum eMapFeature
 {
     MFE_None = 0,
-    MFE_UnkCity2 = 1,
     MFE_Shipwreck = 2,
     MFE_City = 12,
     MFE_NamedLandmark = 16,
@@ -694,96 +781,86 @@ enum eMapFeature
     MFE_PalmTrees = 25,  // numTrees = y%3 + 1
     MFE_StoneHead = 26,
     MFE_TotemPole = 27,
-    MFE_Uncharted = -1,  // the player hasn't been here yet and/or doesn't know about it
+    MFE_Uncharted = -1,  // a quest's site (quest/MapFeatures places them)
 };
 
 enum eMapFlags
 {
+    MF_None = 0,
     MF_HasCity = 1,
-    MF_UnkKnownShipwreck = 2,  // only seen for shipwrecks so far
+    MF_Reef = 2,  // a reef is drawn in this cell (DrawMapCellFeatures); the ships' route search avoids it
 };
 
 enum eBattleShipFlags
 {
+    BSF_None = 0,
     BSF_FullSails = 1,
+    BSF_InBattle = 2,  // cleared when the ship has sunk
+    BSF_Astern = 4,    // drifting downwind (speed below 0); MoveBattleShip sets it each frame
+    BSF_Sinking = 8,   // the sinking animation has started
 };
 
-struct shipType
+// Flags enums combine without casts. The operators work on the enum's bits as unsigned int. They are not constant
+// expressions (C++03): a combination a constant needs is an enumerator of its enum (CF_Unreachable). Write
+// x = x | F and x = x & ~F: with cl 13.10 the compound operators compile differently from the original's code.
+#define DEFINE_FLAG_OPERATORS(E) \
+    __forceinline E operator|(E a, E b) { return (E)((unsigned int)a | (unsigned int)b); } \
+    __forceinline E operator&(E a, E b) { return (E)((unsigned int)a & (unsigned int)b); } \
+    __forceinline E operator^(E a, E b) { return (E)((unsigned int)a ^ (unsigned int)b); } \
+    __forceinline E operator~(E a) { return (E)~(unsigned int)a; } \
+    __forceinline E& operator|=(E& a, E b) { a = (E)((unsigned int)a | (unsigned int)b); return a; } \
+    __forceinline E& operator&=(E& a, E b) { a = (E)((unsigned int)a & (unsigned int)b); return a; } \
+    __forceinline E& operator^=(E& a, E b) { a = (E)((unsigned int)a ^ (unsigned int)b); return a; }
+DEFINE_FLAG_OPERATORS(eGameFlags)
+DEFINE_FLAG_OPERATORS(ePlayerGameFlags)
+DEFINE_FLAG_OPERATORS(eShipFlags)
+DEFINE_FLAG_OPERATORS(eCityFlags)
+DEFINE_FLAG_OPERATORS(eTopPirateFlags)
+DEFINE_FLAG_OPERATORS(eShipUpgrades)
+DEFINE_FLAG_OPERATORS(eSpecialists)
+DEFINE_FLAG_OPERATORS(eVillainQuestFlags)
+DEFINE_FLAG_OPERATORS(eMapQuestFlag)
+DEFINE_FLAG_OPERATORS(eHintFlags)
+DEFINE_FLAG_OPERATORS(eNationMask)
+DEFINE_FLAG_OPERATORS(eBattleShipFlags)
+DEFINE_FLAG_OPERATORS(eMapFlags)
+DEFINE_FLAG_OPERATORS(eFileFlags)
+
+// ShipType::type: what a hull is built for (from g_shipTypes' data).
+enum eShipRole
+{
+    SR_Merchant = 0,
+    SR_Warship = 1,
+    SR_Sloop = 2,  // the sloop alone
+};
+
+struct ShipType
 {
     int size;  // price is n*75, upgrade cost is (n+1)*100, and min. crew is n*2
     int handling;  // divides the turn rate (up to 1/6) and so acts as a turn radius. also affects acceleration. and speed in some ways
-    int type;
+    int type;  // eShipRole (int: g_shipTypes' generated initialiser gives numbers)
     int maxCrew;
     int maxCannons;
     int maxCargo;
-    char field_18;
-    unsigned char _pad_19[3];
-    int field_1C;
-    int field_20;
-    int field_24;
-    int field_28;
-    int field_2C;
-    int field_30;
-    int field_34;  // always 64
-    int field_38;  // always 64
-    int field_3C;  // always 64
-    int field_40;  // always 64
+    char fullModel;
+    int collisionExtentX;  // the hull's collision box (battle): half extents and centre
+    int collisionExtentY;
+    int collisionExtentZ;
+    int collisionCentreX;
+    int collisionCentreY;
+    int collisionCentreZ;
+    int unused34;  // always 64
+    int unused38;  // always 64
+    int unused3C;  // always 64
+    int unused40;  // always 64
 };
-typedef char _check_size_shipType[sizeof(shipType) == 68 ? 1 : -1];
+typedef char _check_size_ShipType[sizeof(ShipType) == 68 ? 1 : -1];
 
-struct shopData
-{
-    int field_0;
-    int field_4;
-    int field_8;
-    char field_C;
-    unsigned char _pad_D[3];
-    int stock[7];
-    int prices[7];
-    int field_48;
-    int field_4C;
-    int field_50;
-    int field_54;
-    char field_58;
-    char field_59;
-    unsigned char _pad_5A[2];
-    char field_5C;
-    unsigned char _pad_5D[3];
-    void* field_60;
-    int field_64;
-    int field_68;
-    int field_6C;
-    int field_70;
-    int field_74;
-    int field_78;
-    int field_7C;
-    int field_80;
-    int field_84;
-    int field_88;
-    int field_8C;
-    int field_90;
-    int field_94;
-    int field_98;
-    int field_9C;
-    int field_A0;
-    int field_A4;
-    int field_A8;
-    int field_AC;
-    int field_B0;
-    int field_B4;
-    int field_B8;
-    int field_BC;
-    int field_C0;
-    unsigned char gapC4[8];
-    int field_CC;
-    int field_D0;
-    unsigned char gapD4[12];
-    int field_E0;
-    int field_E4;
+enum {
+    TOP_PIRATE_COUNT = 10,  // g_topPirates; [1] .. [9] are the rival pirates
 };
-typedef char _check_size_shopData[sizeof(shopData) == 232 ? 1 : -1];
 
-struct topPirate
+struct TopPirate
 {
     int goldPlundered;
     enum eTopPirateFlags flags;
@@ -798,189 +875,199 @@ struct topPirate
     short treasuresFound;
     short uniqueItems;
 };
-typedef char _check_size_topPirate[sizeof(topPirate) == 28 ? 1 : -1];
+typedef char _check_size_TopPirate[sizeof(TopPirate) == 28 ? 1 : -1];
 
-struct normalShipStock
+// By eGoodType (cannon are Ship::cannon).
+struct CargoStock
 {
     short gold;
     short food;
-    short goods;
     short luxuries;
+    short goods;
     short spice;
     short sugar;
 };
-typedef char _check_size_normalShipStock[sizeof(normalShipStock) == 12 ? 1 : -1];
+typedef char _check_size_CargoStock[sizeof(CargoStock) == 12 ? 1 : -1];
 
-struct topPirateShipStock
+struct TopPirateStock
 {
     short gold;
     short food;
-    short goods;
     short luxuries;
-    short topPirateOwner;  // it seems that top pirates use the sugar and spice fields to store other stuff
-    short field_A;
+    short goods;
+    short topPirateOwner;  // the top pirate (g_topPirates) whose ship it is, where others carry spice
+    short unusedA;
 };
-typedef char _check_size_topPirateShipStock[sizeof(topPirateShipStock) == 12 ? 1 : -1];
+typedef char _check_size_TopPirateStock[sizeof(TopPirateStock) == 12 ? 1 : -1];
 
-union shipStock
+union ShipStock
 {
-    normalShipStock normal;
-    topPirateShipStock topPirate;
+    CargoStock normal;
+    TopPirateStock topPirate;
 };
-typedef char _check_size_shipStock[sizeof(shipStock) == 12 ? 1 : -1];
+typedef char _check_size_ShipStock[sizeof(ShipStock) == 12 ? 1 : -1];
 
-struct ship
+struct Ship
 {
     short type;
     short career;  // enum eCareer
     short nation;
     short missionIndex;  // the mission the ship is carrying out (if positive?)
     short targetShip;
-    unsigned char _pad_A[2];
     int xPosHi;
     int yPosHi;
     int heading;
     int speed;
-    int unkTurnRate;  // large number. zero (or nearly zero) when not turning. negative when turning to port and positive to starboard. used to alter heading?
+    int turnRate;  // large number. zero (or nearly zero) when not turning. negative when turning to port and positive to starboard. used to alter heading?
     short sailDamage;  // normally 0-100
     short hullDamage;  // normally 0-100, but sometimes set to ~1000 (probably to ensure destruction or prevent destruction animation)
-    short unkRudderPosition;  // -2 to 2? something to do with ship turning/movement? set based on the input device (joystick/gamepad only?) or auto-turning (targetHeading)
+    short rudder;  // -2 to 2? something to do with ship turning/movement? set based on the input device (joystick/gamepad only?) or auto-turning (targetHeading)
     short crewCount;
     short cannon;
     short maneuverability;  // 0-4. affects turn rate. 0 is none, 1 is about half, and 4 is full. used to handicap traders, representing inexperience
     short upgrades;  // enum eShipUpgrades
     short nameIndex;  // for non-player ships. player ship names are in g_playerShipNames
-    shipStock stock;
-    unsigned char gap3C[2];
+    ShipStock stock;
+    unsigned char stockCannons[2];
     short startingCity;
     short destinationCity;
-    unsigned char _pad_42[2];
     int targetHeading;  // the ship will automatically turn towards this heading if substantially different from current heading
     int createdTime;  // the time (in game ticks) when the ship was created. reset in some circumstances, though... (when a villain heads back out to sea after stopping at a port?)
-    short unkDescriptionTime;  // determines which description to show (e.g. "we're bound for <city>" or "stay away!")
-    short field_4E;
-    short field_50;  // -100 to 100??
-    short field_52;
-    short field_54;
-    unsigned char _pad_56[2];
-    enum eShipFlags flags;
-    short unkMsUntilThink;  // changes very rapidly. often counts downwards. initialized to a semi-random number. if zero, the ship won't "think"
-    short field_5E;
-    short unkBattlingShip;
+    short hailFrame;  // determines which description to show (e.g. "we're bound for <city>" or "stay away!")
+    short sailTrimTimeMs;  // the time of the ship's sailing animation (DrawMapShip)
+    // The fade (DrawMapShip): -100 invisible and fading in, 0 shown, 100 invisible and fading out; a trader near its
+    // port counts it up from the frame time and is removed at 100 (MoveShip).
+    short fade;
+    short watchedShip;  // the ship the AI last chose to watch (the nearest, or the player)
+    short nearestCity;  // the nearest city
+    enum eShipFlags flags;  // SF_Fighting: in a fight; SF_Attacker: started it
+    short waitTicks;  // changes very rapidly. often counts downwards. initialized to a semi-random number. if zero, the ship won't "think"
+    short broadsideTimer;  // the broadside countdown of a ship in a fight
+    short opponent;  // the opponent in a fight (-1 for a city being raided)
     short escortEscorting;  // index of escort if positive, index of escorted ship if negative
-    short field_64;  // x or y coord of a distance or heading
-    short field_66;  // x or y coord of a distance or heading
-    char unkPadding[1012];  // unknown. padding to keep the structure size
+    short screenX;  // with screenY: the two values WorldToScreenAround gives for the ship's position (DrawMapShip)
+    short screenY;
+    // The route ChooseSailingDirection planned: [0] the destination it was planned for, [1..7] the cells after the
+    // next one and the direction (eDirection) into each; pathX 0 ends it, pathDirection -1.
+    short pathX[8];
+    short pathY[8];
+    short pathDirection[8];
+    char reserved98[964];  // no instruction addresses it; kept: g_ships is saved whole
 };
-typedef char _check_size_ship[sizeof(ship) == 1116 ? 1 : -1];
+typedef char _check_size_Ship[sizeof(Ship) == 1116 ? 1 : -1];
 
-struct battleShip
+struct BattleShip
 {
     int type;
     int xPos;
     int yPos;
     int heading;
-    int speed;  // knots * 100
-    int tilt;  // how much the ship is listing. positive values are to port and negative are to starboard. the scale is quite large (millions)
+    int speed;  // knots * 100; below 0 the ship drifts downwind
+    int turnRate;  // half of it is added to the heading each frame; eases towards the rate the helm asks for
     int cannons;
     int crewCount;
     int maneuverability;
     int shipIndex;
     int hullDamage;  // 0-100 (%)
     int sailDamage;  // 0-100 (%)
-    int field_30;
-    int field_34;
-    int field_38;
+    int helm;           // -2..2: the turn asked for, from the input or the ship AI (doubled while it avoids land)
+    int helmShown;      // the helm as the hull's animation 12 shows it, 16 times finer; one step towards helm a frame
+    int steerHeading;   // a heading the helm is put over for until it is reached (the player's click, a ship turning
+                        // away from a reef); 0 for none
     int reloadTimeLeft;  // starts equal to 'reloadTime' and counts down. at zero, all cannons are loaded
     int reloadTime;  // the time needed to reload all guns
     int cannonsLoaded;
     int selectedShotType;
     int shotsRemainingInSalvo;
-    int field_50;
-    short field_54;
-    short field_56;
-    short field_58;
-    short field_5A;
-    short field_5C;
-    unsigned char _pad_5E[2];
+    short burnFrames;       // frames the ship has burnt
+    // The player's: frames until a sail change is done (nonzero turns the sail keypad buttons off). The enemy's: the
+    // sail spread in percent, a step a frame towards 100 under full sails and 50 under battle sails.
+    short sailChangeLeft;
+    short sailChangeLength; // the change's length
+    short wreckTimeMs;      // time into the hull's animation 1 (wrecked)
+    short sinkTimeMs;       // time into the hull's animation 2 (sinking)
+    short unused5A;
+    short unused5C;
     enum eNation nation;
     enum eBattleShipFlags flags;
     enum eShipUpgrades upgrades;
-    int field_6C;
-    int field_70[90];
-    int field_1D8[90];
-    int field_340[90];
+    int sailTrimTimeMs;     // time into the hull's animation 0 (the sails' trim)
+    int wakeX[90];          // the wake history: WAKE_LENGTH samples, newest first
+    int wakeY[90];
+    int wakeHeading[90];
 };
-typedef char _check_size_battleShip[sizeof(battleShip) == 1192 ? 1 : -1];
+typedef char _check_size_BattleShip[sizeof(BattleShip) == 1192 ? 1 : -1];
 
-struct gamepadChannel
+struct GamepadChannel
 {
     float value;
-    int field_4;
-    int field_8;
-    int field_C;
+    int pressTimeMs;
+    int releaseTimeMs;
+    int nextRepeatMs;
 };
-typedef char _check_size_gamepadChannel[sizeof(gamepadChannel) == 16 ? 1 : -1];
+typedef char _check_size_GamepadChannel[sizeof(GamepadChannel) == 16 ? 1 : -1];
 
-struct gamepadState
+struct GamepadInput
 {
-    gamepadChannel channels[20];
+    GamepadChannel channels[20];
 };
-typedef char _check_size_gamepadState[sizeof(gamepadState) == 320 ? 1 : -1];
+typedef char _check_size_GamepadInput[sizeof(GamepadInput) == 320 ? 1 : -1];
 
-struct gamepads
+struct GamepadInputs
 {
-    gamepadState pads[5];
+    GamepadInput pads[5];
 };
-typedef char _check_size_gamepads[sizeof(gamepads) == 1600 ? 1 : -1];
+typedef char _check_size_GamepadInputs[sizeof(GamepadInputs) == 1600 ? 1 : -1];
 
-struct cityStats
+struct CityStats
 {
     int xPosLo;
     int yPosLo;
     enum eCityFlags flags;
     char nation;
-    char populationLevel;  // each level represents 200 people
+    unsigned char populationLevel;  // each level represents 200 people (MOVZX where it is divided)
     char garrisonLevel;  // each level represents 20 soldiers
-    char field_F;
-    int field_10;  // quartered when the city is sacked (except for french cities)
+    char unused0F;
+    int treasure;  // quartered when the city is sacked (except for french cities)
     int wealthLevel;  // 0-199. < 60 economy "stinks", < 50 "times are tough", < 100 "jobs are scarce", < 150 "mostly content", >= 150 "booming economy"
     enum eCityType type;
-    int unkEras;
+    int eras;
 };
-typedef char _check_size_cityStats[sizeof(cityStats) == 32 ? 1 : -1];
+typedef char _check_size_CityStats[sizeof(CityStats) == 32 ? 1 : -1];
 
-struct city
+struct City
 {
-    char field_0;
-    unsigned char _pad_1[3];
+    // The career screen tests bit 8 for "(Married)". Nothing in the game sets it (only the reset's zeroing and a load
+    // write it): the marriage sets CityStats' CF_MarriedDaughter instead.
+    char romanceFlags;
     int daughterBeauty;  // 0=plain, 1=attractive, 2=beautiful
     short romanceProgress;  // enum eRomanceProgress
     short totalDanceScore;
     short playerFavor;  // how much the city likes the player. more stable than anger
     short angerAtPlayer;  // increased by aggressive actions against the city (or its ships). decreased monthly. fairly high range (can probably be thousands)
     short sophistication;  // 0-199? low sophistication means farmers or landowners. medium means colonists or citizens. high means craftsmen and merchants
-    short unkShipIndex;  // index of the most recent ship with a mission from the city. used for pirate hunters (exclusively???)
+    short pirateHunterShip;  // index of the most recent ship with a mission from the city. used for pirate hunters (exclusively???)
     int escortOrAttackMission;  // index of escort mission from the city, or pirate/indian attack mission from the city
-    int unkMissionIndex;  // not sure if this is used...
+    int unusedMission;  // not sure if this is used...
     int criminalMission;  // mission index (not quest index) for a villain quest relating to a criminal hiding in the city
     int playerEstate;  // acres = estate * 50
     int baseShopGold;  // only 1/3rd is available for trade with the player on a given visit
     int shopGoods[7];  // there's an element for gold but it's unused
     short goodPrices[7];  // the element for gold is set to 1
     short baseRecruitableMen;  // the number of men available to recruit. may be modified by player rank and whatnot
-    short field_54;  // only used by settlements, apparently. not sure what for
-    unsigned char gap56[48];
+    // The ground height under each place of the town's 5 x 5 grid of buildings (DrawMapCells), column by column; -1
+    // not measured yet (InitializeGameData). A settlement's flag is drawn at the height in [0].
+    short townHeights[25];
     short shipLaunchDirection;  // eDirection (0-7)
-    int unkXPosMed;
-    int unkYPosMed;
-    int field_90;
+    int fortXPosMed;
+    int fortYPosMed;
+    int unused90;
 };
-typedef char _check_size_city[sizeof(city) == 148 ? 1 : -1];
+typedef char _check_size_City[sizeof(City) == 148 ? 1 : -1];
 
-struct playerData
+struct PlayerData
 {
-    unsigned char gap0[3];
+    char reserved00[3];  // no instruction addresses it; kept: g_player is saved whole
     char aging;  // used to select player head skin
     short morale;  // morale of the crew
     short weariness;  // increases gradually (usually 1 per month at sea) in most cases. the square is used to divide happiness, causing dissatisfaction to overtake income
@@ -988,72 +1075,71 @@ struct playerData
     short promotions[8];  // enum eRank. indexed by nation
     short promotionCities[8];  // the most recent cities to give promotions. indexed by nation
     short startingNation;  // enum eNation. the nation the user selected at the start of the game
-    unsigned char _pad_3A[2];
-    enum eGameFlags2 gameFlags;
+    enum ePlayerGameFlags gameFlags;
     int crew;  // current crew count
     int stock[7];
     short nShips;  // number of ships in the player's fleet
-    unsigned char gap62[66];
+    char reserved62[66];  // no instruction addresses it; kept: g_player is saved whole
     int bankedGold;  // gold "banked" (i.e. stashed away after dividing loot)
     short topPirateOrdinalNoticed;  // the highest top pirate ordinal noticed by a barmaid (when the current ordinal is greater, she remarks)
     short monthsAtSea;  // how long the player has been at sea on the current voyage
     short nRelativesFound;
     short nLostCitiesFound;
     char specialItems[17];  // which special items the player owns
-    unsigned char _pad_C1[3];
     int specialists;  // a bit mask of the specialists the player has recruited
-    char field_C8[16];  // unknown. padding to keep the structure size.
+    // No instruction addresses it; kept: g_player is saved whole. Saves of the old format end before it
+    // (OldPlayerData).
+    char reservedC8[16];
 };
-typedef char _check_size_playerData[sizeof(playerData) == 216 ? 1 : -1];
+typedef char _check_size_PlayerData[sizeof(PlayerData) == 216 ? 1 : -1];
 
 // A name as the text formatter takes it: the grammatical gender (eNameGender), whether it is plural, the text.
-struct stringp
+struct NameRecord
 {
     int gender;
     int plural;
     String text;
 };
-typedef char _check_size_stringp[sizeof(stringp) == 12 ? 1 : -1];
+typedef char _check_size_NameRecord[sizeof(void*) != 4 || sizeof(NameRecord) == 12 ? 1 : -1];
 
-struct logEntry
+struct LogEntry
 {
     char type;
     char pleased;  // bit field of nations. high bit means "very pleased"
     char offended;  // bit field of nations. high bit means "very offended"
-    unsigned char _pad_3[1];
     int arg1;
     int arg2;
     int arg3;
-    int unkId;  // may be the time in ticks when the entry was logged?
+    int time;  // may be the time in ticks when the entry was logged?
     int xPosHi;
     int yPosHi;
 };
-typedef char _check_size_logEntry[sizeof(logEntry) == 28 ? 1 : -1];
+typedef char _check_size_LogEntry[sizeof(LogEntry) == 28 ? 1 : -1];
 
-struct mission
+struct Mission
 {
     int basicType;
     int city;
-    int unkCity;
+    int issuingCity;
     int ship;
-    int field_10;
+    int startTime;  // g_elapsedGameTicks when the mission was added
     int detailedType;
-    int unkReward;
+    int reward;
     int villainQuestIndex;
 };
-typedef char _check_size_mission[sizeof(mission) == 32 ? 1 : -1];
+typedef char _check_size_Mission[sizeof(Mission) == 32 ? 1 : -1];
 
-struct deliveryMission
+struct DeliveryMission
 {
     short type;  // enum eMissionType
     short targetCity;
     short ship;
-    unsigned char gap6[5];
-    char field_B;
+    // No instruction addresses it but the reset's -1 fill of the whole array; kept: g_deliveryMissions is saved whole.
+    char reserved06[6];
 };
-typedef char _check_size_deliveryMission[sizeof(deliveryMission) == 12 ? 1 : -1];
+typedef char _check_size_DeliveryMission[sizeof(DeliveryMission) == 12 ? 1 : -1];
 
-struct villianQuest
+struct VillainQuest
 {
     short type;
     short targetShip;
@@ -1070,68 +1156,92 @@ struct villianQuest
     short startingCity;
     short destinationCity;
 };
-typedef char _check_size_villianQuest[sizeof(villianQuest) == 36 ? 1 : -1];
+typedef char _check_size_VillainQuest[sizeof(VillainQuest) == 36 ? 1 : -1];
 
-struct cityLocation
+struct CityLocation
 {
-    int unkXPosMed;  // 1000 units per grid square, unlike lo (1) and hi (1000000)
-    int unkYPosMed;
-    unsigned char pierDirection16[4];  // IDA: {"k": "named", "name": "eDirection16", "size": 4}
-    unsigned char fortDirection16[4];  // IDA: {"k": "named", "name": "eDirection16", "size": 4}
+    int xPosMed;  // 1000 units per grid square, unlike lo (1) and hi (1000000)
+    int yPosMed;
+    // Binary angles (2^32 to a full turn). The major cities' pier headings are whole multiples of 2^24 (the database's
+    // eDirection16 read the top byte); InitializeGameData derives shipLaunchDirection from it.
+    int pierHeading;
+    int fortHeading;  // where the town's fort stands from the town
 };
-typedef char _check_size_cityLocation[sizeof(cityLocation) == 16 ? 1 : -1];
+typedef char _check_size_CityLocation[sizeof(CityLocation) == 16 ? 1 : -1];
 
-struct mapQuest
+struct MapQuest
 {
     int xPosLo;  // 0 if the quest is inactive
-    int landmarkXPosLo;  // the location of the landmark for the quest. (there may be others on the map, but only one is THE landmark)
-    char field_8[56];  // initialized to FF. could be ints initialized to -1
+    // The landmarks the X is found from: ChooseMapQuestSite stores the n-th it places at [n] and places one
+    // (s_mapQuestLandmarkCount); the rest stay -1. There may be other landmarks on the map, but only these are the
+    // quest's.
+    int landmarkXPosLo[15];
     int yPosLo;
-    int landmarkYPosLo;
-    char field_48[56];  // initialized to FF. could be ints initialized to -1
+    int landmarkYPosLo[15];
     int mapFeaturesXLo[16];  // the X coordinates of up to 16 features displayed on the map (incl. the X and landmark)
     int mapFeaturesYLo[16];  // the Y coordinates of up to 16 features displayed on the map (incl. the X and landmark)
-    int field_100;  // initialized to 1?
-    int field_104;
-    int field_108;  // initialized to 1?
-    int field_10C;
+    int treasureDirXPlus;  // initialized to 1?
+    int treasureDirXMinus;
+    int treasureDirYPlus;  // initialized to 1?
+    int treasureDirYMinus;
     int flags;
     int topPirate;  // nonzero if the quest is about finding pirate treasure
-    char field_118[48];
+    char unused118[48];  // ChooseMapQuestSite zeroes it after the -1 fill; nothing reads it
 };
-typedef char _check_size_mapQuest[sizeof(mapQuest) == 328 ? 1 : -1];
+typedef char _check_size_MapQuest[sizeof(MapQuest) == 328 ? 1 : -1];
 
-struct oldLogEvent
+struct LandmarkRecord
 {
-    int field_0;  // initialized to 0 when locData is created. may or may not get changed
-    int locationLo;  // stored as y*462 + x, unlike most other locations, which are 293*x + y. together with field_0, forms a unique key
-    int flags;  // updated for existing items with the same unique key (field_0+locationLo)
+    int kind;          // -1: a free slot
+    int locationLo;    // y * MAP_WIDTH + x, unlike the map tables' x * MAP_HEIGHT + y; with kind, the record's key
+    int flags;         // AddOrUpdateOldEventLog sets them on the record with the key
 };
-typedef char _check_size_oldLogEvent[sizeof(oldLogEvent) == 12 ? 1 : -1];
+typedef char _check_size_LandmarkRecord[sizeof(LandmarkRecord) == 12 ? 1 : -1];
 
-struct landingParty
+struct LandingParty
 {
-    int field_0[8];
-    int unkXPosHi[8];  // the first element seems to contain the current position
-    int unkYPosHi[8];  // the first element seems to contain the current position
-    int field_60[8];
-    int field_80[8];
-    int field_A0[8];
-    int field_C0[8];
-    int field_E0[8];
-    int field_100[8];
+    int memberKind[8];  // 1 the captain (the first), 2 or 3 the others; PlaceLandingParty sets them
+    int xPosHi[8];  // the first element seems to contain the current position
+    int yPosHi[8];  // the first element seems to contain the current position
+    int groundHeight[8];  // the ground's height under the member (MoveLandingParty)
+    int heading[8];  // the sailing HUD's compass turns with heading[0]
+    int animation[8];  // the member's animation (eLandingPartyAnimation)
+    int animationTime[8];  // the time into it
+    int destXPosHi[8];  // where a click sent the leader ([0]); 0 for none
+    int destYPosHi[8];
 };
-typedef char _check_size_landingParty[sizeof(landingParty) == 288 ? 1 : -1];
+typedef char _check_size_LandingParty[sizeof(LandingParty) == 288 ? 1 : -1];
 
-struct duelOutcome
+// One piece of the scenery around the landing party (g_landScenery, 41 x 41 around it, one per 300000 hi units).
+struct LandScenery
+{
+    float x;  // hi units, from g_landSceneryOriginX / Y
+    float y;
+    float z;
+    int heading;  // binary angle (2^32 to a full turn)
+    char kind;  // 0..9
+    char size;  // 85..114
+    char opacity;  // 0 or 100: hidden near a landmark (HideSceneryNearLandmark)
+};
+typedef char _check_size_LandScenery[sizeof(LandScenery) == 0x14 ? 1 : -1];
+
+// A text label the map draws over a map cell (g_mapLegends).
+struct MapLegend {
+    short xPosLo;
+    short yPosLo;
+    short angle;  // degrees
+    short size;
+};
+
+struct DuelOutcome
 {
     enum eDuelOutcome wonLost;
     int playerCrew;
     int enemyCrew;
 };
-typedef char _check_size_duelOutcome[sizeof(duelOutcome) == 12 ? 1 : -1];
+typedef char _check_size_DuelOutcome[sizeof(DuelOutcome) == 12 ? 1 : -1];
 
-struct cannonBall
+struct CannonBall
 {
     int xPos;  // if non-zero, the cannonball slot is in use
     int yPos;
@@ -1139,41 +1249,9 @@ struct cannonBall
     int altitude;  // normally the square of the distance of the progress from an edge, but chain shot has a higher arc
     int progress;  // starts equal to 'maxProgress' and counts down. when equal to maxProgress/2, the cannonball is at maximum altitude. when equal to 0, the cannonball hits the water. at some negative value, it disappears. from 0 to 19, it can hit a ship
     int maxProgress;  // determines the maximum height and distance of the shot (they are related since distance is increased by elevating the guns)
-    int unkOrigX;  // initialized to xPos. seems to be the position where the cannonball was fired ?
-    int unkOrigY;  // initialized to yPos
+    int firedFromX;  // initialized to xPos. seems to be the position where the cannonball was fired ?
+    int firedFromY;  // initialized to yPos
     int hitState;  // initialized to -1. changes upon scoring a hit
     int shotType;
 };
-typedef char _check_size_cannonBall[sizeof(cannonBall) == 40 ? 1 : -1];
-
-struct shipwright
-{
-    int field_0;
-    int field_4;
-    int cityIndex;
-    int field_C;
-    int upgrade;
-    int field_14;
-    int field_18;
-    int field_1C;
-    int field_20;
-    int field_24;
-    void* field_28;
-    void* field_2C;
-    int field_30;
-    int field_34;
-    int field_38;
-    int field_3C;
-    int field_40;
-    int field_44;
-    int field_48;
-    int field_4C;
-    int field_50;
-    int field_54;
-    int field_58;
-    int field_5C;
-    int field_60;
-};
-typedef char _check_size_shipwright[sizeof(shipwright) == 100 ? 1 : -1];
-
-#pragma pack(pop)
+typedef char _check_size_CannonBall[sizeof(CannonBall) == 40 ? 1 : -1];

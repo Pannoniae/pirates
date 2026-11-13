@@ -9,21 +9,25 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "audio/SoundStreams.h"
-#include "battle/BattleReset.h"
+#include "audio/AudioDriver.h"
+#include "audio/AudioManager.h"
+#include "audio/AudioSystem.h"
 #include "core/AssetIndex.h"
 #include "core/FileStream.h"
 #include "core/Remarks.h"
 #include "core/String.h"
+#include "core/TextFile.h"
+#include "core/TextFormat.h"
 #include "game/GameGlobals.h"
 #include "input/Input.h"
 #include "platform/Gamepad.h"
 #include "platform/WinMain.h"
-#include "render/EffectManager.h"
+#include "render/FrameRender.h"
 #include "render/HudDraw.h"
 #include "render/Renderer.h"
-#include "scene/TownScenery.h"
-#include "ui/Fonts.h"
+#include "render/SceneModel.h"
+#include "render/Widescreen.h"
+#include "ui/FFont.h"
 
 // The longest frame the game clock advances by, in seconds.
 static const double s_maxFrameSeconds = 0.2;
@@ -31,6 +35,8 @@ static const double s_maxFrameSeconds = 0.2;
 // After a channel goes on, the first repeat comes this long after the press.
 static int s_gamepadRepeatDelayMs = 500;
 static const char* s_gamepadChannelRemarksGroup = "GamePad";
+// Registered when the program starts, as the original's static initialiser does (the id is not used).
+static const char* s_gamepadChannelRemarksGroupId = RegisterRemarkGroup(s_gamepadChannelRemarksGroup);
 
 // An input log is a sequence of frames: the frame's clock (a double), then a {channel, value} record for each
 // channel of pad 1 that changed. Both kinds are 8 bytes and are read into g_elapsedSeconds; a clock whose low word
@@ -40,7 +46,7 @@ static float* s_inputLogValue = reinterpret_cast<float*>(&g_elapsedSeconds) + 1;
 
 // The DirectSound object Bink plays the movie sound through: Miles' own.
 static void* s_movieDirectSound;
-static bool s_bMovieHasMoreFrames;
+bool g_bMovieHasMoreFrames;
 
 static const float s_movieVolumeScale = 32768.0f;
 static const int s_subtitleBaseY = 408;
@@ -99,23 +105,19 @@ void UpdateInputLogTime(bool paused) {
 
 // ---------------------------------------------------------------------------------------------------------------
 
-// Milliseconds since the first call.
-static DWORD GetMovieClockMs() {
-    if (!(g_bLastSystemTicksMsInitialized & 1)) {
-        g_bLastSystemTicksMsInitialized |= 1;
-        g_lastSystemTicksMs = timeGetTime();
-    }
-    return timeGetTime() - g_lastSystemTicksMs;
-}
-
 void BinkMovie::UseDirectSound() {
-    AudioDriver* driver = g_pAudioDriver;
+    AudioDriver* driver = g_audioSystem.m_driver;
     if (driver != NULL) {
         s_movieDirectSound = driver->GetDirectSound(NULL);
         if (s_movieDirectSound == NULL) {
             driver->GetDirectSound(&s_movieDirectSound);
         }
+#ifdef PIRATES_MODERN
+        // Miles 9.x shares no DirectSound object: the driver hands out its digital driver, and Bink mixes into it.
+        BinkSoundUseMiles(s_movieDirectSound);
+#else
         BinkSoundUseDirectSound(s_movieDirectSound);
+#endif
     }
 }
 
@@ -133,7 +135,7 @@ bool PlayBikMovie(const char* path, float volume) {
     if (movie.Open(path, GetMovieVolume())) {
         if (movie.ShowFrame()) {
             do {
-                if (!g_bAppActive || GetInput("Menu") != 0) {
+                if (!g_app.m_bActive || GetInput("Menu") != 0) {
                     finished = false;
                     break;
                 }
@@ -190,12 +192,17 @@ bool BinkMovie::Open(const char* path, float volume) {
             }
         }
         opened = result == D3D_OK;
+#ifdef PIRATES_MODERN
+        if (opened) {
+            g_spRenderer->AddResetNotificationFunc(OnDeviceReset, this);
+        }
+#endif
     }
     m_subtitles.Load(path);
     m_subtitles.m_textScale = s_subtitleTextScale;
     m_subtitles.m_colour = s_subtitleColour;
     m_subtitles.m_font = NULL;
-    FUN_004bb3e0();
+    UpdateSceneModels();
     return opened;
 }
 
@@ -205,9 +212,21 @@ bool BinkMovie::ShowFrame() {
         return false;
     }
     if (BinkWait(m_bink) != 0) {
-        return s_bMovieHasMoreFrames;
+        return g_bMovieHasMoreFrames;
     }
     BinkDoFrame(m_bink);
+#ifdef PIRATES_MODERN
+    // The movie draws with the device directly, so nothing else gives the engine a chance to restore a lost device
+    // while it plays: a clear through the renderer does (and OnDeviceReset makes the frame surface again). Frames
+    // are skipped until the device is back.
+    if (GetD3DDevice()->TestCooperativeLevel() != D3D_OK) {
+        g_spRenderer->ClearBuffer(NULL, NiRenderer::CLEAR_BACKBUFFER);
+        goto nextFrame;
+    }
+    if (m_bStretch && m_surface == NULL) {
+        goto nextFrame;
+    }
+#endif
     if (m_bStretch) {
         IDirect3DSurface9* surface = m_surface;
         D3DLOCKED_RECT locked;
@@ -222,12 +241,31 @@ bool BinkMovie::ShowFrame() {
         }
         IDirect3DSurface9* backBuffer = NULL;
         GetD3DDevice()->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &backBuffer);
+#ifdef PIRATES_MODERN
+        // Widescreen: the 4:3 movie into the centred 4:3 rectangle, black beside it; vanilla stretches it over the
+        // whole back buffer. The same at 4:3.
+        RECT movieRect;
+        movieRect.left = GetInterfacePixelLeft();
+        movieRect.top = GetInterfacePixelTop();
+        movieRect.right = movieRect.left + GetInterfacePixelWidth();
+        movieRect.bottom = movieRect.top + GetInterfacePixelHeight();
+        if (!IsStandardAspectScreen()) {
+            GetD3DDevice()->Clear(0, NULL, D3DCLEAR_TARGET, 0, 0.0f, 0);
+        }
+        if (GetD3DDevice()->StretchRect(surface, NULL, backBuffer, &movieRect,
+                                        m_bLinearFilter ? D3DTEXF_LINEAR : D3DTEXF_NONE) != D3D_OK
+            && m_bLinearFilter) {
+            GetD3DDevice()->StretchRect(surface, NULL, backBuffer, &movieRect, D3DTEXF_NONE);
+            m_bLinearFilter = false;
+        }
+#else
         if (GetD3DDevice()->StretchRect(surface, NULL, backBuffer, NULL,
                                         m_bLinearFilter ? D3DTEXF_LINEAR : D3DTEXF_NONE) != D3D_OK
             && m_bLinearFilter) {
             GetD3DDevice()->StretchRect(surface, NULL, backBuffer, NULL, D3DTEXF_NONE);
             m_bLinearFilter = false;
         }
+#endif
         backBuffer->Release();
     } else {
         unsigned int x = (g_windowWidth - m_bink->Width) / 2;
@@ -237,6 +275,10 @@ bool BinkMovie::ShowFrame() {
         GetD3DDevice()->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &backBuffer);
         D3DLOCKED_RECT locked;
         if (backBuffer->LockRect(&locked, NULL, 0) != D3D_OK) {
+#ifdef PIRATES_BUGFIX
+            // GetBackBuffer added a reference; the original leaks it on every failed lock (a lost device).
+            backBuffer->Release();
+#endif
             goto nextFrame;
         }
         S32 copyFailed = BinkCopyToBuffer(m_bink, locked.pBits, locked.Pitch, m_bink->Height, x, y,
@@ -250,14 +292,19 @@ bool BinkMovie::ShowFrame() {
     m_subtitles.Update();
     GetD3DDevice()->Present(NULL, NULL, NULL, NULL);
 nextFrame:
-    s_bMovieHasMoreFrames = m_bink->FrameNum < m_bink->Frames;
-    if (s_bMovieHasMoreFrames) {
+    g_bMovieHasMoreFrames = m_bink->FrameNum < m_bink->Frames;
+    if (g_bMovieHasMoreFrames) {
         BinkNextFrame(m_bink);
     }
-    return s_bMovieHasMoreFrames;
+    return g_bMovieHasMoreFrames;
 }
 
 void BinkMovie::Close() {
+#ifdef PIRATES_MODERN
+    if (g_spRenderer != NULL) {
+        g_spRenderer->RemoveResetNotificationFunc(OnDeviceReset);
+    }
+#endif
     if (m_surface != NULL) {
         m_surface->Release();
         m_surface = NULL;
@@ -266,21 +313,62 @@ void BinkMovie::Close() {
         m_texture->Release();
         m_texture = NULL;
     }
-    if (m_unk10 != NULL) {
-        m_unk10->Release();
-        m_unk10 = NULL;
+    if (m_pUnused10 != NULL) {
+        m_pUnused10->Release();
+        m_pUnused10 = NULL;
     }
-    if (m_unk14 != NULL) {
-        m_unk14->Release();
-        m_unk14 = NULL;
+    if (m_pUnused14 != NULL) {
+        m_pUnused14->Release();
+        m_pUnused14 = NULL;
     }
     if (m_bink != NULL) {
         BinkClose(m_bink);
     }
     m_bink = NULL;
-    s_bMovieHasMoreFrames = false;
+    g_bMovieHasMoreFrames = false;
     m_subtitles.Clear();
 }
+
+#ifdef PIRATES_MODERN
+bool BinkMovie::OnDeviceReset(bool beforeReset, void* data) {
+    BinkMovie* movie = static_cast<BinkMovie*>(data);
+    if (beforeReset) {
+        if (movie->m_surface != NULL) {
+            movie->m_surface->Release();
+            movie->m_surface = NULL;
+        }
+        if (movie->m_texture != NULL) {
+            movie->m_texture->Release();
+            movie->m_texture = NULL;
+        }
+    } else if (movie->m_bink != NULL) {
+        // Without a surface ShowFrame skips the frames; the Reset itself has succeeded either way.
+        movie->CreateFrameSurface();
+    }
+    return true;
+}
+
+bool BinkMovie::CreateFrameSurface() {
+    D3DFORMAT format = m_bYuvSurface ? D3DFMT_YUY2 : D3DFMT_X8R8G8B8;
+    if (GetD3DDevice()->CreateOffscreenPlainSurface(m_bink->Width, m_bink->Height, format, D3DPOOL_DEFAULT,
+                                                    &m_surface, NULL) == D3D_OK) {
+        return true;
+    }
+    m_surface = NULL;
+    if (GetD3DDevice()->CreateTexture(m_bink->Width, m_bink->Height, 1, D3DUSAGE_DYNAMIC, format, D3DPOOL_DEFAULT,
+                                      &m_texture, NULL) != D3D_OK) {
+        m_texture = NULL;
+        return false;
+    }
+    if (m_texture->GetSurfaceLevel(0, &m_surface) != D3D_OK) {
+        m_texture->Release();
+        m_texture = NULL;
+        m_surface = NULL;
+        return false;
+    }
+    return true;
+}
+#endif
 
 CursorHider::~CursorHider() {
     if (m_hideCount > 0) {
@@ -294,7 +382,7 @@ CursorHider::~CursorHider() {
 void MovieSubtitles::Clear() {
     m_bStarted = false;
     m_current = -1;
-    m_phase = SP_None;
+    m_phase = SUB_None;
     m_phaseEndMs = 0;
     m_startMs = 0;
     m_colour = 0;
@@ -308,15 +396,15 @@ void MovieSubtitles::Clear() {
 
 void MovieSubtitles::Draw(int alpha) {
     int scale = m_textScale;
-    g_unkDisplayedMessage = scale;
+    g_hudTextSize = scale;
     int height = (int)GetHudTextHeight(m_font, NULL);
-    DrawHudText(m_font, m_lines.GetAt(m_current)->m_text.m_chars, g_windowWidth2 / 2, s_subtitleBaseY - height, scale,
+    DrawHudText(m_font, m_lines.GetAt(m_current)->m_text.m_chars, g_hudWidth / 2, s_subtitleBaseY - height, scale,
                 (alpha << 24) | m_colour, s_subtitleAlignCentred, -1, 0);
     PurgeTextCache();
-    g_pInterfaceRoot->Update(0.0f, true);
-    kUiCamera->Clear(6);
-    kUiCamera->Click();
-    FUN_004d1130(0);
+    g_spInterfaceRoot->Update(0.0f, true);
+    g_spInterfaceCamera->Clear(6);
+    g_spInterfaceCamera->Click();
+    ClearHudNodes(false);
 }
 
 void MovieSubtitles::Update() {
@@ -329,35 +417,35 @@ void MovieSubtitles::Update() {
     if (m_current < 0) {
         return;
     }
-    unsigned int now = GetMovieClockMs() - m_startMs;
+    unsigned int now = GetElapsedTimeMs() - m_startMs;
     Subtitle* line = m_lines.GetAt(m_current);
     if (now < line->m_startMs) {
         return;
     }
     if (now >= line->m_endMs) {
-        if (m_phase == SP_None) {
-            m_phase = SP_FadeOut;
+        if (m_phase == SUB_None) {
+            m_phase = SUB_FadeOut;
         }
-        if (m_phase == SP_FadeOut && m_phaseEndMs == 0) {
+        if (m_phase == SUB_FadeOut && m_phaseEndMs == 0) {
             m_phaseEndMs = line->m_fadeOutMs + now;
         }
         if (m_phaseEndMs < now) {
             Next();
-            m_phase = SP_FadeIn;
+            m_phase = SUB_FadeIn;
             m_phaseEndMs = 0;
             return;
         }
         Draw((int)((float)(m_phaseEndMs - now) / (float)line->m_fadeOutMs * 255.0f));
     } else {
-        if (m_phase == SP_None) {
-            m_phase = SP_FadeIn;
+        if (m_phase == SUB_None) {
+            m_phase = SUB_FadeIn;
         }
-        if (m_phase == SP_FadeIn && m_phaseEndMs == 0) {
+        if (m_phase == SUB_FadeIn && m_phaseEndMs == 0) {
             m_phaseEndMs = line->m_fadeInMs + now;
         }
         if (m_phaseEndMs < now) {
             Draw(255);
-            m_phase = SP_FadeOut;
+            m_phase = SUB_FadeOut;
             m_phaseEndMs = 0;
             return;
         }
@@ -373,7 +461,7 @@ void MovieSubtitles::Load(String moviePath) {
     if (dot >= 0) {
         moviePath = moviePath.Left(dot);
     }
-    moviePath += GetLanguageFileSuffix(&g_struct1);
+    moviePath += g_textFormatter.GetLanguageCode();
     moviePath += ".txt";
     const char* subtitlePath = moviePath.m_chars;
     if (AssetExists(subtitlePath)) {
@@ -395,30 +483,30 @@ Subtitle::Subtitle(const String& line) {
     m_endMs = 0;
     m_fadeInMs = s_subtitleDefaultFadeMs;
     m_fadeOutMs = s_subtitleDefaultFadeMs;
-    string_wordWrap(&m_text, s_subtitleWrapWidth);
+    m_text.WordWrap(s_subtitleWrapWidth);
     if (line.Length() != 0) {
         String field;
         int pos = 0;
-        field = string_tokenize(&line, &pos, ',');
-        string_trimStart(&field);
-        string_trimEnd(&field);
-        m_startMs = string_parseInt(&field, 10);
-        field = string_tokenize(&line, &pos, ',');
-        string_trimStart(&field);
-        string_trimEnd(&field);
-        m_endMs = string_parseInt(&field, 10);
-        field = string_tokenize(&line, &pos, ',');
-        string_trimStart(&field);
-        string_trimEnd(&field);
-        m_fadeInMs = string_parseInt(&field, 10);
-        field = string_tokenize(&line, &pos, ',');
-        string_trimStart(&field);
-        string_trimEnd(&field);
-        m_fadeOutMs = string_parseInt(&field, 10);
+        field = line.Tokenize(&pos, ',');
+        field.TrimStart();
+        field.TrimEnd();
+        m_startMs = field.ParseInt(10);
+        field = line.Tokenize(&pos, ',');
+        field.TrimStart();
+        field.TrimEnd();
+        m_endMs = field.ParseInt(10);
+        field = line.Tokenize(&pos, ',');
+        field.TrimStart();
+        field.TrimEnd();
+        m_fadeInMs = field.ParseInt(10);
+        field = line.Tokenize(&pos, ',');
+        field.TrimStart();
+        field.TrimEnd();
+        m_fadeOutMs = field.ParseInt(10);
         m_text = line.Mid(pos, line.Length() - pos);
-        string_trimStart(&m_text);
-        string_trimEnd(&m_text);
-        string_wordWrap(&m_text, s_subtitleWrapWidth);
+        m_text.TrimStart();
+        m_text.TrimEnd();
+        m_text.WordWrap(s_subtitleWrapWidth);
     }
 }
 
@@ -434,7 +522,7 @@ void MovieSubtitles::Next() {
 
 void MovieSubtitles::Start() {
     m_bStarted = true;
-    m_startMs = GetMovieClockMs();
+    m_startMs = GetElapsedTimeMs();
     Next();
 }
 
@@ -452,19 +540,19 @@ bool OutputGamepadChannelRemarksF(int level, const char* format, ...) {
 // value is clamped to -1..1. A channel going on records the press time and schedules the first repeat; going off
 // records the release time.
 void SetGamepadChannelState(int gamepadIndex, int channelIndex, float value) {
-    gamepadChannel& channel = g_gamepads.pads[gamepadIndex].channels[channelIndex];
+    GamepadChannel& channel = g_gamepads.pads[gamepadIndex].channels[channelIndex];
     if (value > 1.0f) {
         value = 1.0f;
     } else if (value < -1.0f) {
         value = -1.0f;
     }
     if (channel.value == 0.0f && value != 0.0f) {
-        channel.field_4 = g_gamepadTimeMs;
-        channel.field_C = g_gamepadTimeMs + s_gamepadRepeatDelayMs;
+        channel.pressTimeMs = g_gamepadTimeMs;
+        channel.nextRepeatMs = g_gamepadTimeMs + s_gamepadRepeatDelayMs;
         OutputGamepadChannelRemarksF(RL_Warning, "GamePad[%d]:%d ON", gamepadIndex, channelIndex);
     }
     if (channel.value != 0.0f && value == 0.0f) {
-        channel.field_8 = g_gamepadTimeMs;
+        channel.releaseTimeMs = g_gamepadTimeMs;
         OutputGamepadChannelRemarksF(RL_Warning, "GamePad[%d]:%d OFF", gamepadIndex, channelIndex);
     }
     if (channel.value != value) {

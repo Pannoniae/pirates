@@ -1,0 +1,1009 @@
+#include "audio/Sound.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "audio/AudioControl.h"
+#include "audio/AudioDriver.h"
+#include "audio/AudioSystem.h"
+#include "audio/SharedSoundData.h"
+#include "core/MathUtil.h"
+#include "game/GameGlobals.h"
+
+bool MusicPlayer::StopAll() {
+    if (IsLive(&m_current)) {
+        if (m_current.sound != NULL) {
+            m_current.sound->Stop(true);
+        }
+        m_current.Reset();
+    }
+    if (IsLive(&m_next)) {
+        if (m_next.sound != NULL) {
+            m_next.sound->Stop(true);
+        }
+        m_next.Reset();
+    }
+    return true;
+}
+
+void MusicPlayer::Update() {
+    float now = GetAudioSystem().GetTime();
+    if (m_taperVolume != m_volume && m_taperEnd != 0.0f) {
+        float remaining = m_taperEnd - now;
+        if (m_taperEnd > now && remaining <= 1.0f) {
+            if (remaining != 0.0f) {
+                SetVolumeScale((1.0f - remaining) * (m_volume - m_taperVolume) + m_taperVolume);
+            }
+        } else if (m_taperEnd < now) {
+            SetVolumeScale(m_volume);
+            m_taperEnd = 0.0f;
+        }
+    }
+}
+
+bool MusicPlayer::Play(int script, float volume, float pan, int pitch, bool loop, float fadeTime, bool fullFadeOut,
+                       Sound2D** handle, int variant, bool prepare, bool reportStart) {
+    Script2D* row = &g_audioSystem.m_scripts2D[script];
+    if (m_current.soundId == row->soundId && variant == m_current.variant) {
+        if (handle != NULL) {
+            *handle = m_current.sound;
+        }
+        if (volume != -1.0f) {
+            SetVolume(volume);
+            return true;
+        }
+        SetVolume((RandomBelow(&g_audioRandomSeed, row->maxVolume - row->minVolume) + row->minVolume) * 0.01f);
+        return true;
+    }
+    if (volume == -1.0f) {
+        volume = (row->minVolume + RandomBelow(&g_audioRandomSeed, row->maxVolume - row->minVolume)) * 0.01f;
+    }
+    float fadeIn;
+    if (fullFadeOut) {
+        fadeIn = fadeTime * 0.5f;
+    } else {
+        fadeIn = fadeTime * 0.33f;
+        fadeTime -= fadeIn;
+    }
+    if (IsLive(&m_next)) {
+        if (m_next.sound != NULL) {
+            m_next.sound->Stop(true);
+        }
+        m_next.Reset();
+    }
+    m_next = m_current;
+    if (IsLive(&m_next)) {
+        bool keepPosition = false;
+        if (CanCrossFade()) {
+            int cue = FindCue(row->soundId);
+            if (cue == -1) {
+                keepPosition = false;
+            } else {
+                keepPosition = m_cues[cue].keepPosition;
+            }
+        }
+        m_current.sound = g_audioSystem.PlayScript2D(script, reportStart, true, 0.0f, pan, pitch, variant, prepare);
+        m_current.soundId = row->soundId;
+        m_current.variant = variant;
+        if (m_current.sound == NULL) {
+            m_current = m_next;
+            if (m_next.sound != NULL) {
+                m_next.sound->Stop(true);
+            }
+            m_next.Reset();
+            return false;
+        }
+        if (keepPosition) {
+            S32 total;
+            S32 position;
+            AIL_stream_ms_position(g_audioSystem.m_driver->m_streams[m_next.sound->GetStream()].handle, &total,
+                                   &position);
+            m_current.sound->SetPosition(position % total);
+            m_current.sound->ServiceStream();
+            m_positionCarried = true;
+        }
+        if (m_current.sound != NULL && m_current.sound->GetSoundId() == m_current.soundId && loop) {
+            m_current.sound->SetLoop(true, -1);
+        }
+        m_next.sound->FadeOut(fadeTime, GetAudioSystem().GetTime(), 0.0f, -1.0f);
+        m_current.sound->FadeIn(fadeIn, GetAudioSystem().GetTime(), 0.0f, volume);
+    } else {
+        m_current.sound = g_audioSystem.PlayScript2D(script, reportStart, true, volume, pan, pitch, variant, prepare);
+        m_current.soundId = row->soundId;
+        m_current.variant = variant;
+        if (m_current.sound != NULL && m_current.sound->GetSoundId() == m_current.soundId && loop) {
+            m_current.sound->SetLoop(true, -1);
+        }
+    }
+    if (m_current.sound != NULL && m_current.sound->GetSoundId() == m_current.soundId) {
+        if (handle != NULL) {
+            *handle = m_current.sound;
+        }
+        return true;
+    }
+    if (handle != NULL) {
+        *handle = NULL;
+    }
+    return false;
+}
+
+bool MusicPlayer::Stop(float fadeTime) {
+    if (IsLive(&m_next)) {
+        if (!(fadeTime > 0.0f)) {
+            if (m_next.sound != NULL) {
+                m_next.sound->Stop(true);
+            }
+            m_next.Reset();
+        }
+    } else {
+        m_next.Reset();
+    }
+    if (IsLive(&m_current)) {
+        if (fadeTime > 0.0f) {
+            m_current.sound->FadeOut(fadeTime, GetAudioSystem().GetTime(), 0.0f, -1.0f);
+            return true;
+        }
+        if (m_current.sound != NULL) {
+            m_current.sound->Stop(true);
+        }
+    }
+    m_current.Reset();
+    return true;
+}
+
+void MusicPlayer::StopSound(int soundId, float fadeTime) {
+    if (IsLive(&m_next) && m_next.soundId == soundId) {
+        if (m_next.sound != NULL) {
+            m_next.sound->Stop(true);
+        }
+        m_next.Reset();
+    }
+    if (IsLive(&m_current) && m_current.soundId == soundId) {
+        Stop(fadeTime);
+    }
+    m_positionCarried = false;
+}
+
+bool MusicPlayer::IsPlaying() {
+    if (IsLive(&m_current) && (m_current.sound->IsPlaying() || m_current.sound->IsPaused())) {
+        return true;
+    }
+    if (IsLive(&m_next)) {
+        return m_next.sound->IsPlaying() || m_next.sound->IsPaused();
+    }
+    return false;
+}
+
+bool MusicPlayer::CanCrossFade() {
+    if (IsLive(&m_current) && IsLive(&m_next)) {
+        if (FindCue(m_current.sound->GetSoundId()) == -1) {
+            return false;
+        }
+        return FindCue(m_next.sound->GetSoundId()) != -1;
+    }
+    return false;
+}
+
+int MusicPlayer::FindCue(int soundId) {
+    if (m_cues != NULL) {
+        for (int i = 0; i < m_cueCount; i++) {
+            if (m_cues[i].soundId == soundId) {
+                return i;
+            }
+        }
+    }
+    return -1;
+}
+
+void MusicPlayer::SetVolumeScale(float scale) {
+    if (IsLive(&m_current)) {
+        m_current.sound->SetVolumeScale(scale);
+    }
+    if (IsLive(&m_next)) {
+        m_next.sound->SetVolumeScale(scale);
+    }
+}
+
+void MusicPlayer::SetVolume(float volume) {
+    if (volume <= 0.0f) {
+        return;
+    }
+    if (volume < 0.0f) {
+        m_volume = 0.0f;
+    } else if (volume > 1.0f) {
+        m_volume = 1.0f;
+    } else {
+        m_volume = volume;
+    }
+    SetVolumeScale(m_volume);
+}
+
+void MusicPlayer::TaperFor(float seconds) {
+    float now = GetAudioSystem().GetTime();
+    float end = seconds + now;
+    if (end > m_taperEnd) {
+        m_taperEnd = end + 1.0f;
+    }
+    if (now < m_taperEnd) {
+        SetVolumeScale(m_taperVolume);
+    }
+}
+
+bool SoundScapeInstance::Reset() {
+    for (int i = 0; i < SOUNDSCAPE_SCRIPT_COUNT; i++) {
+        scripts[i] = -1;
+    }
+    position.x = -1.0f;
+    position.y = -1.0f;
+    sound = NULL;
+    startNext = false;
+    scriptType = SCRIPT_None;
+    position.z = -1.0f;
+    active = false;
+    return true;
+}
+
+void SoundScapeInstance::Update() {
+    if (!active || !startNext) {
+        return;
+    }
+    startNext = false;
+    int next = FirstScript();
+    if (next != -1) {
+        PlayScript(scriptType, scripts[next], position);
+    }
+}
+
+bool SoundScapeInstance::PlayScript(int type, int script, NiPoint3 at) {
+    if (type == SCRIPT_2D) {
+        sound = g_audioSystem.PlayScript2D(script, false, false, -1.0f, -1.0f, -1, -1, false);
+        return true;
+    }
+    if (type == SCRIPT_3D) {
+        sound = g_audioSystem.PlayScript3D(script, false, NULL, at, -1.0f, -1, -1.0f, -1.0f, -1);
+        return true;
+    }
+    return false;
+}
+
+bool SoundScapeSet::Reset() {
+    for (int i = 0; i < SOUNDSCAPE_INSTANCE_COUNT; i++) {
+        instances[i].Reset();
+    }
+    return true;
+}
+
+void SoundScapeSet::Clear() {
+    for (int i = 0; i < SOUNDSCAPE_INSTANCE_COUNT; i++) {
+        instances[i].Reset();
+    }
+}
+
+bool AudioError(const char* format, ...) {
+    char text[512];
+    if (format != NULL) {
+        va_list args;
+        va_start(args, format);
+        _vsnprintf(text, sizeof(text), format, args);
+#ifdef PIRATES_BUGFIX
+        // The text is a message, not a format: a '%' in a file name would make AudioReport read past its arguments.
+        AudioReport("%s", text);
+#else
+        AudioReport(text);
+#endif
+        return false;
+    }
+    text[0] = '\0';
+    AudioReport(text);
+    return false;
+}
+
+void AudioReport(const char* format, ...) {
+    char text[512];
+    if (format == NULL) {
+        text[0] = '\0';
+    } else {
+        va_list args;
+        va_start(args, format);
+        _vsnprintf(text, sizeof(text), format, args);
+    }
+    g_audioLog.push_back(std::string(text));
+    if (g_audioLog.size() > 1000) {
+        g_audioLog.pop_front();
+    }
+}
+
+AudioListener::AudioListener() {
+    m_params.Reset();
+}
+
+AudioListener::~AudioListener() {
+    Shutdown();
+}
+
+bool AudioListener::Init(const AudioListenerParams* params) {
+    m_params.position = params->position;
+    m_params.front = params->front;
+    m_params.up = params->up;
+    m_params.node = params->node;
+    return g_audioSystem.m_driver->InitListener();
+}
+
+void AudioListener::Shutdown() {
+    g_audioSystem.m_driver->ShutdownListener();
+    m_params.Reset();
+}
+
+void AudioListener::SetNode(NiAVObjectPtr spNode) {
+    m_params.node = spNode;
+}
+
+NiAVObjectPtr AudioListener::GetNode() {
+    return m_params.node;
+}
+
+void AudioListener::Update() {
+    NiAVObject* node = m_params.node;
+    if (node != NULL) {
+        const NiMatrix3& rotate = node->GetWorldRotate();
+        NiPoint3 front;
+        NiPoint3 up;
+        rotate.GetCol(0, front);
+        rotate.GetCol(1, up);
+        SetPosition(node->GetWorldTranslate());
+        SetTransform(front, -up);
+    }
+}
+
+bool AudioListener::Set(const AudioListenerParams* params) {
+    SetPosition(params->position);
+    SetTransform(params->front, params->up);
+    return true;
+}
+
+void AudioListener::Get(AudioListenerParams* params) {
+    params->position = m_params.position;
+    params->front = m_params.front;
+    params->up = m_params.up;
+}
+
+bool AudioListener::SetPosition(const NiPoint3& position) {
+    if (m_params.position != position) {
+        m_params.position = position;
+        g_audioSystem.m_driver->SetListenerPosition(position.x, position.y, position.z);
+    }
+    return true;
+}
+
+void AudioListener::GetPosition(NiPoint3* position) {
+    *position = m_params.position;
+}
+
+bool AudioListener::SetTransform(const NiPoint3& front, const NiPoint3& up) {
+    m_params.front = front;
+    m_params.up = up;
+    g_audioSystem.m_driver->SetListenerOrientation(m_params.front.x, m_params.front.y, m_params.front.z, up.x, up.y,
+                                                    up.z);
+    return true;
+}
+
+void AudioListener::GetTransform(NiPoint3* front, NiPoint3* up) {
+    *front = m_params.front;
+    *up = m_params.up;
+}
+
+float SoundFade::Update(float time) {
+    if (state == SFS_None || state == SFS_InDone || state == SFS_OutDone) {
+        return -1.0f;
+    }
+    float elapsed = time - start - paused;
+    if (elapsed < 0.0f) {
+        if (sound != NULL && state == SFS_In && !sound->IsPaused()) {
+            sound->Pause();
+            sound->ServiceStream();
+        }
+        return from;
+    }
+    if (sound != NULL && state == SFS_In && !sound->IsPaused()) {
+        sound->Play();
+    }
+    if (duration > elapsed) {
+        current = (to - from) * (elapsed / duration) + from;
+        return current;
+    }
+    state = (state == SFS_Out) + 1;
+    return to;
+}
+
+Sound2D::~Sound2D() {
+    Clear();
+}
+
+bool Sound2D::OpenSample(bool isMp3) {
+    if (!GetAudioSystem().IsInitialised()) {
+        return false;
+    }
+    if (m_data->GetData(m_params.variant) == NULL) {
+        return false;
+    }
+    m_sample = g_audioSystem.m_driver->Open(AVT_Sample, m_data->GetData(m_params.variant),
+                                            m_data->GetDataSize(m_params.variant), isMp3);
+    return m_sample != -1;
+}
+
+void Sound2D::Update(float elapsed) {
+    if (IsPaused()) {
+        return;
+    }
+    if (m_params.reportStart) {
+        if (m_params.streamed) {
+            AIL_stream_ms_position(g_audioSystem.m_driver->m_streams[m_stream].handle, NULL, &m_params.position);
+        } else {
+            AIL_sample_ms_position(g_audioSystem.m_driver->GetSample(m_sample), NULL, &m_params.position);
+        }
+        g_audioSystem.m_startPosition = m_params.position;
+    }
+    UpdateDelay();
+    UpdateVolume();
+}
+
+bool Sound2D::SetParams(const void* params) {
+    if (m_hasParams) {
+        return AudioError("Sound object is already initialized");
+    }
+    m_params = *static_cast<const Sound2DParams*>(params);
+    m_hasParams = true;
+    return true;
+}
+
+void Sound2D::Clear() {
+    Shutdown();
+    m_sample = -1;
+    m_stream = -1;
+    m_hasParams = false;
+    m_data = NULL;
+    m_params.Reset();
+    m_paused = false;
+    m_playing = false;
+    m_playTime = 0.0f;
+    m_initialised = false;
+}
+
+void Sound2D::Destroy() {
+    if (IsInitialised()) {
+        Clear();
+        g_sound2DPool.Release(this);
+    }
+}
+
+bool Sound2D::Init(const char* name) {
+    if (!GetAudioSystem().IsInitialised()) {
+        return false;
+    }
+    if (IsInitialised()) {
+        return true;
+    }
+    return Open(name);
+}
+
+bool Sound2D::Open(const char* name) {
+    char fileName[MAX_PATH];
+    if (g_audioSystem.m_stats.m_useAltVoiceLimit) {
+        if (g_audioSystem.m_stats.m_count2D + g_audioSystem.m_stats.m_streams >=
+            g_audioSystem.m_settings.m_altVoiceLimit) {
+            g_audioSystem.StealVoice2D(this);
+        }
+    } else if (g_audioSystem.m_stats.m_count2D + g_audioSystem.m_stats.m_streams >=
+               g_audioSystem.m_settings.m_voiceLimit) {
+        g_audioSystem.StealVoice2D(this);
+    }
+    if (name == NULL) {
+        strcpy(fileName, g_audioSystem.GetSoundDefine(m_params.soundId)->filename);
+    } else {
+        strcpy(fileName, name);
+    }
+    if (m_params.variant == -2) {
+        m_params.variant = RandomBelow(&g_audioRandomSeed, CountSoundVariants(fileName));
+    } else if (m_params.variant == -1) {
+        m_params.variant = 0;
+    }
+    m_data = g_audioSystem.AcquireSoundData(m_params.soundId, &m_params.variant);
+    if (m_data == NULL) {
+        return false;
+    }
+    if (m_data->IsStreamed()) {
+        m_stream = m_data->m_stream;
+        m_params.streamed = true;
+    } else {
+        m_params.streamed = false;
+    }
+    bool isMp3 = false;
+    if (_strnicmp(fileName + strlen(fileName) - 4, ".mp3", 4) == 0) {
+        isMp3 = true;
+    }
+    if (!m_params.streamed && !OpenSample(isMp3)) {
+        return false;
+    }
+    g_audioSystem.m_driver->GetPlaybackRate(GetDriverType(), GetDriverHandle(), &m_params.settings.baseRate);
+    g_audioSystem.AddSound2D(this);
+    ApplyScript();
+    // The driver starts at volume 0; Update applies the volume.
+    float volume = m_params.settings.volume;
+    SetVolume(0.0f, false);
+    m_params.settings.volume = volume;
+    SetPitch(m_params.settings.pitch);
+    m_initialised = true;
+    return true;
+}
+
+bool Sound2D::Shutdown() {
+    if (!GetAudioSystem().IsInitialised() || !m_initialised) {
+        return false;
+    }
+    g_audioSystem.m_driver->Close(GetDriverType(), GetDriverHandle());
+    g_audioSystem.ReleaseSoundData(m_params.soundId, m_data);
+    m_sample = -1;
+    m_stream = -1;
+    m_data = NULL;
+    m_params.soundId = -1;
+    g_audioSystem.RemoveSound2D(this);
+    m_initialised = false;
+    return true;
+}
+
+bool Sound2D::Play() {
+    m_playTime = GetAudioSystem().GetTime();
+    if (IsPaused()) {
+        g_audioSystem.m_driver->SetPaused(GetDriverType(), GetDriverHandle(), false);
+        m_paused = false;
+        m_playing = true;
+        return true;
+    }
+    if (!IsInitialised()) {
+        return Init(NULL);
+    }
+    if (m_data == NULL) {
+        return AudioError("Cannot play sound, buffer and/or handle is NULL.");
+    }
+    if (!IsPlaying()) {
+        if (m_params.loopCount != 0) {
+            SetLoop(true, m_params.loopCount);
+        }
+        g_audioSystem.m_driver->Play(GetDriverType(), GetDriverHandle());
+        m_paused = false;
+        m_playing = true;
+    }
+    return true;
+}
+
+bool Sound2D::Halt() {
+    if (IsPlaying() || IsPaused()) {
+        if (m_data == NULL) {
+            return AudioError("Cannot play sound, buffer and/or handle is NULL.");
+        }
+        g_audioSystem.m_driver->Pause(GetDriverType(), GetDriverHandle());
+    }
+    return true;
+}
+
+bool Sound2D::Pause() {
+    if (!GetAudioSystem().IsInitialised() || !IsPlaying() || IsPaused()) {
+        return false;
+    }
+    g_audioSystem.m_driver->SetPaused(GetDriverType(), GetDriverHandle(), true);
+    m_paused = true;
+    m_playing = false;
+    return true;
+}
+
+bool Sound2D::ServiceStream() {
+    if (m_params.streamed) {
+        return g_audioSystem.m_driver->ServiceStream(AVT_Stream, m_stream);
+    }
+    return false;
+}
+
+bool Sound2D::Restart() {
+    if (!GetAudioSystem().IsInitialised()) {
+        return false;
+    }
+    g_audioSystem.m_driver->Restart(GetDriverType(), GetDriverHandle());
+    m_paused = false;
+    m_playing = true;
+    return true;
+}
+
+void Sound2D::Stop(bool finished) {
+    m_params.finished = finished;
+    if (finished && m_params.streamed && m_data != NULL) {
+        m_data->Release();
+        m_data->m_memory.unloadPending = true;
+    }
+}
+
+void Sound2D::OnEnd() {
+    m_playing = false;
+    m_params.endTime = GetAudioSystem().GetTime();
+    if (!IsFinished() && (m_params.script == NULL || !m_params.script->looping)) {
+        Stop(true);
+    }
+}
+
+bool Sound2D::IsPlaying() {
+    if ((!m_params.streamed && m_data != NULL && m_data->GetData(m_params.variant) != NULL && m_playing) ||
+        (m_params.streamed && m_playing)) {
+        return true;
+    }
+    return false;
+}
+
+bool Sound2D::IsPaused() {
+    return m_paused;
+}
+
+bool Sound2D::SetLoop(bool loop, int count) {
+    int loops = count;
+    if (!loop || count == 0) {
+        loops = 1;
+    } else if (count == -1) {
+        loops = 0;
+    }
+    m_params.loopCount = count;
+    return g_audioSystem.m_driver->SetLoopCount(GetDriverType(), GetDriverHandle(), loops);
+}
+
+bool Sound2D::GetParams(void* params) {
+    *static_cast<Sound2DParams*>(params) = m_params;
+    return true;
+}
+
+bool Sound2D::SetSettings(const void* settings) {
+    const Sound2DSettings* from = static_cast<const Sound2DSettings*>(settings);
+    SetVolume(from->volume, false);
+    SetPan(from->pan);
+    SetPitch(from->pitch);
+    return true;
+}
+
+bool Sound2D::GetSettings(void* settings) {
+    *static_cast<Sound2DSettings*>(settings) = m_params.settings;
+    return true;
+}
+
+DWORD Sound2D::GetDataSize() {
+    if (m_data == NULL) {
+        return 0;
+    }
+    return m_data->GetDataSize(m_params.variant);
+}
+
+bool Sound2D::SetVolume(float volume, bool fix) {
+    if (fix) {
+        m_params.flags |= SPF_Volume;
+    }
+    if (volume < 0.0f) {
+        m_params.settings.volume = 0.0f;
+    } else if (volume > 1.0f) {
+        m_params.settings.volume = 1.0f;
+    } else {
+        m_params.settings.volume = volume;
+    }
+    UpdateVolume();
+    return true;
+}
+
+bool Sound2D::GetVolume(float* volume) {
+    *volume = m_params.settings.volume;
+    return true;
+}
+
+float Sound2D::GetMixVolume() {
+    float volume = m_params.settings.volumeScale * m_params.settings.volume;
+    if (m_params.script != NULL) {
+        int channel = m_params.script->soundType;
+        if (channel >= 0 && channel < g_audioSystem.m_channelCount) {
+            VolumeChannel* level = &g_audioSystem.m_channels[channel];
+            if (level != NULL) {
+                return volume * level->GetVolume();
+            }
+        }
+    }
+    return volume * 1.0f;
+}
+
+void Sound2D::UpdateVolume() {
+    g_audioSystem.m_driver->SetVolume(GetDriverType(), GetDriverHandle(), GetMixVolume(), m_params.volumeFlag);
+}
+
+bool Sound2D::SetPan(float pan) {
+    if (pan < 0.0f) {
+        m_params.settings.pan = 0.0f;
+    } else if (pan > 1.0f) {
+        m_params.settings.pan = 1.0f;
+    } else {
+        m_params.settings.pan = pan;
+    }
+    // The system volume is read and not used.
+    float volume;
+    GetAudioSystem().GetVolume(&volume);
+    g_audioSystem.m_driver->SetPan(GetDriverType(), GetDriverHandle(), m_params.settings.pan, false);
+    return true;
+}
+
+bool Sound2D::GetPan(float* pan) {
+    *pan = m_params.settings.pan;
+    return true;
+}
+
+bool Sound2D::SetLocation(NiPoint3 position) {
+    g_audioSystem.m_driver->SetPosition3D(GetDriverType(), GetDriverHandle(), position);
+    return true;
+}
+
+void Sound2D::SetScript2D(Script2D* script) {
+    m_params.script = script;
+}
+
+Script2D* Sound2D::GetScript2D() {
+    return m_params.script;
+}
+
+void Sound2D::ApplyScript() {
+    if (m_params.script != NULL) {
+        RandomizeVolume();
+        RandomizePitch();
+        RandomizePan();
+    }
+}
+
+void Sound2D::UpdateDelay() {
+    if (m_params.script == NULL || IsFinished()) {
+        return;
+    }
+    if (m_params.endTime != 0.0f) {
+        g_audioSystem.m_driver->Close(GetDriverType(), GetDriverHandle());
+        m_params.variant = RandomBelow(&g_audioRandomSeed, m_data->m_memory.variantCount);
+        if (m_params.streamed) {
+            m_stream = g_audioSystem.m_driver->Open(AVT_Stream, m_data->GetData(m_params.variant),
+                                                    m_data->GetDataSize(m_params.variant), false);
+        } else {
+            m_sample = g_audioSystem.m_driver->Open(AVT_Sample, m_data->GetData(m_params.variant),
+                                                    m_data->GetDataSize(m_params.variant), false);
+        }
+        Script2D* script = m_params.script;
+        if (script->maxTimeDelay != -1 && script->minTimeDelay != -1) {
+            m_params.nextPlayTime =
+                ((float)RandomBelow(&g_audioRandomSeed, script->maxTimeDelay - script->minTimeDelay) +
+                 script->minTimeDelay) * 0.001f + m_params.endTime;
+            ApplyScript();
+        } else {
+            m_params.nextPlayTime = m_params.endTime;
+        }
+        m_params.endTime = 0.0f;
+    }
+    if (m_params.nextPlayTime != 0.0f && GetAudioSystem().GetTime() > m_params.nextPlayTime) {
+        m_params.nextPlayTime = 0.0f;
+        if (!g_audioSystem.m_settings.m_paused) {
+            Play();
+        }
+    }
+}
+
+void Sound2D::RandomizeVolume() {
+    if (!HasFlags(SPF_Volume)) {
+        Script2D* script = m_params.script;
+        m_params.settings.volume =
+            (script->minVolume + RandomBelow(&g_audioRandomSeed, script->maxVolume - script->minVolume)) * 0.01f;
+    }
+}
+
+void Sound2D::RandomizePitch() {
+    if (!HasFlags(SPF_Pitch)) {
+        Script2D* script = m_params.script;
+        SetPitch(script->pitchChangeDown +
+                 RandomBelow(&g_audioRandomSeed, script->pitchChangeUp - script->pitchChangeDown));
+    }
+}
+
+// The script's pans are percent: left 0..100 is 0.5 .. 0, right 0..100 is 0.5 .. 1. With both, either side.
+void Sound2D::RandomizePan() {
+    if (HasFlags(SPF_Position)) {
+        return;
+    }
+    Script2D* script = m_params.script;
+    bool left = true;
+    bool right = true;
+    if (script->minLeftPan == -1 || script->maxLeftPan == -1 || script->maxLeftPan - script->minLeftPan < 0) {
+        left = false;
+    }
+    if (script->minRightPan == -1 || script->maxRightPan == -1 || script->maxRightPan - script->minRightPan < 0) {
+        right = false;
+    }
+    float leftPan;
+    float rightPan;
+    if (left) {
+        leftPan = ((float)RandomBelow(&g_audioRandomSeed, script->maxLeftPan - script->minLeftPan) +
+                   -script->maxLeftPan + 100.0f) * 0.005f;
+    }
+    if (right) {
+        rightPan = (script->maxRightPan -
+                    (float)RandomBelow(&g_audioRandomSeed, script->maxRightPan - script->minRightPan) + 100.0f) *
+                   0.005f;
+    }
+    if (left) {
+        if (right && RandomBelow(&g_audioRandomSeed, 2) != 0) {
+            m_params.settings.pan = rightPan;
+        } else {
+            m_params.settings.pan = leftPan;
+        }
+    } else if (right) {
+        m_params.settings.pan = rightPan;
+    } else {
+        m_params.settings.pan = 0.5f;
+    }
+}
+
+bool Sound2D::FadeOut(float time, float start, float paused, float level) {
+    SoundFade& fade = m_params.settings.fade;
+    if (level == -1.0f) {
+        level = m_params.settings.volume;
+    }
+    if (start == -1.0f) {
+        start = GetAudioSystem().GetTime();
+    }
+    fade.start = start;
+    fade.duration = time;
+    fade.paused = paused;
+    fade.state = SoundFade::SFS_Out;
+    fade.current = level;
+    fade.from = level;
+    fade.to = 0.0f;
+    fade.sound = this;
+    return true;
+}
+
+bool Sound2D::FadeIn(float time, float start, float paused, float level) {
+    SoundFade& fade = m_params.settings.fade;
+    if (level == -1.0f) {
+        level = m_params.settings.volume;
+    }
+    if (start == -1.0f) {
+        start = GetAudioSystem().GetTime();
+    }
+    fade.start = start;
+    fade.duration = time;
+    fade.current = 0.0f;
+    fade.from = 0.0f;
+    fade.state = SoundFade::SFS_In;
+    fade.to = level;
+    fade.paused = paused;
+    fade.sound = this;
+    return true;
+}
+
+float Sound2D::UpdateFade(float time) {
+    return m_params.settings.fade.Update(time);
+}
+
+bool Sound2D::SetPitch(int pitch) {
+    int rate = m_params.settings.baseRate + pitch;
+    m_params.settings.pitch = pitch;
+    if (rate < 0) {
+        rate = 0;
+    }
+    g_audioSystem.m_driver->SetPlaybackRate(GetDriverType(), GetDriverHandle(), rate);
+    return true;
+}
+
+bool Sound2D::GetPitch(int* pitch) {
+    *pitch = m_params.settings.pitch;
+    return true;
+}
+
+bool Sound2D::GetBaseRate(int* rate) {
+    *rate = m_params.settings.baseRate;
+    return true;
+}
+
+float Sound2D::GetVolumeScale() {
+    return m_params.settings.volumeScale;
+}
+
+void Sound2D::SetVolumeScale(float scale) {
+    m_params.settings.volumeScale = scale;
+}
+
+int Sound2D::GetPosition() {
+    U32 position;
+    g_audioSystem.m_driver->GetPosition(GetDriverType(), GetDriverHandle(), &position);
+    return position;
+}
+
+bool Sound2D::SetPosition(int position) {
+    return g_audioSystem.m_driver->SetPosition(GetDriverType(), GetDriverHandle(), position);
+}
+
+bool Sound2D::GetVolumeFlag() {
+    return m_params.volumeFlag;
+}
+
+void Sound2D::SetVolumeFlag(bool value) {
+    m_params.volumeFlag = value;
+}
+
+bool Sound2D::HasFlags(int flags) {
+    return (m_params.flags & flags) != 0;
+}
+
+void Sound2D::AddFlags(int flags) {
+    m_params.flags |= flags;
+}
+
+void Sound2D::RemoveFlags(int flags) {
+    m_params.flags &= ~flags;
+}
+
+float Sound2D::GetPriority() {
+    if (IsPlaying()) {
+        return 0.0f;
+    }
+    return m_playTime;
+}
+
+bool Sound2DLess::operator()(Sound2D* a, Sound2D* b) const {
+    int order = 0;
+    if (a->m_params.priority < b->m_params.priority) {
+        order = -1;
+    } else if (a->m_params.priority > b->m_params.priority) {
+        order = 1;
+    }
+    if (a->IsPlaying()) {
+        order++;
+    }
+    if (b->IsPlaying()) {
+        order--;
+    }
+    if (a->GetPriority() < b->GetPriority()) {
+        order--;
+    } else if (a->GetPriority() > b->GetPriority()) {
+        order++;
+    }
+    return order < 0;
+}
+
+bool Sound2D::IsStreamed() {
+    return m_params.streamed;
+}
+
+bool Sound2D::IsFinished() {
+    return m_params.finished;
+}
+
+bool Sound2D::IsInitialised() {
+    return m_initialised;
+}
+
+bool Sound2D::HasParams() {
+    return m_hasParams;
+}
+
+int Sound2D::GetFadeState() {
+    return m_params.settings.fade.state;
+}
+
+int Sound2D::GetSoundId() {
+    return m_params.soundId;
+}
+
+int Sound2D::GetSample() {
+    return m_sample;
+}
+
+int Sound2D::GetStream() {
+    return m_stream;
+}
+
+bool Sound2D::IsLooping() {
+    return m_params.loopCount != 0;
+}

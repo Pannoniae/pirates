@@ -1,0 +1,106 @@
+Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
+
+== 2026-11-13 ==
+
+Features
+- The game now runs as a native 64-bit program, rebuilt on a modern compiler. (game, feature)
+- Rebuilt the engine (Gamebryo) from source with the original's changes ported in, instead of the 2005 libraries. (game, feature)
+- Moved the audio to Miles 9. Same sounds and music, a library that still exists in this decade. (game, feature)
+- Drew everything through DXVK (Direct3D 9 on Vulkan), shipped as `d3d9x64.dll` so the original `Pirates!.exe` in the same folder keeps using Windows' own Direct3D 9 and still starts. (game, feature)
+- Released as one `.7z` you unpack into your Pirates! folder, every DLL included. Run `pirates64.exe`. (game, feature)
+- Moved the settings to `Config.ini` in the game folder. The first run copies yours from the original's `Config.ini` in My Games, so resolution and volumes carry over. If the game folder is read-only, it uses `Config64.ini` in My Games instead. (game, feature)
+- Saves, the Hall of Fame and `KeyMap.ini` stay in My Games, shared with the original, so your careers load in both. (game, feature)
+- Stopped the game from claiming `.pirates_savegame` files and dropping `Saves` / `Config` / `KeyMap` shortcuts into the game folder. Set `RegisterSaveFiles = 1` or `CreateShortcuts = 1` in `Config.ini`'s `[Modern]` group if you want them back. (game, feature)
+- The "Unable to initialize DirectX" message now tells you it is DXVK wanting a Vulkan 1.4 driver, and to update it. (game, feature)
+- Started from anywhere but a Pirates! folder, the game now says so and stops, instead of starting up without its game data. (game, feature)
+- Added a borderless full-screen window, now the default. Alt-tab is instant: no display mode change, no black screen on the way back. Set `WindowMode` in `Config.ini`'s `[Modern]` group: `0` window, `1` exclusive full screen like vanilla, `2` borderless (default). Also on the options page as "Display Mode" (takes effect after a restart). (game, feature)
+- The game keeps drawing while you're tabbed out. Game time and sound still pause, like vanilla. (game, feature)
+- The mouse now stays inside the game window while it has the focus, so a stray click on your second monitor can't yank you out mid-battle. Turn it off with Options, Video Settings, "Confine Mouse to Window" (applies at once), or `ClipCursor = 0` in `[Modern]` (default `1`). Greyed out in a window, where the mouse is never confined. (game, feature)
+- Picture Gamma is greyed out unless you play in exclusive full screen, the only mode where Windows lets a game set it. (game, feature)
+- Dropped the black flash when you come back to the game, except in exclusive full screen where it covers the mode switch. (game, feature)
+- Choosing "Visit The Firaxis Website" no longer minimises the game in borderless mode. (game, feature)
+- Added a WASD control scheme for keyboards without a number pad. Switch it with Options, "Controls: Numpad / WASD", or `ControlScheme = 1` in `[Modern]` (default `0`, the numpad, exactly vanilla). The numpad and arrow keys keep working either way. Keys live in `KeyMap_WASD.ini`; copy it to My Games to edit it. (game, feature)
+- With WASD on, the on-screen keypad shows the letter for each key instead of the numpad digit. (game, feature)
+  Sail      W/S sails, A/D steer, F attack, X spyglass, Shift+K quick save, Shift+R arrival load (Shift+S and Shift+A no longer save or load)
+  Battle    W/S sails, A/D helm, Space fire, c/g/r shots, v view
+  Land      Q W E / A D / Z S C move, R advance, X centre, f fire; Shift+letter is the numpad's Shift layer (Shift+C retreats), Ctrl+letter turns
+  Duel      Q chop, A thrust, Z slash, W jump, Space parry, S duck, D taunt
+  Dance     W/A/S/D steps, Q or C turn left, E or Z turn right
+  Sneak     W/S walk, A/D turn, Shift runs
+  Map       W/A/S/D scroll, E zoom in, Q zoom out (the pause menu's map page; name entry and other menus still type letters)
+- Added "Gameplay Fixes..." to the options page: one line per gameplay fix, click one to flip it On or Off. Takes effect at once and is saved to the `[Fixes]` group of `Config.ini`. (game, feature)
+- Widescreen at any shape: 16:10, 16:9, 21:9, 32:9, or whatever size your window is. The 3D world keeps the height it had at 4:3 and gets wider, so you see more sea at the sides instead of a stretched or cropped picture. At a 4:3 resolution the picture is the same as vanilla's. (game, feature)
+- Clicks finally land where things are drawn on a wide screen, for the HUD, the menus and clicking into the world (even beside the HUD). Vanilla's mouse assumed a 4:3 window, the bug that started this whole project. (game, feature)
+- The HUD and the menus sit centred at their 4:3 shape, black on either side, instead of vanilla's cropped HUD and stretched menus. (game, feature)
+- Title screens, menu backdrops, the map and the Bink movies are centred with black bars rather than stretched. No new art, just honesty. (game, feature)
+- Fades, flashes, frozen snapshots and the cinematic letterbox bars now cover the whole width of a wide screen. (game, feature)
+- The tavern, governor's mansion, duels and other built sets are shown at 4:3 with black at the sides on a wide screen, so you never see past the edge of the set. (game, feature)
+- Text boxes size themselves right on wide screens. Vanilla measured text heights with the window's width, so its frames came out too tall or too short on anything but 4:3. (game, feature)
+- Added every resolution your monitor offers, any aspect ratio, with your desktop's size first. Vanilla only listed 4:3 modes. `WindowWidth` and `WindowHeight` in `Config.ini` stay as they were, and a first run with no `Config.ini` picks your desktop size instead of 800 x 600. (game, feature)
+- Sharp on scaled displays (125 %, 150 % and so on). Windows no longer blows up a blurry copy of the game's picture, and 1920 x 1080 in the options means 1920 x 1080 real pixels. (game, feature)
+- Pick the monitor the game runs on: Options, Video Settings, "Monitor" (only shown with more than one), or `Monitor` in `Config.ini`'s `[Modern]` group (`0` primary, the default; `2` and up the others, left to right). The resolution list and the first-run size come from that monitor. Takes effect after a restart. (game, feature)
+- The game window (`WindowMode = 0`) can be resized and maximised now, any shape, down to 640 x 480. The picture takes the new size when you let go of the edge and it's saved as your resolution. It freezes while you drag. Vanilla's window was fixed-size and jumped to the top left of your main monitor whenever you changed resolution. (game, feature)
+- A crash now leaves a report: `pirates64_crash_<date>_<time>.txt` (what blew up, with a readable call stack) and a `.dmp` next to `pirates64.exe` (or in `%TEMP%`), and a message telling you where. Send both with your bug report. Vanilla just vanished into Windows' error reporting. (game, feature)
+- `pirates64.exe` has the original game's icon and proper file details (version 1.0.2.0 plus the build date and commit it was made from). The options page shows that as "Version 1.0.2.0 (date-commit)" instead of an empty "Beta Version". (game, feature)
+
+Fixes (always on)
+- Fixed a movie stopping the game from recovering when the display got reset under it (lock screen, driver reset) without DXVK. (game)
+- Fixed the sneak music flipping between calm and alert every other frame. It now holds each mood for its five seconds like it was meant to. (game)
+- Fixed the pirate hunter's warning sound playing a thousand map cells away, so you never heard it. (game)
+- Fixed the duel music re-cueing itself every frame while one side was winning. (game)
+- Fixed the governor's dialog sounds playing on after one of his message boxes closed. (game)
+- Fixed the options page showing each 3D sound driver as usable or not by the driver listed before it. (game)
+- Fixed half the tavern and plunder-sharing crewmen standing around in broad-daylight textures (a typo in the original's texture table). (game)
+- Fixed effects attached to a moving part of a model never turning with that part. (game)
+- Fixed the ship wake's folded edge being worked out against the wrong side of the wake. (game)
+- Fixed "Broadside Ready" in sea battles. Vanilla overwrote it the same frame, so you never saw it. (game)
+- Fixed crew losses in sea battles thinning out a hidden copy of the deck instead of the crew you actually see. (game)
+- Fixed removing a ship from the fleet clearing the wrong ship's wake. (game)
+- Fixed terrain fading in `Landscape.ini` being always on whenever caustics were set; it follows its own key now. (game)
+- Fixed the advanced-lighting blur drawing one of its three layers three times and the other two never. (game)
+- Fixed the player colour part of the HUD showing the flag's texture. (game)
+- Fixed the spyglass model in message boxes gaining another light every frame the message stayed up. (game)
+- Fixed a stray dolphin splash (or a missing one) when sea life first leaps. (game)
+- Fixed town scene characters losing one of their animations for the rest of the session after a scene that lacked a different one. (game)
+- Fixed the extra crewman in boarding duels taking another crewman's outfit. (game)
+- Fixed the opponent's name in crewless duels sliding under your own name. (game)
+- Fixed the career page's pirate and treasure replays playing whatever was under the cursor this frame instead of what you clicked. (game)
+- Fixed the fleet page's `r` key refusing to rename your flagship. (game)
+- Fixed the pause menu's player-page key (F3) testing, and sometimes enabling, the Files tab. (game)
+- Fixed the shipwright showing a repaired ship with another ship's damage until you reopened the screen. (game)
+- Fixed the Take All and Sink bars on the plunder screen taking the width of the wrong label. (game)
+- Fixed the town menu saving its lowered sea detail as your setting after the jump back. (game)
+- Fixed Mendoza's "The governor's daughter is held hostage in the forecastle." line being wiped before you could read it. (game)
+- Fixed the villain summary blinking its map X over a random spot when the villain's whereabouts were unknown. (game)
+- Fixed pedia articles drawing a colour tag carried over from the previous line in random colours, and picking image file names from the wrong place. (game)
+- Fixed the width of trailing spaces in text being measured with the wrong letter. (game)
+- Fixed Num Lock not being put back the way you had it when the game quit some ways, and the game's Num Lock key presses arriving with junk timestamps. (game)
+- Fixed text files saved with a UTF-8 byte-order mark (say, a `Config.ini` from Notepad) being read as gibberish. (game)
+- Fixed "(Married)" never showing under your wife on the career page. Vanilla looked for the wedding in a spot nothing ever wrote to. (game)
+- Fixed five sneak sounds playing their neighbour's: guards walking sounded like running, running like a grunt, a knocked-out guard's grunt like his fall, and so on down the line. (game)
+- Fixed about 130 bugs of the original that never showed on screen but could crash or hang it on a bad day: out-of-bounds reads and writes, leaks, freed memory used again, endless loops on odd data. (game)
+
+Gameplay fixes (on by default; each has a Config.ini key to turn it off)
+Each key sits in the `[Fixes]` group of `Config.ini`. Set one to 0 (or switch it Off in Options, "Gameplay Fixes...") and that one behaviour is exactly vanilla's again.
+- Land battle: defenders now spot your party when it gets within four columns of the town. Vanilla compared your column with the town's row, so they saw you from column 4 on. (game, gameplay fix: `LandBattleSighting`)
+- Land battle: bumping a unit into rocks no longer leaves it fighting its next melee from the top of those rocks. (game, gameplay fix: `LandBattleRockStep`)
+- Land battle: defenders now route around the battlefield's forest, cavalry most of all. Vanilla took the forest costs from the top-left corner of the world map. (game, gameplay fix: `DefenderPathCost`)
+- Sea battle: a merchant flagship now keeps its warship escort between itself and you. Vanilla checked an empty slot, so the escort never covered. (game, gameplay fix: `MerchantEscort`)
+- A small trader fleeing your flagship now steers away from you. Vanilla read every escape direction as north. (game, gameplay fix: `FleeingTraderHeading`)
+- Delivery ships and their hunters now get the random upgrades they rolled. Vanilla added the rolls, so a repeat roll turned into a different upgrade or none. (game, gameplay fix: `ShipUpgradeRoll`)
+- Crew that does not fit on several damaged ships now moves to ships with room. Vanilla only kept the overflow of the last overfull ship; the rest vanished. (game, gameplay fix: `CrewOverflow`)
+- The plunder screen's fleet-speed warning now uses each ship's own crew capacity. Vanilla used the prize's for every ship. (game, gameplay fix: `FleetSpeedCapacity`)
+- The "closest" villain quest is now measured to the mission's city. Vanilla measured to the corner of the map. (game, gameplay fix: `ClosestVillainQuest`)
+- The distance to the surf line is now a real distance to the shore, which sets how loud the surf is. Vanilla's maths mostly measured to the nearer end of a coast segment. (game, gameplay fix: `SurfDistance`)
+- Landing parties put ashore just off the beach now step back onto land. Vanilla gave up as soon as the leader took one step back. (game, gameplay fix: `LandingPartyBackUp`)
+- The world generator now places the inland treasure temples it was written to place. Vanilla skipped exactly the cells they go on, so no world had one. Changes every newly generated world. (game, gameplay fix: `TreasureTemples`)
+- Distances along a heading past a quarter turn now use the cosine. Vanilla used one minus the sine there, which bends some movement off course. (game, gameplay fix: `AxisDistance`)
+- The shrunken head and the shaman stick now win back Indian villages that a lost delivery or a used-up offer turned cold, quicker the better the artifact. Without one, villages now warm up slower than vanilla, same as Jesuit missions without a cross. Vanilla gave the artifact's effect to English cities, so it did nothing for the natives. (game, gameplay fix: `ArtifactVillages`)
+
+Known vanilla quirks left as they are
+These are the original game's, kept on purpose. Not our bugs.
+- Duel ripostes: one counter-move only turns into a hit at the lowest difficulty and another only above it, so the player's riposte against one lunge never turns at contact. One test is probably reversed, but which is not provable. Left alone.
+- Sea battle escorts copy the flagship's battle damage, and it is written back over their own after the battle. Seems intended.
+- The last two defender units of every land battle can turn native (archers or scouts), not only at native villages.
+- During the defenders' turn in a land battle, the selected-unit label shows over your unit with the same number.
+- Sinking ships fade by their raw type, so the larger hulls get no fade factor.

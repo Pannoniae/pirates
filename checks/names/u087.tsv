@@ -5,7 +5,7 @@ c3690	func	?Init@Pedia@@QAEXXZ	called once with 4e8fe8 from the world set-up (28
 c3790	func	?Open@Pedia@@QAEXXZ	first call of the pedia screen loop (c9930); opens the text, sets +0 (open) to 1	FUN_004c3790
 c3890	func	?Close@Pedia@@QAEXXZ	the pedia screen loop ends with it (tail jump); clears +0, closes the text file, drains the input	FUN_004c3890
 c3940	func	?GetPediaFileName@@YAXPAV?$BasicString@D@@@Z	"opedia" + the language suffix (ce080) + ".txt"	FUN_004c3940
-c3a20	func	?HasCursorMoved@Pedia@@QAE_NXZ	body: false when +0x88 / +0x8c equal kCursorX / kCursorY	FUN_004c3a20
+c3a20	func	?HasCursorMoved@Pedia@@QAE_NXZ	body: false when +0x88 / +0x8c equal g_cursorX / g_cursorY	FUN_004c3a20
 c3a50	func	?LoadTitles@Pedia@@QAEXXZ	body: reads every line starting with '%' into +0x5c (as written), +0x48 (lower case -> position) and the +0x74 list	FUN_004c3a50
 c3eb0	func	?ReadArticle@Pedia@@QAE?AV?$BasicString@D@@V2@@Z	body: seeks to the title's position, appends the lines up to the next '%' line, skipping ';' lines	FUN_004c3eb0
 c42e0	func	?FindArticleTitle@Pedia@@QAE?AV?$BasicString@D@@V2@@Z	body: _stricmp over +0x5c for title, then for title + '%', the second match winning	FUN_004c42e0
@@ -46,7 +46,7 @@ e6420	func	?RemoveAll@?$NiTMapBase@V?$DFALL@H@@PAV?$BasicString@D@@H@@QAEXXZ	eng
 	field	Pedia.m_topics	+0x74: LoadTitles' list head
 	field	Pedia.m_letter	+0x80: set to the first letter of m_letters by Init and Open
 	field	Pedia.m_bOwnsWidgetLibrary	+0x84: Open sets it when it made g_pFxWidgetLibrary; Close deletes it then
-	field	Pedia.m_lastCursorX	+0x88 / +0x8c: compared with kCursorX / kCursorY; Init sets -1
+	field	Pedia.m_lastCursorX	+0x88 / +0x8c: compared with g_cursorX / g_cursorY; Init sets -1
 	field	Pedia.m_letters	+0xda8: the formatter's text for "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 	field	Pedia.m_spacedLetters	+0xdac: the formatter's text for "A B C ... Z"
 	field	Pedia.m_letterCount	+0xdb0: m_letters' length

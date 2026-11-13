@@ -1,16 +1,32 @@
-// Partly written (u101 wrote WaterSparkle and the two globals; u102 is not finished). The rest was seeded from the
-// prototypes on record: earlier readings; FUN_ names are placeholders for functions nobody has named.
 #ifndef RENDER_WATERSPARKLE_H
 #define RENDER_WATERSPARKLE_H
 
+#include <NiColor.h>
 #include <NiNode.h>
 #include <NiPoint2.h>
+#include <NiTexture.h>
 
 #include "core/String.h"
 #include "game/GameTypes.h"
+#include "render/Wake.h"
 
-// A sun sparkle drifting over the water, with the swirl model (SwirlModel) it sometimes leaves behind; render/Water
-// keeps two. The settings are the WATERSPARKLE group of an ini file (FUN_004e4660).
+// Sun sparkles on the water: a textured quad that appears at random near the flagship, drifts away from the wind
+// for SparkleTravelDistance, fading, turning and growing by three curves, and sometimes leaves a swirl (a clone of
+// SwirlModel, a particle effect) behind. render/Water keeps two. The settings are the WATERSPARKLE group of an ini
+// file (LoadWaterSparkleSettings).
+
+enum {
+    SPARKLE_VERTEX_COUNT = 4,
+    SPARKLE_FUNCTION_COUNT = 3,
+};
+
+// g_sparkleFunctions, each sampled at the part of SparkleTravelDistance travelled.
+enum eSparkleFunction {
+    SPF_Alpha = 0,          // the vertex alpha
+    SPF_Rotation = 1,       // degrees about z
+    SPF_Scale = 2,          // times the sparkle's scale
+};
+
 class WaterSparkle {
 public:
     WaterSparkle() : m_seed(7) {
@@ -24,25 +40,19 @@ public:
     ~WaterSparkle();
 
     void Update(float time);
-    // Builds the sparkle's geometry if it has none, and starts it over.
-    void Reset();
-
-    void Stop() {
-        Reset();
-        m_spSparkle->SetAppCulled(false);
-        m_bActive = false;
-        if (m_spSparkle != NULL) {
-            m_spSparkle->SetAppCulled(true);
-            m_spSwirl->SetAppCulled(true);
-        }
-    }
+    // Builds the sparkle's quad and its swirl, once.
+    void CreateGeometry();
+    // Shows the sparkle at a random place near the flagship with a random size and speed, or hides it.
+    void SetActive(bool active);
+    // The sparkle's colour (clamped to 0..1) and the swirl's emittance.
+    void SetColor(NiColor color);
 
     bool m_bActive;
     NiNodePtr m_spSparkle;
     float m_lastTime;
     float m_speed;
     float m_distance;           // travelled, up to SparkleTravelDistance
-    NiPoint2 m_direction;
+    NiPoint2 m_direction;       // away from the wind
     unsigned int m_seed;        // of its random numbers
     float m_scale;
     float m_battleScale;        // SparkleBattleScale in a ship battle, else 1
@@ -51,36 +61,46 @@ public:
     float m_swirlStartTime;
     NiNodePtr m_spSwirl;
     bool m_bShipBattle;
+
+private:
+    void SetAlpha(float alpha);
+    void SetRotationDegrees(float degrees);
+    // Shows texture frame % SparkleNumTextures of the animation.
+    void SetTexture(unsigned int frame);
+    void SetTextureScale(float scale);
 };
 
-extern float g_sparkleBattleScale;          // 3264b8: SparkleBattleScale
-extern bool g_bSwirlDisableShipBattle;      // 3264bc: SwirlDisableShipBattle
+void LoadWaterSparkleSettings(String iniFile);
+void ShutdownWaterSparkles();
+// Gives the geometry an emissive colour (and a material and vertex colour property if it has neither); other
+// objects without both are left alone.
+void SetEmittance(NiAVObject* object, const NiColor* const& color);
 
-// Reads the water sparkle settings from the ini file (the String is the callee's).
-unsigned int FUN_004e4660(String iniFile);
-// void * __thiscall _$_t31tlInstanceBankResourceDirectory2Z10nglTextureZ13tlFixedString_0(void * this, char a2)  (a member function or a name that is not a C++ identifier: declare it properly)
-int FUN_004e4d30();
-int FUN_004e4f70(int a1, float a2);  // __stdcall
-char FUN_004e5240();
-char FUN_004e52c0();
-int FUN_004e5440(int a1, float a2);  // __stdcall
-char FUN_004e54b0();
-int FUN_004e5530(float a1);  // __stdcall
-char FUN_004e6150();
-char FUN_004e6260();
-int FUN_004e6290(void* a1, char a2);  // __thiscall
-char FUN_004e62b0();
-int FUN_004e6300(void* a1, char a2);  // __thiscall
-char FUN_004e6320();
-int FUN_004e6360(void* a1, char a2);  // __thiscall
-char FUN_004e63c0();
-int FUN_004e63e0(void* a1, char a2);  // __thiscall
-// e6420 is NiTMapBase::RemoveAll (engine; checks/names/core.tsv).
-char FUN_004e6480();
-int FUN_004e64f0(void* a1, char a2);  // __thiscall
-int FUN_004e6540(void* a1, char a2);  // __thiscall
-int FUN_004e6560(void* a1, char a2);  // __thiscall
-int FUN_004e6580(void* a1, char a2);  // __thiscall
-// FUN_004e65a0 and FUN_004e6770 are LandscapeManager's constructor and destructor (terrain/LandscapeConfig.h).
+extern bool g_bSparkleReflection;                   // SparkleReflection: the sparkles are in the reflection
+extern bool g_bSparkleTextureAnimation;             // SparkleTextureAnimation
+extern int g_sparkleTextureCount;                   // SparkleNumTextures
+extern unsigned int g_sparkleFramesPerTexture;      // SparkleFramesPerTexture
+extern NiTexturePtr* g_pSparkleTextures;            // SparkleTextures, g_sparkleTextureCount of them
+extern NiTexturePtr g_spSparkleBaseTexture;         // SparkleBaseTexture, without the animation
+extern NiTexturePtr g_spSparkleDetailTexture;       // SparkleDetailTexture, without the animation
+extern float g_sparkleDetailSpeed;                  // SparkleDetailSpeed, the shader's fSparkleAnimSpeed
+extern float g_sparkleSpawnDistance;
+extern float g_sparkleTravelDistance;
+extern float g_sparkleSpawnProbability;             // per update
+extern float g_sparkleMeanSpeed;
+extern float g_sparkleSpeedVar;
+extern float g_sparkleMeanScale;
+extern float g_sparkleScaleVar;
+extern float g_sparkleTextureScaling;
+extern float g_sparkleBattleScale;
+extern WakeFunction g_sparkleFunctions[SPARKLE_FUNCTION_COUNT];  // by eSparkleFunction
+extern NiNodePtr g_spSwirlModel;                    // SwirlModel
+extern float g_swirlProbability;                    // per update while the sparkle moves
+extern float g_swirlDuration;
+extern float g_swirlScale;
+extern float g_swirlUpdateModifier;
+extern float g_swirlTranslate;
+extern float g_swirlMinAlpha;                       // no swirl from a fainter sparkle
+extern bool g_bSwirlDisableShipBattle;
 
 #endif

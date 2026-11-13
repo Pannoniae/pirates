@@ -2,7 +2,7 @@
 127e0	func	DrawHudTextLeft	body: DrawHudText with flags 1, the logbook's left-aligned text; mirror of DrawHudTextRight (u024)	FUN_004127e0
 12840	func	SetCameraNearFar	body: compares near/far with the camera's view frustum (+0x128, 7 dwords) and only then calls FUN_004ff590 + FUN_004ad820; callers pass (1.0, 100000.0) etc.	FUN_00412840
 128a0	func	DrawHudModelSized	body: DrawHudModelAt with scale = size * 100 / fullSize; caller Duel	FUN_004128a0
-12900	func	DrawHudModelAt	body: kHudModel at (left + width * scale / 200, top + height * scale / 200), the model's corner given; 7 callers in different screens (keypad, duel, HUD)	kKeypadIcon
+12900	func	DrawHudModelAt	body: DrawHudModel at (left + width * scale / 200, top + height * scale / 200), the model's corner given; 7 callers in different screens (keypad, duel, HUD)	kKeypadIcon
 12970	func	?Close@TextFileStream@@UAEHXZ	vtable 2f5814 slot 3: frees the two text strings, then the asset stream's Close (f4de0)	FUN_00412970
 129c0	func	string_concatCS	body: String(lhs) + rhs's characters, copied into the result; String operator+(const char*, const String&)	FUN_004129c0
 12a60	func	string_concatSC	body: copy of lhs + strlen'd rhs, copied into the result; String operator+(const String&, const char*)	FUN_00412a60
@@ -21,7 +21,7 @@
 12ff0	func	??1FileStream@@UAE@XZ	inline in core/FileStream.h; emitted here	stream_dtor
 13020	func	??_GFileStream@@UAEPAXI@Z	vtable 2f5864 slot 0	FUN_00413020
 13070	func	?IsOpen@FileStream@@UAE_NXZ	vtable 2f5864 slot 6; inline in core/FileStream.h	FUN_00413070
-131d0	func	GetShipLaunchDirection	body: the most open of the 8 directions around the city on g_landCountMap; caller InitializeGameData stores it as city.shipLaunchDirection	UnkGetDirection1
+131d0	func	GetShipLaunchDirection	body: the most open of the 8 directions around the city on g_landCountMap; caller InitializeGameData stores it as City.shipLaunchDirection	UnkGetDirection1
 14d00	func	SpawnTradeShip	body: CreateEmptyShip at the city, then the best price difference per good over 44 ports, less traders already bound there, over distance; type from g_traderShipTypes	FUN_00414d00
 f4de0	func	?Close@AssetStream@@UAEHXZ	vtable 2f583c slot 3; called by 12970, 12b40, 12d10 (u109 owns it)	FUN_004f4de0
 4cacd8	data	g_hWaitCursor	name proposed by u000; read by WaitCursor	g_hInstance
@@ -31,7 +31,7 @@ f4de0	func	?Close@AssetStream@@UAEHXZ	vtable 2f583c slot 3; called by 12970, 12b
 	type	AssetStream	vtable 2f583c: FileStream with an archive and an entry (+0x28, +0x2c); f4c70 sets them when the file is found in an archive
 	type	TextFileStream	vtable 2f5814: AssetStream holding the whole text (+0x34 narrow, +0x38 wide, +0x30 which); users LoadShipNames, LoadCityNames, LoadPirateNames
 	type	ArchiveEntry	guess: f4c70's archive entry; +0x18 read as the file length by 12c50
-	type	HudModel	guess: kHudModel's model; +0x34/+0x38 read as width and height at scale 100
+	type	HudModel	guess: DrawHudModel's model; +0x34/+0x38 read as width and height at scale 100
 	type	WaitCursor	body: 12db0/12da0 pair around Duel
 	enum	eDirection	guess: DIR_S = 4 from the database; others by heading = dir << 29 clockwise from north
 	field	AssetStream.m_pArchive	guess: f4b20 passes &this->m_pArchive to FUN_004f5480 and opens loose when it stays NULL

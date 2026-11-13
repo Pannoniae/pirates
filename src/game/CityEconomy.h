@@ -1,23 +1,22 @@
 #ifndef GAME_CITYECONOMY_H
 #define GAME_CITYECONOMY_H
 
+#include <NiPoint3.h>
+
 #include "game/GameTypes.h"
 
-// Three ints swapped in and out as a unit by SwapUnkSceneTriple; what they hold is not known.
-struct UnkSceneTriple {
-    int a;
-    int b;
-    int c;
-};
+class FFont;
+class SceneModel;
 
 // Scene helpers used by the duel and the other land scenes.
-void UnkAddNodesToEffects(int firstEffect, int endEffect, const int* nodePair, int node, const int* extraNodes);
-void UnkHideWorldScene();
-void UnkShowWorldScene();
-void UnkAttachSceneLights(int sceneId);
-void UnkDetachSceneLights(int sceneId);
-void DrawHudTextCentred(const char* text, int x, int y, int colour, void* font);
-UnkSceneTriple SwapUnkSceneTriple(const UnkSceneTriple& value);
+void UnloadLandscapeForDuel();
+void ReloadLandscapeAfterDuel();
+// The stage model is the duel's or the land scene's.
+void AttachStageLights(SceneModel* stage);
+void DetachStageLights(SceneModel* stage);
+void DrawHudTextCentred(const char* text, int x, int y, int colour, FFont* font);
+// Sets the default light direction (g_lightDirection) and returns the one it replaces.
+NiPoint3 SwapLightDirection(const NiPoint3& direction);
 
 // The town economy: prices, stock, shop gold and recruits.
 void SetGoodPrices(int cityIndex);

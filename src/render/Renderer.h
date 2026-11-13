@@ -1,120 +1,161 @@
-// Provisional: seeded from the prototypes on record (tools/plan/headers.py), not yet written by its
-// unit's worker. Prototypes are earlier readings; FUN_ names are placeholders for functions nobody has named.
 #ifndef RENDER_RENDERER_H
 #define RENDER_RENDERER_H
 
-#include <NiCamera.h>
+#include <NiAlphaAccumulator.h>
 #include <NiColor.h>
 #include <NiDX9Renderer.h>
-#include <d3d9.h>
 #include <NiMain.h>
+#include <NiSearchPath.h>
+#include <NiShaderLibrary.h>
+#include <NiStream.h>
+#include <NiTPointerList.h>
+#include <NiTexturePalette.h>
+#include <d3d9.h>
 
 #include "game/GameTypes.h"
 
-class FEntity;
-class NiNode;
-struct D3DXMATRIX;
+class LandscapeRenderMode;
+class SceneModelLoad;
 
-// The game's camera (its vtable keeps NiCamera's type record): fieldOfView in degrees, a 4:3 frustum, near 1 and
-// far 10000.
-class GameCamera : public NiCamera {
-public:
-    explicit GameCamera(float fieldOfView);
+// The engine set-up: the Direct3D 9 renderer, the stream every model and texture is loaded through (with the game's
+// search path and texture palette), the background loads, the shader libraries.
 
-    unsigned char m_unkFields[0x44];  // after NiCamera's 0x1f4 bytes; 0x238 in all
+// CreateRenderer's and LoadShaderLibrary's results.
+enum eRendererResult {
+    RR_OK = 0,
+    RR_NO_RENDERER = 8,
+    RR_NO_SHADER_LIBRARY = 10,
 };
 
-// A model drawn with a camera of its own that turns with another camera (the reflected sky box, render/Sky's
-// dome). FEntity loads and holds the model.
-class SkyBox {
+// The stream every model and texture is loaded through (g_pBackgroundStream). When a background load finishes it
+// names the scene after the file and hands it to the load.
+class GameStream : public NiStream {
 public:
-    // With fixedHeight the camera sits at (0, 0, height), else at the origin.
-    SkyBox(const char* path, NiCamera* viewCamera, float scale, float height, bool fixedHeight);
-    ~SkyBox();
-
-    void Render();
-
-    NiCameraPtr m_spCamera;
-    NiCamera* m_pViewCamera;
-    float m_scale;
-    float m_height;
-    bool m_bFixedHeight;
-    FEntity* m_pEntity;
+    virtual void BackgroundLoadOnExit();
 };
 
-int FUN_004ff450(unsigned int a1);  // __thiscall
-// The camera's field of view in degrees, across the diagonal of its frustum.
-float GetCameraFov(NiCamera* camera);
-// fov in degrees.
-void SetCameraFov(NiCamera* camera, float fov, float aspect);
-// Sets the camera's near and far planes (game/ShipSpawn's reading of the call).
-void FUN_004ff590(NiCamera* camera, float nearPlane, float farPlane);
-int FUN_004ff5f0(float a1);  // __stdcall
-int FUN_004ff650(float a1, float a2);
-int FUN_004ff6b0(NiCamera* camera, float a2);
-// Points the camera at the target (game/CityEconomy's reading).
-int FUN_004ff810(NiCamera* camera, const NiPoint3& target);
-// Where the camera's view direction meets sea level (z = 0).
-NiPoint3 GetCameraSeaPoint(NiCamera* camera);
-void GetCameraViewMatrix(NiCamera* camera, D3DXMATRIX* view);
-void GetCameraProjectionMatrix(NiCamera* camera, D3DXMATRIX* projection);
-int FUN_004ffa00();
-bool OutputFAxisRemarksF(char* psFormat, ...);
-int FUN_004ffac0(char* Str2, int a2);  // __stdcall
-// Walks the source textures. The input layer's debug keys call it as (true, NULL, NULL) for Ctrl+C and as
-// (false, &count, &bytes) for the "Tex used = count : bytes" line.
-void FUN_004ffbc0(bool a1, unsigned int* count, unsigned int* bytes);
-char FUN_004ffd80();
-char FUN_004ffe50();
-// Releases the renderer and the engine.
-void DestroyRenderer();
-int FUN_004fffb0();
-int FUN_00500060(void* a1, char a2);  // __thiscall
-// Makes the Direct3D 9 renderer for the window (or adopts renderer when it is not NULL); 0 when it succeeds.
-int CreateRenderer(NiRenderer* renderer, bool fullscreen, HWND hWnd, int width, int height, bool unk);
-extern NiDX9RendererPtr g_spRenderer;  // 4ea08c (the database's kRendererPtr)
-int FUN_005002b0(void* a1, char a2);  // __thiscall
+// The stream's search path: the file in the referring file's folder, then the file's own name (which the asset
+// indexes resolve).
+class GameSearchPath : public NiSearchPath {
+public:
+    virtual bool GetNextSearchPath(char* path);
+};
+
+// The stream's texture palette: a source texture already loaded from the same file is used again; nothing is kept.
+class GameTexturePalette : public NiTexturePalette {
+public:
+#ifdef PIRATES_MODERN
+    // 1.2.2 declares the palette's lookup const; it is the same lookup.
+    virtual NiTexture* GetTexture(const char* path, NiTexture* self) const;
+#else
+    virtual NiTexture* GetTexture(const char* path, NiTexture* self);
+#endif
+    virtual void SetTexture(const char* path, NiTexture* texture);
+};
+
+extern NiDX9RendererPtr g_spRenderer;
+extern HWND g_hRenderWindow;           // the window CreateRenderer was given
+extern NiAlphaAccumulatorPtr g_spAlphaSorter;  // the renderer's sorter
+extern NiStream* g_pBackgroundStream;  // a GameStream
+extern SceneModelLoad* g_pCurrentBackgroundLoad;  // the load the stream is working on
+extern NiColor g_backgroundColor;
+// LoadNif's thread id (a function-local static in the original, written out with its guard).
+extern DWORD g_loadNifThreadId;
+extern unsigned int g_loadNifThreadIdGuard;
+// FreeLandscapeObjects frees this with the landscape render modes (terrain/LandscapeTypes.h), with operator delete
+// and no destructor; nothing in the image sets it.
+extern void* g_pUnusedLandscapeObject;
+
+// The game's renderer interface (provisional name, after this unit): an empty object made on first use, whose
+// members work on g_spRenderer. Get is inlined at most of its uses.
+class Renderer {
+public:
+    static Renderer* Get() {
+        if (ms_pInstance == NULL) {
+            ms_pInstance = new Renderer;
+        }
+        return ms_pInstance;
+    }
+    // The backbuffer's size in pixels.
+    int GetScreenWidth() const {
+        return g_spRenderer->GetBackbufferWidth();
+    }
+    int GetScreenHeight() const {
+        return g_spRenderer->GetBackbufferHeight();
+    }
+    // The renderer's Direct3D device, NULL before the renderer exists (GetD3DDevice).
+    LPDIRECT3DDEVICE9 GetDevice() const;
+
+    static Renderer* ms_pInstance;
+};
+
+bool OutputFAxisRemarksF(int level, const char* format, ...);
+extern const char* g_fAxisRemarkGroup;  // "FAxis"
+
+// Writes each loaded source texture's size (KB), dimensions and file to the debugger when print is set, and its
+// count and total size in bytes to count and bytes (either may be NULL).
+void ListSourceTextures(bool print, unsigned int* count, unsigned int* bytes);
+
+// The engine's start: the renderer for the window (adopts renderer when it is not NULL), the stream, the background
+// load list. fullscreen is 0 for a window, else 1 + the adapter to fill. RR_NO_RENDERER when there is no renderer.
+int CreateRenderer(NiDX9Renderer* renderer, int fullscreen, HWND hWnd, int width, int height,
+    bool lockableBackBuffer);
+// Releases the renderer, the stream, the background loads and the engine. Returns 0.
+int DestroyRenderer();
+// Makes g_pBackgroundStream with its search path and texture palette.
+void CreateBackgroundStream();
+// The Direct3D device kind for adapter 0: hardware vertex processing when its caps have hardware transform and
+// lighting, else software.
+NiDX9Renderer::DeviceDesc ChooseDeviceDesc();
+// Frees the landscape render modes and g_pUnusedLandscapeObject.
+void FreeLandscapeObjects();
+
 // The renderer's Direct3D device, NULL before the renderer exists.
-LPDIRECT3DDEVICE9 GetD3DDevice();
-bool GetSupportedShaderVersions(unsigned int* pVertexShaderVersion, unsigned int* pPixelShaderVersion);
+inline LPDIRECT3DDEVICE9 GetD3DDevice() {
+    if (g_spRenderer != NULL) {
+        return NiStaticCast(NiDX9Renderer, NiRenderer::GetRenderer())->GetD3DDevice();
+    }
+    return NULL;
+}
+inline LPDIRECT3DDEVICE9 Renderer::GetDevice() const {
+    return GetD3DDevice();
+}
+// The device's (else adapter 0's) vertex and pixel shader versions as major * 10 + minor; 0 and 0 while
+// g_bDisableShadersActive is set.
+void GetSupportedShaderVersions(unsigned int* vertexShaderVersion, unsigned int* pixelShaderVersion);
+// Whether adapter 0 has vertex and pixel shaders, whatever g_bDisableShadersActive says.
 bool AreShadersSupported();
-int FUN_00500460();
-// Loads a shader library (.nl9) from libDir for the effect files in fxDir.
-bool LoadShaderLibrary(const char* libDir, const char* fxDir, const char* libName);
-NiNode* FUN_00500600(const char* path);
-char FUN_005006e0();
-char FUN_00500730();
-int FUN_005007e0();
-NiTexture* LoadTexture(const char* path, int unkFlags);
+// The shader factory's class creation callback: the two shader libraries the game links.
+bool CreateShaderLibrary(const char* libName, NiRenderer* renderer, int directoryCount, char* directories[],
+    bool report, NiShaderLibrary** library);
+// Loads the shader library libName (.nl9) from libDir for the effect files in fxDir; RR_NO_SHADER_LIBRARY when it
+// fails.
+int LoadShaderLibrary(const char* libDir, const char* fxDir, const char* libName);
+
+// Loads the .nif (finishing any background load first) and returns its top node, named after the path and
+// updated, with no references; NULL when it does not load or its top object is not a NiNode.
+NiNode* LoadNif(const char* path);
+// Puts the load on the background list and starts the next one if the stream is idle; returns PollBackgroundLoads's.
+unsigned int QueueBackgroundLoad(SceneModelLoad* load);
+// Starts the next background load when the stream is idle; returns the number of loads not finished.
+unsigned int PollBackgroundLoads();
+
+// The texture of the file, from the stream's palette, or loaded with prefs (NULL: compressed without mipmaps for a
+// .dds, else 32-bit with smooth alpha, without mipmaps) and put in the palette.
+NiTexture* LoadTexture(const char* path, NiTexture::FormatPrefs* prefs);
+
 // Sets g_backgroundColor and hands it to the renderer as the colour the frame is cleared to.
-void SetBackgroundColor(NiColor color);
-extern NiColor g_backgroundColor;  // 4cade0
+inline void SetBackgroundColor(NiColor color) {
+    g_backgroundColor = color;
+    g_spRenderer->SetBackgroundColor(g_backgroundColor);
+}
+// Sets the device's gamma ramp to value^(1 / gamma).
 void SetGamma(float gamma);
-int FUN_005009f0(int a1);
-char FUN_00500b10();
-int FUN_00500b50();
-int FUN_00500ba0(void* a1, char a2);  // __thiscall
-unsigned int FUN_00500bf0();
-char FUN_00500c60();
-char FUN_00500f70();
-// The first object under root (itself, its properties, extra data and children, depth first) of the type.
-NiObject* FindObjectOfType(NiObject* root, const NiRTTI* type);
-char FUN_005012b0();
-char FUN_00501370();
-char FUN_00501490();
-char FUN_005015e0();
-unsigned int FUN_005016d0(unsigned int a1, unsigned int a2, unsigned int a3, unsigned int a4, unsigned int a5, unsigned int a6, unsigned int a7);
-char FUN_005017e0();
-char FUN_00501b40();
-int FUN_00501cc0(int a1, char* Str, size_t MaxCount);
-int FUN_00501d90(int a1, char* Str, size_t MaxCount, int a4);
-unsigned int FUN_00501e50(NiAVObject* object);
-// TODO(handoff): remove when game/CityEconomy.cpp is updated
-inline unsigned int FUN_00501e50(unsigned int a1) { return FUN_00501e50(reinterpret_cast<NiAVObject*>(a1)); }
-unsigned int FUN_00501f40(NiAVObject* object, unsigned int a2);
-char FUN_00502080();
-int FUN_005021b0(void* a1, char a2);  // __thiscall
-char FUN_005021e0();
-char FUN_00502220(NiTexturingProperty* property, int a2);
+// What a texturing property's FILTER_TRILERP draws with: linear minification and magnification, and linear mipmap
+// filtering when on, none when off (Config.ini's TrilinearFiltering; g_bTrilinearFiltering keeps it). on in BL in the
+// original.
+void SetTrilinearFiltering(bool on);
+
+// AttachShaderTree and DetachShaderTree (render/ShaderChoice's callers' names) are in render/SceneGraph.h.
 
 #endif

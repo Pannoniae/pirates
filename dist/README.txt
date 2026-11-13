@@ -1,0 +1,66 @@
+Sid Meier's Pirates! - 64-bit rebuild
+Build {DATE}, {COMMIT}
+
+What this is
+------------
+A rebuild of Sid Meier's Pirates! (2004) from reconstructed source, as a 64-bit Windows program. It plays the
+game from your own copy: it needs an installed Pirates! (GOG, Steam or the retail CD version) and uses that
+install's game data. It adds widescreen and modern resolutions, instant alt-tab, an optional WASD control scheme
+and fixes for bugs of the original. pirates64_changelog.txt lists every difference from the original.
+
+Install
+-------
+Unpack the whole archive into your Pirates! folder, the one that holds Pirates!.exe and the Assets folder.
+Then run pirates64.exe from there. The original Pirates!.exe beside it keeps working as before.
+
+Graphics: DXVK and Vulkan
+-------------------------
+d3d9x64.dll is DXVK {DXVK_VERSION}, which runs the game's Direct3D 9 on Vulkan. It needs a graphics card and an
+up-to-date driver with Vulkan 1.4 support; there is no fallback to Windows' own Direct3D 9. If the game says
+"Unable to initialize DirectX", update your graphics driver. If Windows says d3d9x64.dll was not found, unpack
+the archive again: the game cannot start without that file.
+
+Settings and saves
+------------------
+- Settings: Config.ini in the Pirates! folder, written by the game on its first run with every setting in it.
+  The first time, it copies your settings from the original's Config.ini (Documents\My Games\<name of your
+  Pirates! folder>\Config.ini) when there is one. If the Pirates! folder cannot be written to (for example
+  under Program Files), the settings go to Config64.ini in that My Games folder instead.
+- Saved games, the Hall of Fame and KeyMap.ini stay where the original keeps them, in
+  Documents\My Games\<name of your Pirates! folder>\. Your existing careers load, and the original can load
+  saves made with this version.
+- The WASD controls: Options, "Controls: Numpad / WASD" (or ControlScheme = 1 in the [Modern] group of
+  Config.ini). Their keys are in KeyMap_WASD.ini in the Pirates! folder. To change them, copy that file into
+  the My Games folder above and edit the copy: the game reads the My Games copy when there is one. The number
+  pad and the arrow keys keep working with WASD on. On the pause menu's map page, W A S D scroll and E / Q zoom.
+- Fixes that change how the game plays are on; each can be turned off in Options, "Gameplay Fixes...", or in
+  the [Fixes] group of Config.ini (pirates64_changelog.txt says what each one does).
+- The mouse is kept inside the game window in full screen. Options, Video Settings, "Confine Mouse to Window"
+  (or ClipCursor = 0 in the [Modern] group of Config.ini) turns that off.
+- This version does not register itself for .pirates_savegame files and does not create the Saves / Config /
+  KeyMap shortcuts. Set RegisterSaveFiles = 1 or CreateShortcuts = 1 in the [Modern] group of Config.ini if you
+  want that.
+- With more than one monitor: Options, Video Settings, "Monitor" (or Monitor = N in the [Modern] group of
+  Config.ini: 0 or 1 is the primary monitor, 2 and up the others from left to right, then top to bottom). Takes
+  effect the next time the game starts.
+- In a window (Display Mode "Window", or WindowMode = 0), drag the window's edges or maximise it: the game takes
+  the new size as its resolution once you let go (the picture is frozen while you drag) and remembers it.
+
+If the game crashes
+-------------------
+It writes two files into the Pirates! folder (or into your %TEMP% folder if the Pirates! folder cannot be
+written to) and names them in a message:
+    pirates64_crash_<date>_<time>.txt  (what happened, readable)
+    pirates64_crash_<date>_<time>.dmp  (a memory dump for debugging)
+Send both when you report the crash, with what you were doing. Keep pirates64.pdb beside pirates64.exe: the
+report names the code that crashed only with it.
+
+Uninstall
+---------
+Delete these from the Pirates! folder:
+{FILE_LIST}
+    Config.ini  (your settings for this version; the original's own is in My Games and is not touched)
+    pirates64_d3d9.log  (DXVK's log, if it wrote one)
+    pirates64_crash_*.txt and pirates64_crash_*.dmp  (crash reports, if the game ever wrote one)
+
+Third-party components and their licences: pirates64_third_party.txt.

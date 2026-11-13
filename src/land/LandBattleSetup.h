@@ -38,7 +38,4 @@ void PlaceLandTroops(int menPerFigure);
 // The straight-line distance from (x, y) to the nearest unit of the side (-1: either side), rounded.
 int GetNearestLandUnitDistance(int side, int x, int y);
 
-// For game/GameGlobals.h (after consolidation):
-extern SceneModel g_menuBulletModel;  // 4d1418, "bullet_up.nif": the marker before a menu line
-
 #endif

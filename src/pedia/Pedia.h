@@ -10,7 +10,8 @@
 
 #include "core/String.h"
 #include "core/TextFile.h"
-#include "render/EffectManager.h"
+#include "menu/PauseMenu.h"
+#include "render/SceneModel.h"
 #include "ui/FxWidgets.h"
 
 // The Pirate-O-Pedia, the in-game encyclopedia: one object, g_pedia, built at start-up and alive for the whole
@@ -31,6 +32,14 @@ enum ePediaPage {
     PEDIA_PAGE_ARTICLE = 1,
 };
 
+// What a history entry (Pedia::m_history) holds: an index page at a letter, an index page from a title on, an
+// article.
+enum ePediaHistoryKind {
+    PEDIA_HISTORY_LETTER = 0,
+    PEDIA_HISTORY_INDEX_TITLE = 1,
+    PEDIA_HISTORY_ARTICLE = 2,
+};
+
 // The click regions of the navigation buttons. The page's links follow them, from PEDIA_FIRST_LINK on: a link's
 // region id is its index in Pedia::m_links.
 enum ePediaRegion {
@@ -44,11 +53,11 @@ enum ePediaRegion {
 
 // The navigation buttons' slots among the pause menu's buttons.
 enum ePediaButton {
-    PEDIA_BUTTON_BACK = 15,
-    PEDIA_BUTTON_FORWARD = 16,
-    PEDIA_BUTTON_INDEX = 17,
-    PEDIA_BUTTON_LEFT = 18,
-    PEDIA_BUTTON_RIGHT = 19,
+    PEDIA_BUTTON_BACK = PAUSE_MENU_PAGE_BUTTONS,
+    PEDIA_BUTTON_FORWARD,
+    PEDIA_BUTTON_INDEX,
+    PEDIA_BUTTON_LEFT,
+    PEDIA_BUTTON_RIGHT,
 };
 
 // What an article's picture is, by its file's extension.
@@ -60,6 +69,11 @@ enum ePediaPictureKind {
 
 // The index page's columns of titles.
 const int PEDIA_INDEX_COLUMNS = 4;
+// The text size (percent) of the article's text and the index page's titles.
+const int PEDIA_TEXT_SIZE = 67;
+// The page's margins, in the interface's 640 units.
+const int PEDIA_PAGE_LEFT = 42;
+const int PEDIA_PAGE_RIGHT = 598;
 
 // A hash map from strings to values. The map's keys are String pointers; with m_bCopy the map keeps its own copy of
 // each key and frees it, otherwise it keeps the caller's pointer.
@@ -134,11 +148,16 @@ struct PediaTopic {
 };
 
 // A title (or an index letter) and a number: one of the page's links and its click region's id, or a page in the
-// history (PediaNavigation's PushHistory; the number's meaning there is not read yet).
+// history (the number is then an ePediaHistoryKind).
 struct PediaLink {
-    void Set(String newText, int newValue) {
+    // Called, not inlined, at most of the original's call sites.
+    __declspec(noinline) void Set(String newText, int newValue) {
         text = newText;
         value = newValue;
+    }
+    void Clear() {
+        text.Clear();
+        value = -1;
     }
 
     String text;
@@ -160,7 +179,7 @@ struct PediaPicture {
     int offset[3];          // a model's, from its place on the page: across, up, and a third DrawArticle does not use
     int angles[3];          // degrees
     int animation;          // -1 when reset: the model's own
-    int startTime;          // ms, GetElapsedMs when the picture was read
+    int startTime;          // ms, GetElapsedTimeMs when the picture was read
     NiPoint3 rootPosition;  // the model's "Bip01 NonAccum" (or "Bip01 Pelvis") node's world position
     NiObjectPtr object;
     NiMatrix3 rotation;
@@ -176,11 +195,19 @@ enum ePediaTag {
 };
 
 // The colour links are drawn in, and the selected link's.
-const unsigned int PEDIA_LINK_COLOUR = 0xffffcc00;
+const unsigned int PEDIA_LINK_COLOUR = MENU_GOLD_COLOUR;
 const unsigned int PEDIA_SELECTED_LINK_COLOUR = 0xffff0000;
 
 // A tag that is open: its text starts at start in the line being drawn (0 on the lines after the first).
 struct PediaStyle {
+    // Called, not inlined, where the original copies a style.
+    __declspec(noinline) PediaStyle& operator=(const PediaStyle& other) {
+        kind = other.kind;
+        start = other.start;
+        link = other.link;
+        return *this;
+    }
+
     int kind;      // ePediaTag
     int start;
     String link;   // a link's title
@@ -243,10 +270,15 @@ public:
     void DrawNavigationLabel();
     void ShowNext(int page);
     void ShowPrevious(int page);
-    void PushHistory(String topic, int value);
+    String GetNextTopic(int page);
+    String GetPreviousTopic(int page);
+    void ClearHistory();
+    void PushHistory(String topic, int kind);
     void ApplyHistoryMove(int page);
     void HistoryForward();
     void HistoryBack();
+    void ScrollDown(int steps);
+    void ScrollUp(int steps);
 
     // pedia/PediaText
     void RunArticle(String title);
@@ -258,6 +290,31 @@ public:
     void DrawStyledText(int end, const PediaStyle& style, unsigned int* colour, const String& line, int* x, int* y);
     bool DrawTaggedText(String line, int* pos, int* end, int* x, int* y);
     void HandleArticleInput(int input);
+
+    // pedia/PediaScreen: the index page's drawing and input. Its links are m_links from PEDIA_FIRST_LINK: the letters
+    // across the top, then the titles column by column, GetTopicsPerColumn() to a column.
+    void HandleIndexInput(int input);
+    void DrawIndex();
+    void SelectRightLink();
+    void SelectLeftLink();
+    void SelectUpperLink();
+    void SelectLowerLink();
+    void SelectFirstLink();
+    int GetIndexRow(int link);
+    int GetIndexColumn(int link);
+    int GetLetterColumn(int link);
+    int GetColumnLetter(int column);
+    void RefreshSelectedLink();
+
+    // The index in m_links of the page's link with the region id, -1 for none.
+    __forceinline int FindLink(int value) const {
+        for (int i = PEDIA_FIRST_LINK; i < m_linkCount; i++) {
+            if (m_links[i].value == value) {
+                return i;
+            }
+        }
+        return -1;
+    }
 
     // The article's lines that fit on the page at once.
     int GetLinesPerPage() const {
@@ -280,15 +337,15 @@ public:
     NiCameraPtr m_spCamera;                // the article's model picture is seen through it
     int m_nextPage;                        // ePediaPage
     String m_currentTopic;                 // the index letter or title the index page starts at; the article's title
-    bool m_bOwnsWidgetLibrary;             // Open made g_pFxWidgetLibrary, so Close deletes it
+    bool m_bOwnsWidgetLibrary;             // Open made g_pInterface, so Close deletes it
     int m_lastCursorX;
     int m_lastCursorY;
     PediaLink m_history[PEDIA_HISTORY_SIZE];  // a ring
     int m_historyPos;                      // -1 for none
     int m_historyFirst;
     int m_historyLast;
-    int m_unk6DC;
-    bool m_unk6E0;
+    int m_historyMove;                     // 1 forward, 0 back: ApplyHistoryMove opens m_historyPos; -1 for none
+    bool m_bRecordHistory;                 // false while a history move opens its page: PushHistory skips it
     int m_linkCount;
     PediaLink m_links[PEDIA_LINK_MAX];     // the page's links, by click region id
     PediaLink m_selectedLink;              // the link the keys or the mouse picked (its region id; -1 for none)

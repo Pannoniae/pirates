@@ -3,6 +3,7 @@
 
 #include <NiMain.h>
 
+#include "game/GameGlobals.h"
 #include "game/GameTypes.h"
 
 // Ship wakes: a triangle strip on the water behind each ship, one cross-section per point the ship has passed,
@@ -10,7 +11,7 @@
 // settings are the WAKE group of an ini file (LoadWakeSettings).
 
 enum {
-    SHIP_WAKE_COUNT = 256,                              // one per ship slot (g_ships)
+    SHIP_WAKE_COUNT = SHIP_COUNT,                              // one per ship slot (g_ships)
     WAKE_POINT_COUNT = 30,                              // a ring buffer of cross-sections
     WAKE_VERTEX_COUNT = WAKE_POINT_COUNT * 2,           // two per cross-section, a triangle strip
     WAKE_TRIANGLE_COUNT = WAKE_VERTEX_COUNT - 2,
@@ -51,7 +52,11 @@ public:
     ShipWake(NiAVObject* ship, float shipScale);
     ~ShipWake();
 
-    void Update(NiAVObject* ship, float time, bool unkFlag);
+    void Update(NiAVObject* ship, float time, bool keep);
+    // Drawn by DrawScene's wake pass.
+    NiTriStrips* GetGeometry() const {
+        return m_spGeometry;
+    }
 
 private:
     void ClearPoints();
@@ -61,10 +66,10 @@ private:
     WakePoint m_points[WAKE_POINT_COUNT];
     unsigned int m_head;                    // the newest point
     float m_totalLength;                    // of the active points
-    NiAVObjectPtr m_spUnk;                  // only ever cleared
+    NiAVObjectPtr m_spUnused358;                  // only ever cleared
     float m_lastTime;
     float m_shipScale;
-    bool m_unkFlag;
+    bool m_unused364;
     int m_pointsAdded;
 };
 
@@ -72,6 +77,9 @@ bool OutputPirateGraphicsRemarksF(int level, const char* format, ...);
 bool LoadWakeSettings(const char* iniPath);
 void DestroyShipWakes();
 void ShutdownWakes();
+// How a ship type's model is posed on the HUD: 0 / the size in percent / an angle (2^32 to a full turn) / a y
+// offset. Also called by the shipwright. Defined with the trade screen (town/TradeScreen.cpp), its first caller.
+void GetShipHudModelPose(int* xOffset, int* size, int* angle, int* yOffset, eShipType type);
 
 extern const char* g_pirateGraphicsRemarkGroup;
 extern float g_wakeCreateTime;
@@ -83,15 +91,5 @@ extern char g_wakeTexture[512];
 extern bool g_bRenderWaypointLines;
 extern WakeFunction g_wakeFunctions[WAKE_FUNCTION_COUNT];
 extern ShipWake* g_shipWakes[SHIP_WAKE_COUNT];
-
-// TODO(handoff): remove when game/GameState.cpp is updated (it frees a wake with this and operator delete; the
-// two are `delete g_shipWakes[i]`).
-inline int FUN_004e1470(int wake) {
-    reinterpret_cast<ShipWake*>(wake)->~ShipWake();
-    return 0;
-}
-
-// g_pUnkCameraController (32cd78) is game/GameGlobals.h's, a LandscapeManager (terrain/LandscapeConfig.h).
-extern NiNodePtr g_spSceneRoot;                         // 4e9fe8 (u015's g_pUnkWaterArg)
 
 #endif

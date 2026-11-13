@@ -4,9 +4,13 @@
 #include <string.h>
 
 #include "audio/AudioControl.h"
-#include "audio/TimeOfDayAudio.h"
+#include "audio/AudioScripts.h"
+#include "audio/GameAudio.h"
+#include "audio/TownSounds.h"
+#include "core/Angles.h"
 #include "core/String.h"
 #include "core/TextFormat.h"
+#include "core/TextWrap.h"
 #include "duel/Duel.h"
 #include "game/CityEconomy.h"
 #include "game/EventLog.h"
@@ -14,19 +18,26 @@
 #include "game/NameTables.h"
 #include "game/SaveGame.h"
 #include "game/ShipSpawn.h"
-#include "land/LandBattleInput.h"
-#include "render/EffectManager.h"
+#include "land/LandBattleLoop.h"
+#include "render/SceneModel.h"
 #include "render/Wake.h"
 #include "scene/MaroonAndPrison.h"
 #include "scene/PlunderScene.h"
 #include "sneak/SneakAroundTown.h"
 #include "terrain/LandscapeConfig.h"
-#include "town/MerchantAndLoot.h"
+#include "town/TownMenu.h"
 #include "town/Tavern.h"
+#include "town/Governor.h"
 #include "town/TownLeaders.h"
-#include "town/TownScene.h"
 #include "town/TradeScreen.h"
 #include "ui/MessageBox.h"
+
+// ApproachTown's choices.
+enum {
+    APPROACH_Leave = 0,
+    APPROACH_Enter = 1,  // enter the town openly, or sneak in
+    APPROACH_Attack = 2,
+};
 
 static void ResetShipWake(int shipIndex) {
     ShipWake* wake = g_shipWakes[shipIndex];
@@ -37,7 +48,7 @@ static void ResetShipWake(int shipIndex) {
     ++g_shipWakeAges[shipIndex];
 }
 
-static __forceinline void AssignShipName(stringp& dst, const stringp& src) {
+static __forceinline void AssignShipName(NameRecord& dst, const NameRecord& src) {
     dst.text = src.text.m_chars;
     dst.gender = src.gender;
     dst.plural = src.plural;
@@ -45,7 +56,7 @@ static __forceinline void AssignShipName(stringp& dst, const stringp& src) {
 
 void InitializeGameData() {
     g_elapsedGameTicks = 0;
-    kTick = 0;
+    g_sailingFrameCount = 0;
     g_logEventCount = 0;
     memset(g_warPeace, 0, sizeof(g_warPeace));
 
@@ -55,48 +66,48 @@ void InitializeGameData() {
         b = rand() % 4;
     } while (a == b);
     if (g_difficulty != 0) {
-        g_warPeace[a + b * 8] = WP_PeaceTreaty;
-        g_warPeace[b + a * 8] = WP_PeaceTreaty;
+        g_warPeace[a + b * NATION_SLOTS] = WP_PeaceTreaty;
+        g_warPeace[b + a * NATION_SLOTS] = WP_PeaceTreaty;
     }
     // Pirates and Indians are at war with the four crowns; each crown starts at war with one other, more
     // often than not with Spain.
-    for (int nation = 0; nation < 4; ++nation) {
+    for (int nation = 0; nation < NAT_Pirate; ++nation) {
         do {
             a = rand1(rand() % 2 ? 1 : 4);
             b = rand() % 4;
         } while (a == b);
-        if (g_warPeace[b + a * 8] != WP_War) {
-            g_warPeace[a + b * 8] = WP_War;
-            g_warPeace[b + a * 8] = WP_War;
+        if (g_warPeace[b + a * NATION_SLOTS] != WP_War) {
+            g_warPeace[a + b * NATION_SLOTS] = WP_War;
+            g_warPeace[b + a * NATION_SLOTS] = WP_War;
         }
-        g_warPeace[NAT_Pirate * 8 + nation] = WP_War;
-        g_warPeace[NAT_Indian * 8 + nation] = WP_War;
-        g_warPeace[nation * 8 + NAT_Pirate] = WP_War;
-        g_warPeace[nation * 8 + NAT_Indian] = WP_War;
+        g_warPeace[NAT_Pirate * NATION_SLOTS + nation] = WP_War;
+        g_warPeace[NAT_Indian * NATION_SLOTS + nation] = WP_War;
+        g_warPeace[nation * NATION_SLOTS + NAT_Pirate] = WP_War;
+        g_warPeace[nation * NATION_SLOTS + NAT_Indian] = WP_War;
     }
 
     memset(g_cities, 0, sizeof(g_cities));
-    memset(g_unkCityTimes, 0, sizeof(g_unkCityTimes));
+    memset(g_cityLastShipTicks, 0, sizeof(g_cityLastShipTicks));
     memset(g_ships, 0, sizeof(g_ships));
-    for (ship* s = g_ships; s < g_ships + 256; ++s) {
-        s->type = -1;
+    for (Ship* s = g_ships; s < g_ships + SHIP_COUNT; ++s) {
+        s->type = ST_None;
     }
     LoadShipNames();
     LoadCityNames();
     LoadPirateNames();
     NamePlayerShipsRevenge();
 
-    for (city* c = g_cities; c < g_cities + MAJOR_CITY_COUNT; ++c) {
+    for (City* c = g_cities; c < g_cities + MAJOR_CITY_COUNT; ++c) {
         int beauty = rand() % 3;
         c->escortOrAttackMission = -1;
-        c->unkMissionIndex = -1;
+        c->unusedMission = -1;
         c->daughterBeauty = beauty;
     }
     for (int i = 0; i < CITY_COUNT; ++i) {
-        city& c = g_cities[i];
-        cityStats& stats = g_cityStats[i];
-        cityLocation& loc = g_cityLocations[i];
-        memset(&c.field_54, 0xff, sizeof(c.field_54) + sizeof(c.gap56));
+        City& c = g_cities[i];
+        CityStats& stats = g_cityStats[i];
+        CityLocation& loc = g_cityLocations[i];
+        memset(c.townHeights, 0xff, sizeof(c.townHeights));
         if ((unsigned char)stats.populationLevel < 5) {
             stats.populationLevel = 5;
         }
@@ -113,23 +124,20 @@ void InitializeGameData() {
         }
         short dir;
         if (i < MAJOR_CITY_COUNT) {
-            dir = (short)(((loc.pierDirection16[3] + 16) >> 5) & 7);
+            dir = (short)(((int)((unsigned int)loc.pierHeading >> 24) + 16) >> 5 & 7);
         } else {
             dir = (short)GetShipLaunchDirection(i);
-            loc.pierDirection16[0] = 0;
-            loc.pierDirection16[1] = 0;
-            loc.pierDirection16[2] = 0;
-            loc.pierDirection16[3] = (unsigned char)(dir * 32 - 16);
+            loc.pierHeading = (DirectionToHeading(dir) - 0x0f000001) & 0xff000000;
         }
         c.shipLaunchDirection = dir;
         g_landCountMap[(g_dirToXOffset[dir] + stats.xPosLo) * MAP_HEIGHT + g_dirToYOffset[dir] + stats.yPosLo] = 0;
     }
     UpdateAllCityAveragesAndGoodStatsAndReduceAnger(1);
 
-    memset(&g_topPirates[0], 0, sizeof(topPirate));
-    for (int i = 1; i < 10; ++i) {
-        topPirate& tp = g_topPirates[i];
-        tp.flags = (eTopPirateFlags)0;
+    memset(&g_topPirates[0], 0, sizeof(TopPirate));
+    for (int i = 1; i < TOP_PIRATE_COUNT; ++i) {
+        TopPirate& tp = g_topPirates[i];
+        tp.flags = TPF_None;
         tp.goldPlundered = (28000 / (i + 1) + rand() % 100 + 36000 - 4000 * i) * 2;
         tp.shipsCaptured = (short)(50 / (i + 1));
         tp.citiesRansacked = (short)(6 / (i + 1));
@@ -165,17 +173,17 @@ void InitializeGameData() {
     }
     memset(g_mapQuests, 0, sizeof(g_mapQuests));
     memset(&g_player, 0, sizeof(g_player));
-    ResetPlayer(true, RP_PlayerLostEverything);
+    ResetPlayer(true, RST_LoseEverything);
     g_player.topPirateOrdinalNoticed = 10;
     g_topPirates[0].ordinal = 10;
-    for (int i = 1; i < 10; ++i) {
-        topPirate& tp = g_topPirates[i];
+    for (int i = 1; i < TOP_PIRATE_COUNT; ++i) {
+        TopPirate& tp = g_topPirates[i];
         if (tp.goldPlundered == 0) {
             continue;
         }
         short shipIndex = (short)CreateVillainShip(tp.baseCity, tp.shipType);
         tp.shipIndex = shipIndex;
-        ship& s = g_ships[shipIndex];
+        Ship& s = g_ships[shipIndex];
         s.nameIndex = (short)i;
         if (i == 1) {
             s.nameIndex = 28;
@@ -186,7 +194,7 @@ void InitializeGameData() {
         }
         s.stock.topPirate.topPirateOwner = (short)i;
         s.stock.topPirate.gold = (short)(rand() % 100 + tp.goldPlundered / 10);
-        s.flags = (eShipFlags)(s.flags | SF_HasTopPirate | SF_UnkMission1);
+        s.flags = s.flags | SF_HasTopPirate | SF_Persistent;
         for (int k = 0; k <= i; ++k) {
             s.upgrades &= ~(1 << rand() % 8);
         }
@@ -198,7 +206,7 @@ int GetDayOfMonth(int ticks) {
     bool leapYear = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
     int month = ticks / TICKS_PER_MONTH % 12;
     int days = g_daysPerMonth[month];
-    if (leapYear && month == 1) {
+    if (leapYear && month == MON_February) {
         ++days;
     }
     return ticks % TICKS_PER_MONTH * days / TICKS_PER_MONTH + 1;
@@ -206,7 +214,7 @@ int GetDayOfMonth(int ticks) {
 
 int GetCrewHappiness() {
     int n = g_player.weariness - 4 + g_difficulty;
-    n = n * n / 4 - g_player.specialItems[7] * 4;
+    n = n * n / 4 - g_player.specialItems[IT_Instrument] * 4;
     if (n < 1) {
         n = 1;
     } else if (n > 999) {
@@ -225,7 +233,7 @@ int GetCrewHappiness() {
 
 // 0 (young) to 7; also sets the player's portrait age, 0 to 2.
 int GetAgeLevel() {
-    int level = g_elapsedYears * 2 / ((g_playerSkill == PS_Medicine) * 2 + 6 + g_player.specialItems[9]);
+    int level = g_elapsedYears * 2 / ((g_playerSkill == PS_Medicine) * 2 + 6 + g_player.specialItems[IT_Medicine]);
     if (level < 0) {
         level = 0;
     } else if (level > 7) {
@@ -247,7 +255,7 @@ int GetAvailableCargoSpace(bool bIncludeLastShip) {
     int space = 0;
     int lastShipCargo = 0;
     for (int i = 0; i < FLEET_SIZE; ++i) {
-        if (g_ships[i].type != -1) {
+        if (g_ships[i].type != ST_None) {
             space += g_shipTypes[g_ships[i].type].maxCargo;
             lastShipCargo = g_shipTypes[g_ships[i].type].maxCargo;
         }
@@ -264,7 +272,7 @@ int GetCrewCapacity(bool bIncludeLastShip) {
     int capacity = 0;
     int lastShipCrew = 0;
     for (int i = 0; i < FLEET_SIZE; ++i) {
-        if (g_ships[i].type != -1) {
+        if (g_ships[i].type != ST_None) {
             lastShipCrew = g_shipTypes[g_ships[i].type].maxCrew;
             capacity += lastShipCrew;
             if (g_ships[i].upgrades & SU_TripleHammocks) {
@@ -281,22 +289,22 @@ int GetCrewCapacity(bool bIncludeLastShip) {
 // Adds g_ships[shipIndex] to the player's fleet; false when the fleet is full.
 bool CaptureShip(int shipIndex) {
     for (int i = 0; i < FLEET_SIZE; ++i) {
-        if (g_ships[i].type == -1) {
+        if (g_ships[i].type == ST_None) {
             ++g_player.nShips;
-            ship& s = g_ships[i];
+            Ship& s = g_ships[i];
             s = g_ships[shipIndex];
-            s.flags = (eShipFlags)(SF_UnkMission1 | SF_UnkMission2);
+            s.flags = SF_Persistent | SF_InView;
             s.career = 0;
             s.heading = g_ships[0].heading;
             s.escortEscorting = 0;
-            s.unkBattlingShip = 0;
+            s.opponent = 0;
             s.maneuverability = 3;
             GetShipName(shipIndex);
             AssignShipName(g_playerShipNames[i], g_sTmpShipName);
             return true;
         }
     }
-    UnkPlaySound1(0, -1, -1, 5, -1, -1, -1.0f);
+    QueuePlaySound2D(S2D_Carib_Boing,-1, -1, -1, NULL, -1.0f, -1);
     return false;
 }
 
@@ -312,7 +320,7 @@ void RemoveShipFromFleet(int shipIndex) {
         g_ships[0].heading = g_ships[1].heading;
         g_ships[1].heading = heading;
     }
-    stringp* names = g_playerShipNames;
+    NameRecord* names = g_playerShipNames;
     for (int i = shipIndex; i < FLEET_SIZE - 1; ++i) {
         g_ships[i] = g_ships[i + 1];
         ResetShipWake(i);
@@ -325,17 +333,17 @@ void RemoveShipFromFleet(int shipIndex) {
     ResetShipWake(3);
 #endif
     --g_player.nShips;
-    g_ships[FLEET_SIZE - 1].type = -1;
+    g_ships[FLEET_SIZE - 1].type = ST_None;
 }
 
 // Makes the fleet's ship shipIndex the flagship; the old flagship goes to the end of the fleet.
 void MakeFlagship(int shipIndex) {
-    stringp* names = g_playerShipNames;
-    ship oldFlagship = g_ships[0];
+    NameRecord* names = g_playerShipNames;
+    Ship oldFlagship = g_ships[0];
     int nameGender = names[0].gender;
     int namePlural = names[0].plural;
     String oldName(names[0].text);
-    g_ships[0].type = -1;
+    g_ships[0].type = ST_None;
     CaptureShip(shipIndex);
     RemoveShipFromFleet(shipIndex);
 
@@ -344,7 +352,7 @@ void MakeFlagship(int shipIndex) {
     names[last].text = oldName.m_chars;
     names[last].gender = nameGender;
     names[last].plural = namePlural;
-    ship& moved = g_ships[g_player.nShips - 1];
+    Ship& moved = g_ships[g_player.nShips - 1];
     int x = moved.xPosHi;
     moved.xPosHi = g_ships[0].xPosHi;
     g_ships[0].xPosHi = x;
@@ -359,13 +367,13 @@ void MakeFlagship(int shipIndex) {
     g_ships[0].speed = speed;
     ResetShipWake(0);
     ResetShipWake(g_player.nShips - 1);
-    g_ships[g_player.nShips - 1].flags = (eShipFlags)(SF_UnkMission1 | SF_UnkMission2);
+    g_ships[g_player.nShips - 1].flags = SF_Persistent | SF_InView;
 }
 
 // Angers attackedNation (and, on harder levels, its allies) and pleases its enemies, noting both in the newest
 // event log entry. Sacking a town costs the victim's favour twice while it is still positive.
 void AdjustFavorAfterAttack(int favorPoints, int bAngerNations, eNation attackedNation) {
-    logEntry& entry = g_eventLog[g_logEventCount - 1];
+    LogEntry& entry = g_eventLog[g_logEventCount - 1];
     if (bAngerNations != 0 && (g_difficulty != 0 || favorPoints > 1)) {
         g_player.favorWithNations[attackedNation] -= (short)favorPoints;
         if (g_player.favorWithNations[attackedNation] > 0) {
@@ -373,13 +381,13 @@ void AdjustFavorAfterAttack(int favorPoints, int bAngerNations, eNation attacked
         }
         entry.offended |= 1 << attackedNation;
     }
-    for (int nation = 0; nation < 4; ++nation) {
-        eWarPeace relation = g_warPeace[attackedNation + nation * 8];
+    for (int nation = 0; nation < NAT_Pirate; ++nation) {
+        eWarPeace relation = g_warPeace[attackedNation + nation * NATION_SLOTS];
         if (relation == WP_War) {
             g_player.favorWithNations[nation] += (short)favorPoints;
             entry.pleased |= 1 << nation;
             if (favorPoints > 1) {
-                entry.pleased |= 0x80;
+                entry.pleased |= MP_GreatlyAffected;
             }
         }
         if (bAngerNations != 0 && relation == WP_PeaceTreaty && g_difficulty != 0) {
@@ -393,11 +401,11 @@ void AddCityFavorAndUpdateLog(int cityIndex, int favorPoints) {
     g_cities[cityIndex].playerFavor += (short)favorPoints;
     char nation = g_cityStats[cityIndex].nation;
     g_player.favorWithNations[nation] += (short)favorPoints;
-    logEntry& entry = g_eventLog[g_logEventCount - 1];
-    if (entry.unkId == g_elapsedGameTicks) {
+    LogEntry& entry = g_eventLog[g_logEventCount - 1];
+    if (entry.time == g_elapsedGameTicks) {
         entry.pleased |= 1 << nation;
         if (favorPoints > 1) {
-            entry.pleased |= 0x80;
+            entry.pleased |= MP_GreatlyAffected;
         }
     }
 }
@@ -405,7 +413,7 @@ void AddCityFavorAndUpdateLog(int cityIndex, int favorPoints) {
 // Draws the plunder screen's coins: one stack for every 20 of shownGold's share of totalGold.
 void DrawGoldPile(int shownGold, int totalGold, int x, int y) {
     float shownFraction = (float)shownGold / totalGold;
-    int savedVariant = g_unkHudModelVariant;
+    int savedVariant = g_hudModelCount;
     if (totalGold < 0) {
         totalGold = 0;
     } else if (totalGold > 1500) {
@@ -413,7 +421,7 @@ void DrawGoldPile(int shownGold, int totalGold, int x, int y) {
     }
     int coins = (int)(totalGold * shownFraction);
     int spacing;
-    while ((spacing = g_windowWidth2 * 28 / (totalGold + 2000)) == 0) {
+    while ((spacing = g_hudWidth * 28 / (totalGold + 2000)) == 0) {
         totalGold /= 2;
         coins /= 2;
     }
@@ -421,28 +429,20 @@ void DrawGoldPile(int shownGold, int totalGold, int x, int y) {
     if (stacks > 0) {
         int stackHeight = totalGold / 2000 + 3;
         x -= totalGold / 20 * spacing / 2;
-        g_unkHudModelVariant = 2;
+        g_hudModelCount = 2;
         for (int i = 0; i < stacks; ++i) {
-            g_unkHudModelVariant = (unsigned int)(g_unkHudModelVariant - 2) % 50 + 2;
-            kHudModel(reinterpret_cast<int>(g_unkHudModels), (int)(x + g_unkHudModelOffsetX * 0.25f),
-                      (int)(y - i * 5 % 8 * stackHeight - 12 + g_unkHudModelOffsetY * 0.25f), 50.0f, 0.0f);
+            g_hudModelCount = (unsigned int)(g_hudModelCount - 2) % 50 + 2;
+            DrawHudModel(&g_goodIcons[GT_Gold], (int)(x + g_goodIcons[GT_Gold].m_width * 0.25f),
+                      (int)(y - i * 5 % 8 * stackHeight - 12 + g_goodIcons[GT_Gold].m_height * 0.25f), 50.0f, 0.0f);
             x += spacing;
         }
     }
-    g_unkHudModelVariant = savedVariant;
+    g_hudModelCount = savedVariant;
 }
 
-void ShowCapturedLootScreen(int unkMode, int* capturedStock, int* itemPrices, int unused, int unkKind, int shipIndex,
-                            bool unkFlag) {
-    void* memory = operator new(sizeof(shopData));
-    if (memory != 0) {
-        shopData* screen = FUN_004dcf20(unkFlag, unkKind, static_cast<shopData*>(memory), unkMode, capturedStock,
-                                        itemPrices, shipIndex);
-        if (screen != 0) {
-            FUN_004dd090(screen);
-            operator delete(screen);
-        }
-    }
+void ShowCapturedLootScreen(int mode, int* capturedStock, int* itemPrices, int unused, int cityIndex, int shipIndex,
+                            bool prizeOffered) {
+    delete new TradeScreen(prizeOffered, cityIndex, mode, capturedStock, itemPrices, shipIndex);
     g_framesToSkip = 1;
 }
 
@@ -462,69 +462,69 @@ void DumpExtraCargo() {
 // The player arrives at a town that fires on him, or at any town over land: leave, enter or sneak in, or attack.
 // Returns 1 when the player enters the town openly or has sacked it, else 0.
 int ApproachTown(int cityIndex) {
-    stringp* cityNames = g_cityNames;
-    cityStats& stats = g_cityStats[cityIndex];
+    NameRecord* cityNames = g_cityNames;
+    CityStats& stats = g_cityStats[cityIndex];
     g_screenStack[g_screenDepth] = g_screenId;
     g_screenId |= ((g_gameFlags & GF_InLandingParty) | 0x14) >> 2;
     ++g_screenDepth;
-    g_struct1.SetText("As you approach the town of @CITYNAME the harbor batteries open fire! Do you...\n Sail away.\n "
+    g_textFormatter.SetText("As you approach the town of @CITYNAME the harbor batteries open fire! Do you...\n Sail away.\n "
                  "Sneak into town.\n Attack the town. (@NUM pirates vs. @NUM soldiers)\n",
                  cityNames[cityIndex], g_player.crew, stats.garrisonLevel * SOLDIERS_PER_GARRISON_LEVEL);
     WordWrap(48, 0);
     int disabledChoices = 0;
     if (g_player.crew < stats.garrisonLevel * 7) {
-        disabledChoices = 1 << 2;
+        disabledChoices = 1 << APPROACH_Attack;
     }
     int choice;
     if (g_gameFlags & GF_InLandingParty) {
-        city& c = g_cities[cityIndex];
+        City& c = g_cities[cityIndex];
         if (g_player.favorWithNations[stats.nation] + c.playerFavor < g_difficulty - 4 ||
             c.angerAtPlayer >=
                 ((unsigned char)g_player.promotions[stats.nation] - g_difficulty + 5 + c.playerFavor) * 50) {
-            g_struct1.SetText("As you approach the town of @CITYNAME the town batteries open fire! ",
+            g_textFormatter.SetText("As you approach the town of @CITYNAME the town batteries open fire! ",
                          cityNames[cityIndex]);
-            g_struct1.AppendText("Do you...\n Leave town.\n Sneak into town.\n Attack the town. (@NUM pirates vs. @NUM "
+            g_textFormatter.AppendText("Do you...\n Leave town.\n Sneak into town.\n Attack the town. (@NUM pirates vs. @NUM "
                             "soldiers)\n",
                             g_player.crew, stats.garrisonLevel * SOLDIERS_PER_GARRISON_LEVEL);
             WordWrap(48, 0);
-            choice = UnkShowMsgOrAskPlayer(g_windowWidth2 / 6, g_windowHeight2 / 16 + 1, "SNAP", disabledChoices, -1,
+            choice = ShowMessageBox(g_hudWidth / 6, g_hudHeight / 16 + 1, "SNAP", disabledChoices, -1,
                                            0, 0, -1, 0, 0);
         } else {
-            g_struct1.SetText("You approach the town of @CITYNAME. ", cityNames[cityIndex]);
-            g_struct1.AppendText("Do you...\n Leave town.\n Enter the town.\n Attack the town. (@NUM pirates vs. @NUM "
+            g_textFormatter.SetText("You approach the town of @CITYNAME. ", cityNames[cityIndex]);
+            g_textFormatter.AppendText("Do you...\n Leave town.\n Enter the town.\n Attack the town. (@NUM pirates vs. @NUM "
                             "soldiers)\n",
                             g_player.crew, stats.garrisonLevel * SOLDIERS_PER_GARRISON_LEVEL);
             WordWrap(48, 0);
-            choice = UnkShowMsgOrAskPlayer(g_windowWidth2 / 6, g_windowHeight2 / 16 + 1, "SNAP", disabledChoices, -1,
+            choice = ShowMessageBox(g_hudWidth / 6, g_hudHeight / 16 + 1, "SNAP", disabledChoices, -1,
                                            0, 0, -1, 0, 0);
-            if (choice == 1) {
+            if (choice == APPROACH_Enter) {
                 PopScreenState();
                 return 1;
             }
         }
     } else {
-        choice = UnkShowMsgOrAskPlayer(g_windowWidth2 / 3, g_windowHeight2 / 16 + 1, "SNAP", disabledChoices, -1, 0,
+        choice = ShowMessageBox(g_hudWidth / 3, g_hudHeight / 16 + 1, "SNAP", disabledChoices, -1, 0,
                                        0, -1, 0, 0);
     }
     PopScreenState();
 
-    if (choice == 2) {
-        FUN_004a29c0();
+    if (choice == APPROACH_Attack) {
+        StopSailingSounds();
         int soldiers = stats.garrisonLevel * SOLDIERS_PER_GARRISON_LEVEL;
-        duelOutcome result;
-        duelOutcome outcome;
+        DuelOutcome result;
+        DuelOutcome outcome;
         bool won;
         if (stats.garrisonLevel < 5) {
-            g_struct1.SetText("As your men storm the ramparts, the Captain of the Guard blocks your path.\n");
+            g_textFormatter.SetText("As your men storm the ramparts, the Captain of the Guard blocks your path.\n");
             WordWrap(40, 0);
-            UnkShowMsgOrAskPlayer(g_windowWidth2 / 6, g_windowHeight2 / 16 + 1, "SNAP", 0, -1, 0, 0, -1, 0, 0);
-            g_struct1.SetText("Captain of the Guard");
-            outcome = *Duel(6, &result, g_player.crew, 4, stats.garrisonLevel * SOLDIERS_PER_GARRISON_LEVEL, 4,
-                            stats.nation, (eVillain)-1, -1, 0, 0);
+            ShowMessageBox(g_hudWidth / 6, g_hudHeight / 16 + 1, "SNAP", 0, -1, 0, 0, -1, 0, 0);
+            g_textFormatter.SetText("Captain of the Guard");
+            outcome = *Duel(DST_Ramparts,&result, g_player.crew, 4, stats.garrisonLevel * SOLDIERS_PER_GARRISON_LEVEL, 4,
+                            stats.nation, V_None, -1, 0, 0);
             g_player.crew = outcome.playerCrew;
             won = outcome.wonLost == DO_Won;
         } else {
-            outcome = *reinterpret_cast<duelOutcome*>(FUN_00438e30(cityIndex, reinterpret_cast<int>(&result)));
+            outcome = RunLandBattle(cityIndex);
             if (outcome.playerCrew < g_player.crew) {
                 g_player.crew = outcome.playerCrew;
             }
@@ -535,34 +535,34 @@ int ApproachTown(int cityIndex) {
         }
         if (!won) {
             if (outcome.playerCrew <= 1) {
-                g_struct1.SetText("You are captured and locked away in the @CITYNAME prison.\n",
+                g_textFormatter.SetText("You are captured and locked away in the @CITYNAME prison.\n",
                              cityNames[cityIndex]);
                 WordWrap(32, 0);
                 SpendTimeInPrison(cityIndex);
             }
-            FUN_004a24b0();
+            StartSailingSounds();
             return 0;
         }
 
         int ransom = GetCityProsperity(cityIndex) * 50;
         ransom += rand1(ransom * 2);
         ransom -= ransom % 100;
-        FUN_00485380(7, -1, 0);
-        g_struct1.SetText("The sack of @CITYNAME yields a ransom of @NUM gold pieces!\n", cityNames[cityIndex],
+        BeginPlunderScene(PS_LAND_BATTLE, -1, false);
+        g_textFormatter.SetText("The sack of @CITYNAME yields a ransom of @NUM gold pieces!\n", cityNames[cityIndex],
                      ransom);
         WordWrap(48, 0);
-        UnkShowMsgOrAskPlayer(g_windowWidth2 / 16, g_windowHeight2 / 16, "", 0, -1,
-                              reinterpret_cast<void*>(FUN_004862a0), 0, -1, 0, 0);
+        ShowMessageBox(g_hudWidth / 16, g_hudHeight / 16, "", 0, -1,
+                              DrawPlunderScene, 0, -1, 0, 0);
         g_player.stock[GT_Gold] += ransom;
         g_topPirates[0].goldPlundered += ransom;
         AddLogEvent(LE_PlayerCapturedTown, cityIndex, -1, 0);
         AdjustFavorAfterAttack(2, 1, (eNation)stats.nation);
-        if (g_player.crew > soldiers && !(stats.flags & CF_UnkDaughterDanceSomething)) {
-            g_struct1.SetText("Would you like to appoint a new governor?\n");
-            g_struct1.AppendText(" Yes, a Spanish Viceroy.\n Yes, an English Lord.\n Yes, a French "
+        if (g_player.crew > soldiers && !(stats.flags & CF_MarriedDaughter)) {
+            g_textFormatter.SetText("Would you like to appoint a new governor?\n");
+            g_textFormatter.AppendText(" Yes, a Spanish Viceroy.\n Yes, an English Lord.\n Yes, a French "
                                         "Nobleman.\n Yes, a Dutch Burgher.\n No thanks.\n");
-            int governor = UnkShowMsgOrAskPlayer(g_windowWidth2 / 16, g_windowHeight2 / 16, "", 1 << stats.nation,
-                                                 -1, reinterpret_cast<void*>(FUN_004862a0), 0, -1, 0, 0);
+            int governor = ShowMessageBox(g_hudWidth / 16, g_hudHeight / 16, "", 1 << stats.nation,
+                                                 -1, DrawPlunderScene, 0, -1, 0, 0);
             g_framesToSkip = 1;
             if (governor != -1 && governor <= NAT_Dutch && governor != stats.nation) {
                 char nation = (char)governor;
@@ -575,17 +575,17 @@ int ApproachTown(int cityIndex) {
                 }
                 g_cities[cityIndex].romanceProgress = 0;
                 g_cities[cityIndex].angerAtPlayer = 0;
-                stats.flags = (eCityFlags)(stats.flags | CF_UnkGratefulCapturedHideFlavor | CF_Unknown19);
+                stats.flags = stats.flags | CF_ChangedHands | CF_PlayerInstalledGovernor;
             }
         }
-        FUN_004867b0();
-        FUN_00488e50(41, 1.0f);
-        city& c = g_cities[cityIndex];
+        EndPlunderScene();
+        QueueStopMusic(S2D_Generic_Plunder,1.0f);
+        City& c = g_cities[cityIndex];
         if (c.playerFavor <= 0) {
             c.playerFavor = 1;
         }
         if (stats.nation != NAT_French) {
-            stats.field_10 /= 4;
+            stats.treasure /= 4;
         }
         if (stats.nation != NAT_Dutch) {
             stats.populationLevel -= (char)rand1((unsigned char)stats.populationLevel >> 1);
@@ -595,50 +595,50 @@ int ApproachTown(int cityIndex) {
         stats.wealthLevel = 0;
         return 1;
     }
-    if (choice != 1) {
+    if (choice != APPROACH_Enter) {
         return 0;
     }
 
-    FUN_004a29c0();
+    StopSailingSounds();
     unsigned int savedGameFlags = g_gameFlags;
     g_screenStack[g_screenDepth] = g_screenId;
     ++g_screenDepth;
-    SetCameraNearFar(g_pCamera, 1000.0f, 100000.0f);
+    SetCameraNearFar(g_spCamera, 1000.0f, 100000.0f);
     if (SneakAroundTown(cityIndex, (eNation)stats.nation, 0, 0) == 0) {
         SpendTimeInPrison(cityIndex);
         PopScreenState();
-        FUN_004a24b0();
+        StartSailingSounds();
         return 0;
     }
     if (g_bQuitting) {
         return 0;
     }
-    FUN_00412710();
-    FUN_004a78a0(0);
-    switch (g_unkSneakDestination) {
-        case 0:
+    PushTownScreenState();
+    StartTownSounds(false);
+    switch (g_sneakDestination) {
+        case SD_GovernorsMansion:
             if (stats.nation < NAT_Indian || stats.nation > NAT_Jesuit) {
-                FUN_00488d90(9, 1, 2.0f, 1, -1, -1, -1, 0, g_unkTownSceneArg);
+                QueuePlayMusic(S2D_Carib_Town_GovMansion_Music,1, 2.0f, 1, -1, -1, -1, 0, g_townMusicVariant);
             }
             SpeakToLeader(cityIndex);
             g_framesToSkip = 1;
             break;
-        case 1:
+        case SD_Tavern:
             if (stats.nation < NAT_Indian || stats.nation > NAT_Jesuit) {
-                FUN_00488d90(8, 1, 2.0f, 1, -1, -1, -1, 0, g_unkTownSceneArg);
+                QueuePlayMusic(S2D_Carib_Town_Tavern_Music,1, 2.0f, 1, -1, -1, -1, 0, g_townMusicVariant);
             }
-            g_gameFlags |= GF_Unknown24;
+            g_gameFlags |= GF_InTownScene;
             g_talkedToInTavern = 0;
-            FUN_00406f60();
-            g_gameFlags &= ~GF_Unknown24;
+            VisitTavern(cityIndex);
+            g_gameFlags &= ~GF_InTownScene;
             g_framesToSkip = 1;
             break;
     }
     PopScreenState();
-    g_pUnkCameraController->m_framesSinceStreaming = 10;
-    FUN_004a7a40(0);
+    g_pLandscapeManager->m_framesSinceStreaming = 10;
+    StopTownSounds(false);
     PopScreenState();
     g_gameFlags = savedGameFlags;
-    FUN_004a24b0();
+    StartSailingSounds();
     return 0;
 }

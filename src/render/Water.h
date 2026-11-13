@@ -7,7 +7,9 @@
 #include <NiStencilProperty.h>
 
 #include "game/GameTypes.h"
+#include "render/GameCamera.h"
 #include "render/Renderer.h"
+#include "render/SkyBox.h"
 #include "render/WaterSparkle.h"
 
 class LandscapeManager;
@@ -49,19 +51,16 @@ public:
     // The camera the sea is drawn for; returns the one it had.
     NiCameraPtr SetCamera(NiCameraPtr camera);
 
-    // TODO(handoff): remove when duel/Duel.cpp is updated (SetShipBattle).
-    void SetUnk68(bool on) { SetShipBattle(on); }
-
     NiNodePtr m_spReflectiveWater;      // the ReflectiveWater tiles
-    NiNodePtr m_spUnk04;                // only ever cleared
+    NiNodePtr m_spUnused04;                // only ever cleared
     NiNodePtr m_spRoot;                 // under m_spLitNode: the tiles of the current detail
     NiNodePtr m_spLitNode;
     NiNodePtr m_spSceneRoot;
     NiNodePtr m_spSimpleWater;          // the Water.nif tiles
-    NiNodePtr m_spUnk18;                // only ever cleared
+    NiNodePtr m_spUnused18;                // only ever cleared
     NiNodePtr m_spBasin;                // the WaterBasin.nif tiles, on the scene root
     NiNodePtr m_spSparkleSurface;
-    NiNodePtr m_spUnk24;
+    NiNodePtr m_spUnused24;
     int m_scale;                        // percent
     float m_height;
     WaterSparkle m_sparkles[WATER_SPARKLE_COUNT];
@@ -91,15 +90,10 @@ private:
     void GetReflectionMatrix(D3DXMATRIX* matrix);
 };
 
-extern Water* g_pWater;  // 32cd74
+extern Water* g_pWater;
 
 // The "fWaterTexScale" shader constant (scale of the water's texture coordinates), or 0 when the shaders have none.
 void SetWaterTexScale(float scale);
 float GetWaterTexScale();
-
-// For game/GameTypes.h and game/GameGlobals.h (after consolidation):
-// - GameTypes.h's OverworldCamera is this Water (0x108 bytes); GameGlobals.h's g_pOverworldCamera (32cd74) is g_pWater.
-// - The 16:9 flag the cameras choose their aspect by.
-extern bool g_bWidescreen;  // 4cac36
 
 #endif

@@ -11,6 +11,8 @@
 #include "game/GameGlobals.h"
 
 static const char* s_audioQueueRemarkGroup = "Sound";
+// Registered when the program starts, as the original's static initialiser does (the id is not used).
+static const char* s_audioQueueRemarkGroupId = RegisterRemarkGroup(s_audioQueueRemarkGroup);
 
 // The queue's statistics, reported by Close.
 static int s_maxQueueSize;
@@ -134,11 +136,11 @@ void ExecuteAudioCommand(const AudioCommand& command) {
     case AC_SetListenerTransform:
         g_audioManager.SetListenerTransform(false, command.points[0], command.points[1]);
         break;
-    case AC_SetUnk23:
-        GetAudioSystem().Unk23(command.values[0]);
+    case AC_SetDopplerFactor:
+        GetAudioSystem().SetDopplerFactor(command.values[0]);
         break;
-    case AC_SetUnk25:
-        GetAudioSystem().Unk25(command.values[0]);
+    case AC_SetDistanceFactor:
+        GetAudioSystem().SetDistanceFactor(command.values[0]);
         break;
     case AC_PushScene:
         g_audioManager.PushScene(command.args[0]);
@@ -192,21 +194,21 @@ void ExecuteAudioCommand(const AudioCommand& command) {
         break;
     case AC_PlayMusic:
         g_audioManager.PlayMusic(false, command.args[0], command.args[2], command.args[3], command.args[4],
-                                 command.args[5] != 0, command.values[0], command.args[1] != 0, command.objects[0],
-                                 command.args[6]);
+                                 command.args[5] != 0, command.values[0], command.args[1] != 0,
+                                 static_cast<Sound2D**>(command.objects[0]), command.args[6]);
         break;
     case AC_StartMusicTrack:
-        g_audioManager.StartMusicTrack(false, command.args[0], command.args[2], command.objects[0],
-                                       command.args[1]);
+        g_audioManager.StartMusicTrack(false, command.args[0], command.args[2],
+                                       static_cast<Sound2D**>(command.objects[0]), command.args[1]);
         break;
     case AC_QueueMusicTrack:
-        g_audioManager.QueueMusicTrack(false, command.args[0], command.args[2], command.objects[0],
-                                       command.args[1]);
+        g_audioManager.QueueMusicTrack(false, command.args[0], command.args[2],
+                                       static_cast<Sound2D**>(command.objects[0]), command.args[1]);
         break;
     case AC_PlayMusicIfIdle:
         g_audioManager.PlayMusicIfIdle(false, command.args[0], command.args[2], command.args[3], command.args[4],
                                        command.args[5] != 0, command.values[0], command.args[1] != 0,
-                                       command.objects[0], command.args[6]);
+                                       static_cast<Sound2D**>(command.objects[0]), command.args[6]);
         break;
     case AC_StopMusic:
         g_audioManager.StopMusic(false, command.args[0], command.values[0]);
@@ -218,16 +220,16 @@ void ExecuteAudioCommand(const AudioCommand& command) {
         }
         break;
     }
-    case AC_SetMusicUnk2C:
-        g_audioSystem.m_music.m_unk2C = command.values[0];
+    case AC_SetMusicTaperVolume:
+        g_audioSystem.m_music.m_taperVolume = command.values[0];
         break;
-    case AC_SetMusicUnk18:
-        g_audioSystem.m_music.m_unk18 = command.objects[0];
-        g_audioSystem.m_music.m_unk1C = command.args[0];
+    case AC_SetMusicCues:
+        g_audioSystem.m_music.m_cues = static_cast<MusicCue*>(command.objects[0]);
+        g_audioSystem.m_music.m_cueCount = command.args[0];
         break;
-    case AC_ClearMusicUnk18:
-        g_audioSystem.m_music.m_unk18 = NULL;
-        g_audioSystem.m_music.m_unk1C = 0;
+    case AC_ClearMusicCues:
+        g_audioSystem.m_music.m_cues = NULL;
+        g_audioSystem.m_music.m_cueCount = 0;
         break;
     case AC_StopSound3D:
         g_audioManager.StopSound3D(false, command.args[0], static_cast<Sound3D**>(command.objects[0]),
@@ -250,15 +252,15 @@ void ExecuteAudioCommand(const AudioCommand& command) {
     case AC_ResumeSoundB:
         ResumeQueuedSound(static_cast<Sound**>(command.objects[0]), command.args[0] != 0);
         break;
-    case AC_ForgetSound:
-    case AC_ForgetSoundB: {
+    case AC_ForgetSound2D:
+    case AC_ForgetSound3D: {
         Sound** handle = static_cast<Sound**>(command.objects[0]);
         if (handle != NULL && *handle != NULL) {
             *handle = NULL;
         }
         break;
     }
-    case AC_ReleaseSound: {
+    case AC_ReleaseSound2D: {
         Sound** handle = static_cast<Sound**>(command.objects[0]);
         if (handle != NULL && *handle != NULL) {
             (*handle)->Stop(true);
@@ -266,7 +268,7 @@ void ExecuteAudioCommand(const AudioCommand& command) {
         }
         break;
     }
-    case AC_ReleaseSoundB: {
+    case AC_ReleaseSound3D: {
         Sound** handle = static_cast<Sound**>(command.objects[0]);
         if (handle != NULL && *handle != NULL) {
             (*handle)->Stop(true);
@@ -302,35 +304,35 @@ void ExecuteAudioCommand(const AudioCommand& command) {
         g_audioManager.SetSound2DVolume(false, command.args[0], static_cast<Sound2D**>(command.objects[0]),
                                         command.values[0]);
         break;
-    case AC_SetSound2DPitch:
-        g_audioManager.SetSound2DPitch(false, command.args[0], static_cast<Sound2D**>(command.objects[0]),
+    case AC_SetSound2DVolumeScale:
+        g_audioManager.SetSound2DVolumeScale(false, command.args[0], static_cast<Sound2D**>(command.objects[0]),
                                        command.values[0]);
         break;
     case AC_SetSound3DVolume:
         g_audioManager.SetSound3DVolume(false, command.args[0], static_cast<Sound3D**>(command.objects[0]),
                                         command.values[0]);
         break;
-    case AC_SetSound3DPitch:
-        g_audioManager.SetSound3DPitch(false, command.args[0], static_cast<Sound3D**>(command.objects[0]),
+    case AC_SetSound3DVolumeScale:
+        g_audioManager.SetSound3DVolumeScale(false, command.args[0], static_cast<Sound3D**>(command.objects[0]),
                                        command.values[0]);
         break;
     case AC_SetSoundGroupVolume:
         g_audioManager.SetSoundGroupVolume(false, static_cast<SoundGroup**>(command.objects[0]), command.args[0]);
         break;
-    case AC_SeekSound2D:
-        g_audioManager.SeekSound2D(false, command.args[0], static_cast<Sound2D**>(command.objects[0]),
+    case AC_SetSound2DPitchShift:
+        g_audioManager.SetSound2DPitchShift(false, command.args[0], static_cast<Sound2D**>(command.objects[0]),
                                    command.args[1]);
         break;
-    case AC_SeekSound2DWithPitch:
-        g_audioManager.SeekSound2DWithPitch(false, command.args[0], static_cast<Sound2D**>(command.objects[0]),
+    case AC_SetSound2DPitchShiftAndScale:
+        g_audioManager.SetSound2DPitchShiftAndScale(false, command.args[0], static_cast<Sound2D**>(command.objects[0]),
                                             command.args[1], command.values[0]);
         break;
-    case AC_SeekSound3D:
-        g_audioManager.SeekSound3D(false, command.args[0], static_cast<Sound3D**>(command.objects[0]),
+    case AC_SetSound3DPitchShift:
+        g_audioManager.SetSound3DPitchShift(false, command.args[0], static_cast<Sound3D**>(command.objects[0]),
                                    command.args[1]);
         break;
-    case AC_SeekSound3DWithPitch:
-        g_audioManager.SeekSound3DWithPitch(false, command.args[0], static_cast<Sound3D**>(command.objects[0]),
+    case AC_SetSound3DPitchShiftAndScale:
+        g_audioManager.SetSound3DPitchShiftAndScale(false, command.args[0], static_cast<Sound3D**>(command.objects[0]),
                                             command.args[1], command.values[0]);
         break;
     case AC_Pause:

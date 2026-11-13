@@ -1,32 +1,37 @@
-// Provisional: seeded from the prototypes on record (tools/plan/headers.py), not yet written by its
-// unit's worker. Prototypes are earlier readings; FUN_ names are placeholders for functions nobody has named.
 #ifndef QUEST_TREASUREMAPS_H
 #define QUEST_TREASUREMAPS_H
 
+#include <NiTArray.h>
+
 #include "game/GameTypes.h"
 
-// A map quest with any of these set still has pieces to find.
-const int MAP_QUEST_MISSING_PIECES = MQF_MissingNWCorner | MQF_MissingNECorner | MQF_MissingSECorner |
-                                     MQF_MissingSWCorner;
+class NiAVObject;
 
-int FUN_00493380();
-int GiveMapPiece(eMapQuestType questType, int xPosLo, int yPosLo, int a4, char a5);
-int FUN_00494e80(int a1);
-void CreateSinTable();
-int GetAxisAlignedDistance(unsigned int heading, int distance);  // __fastcall
-// What Data\AdvancedLighting.ini configures (g_pAdvancedLighting). Only what ShutdownEngine needs.
-class AdvancedLighting {
-public:
-    ~AdvancedLighting();  // 954c0
+// The treasure-map screen: a quest's map drawn on parchment (the coast around the X and the landmark, the features
+// and their names, the pieces still missing masked), shown when a piece is given and on the pause menu's treasure
+// maps page.
+
+const int MAP_QUEST_MISSING_PIECES = MQF_MissingPieces;
+
+// Loads the map's pictures (the parchment, the four corner masks, the icons), once.
+void LoadTreasureMapArt();
+// Releases them again (when they are loaded).
+void ReleaseTreasureMapArt();
+// GiveMapPiece's modes.
+enum {
+    MAP_PIECE_START = -1,  // start the quest if it is not on; otherwise draw its map twice
+    MAP_PIECE_SHOW = 0,    // show the map as it is
+    MAP_PIECE_GIVE = 1,    // start the quest if it is not on, then give pieces and show the map
 };
-int FUN_00495510();
-int FUN_004955d0();
-// The debug key Ctrl+A calls it as (g_pAdvancedLighting, "Data\\AdvancedLighting.ini", "GLOBAL").
-void FUN_004957c0(void* a1, const char* path, const char* group);
-int FUN_00495850();
-char FUN_004959b0();
-char FUN_00495a10();
-char FUN_00495dc0();
-char FUN_00496170();
+
+// Shows the quest's map until a key and returns the key. With MAP_PIECE_GIVE or MAP_PIECE_START a quest that is not
+// on (or is found) is started first, its site chosen near (xPosLo, yPosLo), and MAP_PIECE_START returns there (a
+// buried treasure needs a top pirate whose treasure is left: without one the quest is not started). MAP_PIECE_GIVE
+// draws the map once, then gives pieces (5 / (difficulty + 1) of them) and shows it; MAP_PIECE_START on a quest that
+// is on draws it twice and returns. bPlayMusic plays the map's music.
+int GiveMapPiece(eMapQuestType questType, int xPosLo, int yPosLo, int mode, bool bPlayMusic);
+// The pause menu's treasure maps page, from the map of that quest (the next one that is on when it is not): the
+// Left / Right arrows go through the maps that are on.
+void ShowTreasureMapsPage(int quest);
 
 #endif

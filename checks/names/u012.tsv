@@ -11,7 +11,7 @@
 	field	DuelFighter.y	body: as x
 	field	DuelFighter.deckPos	prior (pvp): logged as 'pos'; u011's 1a280 adjusts fighter 0's by the fighters' anims
 	field	DuelFighter.queuedMove	prior (pvp): +0x20 queued move, -1 none; body: set to -1 at duel start
-	field	DuelFighter.queuedMove2	prior (pvp): +0x24 second queued move; body: set to -1 at duel start
+	field	DuelFighter.queuedAnim	body (u011): set with queuedMove to g_duelMoveAnims[move][0]; -1 at duel start (pvp read it as a second queued move)
 	field	DuelFighter.animLength	prior (pvp)
 	field	DuelFighter.level	body: from Duel's level arguments (pvp: myLvl, enemyLvl+1; IDA: basePlayerSpeed / enemySpeed), clamped to >= 0 every frame, used as clamp(12 - level, 3, 13)
 	field	DuelFighter.crew	body: from Duel's crew arguments; prior (pvp): the result's crews after the duel

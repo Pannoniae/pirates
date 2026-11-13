@@ -1,71 +1,144 @@
 #include "sailing/SailingLoop.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "audio/AudioControl.h"
 #include "audio/AudioManager.h"
-#include "battle/BattleReset.h"
+#include "audio/AudioScripts.h"
+#include "audio/GameAudio.h"
+#include "core/Angles.h"
+#include "core/TextFormat.h"
+#include "core/TextWrap.h"
 #include "game/CityQueries.h"
 #include "game/CrewAllocation.h"
+#include "game/EventLog.h"
 #include "game/GameGlobals.h"
 #include "game/GameState.h"
+#include "game/MonthlyUpdate.h"
+#include "game/SaveGame.h"
 #include "game/ShipSpawn.h"
+#include "input/Input.h"
+#include "menu/PauseMenu.h"
+#include "platform/WinMain.h"
 #include "quest/MapFeatures.h"
+#include "quest/Missions.h"
+#include "quest/TreasureMaps.h"
+#include "quest/VillainQuests.h"
+#include "render/FrameRender.h"
+#include "render/HudDraw.h"
+#include "render/SceneLighting.h"
+#include "render/SceneModel.h"
+#include "render/Sky.h"
 #include "render/Wake.h"
+#include "render/Water.h"
+#include "sailing/Dolphins.h"
 #include "sailing/FleetAndLandmarks.h"
+#include "sailing/LandingParty.h"
+#include "sailing/MapShips.h"
+#include "sailing/MapShots.h"
 #include "sailing/MoveShip.h"
+#include "sailing/OverworldHud.h"
+#include "sailing/SailingRender.h"
 #include "sailing/SeaLife.h"
+#include "sailing/ShipNavigation.h"
+#include "sailing/WorldClock.h"
+#include "scene/MaroonAndPrison.h"
 #include "terrain/LandscapeConfig.h"
-#include "terrain/LandscapeShader.h"
+#include "town/TownGossip.h"
+#include "ui/CareerScreen.h"
+#include "ui/MessageBox.h"
 
-// Positions: 1000 hi units make a med unit, 1000 med units a lo (map) unit.
-static const int s_sailingUnitsPerMed = 1000;
-static const int s_sailingNearestCityRange = 9999;
-// g_unkPlayerLandDistance is in these units of the rough distance (med units).
+// g_nearestTownDistance is in these units of the rough distance (med units).
 static const int s_sailingLandDistanceUnit = 20;
 static const int s_sailingStreamingFrames = 10;
-static const int s_sailingState = 2;
+static const int s_sailingSettleFrames = 2;
+// In the sailing screen's id while the landing party is ashore.
+static const int s_sailingScreenLandingParty = SCREEN_DRAW_SHADOWS;
+
+// The sailing master's card: offered this far (rough distance to the nearest city; 5 leagues each) out, again this
+// many ticks later; once shown, not again for long.
+static const int s_farOutDistance = 12;
+static const int s_leaguesPerDistance = 5;
+static const int s_courseOfferTicks = 250;
+static const int s_courseOfferShownTicks = 99999;
+static const int s_courseOfferNations = 5;  // Spanish .. pirate
+
+void OfferCourseToNearestPorts()
+{
+    int tick = g_sailingFrameCount;
+    g_lastSailingEventFrame = g_sailingFrameCount + s_courseOfferTicks;
+    if (g_difficulty != DIF_Apprentice) {
+        return;
+    }
+    int nearest = GetClosestCityEx(g_playerXPosLo, g_playerYPosLo, -1, ANY_DISTANCE, -1,
+                                   CF_Invisible | CF_Inland);
+    if (GetRoughDistanceToCity(nearest, 0) < s_farOutDistance || (g_gameFlags & GF_InLandingParty)) {
+        return;
+    }
+    g_lastSailingEventFrame = tick + s_courseOfferShownTicks;
+    g_textFormatter.SetText("We're far out to sea captain, shall I set a course for...\n");
+    WordWrap(40, 0);
+    int cities[s_courseOfferNations];
+    int count = 0;
+    for (int nation = 0; nation < s_courseOfferNations; nation++) {
+        int city = GetClosestCity(g_playerXPosLo, g_playerYPosLo, 1 << nation, ANY_DISTANCE,
+                                  CF_Invisible | CF_NoHarbour | CF_Inland);
+        if (city != -1) {
+            cities[count++] = city;
+            g_textFormatter.AppendText(" @CITYNAME (@NATIONALITY, @NUM leagues away.)\n", g_cityNames[city],
+                                 (int)g_cityStats[city].nation, GetRoughDistanceToCity(city, 0) * s_leaguesPerDistance);
+        }
+    }
+    g_textFormatter.AppendText(" Quiet, I'm the captain!\n");
+    int choice = ShowMessageBox(g_hudWidth / 4, g_hudHeight / 6 + 1, "snap", 0, MESSAGE_BOX_NO_TIMEOUT, NULL,
+                                NULL, -1, false, false);
+    if (choice >= 0 && choice < count) {
+        g_ships[0].targetHeading = GetHeadingFromVector(g_cityStats[cities[choice]].xPosLo - g_playerXPosLo,
+                                                        g_cityStats[cities[choice]].yPosLo - g_playerYPosLo);
+    }
+}
 
 void PrepareSailing(signed char mode, bool screenPushed)
 {
     WaitCursor waitCursor;
-    int yMed = g_ships[0].yPosHi / s_sailingUnitsPerMed;
-    int yLo = yMed / s_sailingUnitsPerMed;
-    int xMed = g_ships[0].xPosHi / s_sailingUnitsPerMed;
-    int xLo = xMed / s_sailingUnitsPerMed;
-    g_unkBadBattleOutcomeTimer = 0;
-    g_unkSailingState = s_sailingState;
-    g_unkCityIndex1 = GetClosestCity(xLo, yLo, -1, s_sailingNearestCityRange,
-                                     CF_Invisible | CF_UnkIgnored | CF_UnkWithoutPort);
-    int dy = yMed - g_cityStats[g_unkCityIndex1].yPosLo * s_sailingUnitsPerMed;
-    int dx = xMed - g_cityStats[g_unkCityIndex1].xPosLo * s_sailingUnitsPerMed;
-    g_unkPlayerLandDistance = GetRoughDistanceFromComponents(dx, dy) / s_sailingLandDistanceUnit;
+    int yMed = g_ships[0].yPosHi / HI_PER_MED;
+    int yLo = yMed / MED_PER_LO;
+    int xMed = g_ships[0].xPosHi / HI_PER_MED;
+    int xLo = xMed / MED_PER_LO;
+    g_shoreCooldown = 0;
+    g_sailingSettleFrames = s_sailingSettleFrames;
+    g_flagshipNearestCity = GetClosestCity(xLo, yLo, -1, ANY_DISTANCE,
+                                     CF_Invisible | CF_NoHarbour | CF_Inland);
+    int dy = yMed - g_cityStats[g_flagshipNearestCity].yPosLo * MED_PER_LO;
+    int dx = xMed - g_cityStats[g_flagshipNearestCity].xPosLo * MED_PER_LO;
+    g_nearestTownDistance = GetRoughDistanceFromComponents(dx, dy) / s_sailingLandDistanceUnit;
     g_playerXPosLo = xLo;
     g_playerYPosLo = yLo;
-    FUN_004ed490(g_pUnkCameraController, (g_gameFlags & GF_InLandingParty) != 0);
+    g_pLandscapeManager->PrepareTerrains((g_gameFlags & GF_InLandingParty) != 0);
     if ((g_gameFlags & GF_InLandingParty) && mode >= 0) {
         int screenId;
         if (screenPushed) {
             PopScreenState();
             screenId = g_screenId;
         }
-        FUN_0045c270(0);
+        StartLandingParty(false);
         if (screenPushed) {
             PushScreenState(screenId);
         }
     }
     if (!(g_gameFlags & GF_InLandingParty) && mode < 0) {
-        FUN_0045cab0(0);
+        EndLandingParty(false);
     }
     ResetStormPositions();
-    g_pUnkCameraController->m_framesSinceStreaming = s_sailingStreamingFrames;
-    g_pUnkCameraController->m_bForceStreaming = true;
-    kDue = kTick;
-    UnkResetDataBeforeShipBattle();
+    g_pLandscapeManager->m_framesSinceStreaming = s_sailingStreamingFrames;
+    g_pLandscapeManager->m_bForceStreaming = true;
+    g_lastSailingEventFrame = g_sailingFrameCount;
+    ReleaseShipModels();
     DestroyShipWakes();
-    memset(g_unkPortEntryTable, 0, sizeof(g_unkPortEntryTable));
+    memset(g_mapShots, 0, sizeof(g_mapShots));
     g_mostRecentTopPirateDefeated = -1;
-    FUN_004917a0();
+    RefreshMapQuestFeatures();
     for (int i = 0; i < CITY_COUNT; ++i) {
         char garrison = g_cityStats[i].garrisonLevel;
         if (garrison < 0) {
@@ -74,15 +147,930 @@ void PrepareSailing(signed char mode, bool screenPushed)
         g_cityStats[i].garrisonLevel = garrison;
     }
     for (int i = 0; i < SHIP_COUNT; ++i) {
-        ship* pShip = &g_ships[i];
-        if (pShip->type != -1 && (pShip->career == CAR_Privateer || pShip->career == CAR_Raider)) {
+        Ship* pShip = &g_ships[i];
+        if (pShip->type != ST_None && (pShip->career == CAR_Privateer || pShip->career == CAR_Raider)) {
             pShip->startingCity = (short)GetCityNearShip(i);
         }
     }
     if (g_bEnableSound) {
-        FUN_00498260(&g_audioManager);
-        FUN_00497fd0(&g_audioManager);
-        FUN_004a24b0();
-        g_bUnkSeaSoundsStarted = 0;
+        g_audioManager.Shutdown();
+        g_audioManager.Init();
+        StartSailingSounds();
+        g_bSeaMusicPending = 0;
     }
+}
+
+void ReturnToSailingScreen(bool keepSounds)
+{
+    if (g_gameFlags & GF_InLandingParty) {
+        PushScreenState(g_screenId | s_sailingScreenLandingParty);
+    } else {
+        PushScreenState(g_screenId & ~s_sailingScreenLandingParty);
+    }
+    if (!keepSounds) {
+        StartSailingSounds();
+    }
+    LoadKeypadModels(KPL_Sailing);
+}
+
+
+// The career's start, by row nation (Spanish .. Dutch) + era * 4, era (year - 1600) / 20: the flagship's type, the
+// crew, the cannons, the gold.
+enum {
+    START_ERA_FIRST_YEAR = 1600,
+    START_ERA_YEARS = 20,
+    START_NATIONS = 4,
+    START_ROWS = 5 * START_NATIONS,
+};
+static const int s_startCityTries = 100;
+static const int s_startCityMinPopulation = 5;
+static const int s_startCityMinWealth = 50;
+static const int s_startApprenticeGold = 500;
+// A city whose garrison is at least this has a fort, and a bombardment aims at it.
+static const int s_fortGarrisonLevel = 5;
+// The flagship starts this far (med units) out of the start city's harbour.
+static const int s_startHarbourDistance = 2000;
+static const int s_startMorale = 2;
+static const int s_startManeuverability = 4;
+static const int s_startCameraZoom = 600;
+// The world's first ticks before the first frame: ships spawned and moved.
+static const int s_warmUpTicksApprentice = 10;
+static const int s_warmUpTicks = 100;
+static const int s_startFramesToSkip = 5;
+static const int s_startDistDivisor = 4;
+
+// A frame of the sailing screen lasts at least FRAME_MS; the loop sleeps in steps of this until it has.
+static const int s_sailingIdleSleepMs = 2;
+// The camera's zoom steps ('+' / '-').
+static const int s_sailingZoomIn = -13;
+static const int s_sailingZoomOut = 10;
+// Firing on a town (Space): within this rough distance of the nearest city, again after s_bombardFrames.
+static const int s_bombardRange = 5;
+static const int s_bombardFrames = 15;
+static const int s_bombardShotHeight = 50;
+static const int s_bombardAnger = 5;
+static const int s_bombardWealthDivisor = 40;
+static const int s_bombardFavorChance = 3;
+// The attack prompt: the nearest ship in view within this rough distance (med units), the others in view up to one
+// map cell farther than the nearest; ships of the player's fleet are never offered.
+static const int s_attackPromptRange = 150;
+static const int s_attackPromptSpread = 1000000;
+static const int s_attackPromptMaxShips = 32;
+static const int s_changeFlagshipPromptFrames = 4;
+// The view toggle ('v'): the fog of the close view, and the camera's near plane of each view.
+static const int s_closeViewFogPercent = 40;
+static const float s_closeViewNear = 250.0f;
+static const float s_mapViewNear = 1000.0f;
+static const float s_sailingViewFar = 25000.0f;
+// The hull damage at which the flagship is lost.
+static const int s_flagshipLostHull = 100;
+static const int s_desertIslandWrapWidth = 36;
+static const int s_desertIslandTimeOfDay = 1200;
+// The sailing master's "far out to sea" card comes every (difficulty + 1) * this many sailing ticks without a port.
+static const int s_sailingMasterTicks = 500;
+// The click actions of g_hudClickAction.
+static const int s_hudClickAttack = 1;
+static const int s_hudClickFlagship = 4;
+
+static __forceinline int ShowSailingMessage()
+{
+    return ShowMessageBox(g_hudWidth / 4, g_hudHeight / 5 + 1, "snapall", 0, MESSAGE_BOX_NO_TIMEOUT, NULL,
+                                 NULL, -1, false, false);
+}
+
+// The ships other than the flagship, without moving them; ashore, not the fleet's.
+static __forceinline void DrawOtherMapShips()
+{
+    for (int i = 1; i < SHIP_COUNT; i++) {
+        if (g_ships[i].type != ST_None && (!(g_gameFlags & GF_InLandingParty) || i >= g_player.nShips)) {
+            DrawMapShip(i);
+        }
+    }
+}
+
+static __forceinline NiPoint3 FlagshipSoundPosition()
+{
+    return NiPoint3(g_ships[0].xPosHi * 0.001f, g_ships[0].yPosHi * 0.001f, 0.0f);
+}
+
+void PlayCareer(int quickStart)
+{
+    WaitCursor waitCursor;
+    g_bSeaMusicPending = 0;
+    ReturnToSailingScreen(false);
+    FlushInput();
+    g_pLandscapeManager->m_framesSinceStreaming = s_sailingStreamingFrames;
+    g_pLandscapeManager->m_bForceStreaming = true;
+    memset(g_shipModelKinds, -1, sizeof(g_shipModelKinds));
+    memset(g_shipModelOwners, -1, sizeof(g_shipModelOwners));
+    memset(g_shipModels, 0, sizeof(g_shipModels));
+    NextShipModelFrame();
+    g_framesToSkip = s_startFramesToSkip;
+    g_sailingFrameMs = 0;
+    g_mapViewScale = s_startDistDivisor;
+    g_bReseedStorm = 0;
+    g_lastSailingEventFrame = 0;
+    memset(g_mapShots, 0, sizeof(g_mapShots));
+
+    rand();
+    int city;
+    do {
+        city = rand() % MAJOR_CITY_COUNT;
+    } while (g_cityStats[city].nation == NAT_Spanish || g_cityStats[city].populationLevel < s_startCityMinPopulation
+             || (g_cityStats[city].flags & (CF_Invisible | CF_NoHarbour)));
+    InitializeGameData();
+    OnNewMonth();
+    if (quickStart) {
+        g_difficulty = DIF_Journeyman;
+    } else {
+        int tries = 0;
+        do {
+            do {
+                city = rand() % MAJOR_CITY_COUNT;
+            } while (g_cityStats[city].nation != g_cityStats[g_playersInitialCity].nation);
+        } while (((g_cityStats[city].populationLevel < s_startCityMinPopulation
+                   || g_cityStats[city].wealthLevel < s_startCityMinWealth)
+                  && ++tries < s_startCityTries)
+                 || (g_cityStats[city].flags & (CF_Invisible | CF_NoHarbour)));
+    }
+
+    int startStats[START_ROWS][4] = {
+        {ST_Pinnace, 20, 8, 500}, {ST_Merchantman, 50, 12, 250}, {ST_Sloop, 40, 8, 100}, {ST_Fluyt, 20, 12, 1000},
+        {ST_Pinnace, 20, 8, 500}, {ST_Brigantine, 40, 10, 10}, {ST_Barque, 40, 10, 100}, {ST_Brig, 50, 8, 10},
+        {ST_MailRunner, 30, 8, 250}, {ST_Sloop, 40, 8, 100}, {ST_Pinnace, 20, 8, 500},
+        {ST_Brigantine, 40, 10, 10},
+        {ST_Sloop, 40, 8, 100}, {ST_Sloop, 40, 8, 100}, {ST_Sloop, 40, 8, 100}, {ST_Sloop, 40, 8, 100},
+        {ST_FastGalleon, 50, 16, 10}, {ST_SloopOfWar, 50, 8, 10}, {ST_Brigantine, 50, 8, 10},
+        {ST_SloopOfWar, 40, 10, 10},
+    };
+    int nation = g_cityStats[city].nation;
+    int* start = startStats[nation + (g_eraStartYear - START_ERA_FIRST_YEAR) / START_ERA_YEARS * START_NATIONS];
+    g_ships[0].type = (short)start[0];
+    g_player.crew = start[1];
+    g_ships[0].crewCount = (short)g_player.crew;
+    g_player.stock[GT_Cannons] = start[2];
+    g_ships[0].cannon = (short)g_player.stock[GT_Cannons];
+    g_player.stock[GT_Gold] = start[3];
+    if (g_difficulty == DIF_Apprentice) {
+        g_player.stock[GT_Gold] += s_startApprenticeGold;
+    }
+    g_topPirates[0].goldPlundered = g_player.stock[GT_Gold];
+    g_player.startingNation = (short)g_cityStats[city].nation;
+    g_cameraZoom = s_startCameraZoom;
+    g_playerXPosLo = g_cityStats[city].xPosLo;
+    g_playerYPosLo = g_cityStats[city].yPosLo;
+    OnNewMonth();
+    if (g_cityStats[city].nation != NAT_Spanish) {
+        nation = g_cityStats[city].nation;
+        if (g_warPeace[nation * 8 + NAT_Spanish] != WP_War) {
+            AddLogEvent(LE_WarDeclared, nation, 0, 0);
+        }
+        g_warPeace[NAT_Spanish * 8 + nation] = WP_War;
+        g_warPeace[nation * 8 + NAT_Spanish] = WP_War;
+    }
+    int direction = g_cities[city].shipLaunchDirection;
+    g_player.gameFlags = g_player.gameFlags | PGF_FullSails;
+    g_ships[0].xPosHi =
+        (g_dirToXOffset[direction] * s_startHarbourDistance + g_cityLocations[city].xPosMed) * HI_PER_MED;
+    g_ships[0].yPosHi =
+        (g_dirToYOffset[direction] * s_startHarbourDistance + g_cityLocations[city].yPosMed) * HI_PER_MED;
+    g_ships[0].heading = DirectionToHeading(direction) + ANGLE_HALF_TURN + 5;
+    g_ships[0].crewCount = (short)g_player.crew;
+    g_playerXPosLo = g_cityStats[city].xPosLo;
+    g_playerYPosLo = g_cityStats[city].yPosLo;
+    g_player.morale = s_startMorale;
+    g_ships[0].cannon = (short)g_player.stock[GT_Cannons];
+    g_ships[0].maneuverability = s_startManeuverability;
+    g_smoothedFlagshipHeading = g_ships[0].heading;
+    ResetStormPositions();
+    g_player.bankedGold = 0;
+    while (g_sailingFrameCount < (g_difficulty != DIF_Apprentice ? s_warmUpTicks : s_warmUpTicksApprentice)) {
+        SpawnCareerShip(-1, CAR_NothingSpecial, -1);
+        SpawnCareerShip(-1, CAR_NothingSpecial, -1);
+        UpdateWorldShips();
+        g_sailingFrameCount++;
+    }
+    g_pWater->Show();
+    if (g_commandLineSaveFile.Length() != 0) {
+        unsigned int flags = g_gameFlags;
+        LoadSavedGame(NULL, g_commandLineSaveFile.m_chars, 0, true, NULL);
+        g_commandLineSaveFile.Clear();
+        PrepareSailing((signed char)flags, false);
+    }
+    waitCursor.Restore();
+    g_framesToSkip++;
+
+    do {
+        int frameStart = (int)GetElapsedTimeMs();
+        g_clickRegionCount = 0;
+        OverworldHudDraw();
+        if (g_sailingSettleFrames != 0) {
+            DrawOtherMapShips();
+            g_sailingSettleFrames--;
+        } else {
+            MoveShip(0);
+            if (g_bQuitting) {
+                break;
+            }
+            UpdateWorldShips();
+            if (!g_bDrawingBattleMap) {
+                UpdateDolphins();
+            }
+        }
+        if (g_gameFlags & GF_Paused) {
+            DrawOtherMapShips();
+            g_textFormatter.SetText("Paused");
+            DrawHudText(NULL, g_strBuffer, g_hudWidth / 2, g_hudHeight / 2 - 12, g_hudTextSize,
+                        0xff000000, HUD_ALIGN_CENTRED, -1, 0);
+        } else {
+            UpdateMapShots();
+        }
+        if (g_gameFlags & GF_DebugMode) {
+            g_textFormatter.SetText("time: @NUM ms", g_sailingFrameMs);
+            DrawHudText(NULL, g_strBuffer, 4, 4, g_hudTextSize, (unsigned int)-1, HUD_ALIGN_LEFT, -1, 0);
+        }
+        UpdateSeaLife(&g_unusedSeaLifeArg);
+        RenderFrame(false, 0.0f, NULL);
+        if (g_gameFlags & GF_InLandingParty) {
+            SailingRender(g_landingParty.xPosHi[0] / HI_PER_MED, g_landingParty.yPosHi[0] / HI_PER_MED, NULL, true);
+        } else {
+            SailingRender(g_ships[0].xPosHi / HI_PER_MED, g_ships[0].yPosHi / HI_PER_MED, NULL, true);
+        }
+        if (g_mostRecentTopPirateDefeated >= 0 && --g_mostRecentTopPirateDefeatedCountdown == 0) {
+            ShowDefeatedTopPirateAnimation(g_mostRecentTopPirateDefeated);
+            g_mostRecentTopPirateDefeated = -1;
+        }
+        if (g_pendingMessageDelay > 0 && --g_pendingMessageDelay == 0) {
+            strcpy(g_strBuffer, g_pendingMessage.m_chars);
+            ShowSailingMessage();
+            g_framesToSkip++;
+            g_pendingMessage.Clear();
+        }
+        if (!(g_hintFlags & HF_GaveFameHint) && g_difficulty == DIF_Apprentice && g_shoreCooldown <= 0
+            && g_sailingSettleFrames == 0 && GetFamePoints() > 0) {
+            g_pendingScreenFlash = 0.0f;
+            g_textFormatter.SetText(
+                "Congratulations, you have earned your first fame point! You collect points for...\n"
+                "- plundering gold, \n- receiving promotions, \n- defeating notorious pirates, \n"
+                "- finding buried treasures, \n- romancing governor's daughters, \n- rescuing your lost relatives, \n"
+                "- discovering lost cities, \n- and defeating the evil Marquis de la Montalban!\n");
+            WordWrap(40, 0);
+            ShowSailingMessage();
+            g_framesToSkip++;
+            g_hintFlags |= HF_GaveFameHint;
+        }
+        g_sailingFrameMs = g_elapsedScaledInputLogTimeMs;
+        while ((int)(GetElapsedTimeMs() - frameStart) < FRAME_MS) {
+            Sleep(s_sailingIdleSleepMs);
+        }
+
+        int key = GetInput("Sail");
+        if (key >= INPUT_KEY_REGION + KEYPAD_REGION_KEY && key <= INPUT_KEY_REGION + KEYPAD_REGION_AREA) {
+            switch (key) {
+            case INPUT_KEY_REGION + KEYPAD_REGION_KEY + 0:
+                key = INPUT_KEY_VIRTUAL + VK_HOME;
+                break;
+            case INPUT_KEY_REGION + KEYPAD_REGION_KEY + 1:
+                key = INPUT_KEY_VIRTUAL + VK_UP;
+                break;
+            case INPUT_KEY_REGION + KEYPAD_REGION_KEY + 2:
+                key = INPUT_KEY_VIRTUAL + VK_PRIOR;
+                break;
+            case INPUT_KEY_REGION + KEYPAD_REGION_KEY + 3:
+                key = INPUT_KEY_VIRTUAL + VK_LEFT;
+                break;
+            case INPUT_KEY_REGION + KEYPAD_REGION_KEY + 4:
+                key = INPUT_KEY_VIRTUAL + VK_CLEAR;
+                break;
+            case INPUT_KEY_REGION + KEYPAD_REGION_KEY + 5:
+                key = INPUT_KEY_VIRTUAL + VK_RIGHT;
+                break;
+            case INPUT_KEY_REGION + KEYPAD_REGION_KEY + 6:
+                key = INPUT_KEY_VIRTUAL + VK_END;
+                break;
+            case INPUT_KEY_REGION + KEYPAD_REGION_KEY + 7:
+                key = INPUT_KEY_VIRTUAL + VK_DOWN;
+                break;
+            case INPUT_KEY_REGION + KEYPAD_REGION_KEY + 8:
+                key = INPUT_KEY_VIRTUAL + VK_NEXT;
+                break;
+            }
+            g_clickButton = CB_None;
+            goto noKey;
+        }
+        if (g_clickButton != CB_Left) {
+            goto rightClick;
+        }
+        if (g_hudHoverId == HUD_HOVER_NONE) {
+            if (g_hudClickAction == s_hudClickAttack) {
+                key = 'a';
+            } else if (g_hudClickAction == s_hudClickFlagship) {
+                MakeFlagship(g_hudClickShip);
+                UpdateCrewAndCargoAllocation(0, 1);
+                goto rightClick;
+            }
+            if (g_gameFlags & GF_Paused) {
+                goto noKey;
+            }
+            int x;
+            int y;
+            int z;
+            if (ScreenToWorld(g_clickX, g_clickY, &x, &y, &z)) {
+                if ((g_gameFlags & GF_InLandingParty) && !(g_gameFlags & GF_Paused)) {
+                    g_landingParty.heading[0] = GetHeadingFromVector(x - g_landingParty.xPosHi[0] / HI_PER_MED,
+                                                                     y - g_landingParty.yPosHi[0] / HI_PER_MED);
+                    g_landingParty.destXPosHi[0] = x * HI_PER_MED;
+                    g_landingParty.destYPosHi[0] = y * HI_PER_MED;
+                    g_landingPartyDestDistance = -1;
+                } else {
+                    g_ships[0].targetHeading =
+                        GetHeadingFromVector(x - g_ships[0].xPosHi / HI_PER_MED, y - g_ships[0].yPosHi / HI_PER_MED);
+                    if (!(g_hintFlags & HF_GaveKeypadHint) && g_difficulty == DIF_Apprentice) {
+                        g_textFormatter.SetText("We recommend using the keypad to sail your ship unless you are playing on "
+                                          "a laptop computer. ");
+                        g_textFormatter.AppendText(
+                            "Refer to the keypad layout in the lower right corner of the screen.\n");
+                        WordWrap(40, 0);
+                        ShowSailingMessage();
+                        g_hintFlags |= HF_GaveKeypadHint;
+                    }
+                }
+            }
+            goto rightClick;
+        }
+        switch (g_hudHoverId) {
+        case HUD_HOVER_FLEET:
+            QueuePlayOrResume2D(&g_menuSelectSound, S2D_Generic_IFButtonClick, -1, -1, -1, -1.0f, -1);
+            key = INPUT_KEY_VIRTUAL + VK_F2;
+            goto rightClick;
+        case HUD_HOVER_PEDIA:
+            QueuePlayOrResume2D(&g_menuSelectSound, S2D_Generic_IFButtonClick, -1, -1, -1, -1.0f, -1);
+            key = INPUT_KEY_VIRTUAL + VK_F8;
+            goto rightClick;
+        case HUD_HOVER_PLAYER:
+            QueuePlayOrResume2D(&g_menuSelectSound, S2D_Generic_IFButtonClick, -1, -1, -1, -1.0f, -1);
+            key = INPUT_KEY_VIRTUAL + VK_F3;
+            goto rightClick;
+        case KEYPAD_HOVER_KEY + 0:
+            key = INPUT_KEY_VIRTUAL + VK_HOME;
+            goto keyRead;
+        case KEYPAD_HOVER_KEY + 1:
+            key = INPUT_KEY_VIRTUAL + VK_UP;
+            goto keyRead;
+        case KEYPAD_HOVER_KEY + 2:
+            key = INPUT_KEY_VIRTUAL + VK_PRIOR;
+            goto keyRead;
+        case KEYPAD_HOVER_KEY + 3:
+            key = INPUT_KEY_VIRTUAL + VK_LEFT;
+            goto keyRead;
+        case KEYPAD_HOVER_KEY + 4:
+            key = INPUT_KEY_VIRTUAL + VK_CLEAR;
+            goto keyRead;
+        case KEYPAD_HOVER_KEY + 5:
+            key = INPUT_KEY_VIRTUAL + VK_RIGHT;
+            goto keyRead;
+        case KEYPAD_HOVER_KEY + 6:
+            key = INPUT_KEY_VIRTUAL + VK_END;
+            goto keyRead;
+        case KEYPAD_HOVER_KEY + 7:
+            key = INPUT_KEY_VIRTUAL + VK_DOWN;
+            goto keyRead;
+        case KEYPAD_HOVER_KEY + 8:
+            key = INPUT_KEY_VIRTUAL + VK_NEXT;
+            goto keyRead;
+        }
+        if (g_hudHoverId >= HUD_HOVER_QUEST && g_hudHoverId < HUD_HOVER_VILLAIN) {
+            GiveMapPiece((eMapQuestType)(g_hudHoverId - HUD_HOVER_QUEST), g_playerXPosLo, g_playerYPosLo, 0, false);
+            g_framesToSkip = 1;
+        }
+        if (g_hudHoverId >= HUD_HOVER_VILLAIN && g_hudHoverId < HUD_HOVER_END) {
+            ShowVillainQuestSummary(g_hudHoverId - HUD_HOVER_VILLAIN);
+            g_framesToSkip = 1;
+        }
+    rightClick:
+        if (g_clickButton == CB_Right) {
+            g_gameFlags ^= GF_Spyglass;
+        }
+    noKey:
+        if (key == 0 && g_attackPromptDelay > 0 && --g_attackPromptDelay == 0) {
+            key = 'a';
+        }
+    keyRead:
+        if (g_bombardCooldown != 0) {
+            g_bombardCooldown--;
+        }
+        const char* saveName;
+        unsigned int flagsBeforeLoad;
+        switch (key) {
+        case '\t':
+            if (!(g_gameFlags & GF_Paused) && g_player.nShips > 1 && g_player.nShips <= FLEET_SIZE) {
+                MakeFlagship(1);
+                UpdateCrewAndCargoAllocation(0, 1);
+            }
+            break;
+        case '\x1b':
+            {
+                int zoom = g_zoomLevel;
+                g_pPauseMenu->Run(PMP_Options, true, true, true);
+                g_zoomLevel = zoom;
+            }
+            break;
+        case ' ':
+            if (g_gameFlags & GF_Paused) {
+                break;
+            }
+            if (g_gameFlags & GF_InLandingParty) {
+                g_landingParty.destXPosHi[0] = 0;
+            } else if (g_bombardCooldown == 0) {
+                g_bombardCooldown = s_bombardFrames;
+                int target = GetClosestCity(g_playerXPosLo, g_playerYPosLo, -1, ANY_DISTANCE,
+                                            CF_Invisible | CF_NoHarbour | CF_Inland);
+                if (GetRoughDistanceToCity(target, 0) <= s_bombardRange && g_player.stock[GT_Cannons] != 0) {
+                    int x = g_ships[0].xPosHi / HI_PER_MED;
+                    int y = g_ships[0].yPosHi / HI_PER_MED;
+                    int spread = (rand() % 11 - 5) * g_shipTypes[g_ships[0].type].size * 10;
+                    x += SafeGetAxisAlignedDistance(g_ships[0].heading, spread);
+                    y += SafeGetAxisAlignedDistance(g_ships[0].heading + ANGLE_QUARTER_TURN, spread);
+                    int targetX;
+                    int targetY;
+                    if (g_cityStats[target].garrisonLevel >= s_fortGarrisonLevel) {
+                        targetX = g_cities[target].fortXPosMed;
+                        targetY = g_cities[target].fortYPosMed;
+                    } else {
+                        targetX = g_cityLocations[target].xPosMed;
+                        targetY = g_cityLocations[target].yPosMed;
+                    }
+                    FireMapShot(s_bombardShotHeight, x, y, (x + targetX * 5) / 6, (y + targetY * 5) / 6, -1, 1,
+                                (short)target, true);
+                    g_cities[target].angerAtPlayer += s_bombardAnger;
+                    g_cityStats[target].wealthLevel -= g_cityStats[target].wealthLevel / s_bombardWealthDivisor;
+                    if (rand() % s_bombardFavorChance == 0) {
+                        g_cities[target].playerFavor--;
+                    }
+                }
+            }
+            break;
+        case '+':
+        case '=':
+            g_zoomLevel--;
+            if (g_zoomLevel < s_sailingZoomIn) {
+                g_zoomLevel = s_sailingZoomIn;
+            }
+            break;
+        case '-':
+            g_zoomLevel++;
+            if (g_zoomLevel > s_sailingZoomOut) {
+                g_zoomLevel = s_sailingZoomOut;
+            }
+            break;
+        case 'A':
+            saveName = "arrival";
+            goto loadSave;
+        case 'L':
+            saveName = "quick";
+        loadSave:
+            flagsBeforeLoad = g_gameFlags;
+            g_textFormatter.SetText(saveName);
+            if (LoadSavedGame(NULL, g_strBuffer, 0, true, NULL)) {
+                PrepareSailing((signed char)flagsBeforeLoad, false);
+            }
+            break;
+        case 'S':
+            g_textFormatter.SetText("quick");
+            SaveGame(g_strBuffer, NULL, true);
+            break;
+        case 'P':
+        case INPUT_KEY_VIRTUAL + VK_PAUSE:
+        case INPUT_KEY_VIRTUAL + VK_HOME:
+            g_gameFlags ^= GF_Paused;
+            if (g_gameFlags & GF_Paused) {
+                g_audioManager.Pause(true, true);
+            } else {
+                g_audioManager.Resume(true);
+            }
+            break;
+        case INPUT_KEY_VIRTUAL + VK_CLEAR:
+            if (g_gameFlags & GF_InLandingParty) {
+                goto returnToShip;
+            }
+            // fall through: at sea it is the attack key
+        case 'a':
+            if (g_gameFlags & GF_Paused) {
+                break;
+            }
+            if (g_lastSailingEventFrame < g_sailingFrameCount) {
+                g_lastSailingEventFrame = g_sailingFrameCount;
+            }
+            if (g_nearestShipDistance < s_attackPromptRange && (g_ships[g_nearestShip].flags & SF_InView)
+                && !(g_gameFlags & GF_InLandingParty)) {
+                int candidates[s_attackPromptMaxShips];
+                int count = 0;
+                int nearest = GetRoughDistanceFromComponents(g_ships[0].xPosHi - g_ships[g_nearestShip].xPosHi,
+                                                             g_ships[0].yPosHi - g_ships[g_nearestShip].yPosHi);
+                for (int i = FLEET_SIZE; i < SHIP_COUNT; i++) {
+                    if (IsShipApproachable(i)
+                        && (GetRoughDistanceFromComponents(g_ships[i].xPosHi - g_ships[0].xPosHi,
+                                                           g_ships[i].yPosHi - g_ships[0].yPosHi)
+                                < nearest + s_attackPromptSpread
+                            || i == g_nearestShip)) {
+#ifdef PIRATES_BUGFIX
+                        // The list has room for s_attackPromptMaxShips; the original writes past it.
+                        if (count == s_attackPromptMaxShips) {
+                            break;
+                        }
+#endif
+                        candidates[count++] = i;
+                    }
+                }
+                if (count >= 1) {
+                    int cannons = g_player.stock[GT_Cannons];
+                    if (cannons < 0) {
+                        cannons = 0;
+                    }
+                    if (cannons > g_shipTypes[g_ships[0].type].maxCannons) {
+                        cannons = g_shipTypes[g_ships[0].type].maxCannons;
+                    }
+                    g_ships[0].cannon = (short)cannons;
+                    g_textFormatter.SetText("Which ship shall we attack with our flagship\n'@SHIPNAME'? "
+                                      "(@SHIPTYPE, @NUM guns/@NUM men)\n",
+                                      g_playerShipNames[0], (int)g_ships[0].type, (int)g_ships[0].cannon,
+                                      (int)g_ships[0].crewCount);
+                    for (int j = 0; j < count; j++) {
+                        int i = candidates[j];
+                        GetShipName(i);
+                        g_textFormatter.AppendText(" @NATIONALITY @SHIPTYPE '@SHIPNAME'", (int)g_ships[i].nation,
+                                             (int)g_ships[i].type, g_sTmpShipName);
+                        if (g_ships[i].missionIndex > 0) {
+                            strcat(g_strBuffer, " (");
+                            AppendShipMissionDescription(g_ships[i].missionIndex);
+                            strcat(g_strBuffer, ")\n");
+                        } else if (g_ships[i].career == CAR_Escort) {
+                            g_textFormatter.AppendText(" (Escort)\n");
+                        } else {
+                            g_textFormatter.AppendText(" (@NUM guns/@NUM men)\n", (int)g_ships[i].cannon,
+                                                 (int)g_ships[i].crewCount);
+                        }
+                        g_ships[i].flags = g_ships[i].flags | SF_AttackOffered;
+                    }
+                    if (g_player.nShips > 1) {
+                        g_textFormatter.AppendText(" Change flagship\n");
+                    }
+                    g_textFormatter.AppendText(" Don't attack\n");
+                    DestroyShipWakes();
+                    int choice = ShowMessageBox(g_hudWidth / 6, g_hudHeight / 16 + 1, "snap", 0,
+                                                       MESSAGE_BOX_NO_TIMEOUT, NULL, NULL, -1, false, false);
+                    if (choice != -1) {
+                        if (choice < count) {
+                            if (candidates[choice] != -1) {
+                                DoShipBattle(candidates[choice]);
+                                if (g_lastSailingEventFrame < g_sailingFrameCount) {
+                                    g_lastSailingEventFrame = g_sailingFrameCount;
+                                }
+                                g_transientMessageLife = 0;
+                                memset(g_mapShots, 0, sizeof(g_mapShots));
+                            }
+                        } else if (choice == count && g_player.nShips > 1) {
+                            g_pPauseMenu->Run(PMP_Fleet, true, true, true);
+                            g_attackPromptDelay = s_changeFlagshipPromptFrames;
+                        }
+                    }
+                }
+            }
+            break;
+        case 'h':
+            g_bKeypadExpanded = !g_bKeypadExpanded;
+            break;
+        case 'r':
+        returnToShip:
+            if (!(g_gameFlags & GF_Paused) && g_digProgress == 0 && !(g_gameFlags & GF_Digging)
+                && (g_gameFlags & GF_InLandingParty)) {
+                EndLandingParty(true);
+            }
+            break;
+        case 's':
+            g_gameFlags ^= GF_Spyglass;
+            break;
+        case 't':
+            {
+                int zoom = g_zoomLevel;
+                g_pPauseMenu->Run(PMP_TreasureMaps, true, true, true);
+                g_zoomLevel = zoom;
+            }
+            break;
+        case 'v':
+        case INPUT_KEY_VIRTUAL + VK_PRIOR:
+            g_framesToSkip = 1;
+            if (g_gameFlags & GF_InLandingParty) {
+                g_gameFlags ^= GF_Spyglass;
+            } else {
+                g_gameFlags ^= GF_CloseView;
+                g_pWater->SetShipBattle((g_gameFlags & GF_CloseView) != 0);
+                g_sailingCameraHeading = g_ships[0].heading;
+                g_zoomLevel = 0;
+                g_cameraTurnRate = 0;
+                SetFogDepthPercent((g_gameFlags & GF_InLandingParty) ? 0 : s_closeViewFogPercent);
+                if (g_gameFlags & GF_CloseView) {
+                    SetCameraNearFar(g_spCamera, s_closeViewNear, s_sailingViewFar);
+                } else {
+                    SetCameraNearFar(g_spCamera, s_mapViewNear, s_sailingViewFar);
+                }
+            }
+            break;
+        case INPUT_KEY_VIRTUAL + VK_NEXT:
+            {
+                int zoom = g_zoomLevel;
+                g_pPauseMenu->Run(PMP_Map, true, true, true);
+                g_zoomLevel = zoom;
+            }
+            break;
+        case INPUT_KEY_VIRTUAL + VK_END:
+            {
+                int zoom = g_zoomLevel;
+                g_pPauseMenu->Run(PMP_Fleet, true, true, true);
+                g_zoomLevel = zoom;
+            }
+            break;
+        case INPUT_KEY_VIRTUAL + VK_UP:
+            if (!(g_gameFlags & (GF_Paused | GF_InLandingParty)) && !(g_player.gameFlags & PGF_FullSails)) {
+                g_player.gameFlags = g_player.gameFlags | PGF_FullSails;
+                QueuePlaySound3D(S3D_Sailing_ToFullSail, FlagshipSoundPosition(), -1, -1, -1, -1, NULL, -1.0f, -1);
+            }
+            break;
+        case INPUT_KEY_VIRTUAL + VK_DOWN:
+            if (!(g_gameFlags & (GF_Paused | GF_InLandingParty)) && (g_player.gameFlags & PGF_FullSails)) {
+                g_player.gameFlags = g_player.gameFlags & ~PGF_FullSails;
+                QueuePlaySound3D(S3D_Sailing_FromFullSail, FlagshipSoundPosition(), -1, -1, -1, -1, NULL, -1.0f, -1);
+            }
+            break;
+        case INPUT_KEY_VIRTUAL + VK_F1:
+        case INPUT_KEY_VIRTUAL + VK_F2:
+        case INPUT_KEY_VIRTUAL + VK_F3:
+        case INPUT_KEY_VIRTUAL + VK_F4:
+        case INPUT_KEY_VIRTUAL + VK_F5:
+        case INPUT_KEY_VIRTUAL + VK_F6:
+        case INPUT_KEY_VIRTUAL + VK_F7:
+        case INPUT_KEY_VIRTUAL + VK_F8:
+        case INPUT_KEY_VIRTUAL + VK_F9:
+        case INPUT_KEY_VIRTUAL + VK_F10:
+            {
+                int zoom = g_zoomLevel;
+                g_pPauseMenu->HandleKey(key, true, true, true);
+                g_zoomLevel = zoom;
+            }
+            break;
+        case INPUT_KEY_REGION + KEYPAD_REGION_MINIMIZE:
+            g_bKeypadExpanded = 0;
+            break;
+        case INPUT_KEY_REGION + KEYPAD_REGION_MINIMIZED:
+            g_bKeypadExpanded = 1;
+            break;
+        }
+
+        if (g_colorsMessageDelay != 0) {
+            g_colorsMessageDelay--;
+        }
+        if (!(g_gameFlags & GF_Paused)) {
+            g_sailingFrameCount++;
+        }
+        if (g_sailingFrameCount > (g_difficulty + 1) * s_sailingMasterTicks + g_lastSailingEventFrame) {
+            OfferCourseToNearestPorts();
+        }
+        if (g_ships[0].hullDamage >= s_flagshipLostHull || g_player.nShips == 0) {
+            if (g_player.nShips > 1) {
+                RemoveShipFromFleet(0);
+                UpdateCrewAndCargoAllocation(0, 1);
+                if (GetAvailableCargoSpace(true) < 0) {
+                    DumpExtraCargo();
+                }
+            } else {
+                g_textFormatter.SetText("With your last ship destroyed, you are washed up on a deserted island. Many months "
+                                  "pass before you are rescued by a passing pirate ship. ");
+                g_textFormatter.AppendText("The men elect you as captain.\n");
+                WordWrapToThreeLines(s_desertIslandWrapWidth);
+                StartLandSounds(true);
+                MaroonOnDesertIsland(-1);
+                g_gameFlags |= GF_LostShipBattle;
+                StartSeaSounds(true);
+                SetTimeOfDay(s_desertIslandTimeOfDay);
+                g_worldTimeOfDay = s_desertIslandTimeOfDay;
+            }
+        }
+    } while (!g_bQuitting);
+
+    g_pWater->Hide();
+    NextShipModelFrame();
+    LeaveSailingScreen(false);
+}
+
+void SplitKeyHelp(const char* text, String* first, String* second)
+{
+    int onFirst = 1;
+    for (; *text != '\0'; text++) {
+        char c = *text;
+        if (c == '\n') {
+            onFirst = 0;
+        } else if (onFirst) {
+            first->AppendChar(c);
+        } else {
+            second->AppendChar(c);
+        }
+    }
+}
+
+// Adds the click region unless the table already has its id.
+static __forceinline void AddKeypadRegion(int id, int x0, int y0, int x1, int y1)
+{
+    for (int i = 0; i < g_clickRegionCount; i++) {
+        if (g_clickRegionIds[i] == id) {
+            return;
+        }
+    }
+    AddClickRegion(id, x0, y0, x1, y1);
+}
+
+#ifdef PIRATES_MODERN
+// The WASD scheme's labels on the keypad. The face pictures have the number pad's digit painted in each key's top left
+// corner; the label covers it with the key that does that key's job.
+static const int KEYPAD_LABEL_NUMPAD = 0;  // the key bound to the number pad key itself
+static const int KEYPAD_LABEL_NONE = -1;   // no label: the key has no job in that mode
+static const int s_keypadNumpadKeys[KEYPAD_KEY_COUNT] = {
+    INPUT_KEY_VIRTUAL + VK_HOME, INPUT_KEY_VIRTUAL + VK_UP,    INPUT_KEY_VIRTUAL + VK_PRIOR,
+    INPUT_KEY_VIRTUAL + VK_LEFT, INPUT_KEY_VIRTUAL + VK_CLEAR, INPUT_KEY_VIRTUAL + VK_RIGHT,
+    INPUT_KEY_VIRTUAL + VK_END,  INPUT_KEY_VIRTUAL + VK_DOWN,  INPUT_KEY_VIRTUAL + VK_NEXT,
+};
+// By eKeypadMode, the key map group the mode reads and, per key, the game key whose binding the label shows: where the
+// scheme leaves a number pad key unbound, the letter (or F key) the original has for the same job.
+static const char* const s_keypadLabelGroups[] = {
+    "Sail", "Sail", "Battle", "Duel", "Dance", "Fight", "Fight", "Fight",
+};
+static const int s_keypadLabelKeys[][KEYPAD_KEY_COUNT] = {
+    // KPM_Sailing: pause, close view, attack, the fleet and map pages
+    {'P', 0, 'v', 0, 'a', 0, INPUT_KEY_VIRTUAL + VK_F2, 0, INPUT_KEY_VIRTUAL + VK_F6},
+    // KPM_OnLand: pause, spyglass, back to the ship, the fleet and map pages
+    {'P', 0, 'v', 0, 'r', 0, INPUT_KEY_VIRTUAL + VK_F2, KEYPAD_LABEL_NONE, INPUT_KEY_VIRTUAL + VK_F6},
+    // KPM_ShipBattle: chain shot, view, fire, grape shot, round shot
+    {'c', 0, 'v', 0, ' ', 0, 'g', 0, 'r'},
+    // KPM_Duel: 9 and 3 have no move
+    {0, 0, KEYPAD_LABEL_NONE, 0, 0, 0, 0, 0, KEYPAD_LABEL_NONE},
+    // KPM_Dance: 5 has no step
+    {0, 0, 0, 0, KEYPAD_LABEL_NONE, 0, 0, 0, 0},
+    // KPM_LandBattle: 5 fires
+    {0, 0, 0, 0, 'f', 0, 0, 0, 0},
+    // KPM_LandBattleS (with Shift): 1 and 2 have no job
+    {0, 0, 0, 0, 0, 0, KEYPAD_LABEL_NONE, KEYPAD_LABEL_NONE, 0},
+    // KPM_LandBattleTurn (with Ctrl): 5 has no turn
+    {0, 0, 0, 0, KEYPAD_LABEL_NONE, 0, 0, 0, 0},
+};
+static_assert(sizeof(s_keypadLabelGroups) / sizeof(s_keypadLabelGroups[0]) == KPM_LandBattleTurn + 1,
+              "a key map group for every keypad mode");
+static_assert(sizeof(s_keypadLabelKeys) / sizeof(s_keypadLabelKeys[0]) == KPM_LandBattleTurn + 1,
+              "labels for every keypad mode");
+// The plate over the digit, in 40ths of a key (a key is 40 interface units at 640 wide), and the label's text size.
+static const int s_keypadLabelLeft = 4;
+static const int s_keypadLabelTop = 5;
+static const int s_keypadLabelWidth = 11;
+static const int s_keypadLabelHeight = 13;
+static const int s_keypadLabelPadding = 2;
+static const int s_keypadLabelSize = 60;
+static const unsigned int s_keypadLabelPlateColour = 0xe0182040;
+
+// Draws key i's label over its digit; key is the key's size, (x, y) its top left.
+static void DrawKeypadKeyLabel(unsigned int mode, int i, int x, int y, int key)
+{
+    if (mode > KPM_LandBattleTurn) {
+        return;
+    }
+    int gameKey = s_keypadLabelKeys[mode][i];
+    if (gameKey == KEYPAD_LABEL_NONE) {
+        return;
+    }
+    if (gameKey == KEYPAD_LABEL_NUMPAD) {
+        gameKey = s_keypadNumpadKeys[i];
+    }
+    char label[16];
+    GetBoundKeyLabel(gameKey, s_keypadLabelGroups[mode], label, sizeof(label));
+    if (label[0] == '\0') {
+        return;
+    }
+    g_hudTextSize = s_keypadLabelSize;
+    int textWidth = (int)MeasureTextScaled(NULL, label);
+    int width = key * s_keypadLabelWidth / 40;
+    if (width < textWidth + s_keypadLabelPadding * 2) {
+        width = textWidth + s_keypadLabelPadding * 2;
+    }
+    int left = x + key * s_keypadLabelLeft / 40;
+    int top = y + key * s_keypadLabelTop / 40;
+    DrawHudQuad(NULL, 0, 0, 0, 0, left, top, width, key * s_keypadLabelHeight / 40, s_keypadLabelPlateColour, 0);
+    DrawHudText(NULL, label, left + width / 2, top + 1, s_keypadLabelSize, MENU_GOLD_COLOUR, HUD_ALIGN_CENTRED, -1, 0);
+}
+#endif
+
+unsigned int DrawKeypad(unsigned int highlight, unsigned int expanded, unsigned int mode)
+{
+    if (!g_bKeypadExpanded && !expanded) {
+        int left = g_hudWidth - g_keypadMinimized.m_width * 74 / 100 - 2;
+        int top = g_hudHeight - g_keypadMinimized.m_height * 74 / 100 - 3;
+        DrawHudModelAt(&g_keypadMinimized, left, top, 74);
+        RemoveClickRegion(KEYPAD_REGION_AREA);
+        RemoveClickRegion(KEYPAD_REGION_MINIMIZE);
+        if (!HasClickRegion(KEYPAD_REGION_MINIMIZED)) {
+            AddClickRegionSized(KEYPAD_REGION_MINIMIZED, left, top, g_hudWidth - left, g_hudHeight - top);
+        }
+        return 0;
+    }
+
+    int key = g_hudWidth / 16;
+    int faceSize = key * 3;
+    int top = g_hudHeight - faceSize - 8;
+    int left = g_hudWidth - (key * 3 + 6);
+    int half = key / 2;
+    for (int i = 0; i < KEYPAD_KEY_COUNT; i++) {
+        int y = i / 3 * key + top;
+        int x = i % 3 * key + left;
+        DrawHudModel(&g_keypadButtons[(highlight & (1 << (i + KEYPAD_HIGHLIGHT_SHIFT))) ? KPB_Highlight : KPB_Up], half + x, half + y, 62.5f,
+                  0.0f);
+        if (!(highlight & (1 << i))) {
+            AddKeypadRegion(KEYPAD_REGION_KEY + i, x, y, key + x, key + y);
+        }
+    }
+    for (unsigned int i = 0; i < KEYPAD_KEY_COUNT; i++) {
+        int x = i % 3 * key + left;
+        int y = i / 3 * key + top;
+        if (i == 0) {
+            switch (mode) {
+                case KPM_Sailing:
+                    DrawHudModel(&g_keypadNav, faceSize / 2 + left + 1, faceSize / 2 + top - 2, 62.5f, 0.0f);
+                    break;
+                case KPM_OnLand:
+                    DrawHudModel(&g_keypadLandParty, faceSize / 2 + left + 1, faceSize / 2 + top - 2, 62.5f, 0.0f);
+                    break;
+                case KPM_ShipBattle:
+                    DrawHudModel(&g_keypadShipBattle, faceSize / 2 + left + 1, faceSize / 2 + top - 2, 62.5f, 0.0f);
+                    break;
+                case KPM_Duel:
+                    DrawHudModel(&g_keypadDuel, faceSize / 2 + left + 1, faceSize / 2 + top - 2, 62.5f, 0.0f);
+                    break;
+                case KPM_Dance:
+                    DrawHudModel(&g_keypadDance, faceSize / 2 + left + 1, faceSize / 2 + top - 2, 62.5f, 0.0f);
+                    break;
+                case KPM_LandBattle:
+                    DrawHudModel(&g_keypadLandBattleA, faceSize / 2 + left + 1, faceSize / 2 + top - 2, 62.5f, 0.0f);
+                    break;
+                case KPM_LandBattleS:
+                    DrawHudModel(&g_keypadLandBattleC, faceSize / 2 + left + 1, faceSize / 2 + top - 2, 62.5f, 0.0f);
+                    break;
+                case KPM_LandBattleTurn:
+                    DrawHudModel(&g_keypadLandBattleB, faceSize / 2 + left + 1, faceSize / 2 + top - 2, 62.5f, 0.0f);
+                    break;
+            }
+        }
+        switch (mode) {
+            case KPM_Sailing:
+                g_textFormatter.SetText("@NAVKEYHELP", i);
+                break;
+            case KPM_OnLand:
+                g_textFormatter.SetText("@ONLANDKEYHELP", i);
+                break;
+            case KPM_ShipBattle:
+                g_textFormatter.SetText("@BATTLEKEYHELP", i);
+                break;
+            case KPM_Duel:
+                g_textFormatter.SetText("@DUELKEYHELP", i);
+                break;
+            case KPM_Dance:
+                g_textFormatter.SetText("@DANCEKEYHELP", i);
+                break;
+            case KPM_LandBattle:
+                g_textFormatter.SetText("@LBATTLEKEYHELP", i);
+                break;
+            case KPM_LandBattleS:
+                g_textFormatter.SetText("@LBATTLESKEYHELP", i);
+                break;
+            case KPM_LandBattleTurn:
+                g_textFormatter.SetText("@LBATTLETURNKEYHELP", i);
+                break;
+        }
+        String first;
+        String second;
+        SplitKeyHelp(g_strBuffer, &first, &second);
+        g_hudTextSize = 50;
+        DrawHudText(NULL, first.m_chars, half + x, y + 15, 50, -1, HUD_ALIGN_CENTRED, -1, 0);
+        g_hudTextSize = 50;
+        DrawHudText(NULL, second.m_chars, half + x, y + 23, 50, -1, HUD_ALIGN_CENTRED, -1, 0);
+#ifdef PIRATES_MODERN
+        if (g_controlScheme == CTRL_SCHEME_Wasd) {
+            DrawKeypadKeyLabel(mode, i, x, y, key);
+        }
+#endif
+        if (highlight & (1 << i)) {
+            DrawHudModel(&g_keypadButtons[KPB_Dimmed], half + x, half + y, 62.5f, 0.0f);
+        }
+        if (GetRoughDistanceFromComponents(g_cursorX - half - x, g_cursorY - half - y) <= 10) {
+            g_hudHoverId = i + KEYPAD_HOVER_KEY;
+        }
+    }
+    RemoveClickRegion(KEYPAD_REGION_MINIMIZED);
+    AddKeypadRegion(KEYPAD_REGION_MINIMIZE, left + key * 2, top - 16, left + key * 2 + key, top - 16 + 14);
+    AddKeypadRegion(KEYPAD_REGION_AREA, left - 16, top - 16, left - 16 + key * 4, top - 16 + key * 4);
+    return 0;
 }

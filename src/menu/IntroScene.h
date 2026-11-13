@@ -8,7 +8,7 @@
 #include "game/GameTypes.h"
 #include "menu/NewGame.h"
 #include "platform/MovieAndGamepad.h"
-#include "render/EffectManager.h"
+#include "render/SceneModel.h"
 
 class NiCamera;
 
@@ -51,16 +51,5 @@ void HighlightIntroCaptain(IntroTavernScene* scene, int captain, int previous);
 void PlayIntroTavern();
 // The opening movies around the tavern, on a fresh event log and city table. False when the game is quitting.
 bool StartNewCareer();
-
-// PushScreenState and PopScreenState are game/GameState.h's.
-// For game/CityEconomy.h (after consolidation), u015's names:
-extern NiCamera* g_pCamera;                     // 4e9fd8
-extern NiNode* g_pUnkWorldRoot;                 // 4e9fec
-extern NiNode* g_pUnkSceneNode3;                // 4ea000
-extern char g_bUnkSceneLightsAttached;          // 4c9df4
-extern NiNode* g_pUnkOverlayNode;               // 4ea008: where 2D quads in the scene go
-
-// TODO(handoff): remove when game/CityEconomy.cpp calls TrimNameToFit (menu/NewGame.h)
-inline unsigned int FUN_00470a80(String* name) { return TrimNameToFit(name); }
 
 #endif

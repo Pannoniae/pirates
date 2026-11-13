@@ -7,10 +7,13 @@
 #include <stdio.h>
 
 #include "core/IniFile.h"
+#include "core/MathUtil.h"
 #include "core/Remarks.h"
 #include "terrain/FLandscapeCells.h"
 
 const char* g_pirateGraphicsRemarkGroup = "PiratesGraphics";
+// Registered when the program starts, as the original's static initialiser does (the id is not used).
+static const char* s_pirateGraphicsRemarkGroupId = RegisterRemarkGroup(g_pirateGraphicsRemarkGroup);
 float g_wakeCreateTime = 0.05f;
 float g_wakeDestroyTime = 1.95f;
 float g_wakeTextureScaling = 1000.0f;
@@ -88,31 +91,31 @@ float WakeFunction::Sample(float t) const {
 
 bool LoadWakeSettings(const char* iniPath) {
     IniFile ini;
-    IniFile_Load(&ini, iniPath);
-    if (!IniFile_SetGroup(&ini, "WAKE")) {
+    ini.Load(iniPath);
+    if (!ini.SetGroup("WAKE")) {
         NiMessageBox("Error loading wake .ini file!", "Error", NULL);
         return false;
     }
-    IniFile_GetFloat(&ini, "WakeCreateTime", &g_wakeCreateTime);
-    IniFile_GetFloat(&ini, "WakeDestroyTime", &g_wakeDestroyTime);
-    IniFile_GetText(&ini, "WakeTexture", g_wakeTexture);
+    ini.GetFloat("WakeCreateTime", &g_wakeCreateTime);
+    ini.GetFloat("WakeDestroyTime", &g_wakeDestroyTime);
+    ini.GetText("WakeTexture", g_wakeTexture);
     int renderWaypointLines;
-    if (IniFile_GetInt(&ini, "RenderWaypointLines", &renderWaypointLines)) {
+    if (ini.GetInt("RenderWaypointLines", &renderWaypointLines)) {
         g_bRenderWaypointLines = renderWaypointLines != 0;
     }
-    IniFile_GetFloat(&ini, "WakeTextureScaling", &g_wakeTextureScaling);
-    IniFile_GetFloat(&ini, "WakeCreateDistance", &g_wakeCreateDistance);
-    IniFile_GetFloat(&ini, "WakeMaximumWidth", &g_wakeMaximumWidth);
+    ini.GetFloat("WakeTextureScaling", &g_wakeTextureScaling);
+    ini.GetFloat("WakeCreateDistance", &g_wakeCreateDistance);
+    ini.GetFloat("WakeMaximumWidth", &g_wakeMaximumWidth);
     for (unsigned int i = 0; i < WAKE_FUNCTION_COUNT; i++) {
         char path[512];
         char key[512];
         float scale;
         float offset;
-        IniFile_GetText(&ini, s_wakeFunctionKeys[i], path);
+        ini.GetText(s_wakeFunctionKeys[i], path);
         sprintf(key, "%sScale", s_wakeFunctionKeys[i]);
-        IniFile_GetFloat(&ini, key, &scale);
+        ini.GetFloat(key, &scale);
         sprintf(key, "%sOffset", s_wakeFunctionKeys[i]);
-        IniFile_GetFloat(&ini, key, &offset);
+        ini.GetFloat(key, &offset);
         g_wakeFunctions[i].Load(path, scale, offset);
     }
     return true;
@@ -202,7 +205,7 @@ ShipWake::ShipWake(NiAVObject* ship, float shipScale) {
     g_spSceneRoot->AttachChild(m_spGeometry, true);
     m_spGeometry->UpdateProperties();
     m_spGeometry->UpdateEffects();
-    m_spUnk = NULL;
+    m_spUnused358 = NULL;
 }
 
 ShipWake::~ShipWake() {
@@ -212,7 +215,7 @@ ShipWake::~ShipWake() {
         }
         m_spGeometry = NULL;
     }
-    m_spUnk = NULL;
+    m_spUnused358 = NULL;
 }
 
 inline void ShipWake::ClearPoints() {
@@ -221,11 +224,11 @@ inline void ShipWake::ClearPoints() {
     }
 }
 
-void ShipWake::Update(NiAVObject* ship, float time, bool unkFlag) {
-    if (g_pUnkCameraController->m_worldDetail <= 0) {
+void ShipWake::Update(NiAVObject* ship, float time, bool keep) {
+    if (g_pLandscapeManager->m_worldDetail <= 0) {
         return;
     }
-    m_unkFlag = unkFlag;
+    m_unused364 = keep;
     if (time < m_lastTime) {
         return;
     }

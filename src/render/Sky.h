@@ -1,21 +1,35 @@
-// Provisional: seeded from the prototypes on record (tools/plan/headers.py), not yet written by its
-// unit's worker. Prototypes are earlier readings; FUN_ names are placeholders for functions nobody has named.
 #ifndef RENDER_SKY_H
 #define RENDER_SKY_H
 
 #include <NiCamera.h>
-#include <NiMatrix3.h>
+#include <NiNode.h>
+#include <NiPointLight.h>
+#include <NiRenderedTexture.h>
 
 #include "game/GameTypes.h"
 #include "render/FEntity.h"
+#include "render/GameCamera.h"
 #include "render/Renderer.h"
+#include "render/SkyBox.h"
 
-class NiCamera;
+class SceneModel;
+typedef NiPointer<SceneModel> SceneModelPtr;
 
-// The sky dome model over the scene: a sky box (its constructor builds the SkyBox part first) with more.
-struct UnkSkyDome : public SkyBox {
-    UnkSkyDome(NiCamera* camera, const char* path, float a3, char a4, unsigned int a5);
-    ~UnkSkyDome();
+// The world's sky (g_pSkyDome): a sky box with its own far plane, and a ring of clouds turning slowly inside it,
+// lit by a light of their own. Each cloud is a clone of one of five models under a node of its own, whose name is
+// its turning speed.
+class SkyDome : public SkyBox {
+public:
+    // The sky box part: SkyBox(path, viewCamera, scale, height, fixedHeight).
+    SkyDome(NiCamera* viewCamera, const char* path, float scale, bool fixedHeight, float height);
+    ~SkyDome();
+
+    // Loads another sky model (the clouds stay).
+    void SetModel(const char* path, float scale);
+    // As SkyBox::Render, with the dome's far plane.
+    void Render();
+    // Turns each cloud by time times its speed; no more often than 30 times a second of time.
+    void MoveClouds(float time);
 
     // NULL while the model is not loaded.
     NiNode* GetRoot() const {
@@ -25,51 +39,63 @@ struct UnkSkyDome : public SkyBox {
         return m_pEntity->GetRoot();
     }
 
-    unsigned char unk18[0x10];
+    float m_farPlane;
+    NiNodePtr m_spClouds;  // on the sky model's root
+    NiPointLightPtr m_spCloudLight;  // lights only the clouds
+    float m_cloudTime;  // since the clouds last turned
+
+private:
+    void CreateClouds();
 };
 
-// A sky object made with the world scene (sun or clouds); its class is not known yet.
-struct UnkSkyObject {
-    explicit UnkSkyObject(NiPointer<NiCamera> camera);
-    ~UnkSkyObject();
+// The telescope (g_pSpyGlass): "SpyGlass.nif" on the interface, whose lens ("Rendered") shows a 256 x 256 texture
+// rendered from a camera of its own, through a stencil its "Stencil" part writes. The texture shows the world from
+// the placed camera, or a model set with SetViewedModel, lit from the camera.
+class SpyGlass {
+public:
+    // viewCamera: the camera the glass's camera takes its frustum from.
+    explicit SpyGlass(NiPointer<NiCamera> viewCamera);
+    ~SpyGlass();
 
-    unsigned char unk0[0x5c];
+    // Places the glass's camera: position in world units, three headings (turned about y, then z, then x of the
+    // camera's base rotation) and the field of view as a heading. Only what changed is set.
+    void PlaceCamera(int x, int y, int z, int heading, int pitch, int roll, int fov);
+    // Shows the glass this frame with its centre at (x, y) on the screen, depth into it, size in percent.
+    void Show(int x, int y, int size, int depth);
+    // The next Render shows a copy of the model, turned by three headings (about z, x, y) at size percent, in place
+    // of the world.
+    void SetViewedModel(SceneModel* model, int angleZ, int angleX, int angleY, int size);
+    // Once a frame: renders the lens texture and draws the glass when Show was called since the last frame, else
+    // clears the lens's texture.
+    void Render();
+
+    NiRenderedTexturePtr m_spTexture;
+    GameCameraPtr m_spCamera;
+    NiPointer<NiCamera> m_spViewCamera;
+    SceneModel* m_pModel;  // "SpyGlass.nif"
+    bool m_bShown;
+    // Where Show put the glass: SceneModel placement (x, depth, y) and size.
+    int m_frameX;
+    int m_depth;
+    int m_frameY;
+    int m_size;
+    int m_position[3];  // what PlaceCamera last set
+    int m_angles[3];
+    int m_fov;
+    bool m_bViewModelPending;
+    SceneModelPtr m_spViewedModel;  // the copy SetViewedModel made
+    SceneModel* m_pViewedModelSource;
+    int m_viewAngleZ;
+    int m_viewAngleX;
+    int m_viewAngleY;
+    int m_viewSize;
+
+private:
+    void CreateModel();
+    void SetCamera(NiPointer<NiCamera> viewCamera);
+    void CreateTexture();
+    void ClearLensTexture();
+    void RenderViewedModel();
 };
-
-extern UnkSkyDome* g_pUnkSkyDome;  // 4c9dec
-
-// d94f0 and d9630 are UnkSkyDome's constructor and destructor.
-// Swaps the sky dome model for the .nif (the duel: "skydome_lateday.nif", "skydome_night.nif"); sky in EAX.
-void FUN_004d96a0(UnkSkyDome* sky, const char* path, float a3);
-unsigned int FUN_004d9730(unsigned int a1);  // __stdcall
-char FUN_004d9850();
-int FUN_004d9af0(int a1, float a2);  // __stdcall
-char FUN_004d9bc0();
-char FUN_004d9be0();
-// d9bf0 and d9c80 are UnkSkyObject's constructor and destructor.
-unsigned int FUN_004d9d40(unsigned int a1, unsigned int a2, unsigned int a3, unsigned int a4, unsigned int a5, unsigned int a6, unsigned int a7, unsigned int a8);  // __stdcall
-char FUN_004d9f50();
-unsigned int FUN_004d9f90(unsigned int a1);  // __stdcall
-char FUN_004da1e0();
-char FUN_004da6a0();
-char FUN_004da810();
-char FUN_004da940();
-char FUN_004daa10();
-char FUN_004daa70();
-int FUN_004dad10(int a1, char* Str2, size_t MaxCount, int a4, int a5);
-// The rotation by three angles (radians), one about each axis.
-NiMatrix3 MakeEulerRotation(float angle0, float angle1, float angle2);
-char FUN_004dae80();
-char FUN_004dafc0();
-char FUN_004db0a0();
-int GetDirectionFromVector(int xPosLo, int yPosLo);
-int SafeGetAxisAlignedDistance(int heading, int distance);
-int GetHeadingFromVector(int sxDist, int syDist);
-
-// A heading (2^32 to a full turn) in degrees, for kHudModel's rotation.
-inline float HeadingToDegrees(int heading)
-{
-    return (float)(heading * (360.0 / 4294967296.0));
-}
 
 #endif

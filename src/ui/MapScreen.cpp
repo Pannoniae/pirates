@@ -7,21 +7,34 @@
 #include <NiPixelData.h>
 #include <NiSourceTexture.h>
 
+#include "audio/AudioControl.h"
+#include "audio/AudioScripts.h"
+#include "audio/GameAudio.h"
+#include "battle/BattleShipMotion.h"
+#include "core/Angles.h"
 #include "core/AssetIndex.h"
 #include "core/String.h"
 #include "core/TextFormat.h"
+#include "core/TextWrap.h"
 #include "game/CityEconomy.h"
+#include "game/EventLog.h"
 #include "game/GameGlobals.h"
 #include "game/ShipSpawn.h"
+#include "input/Input.h"
+#include "menu/PauseMenu.h"
 #include "platform/MovieAndGamepad.h"
 #include "quest/VillainQuests.h"
-#include "render/EffectManager.h"
+#include "render/FrameRender.h"
 #include "render/HudDraw.h"
+#include "render/HudPanel.h"
+#include "render/SceneModel.h"
 #include "render/Sky.h"
+#include "render/Widescreen.h"
 #include "town/TownGossip.h"
-#include "town/TownScene.h"
 #include "ui/FFont.h"
 #include "ui/FxWidgets.h"
+#include "ui/LogScreen.h"
+#include "ui/MessageBox.h"
 #include "ui/StatusScreen.h"
 
 // The map image: the world (MAP_WIDTH x MAP_HEIGHT lo) is drawn s_mapImageWidth x s_mapImageHeight pixels at
@@ -30,9 +43,6 @@ static const int s_mapImageWidth = 800;
 static const int s_mapImageHeight = 640;
 static const int s_mapImageLeft = 100;
 static const int s_mapImageTop = 5;
-static const int s_medPerLo = 1000;
-static const int s_hiPerMed = 1000;
-static const int s_hiPerLo = 1000000;
 // The screen units a map view spans at zoom 1, and the HUD band at the bottom it leaves out.
 static const int s_mapViewWidth = 1024;
 static const int s_mapViewHeight = 646;
@@ -64,7 +74,6 @@ static const int s_routeLengthIfZero = 100;
 // A route between cities is shown at zoom 6 up to this length (lo), at 4 up to the next, else at 2.
 static const int s_cityRouteNear = 10;
 static const int s_cityRouteMiddle = 50;
-static const int s_routeSoundId = 0x2e;
 
 static const int s_pricesTitleSize = 100;
 static const int s_pricesSize = 75;
@@ -79,7 +88,7 @@ static int s_mapRouteShip;
 static int s_mapRouteFromCity = -1;  // -1 when no route is shown
 static int s_mapRouteToCity = -1;
 static int s_mapRouteDashTime = -1;
-static stringp s_mapRouteShipName;
+static NameRecord s_mapRouteShipName;
 static PathFinder* s_mapRoutes[MAP_ROUTE_COUNT];
 static SceneModel* s_mapRouteDash;
 
@@ -104,7 +113,7 @@ void FillInMinDistanceToCoastMap(int xPosLo, int yPosLo, int distance)
     if (cell > distance) {
         cell = (signed char)distance;
         if (distance != MAX_COAST_DISTANCE) {
-            for (int direction = 0; direction < 8; ++direction) {
+            for (int direction = 0; direction < DIR_COUNT; ++direction) {
                 int x = g_dirToXOffset[direction] + xPosLo;
                 int y = g_dirToYOffset[direction] + yPosLo;
                 if (x >= 0 && y >= 0 && x < MAP_WIDTH && y < MAP_HEIGHT && g_landCountMap[x * MAP_HEIGHT + y] < 1) {
@@ -123,7 +132,7 @@ void InitializeMinDistFromCoastMap()
         for (int yPosLo = 1; yPosLo < MAP_HEIGHT - 1; ++yPosLo) {
             if (g_landCountMap[xPosLo * MAP_HEIGHT + yPosLo] >= 1) {
                 g_distFromLandMap[xPosLo * MAP_HEIGHT + yPosLo] = 0;
-                for (int direction = 0; direction < 8; ++direction) {
+                for (int direction = 0; direction < DIR_COUNT; ++direction) {
                     int x = g_dirToXOffset[direction] + xPosLo;
                     int y = g_dirToYOffset[direction] + yPosLo;
                     if (g_landCountMap[x * MAP_HEIGHT + y] < 1) {
@@ -137,68 +146,68 @@ void InitializeMinDistFromCoastMap()
 
 bool IsMapPointUnderPauseMenu(int x, int y)
 {
-    if (x > 410) {
+    if (y > 410) {
         return true;
     }
-    if (GetRoughDistanceFromComponents(x - 358, y - 577) < 125) {
+    if (GetRoughDistanceFromComponents(y - 358, x - 577) < 125) {
         return true;
     }
-    if (GetRoughDistanceFromComponents(x - 396, y - 460) < 50) {
+    if (GetRoughDistanceFromComponents(y - 396, x - 460) < 50) {
         return true;
     }
-    if (GetRoughDistanceFromComponents(x - 428, y - 419) < 30) {
+    if (GetRoughDistanceFromComponents(y - 428, x - 419) < 30) {
         return true;
     }
-    return GetRoughDistanceFromComponents(x - 350, y - 473) < 30;
+    return GetRoughDistanceFromComponents(y - 350, x - 473) < 30;
 }
 
 void GetCityDescription(int cityIndex)
 {
-    if ((g_cityStats[cityIndex].flags & (CF_DetailsKnown | CF_Unknown8)) == 0 && (g_gameFlags & GF_Unknown5) == 0) {
-        g_struct1.SetText("@CITYNAME is @ANATIONALITY city. ", g_cityNames[cityIndex],
+    if ((g_cityStats[cityIndex].flags & (CF_DetailsKnown | CF_LocationKnown)) == 0 && (g_gameFlags & GF_DebugMode) == 0) {
+        g_textFormatter.SetText("@CITYNAME is @ANATIONALITY city. ", g_cityNames[cityIndex],
                           g_cityStats[cityIndex].nation);
-        if ((g_cityStats[cityIndex].flags & CF_UnkGratefulCapturedHideFlavor) == 0) {
-            g_struct1.AppendText("@UNIQUES", cityIndex);
+        if ((g_cityStats[cityIndex].flags & CF_ChangedHands) == 0) {
+            g_textFormatter.AppendText("@UNIQUES", cityIndex);
             strcat(g_strBuffer, " ");
         }
     } else {
         eCityRank rank = GetCityRank(cityIndex);
-        g_struct1.SetText("@CITYNAME is a @ECONOMY @NATIONALITY @CITYTYPE.", g_cityNames[cityIndex],
+        g_textFormatter.SetText("@CITYNAME is a @ECONOMY @NATIONALITY @CITYTYPE.", g_cityNames[cityIndex],
                           g_cityStats[cityIndex].wealthLevel / 50, g_cityStats[cityIndex].nation, rank);
-        g_struct1.AppendText(" The town has a population of @NUM @URBAN.",
+        g_textFormatter.AppendText(" The town has a population of @NUM @URBAN.",
                              (unsigned char)g_cityStats[cityIndex].populationLevel * 200,
                              g_cityStats[cityIndex].wealthLevel / 101 + g_cities[cityIndex].sophistication / 67 * 2);
         if (g_cityStats[cityIndex].garrisonLevel != 0) {
-            g_struct1.AppendText(" The town garrison consists of @NUM soldiers. ",
+            g_textFormatter.AppendText(" The town garrison consists of @NUM soldiers. ",
                                  g_cityStats[cityIndex].garrisonLevel * 20);
         } else {
-            g_struct1.AppendText(" There are no soldiers guarding the town. ");
+            g_textFormatter.AppendText(" There are no soldiers guarding the town. ");
         }
-        if ((g_cityStats[cityIndex].flags & CF_UnkGratefulCapturedHideFlavor) == 0) {
-            g_struct1.AppendText("@UNIQUES", cityIndex);
+        if ((g_cityStats[cityIndex].flags & CF_ChangedHands) == 0) {
+            g_textFormatter.AppendText("@UNIQUES", cityIndex);
         }
         int upgrade = (g_cities[cityIndex].daughterBeauty + cityIndex) % 8;
         String text;
         text = g_strBuffer;
-        string_trimEnd(&text);
+        text.TrimEnd();
         strcpy(g_strBuffer, text.m_chars);
-        g_struct1.AppendText(" The shipwright can supply @UPGRADE. ", upgrade);
+        g_textFormatter.AppendText(" The shipwright can supply @UPGRADE. ", upgrade);
     }
-    if (g_cityStats[cityIndex].flags & CF_UnkDaughterAvailable) {
-        g_struct1.AppendText("The governor's daughter is @BEAUTY. ", g_cities[cityIndex].daughterBeauty & 3);
+    if (g_cityStats[cityIndex].flags & CF_MetDaughter) {
+        g_textFormatter.AppendText("The governor's daughter is @BEAUTY. ", g_cities[cityIndex].daughterBeauty & 3);
     }
     strcat(g_strBuffer, "\n");
 }
 
 bool MapPositionToScreen(int xPosMed, int yPosMed, int zoom, int originX, int originY, int* x, int* y)
 {
-    int mapX = ScaleToRange(xPosMed, 0, MAP_WIDTH * s_medPerLo, s_mapImageWidth, s_mapImageLeft);
-    int mapY = ScaleToRange(MAP_HEIGHT * s_medPerLo - yPosMed, 0, MAP_HEIGHT * s_medPerLo, s_mapImageHeight,
+    int mapX = ScaleToRange(xPosMed, 0, MAP_WIDTH * MED_PER_LO, s_mapImageWidth, s_mapImageLeft);
+    int mapY = ScaleToRange(MAP_HEIGHT * MED_PER_LO - yPosMed, 0, MAP_HEIGHT * MED_PER_LO, s_mapImageHeight,
                             s_mapImageTop);
-    *x = (mapX - originX) * g_windowWidth2 * zoom / s_mapViewWidth;
-    *y = (mapY - originY) * (g_windowHeight2 - s_mapViewBottomBand) * zoom / s_mapViewHeight;
-    return -(g_windowWidth2 / 2) <= *x && *x <= g_windowWidth2 * 3 / 2 && -(g_windowHeight2 / 2) <= *y
-        && *y <= g_windowHeight2 * 3 / 2;
+    *x = (mapX - originX) * g_hudWidth * zoom / s_mapViewWidth;
+    *y = (mapY - originY) * (g_hudHeight - s_mapViewBottomBand) * zoom / s_mapViewHeight;
+    return -(g_hudWidth / 2) <= *x && *x <= g_hudWidth * 3 / 2 && -(g_hudHeight / 2) <= *y
+        && *y <= g_hudHeight * 3 / 2;
 }
 
 int DrawShipRouteOverlay(const MapView* view)
@@ -222,28 +231,39 @@ int DrawShipRouteOverlay(const MapView* view)
 #endif
     int x;
     int y;
-    const ship& s = g_ships[shipIndex];
-    if (MapPositionToScreen(s.xPosHi / s_hiPerMed, s.yPosHi / s_hiPerMed, view->zoom, view->originX, view->originY,
+    const Ship& s = g_ships[shipIndex];
+    if (MapPositionToScreen(s.xPosHi / HI_PER_MED, s.yPosHi / HI_PER_MED, view->zoom, view->originX, view->originY,
                             &x, &y)) {
         if (s_mapRouteKind == SRK_EvilSpaniard) {
             DrawHudModelAt(&g_mapRouteVillainIcon, x, y, s_routeIconSize);
         } else if (shipIndex != -1) {
-            kHudModel(&g_nationFlagIcons[s.nation], x, y, (float)s_routeIconSize, s_routeFlagRotation);
+            DrawHudModel(&g_nationFlagIcons[s.nation], x, y, (float)s_routeIconSize, s_routeFlagRotation);
         }
         if (s_mapRouteTitle[0] != '\0') {
-            int size = g_windowWidth * 100 / 1024;
-            g_unkDisplayedMessage = 100;
-            g_pCurrentFont = WorldLabelManager;
-            int width = (int)(g_windowWidth3 * MeasureText(WorldLabelManager, s_mapRouteTitle, false) / g_windowWidth
+#ifdef PIRATES_MODERN
+            // Widescreen: the interface's width in pixels (MeasureTextScaled); vanilla's window width, the same at
+            // 4:3.
+            int pixelWidth = GetInterfacePixelWidth();
+            int size = pixelWidth * 100 / DESIGN_WIDTH;
+            g_hudTextSize = 100;
+            g_pCurrentFont = g_pDefaultFont;
+            int width = (int)(g_interfaceWidth * MeasureText(g_pDefaultFont, s_mapRouteTitle, false) / pixelWidth
                               * size * 0.01f);
-            int left = g_windowWidth2 / 2 - width / 2 - 16;
+#else
+            int size = g_windowWidth * 100 / DESIGN_WIDTH;
+            g_hudTextSize = 100;
+            g_pCurrentFont = g_pDefaultFont;
+            int width = (int)(g_interfaceWidth * MeasureText(g_pDefaultFont, s_mapRouteTitle, false) / g_windowWidth
+                              * size * 0.01f);
+#endif
+            int left = g_hudWidth / 2 - width / 2 - 16;
             if (width + 32 > s_routeTitleHeight) {
                 DrawDialogFrame(width + 32, s_routeTitleHeight, left, s_routeTitleTop);
             } else {
-                kHudQuad(NULL, 0, 0, 0, 0, left, s_routeTitleTop, width + 32, s_routeTitleHeight, s_routeTitleShade,
+                DrawHudQuad(NULL, 0, 0, 0, 0, left, s_routeTitleTop, width + 32, s_routeTitleHeight, s_routeTitleShade,
                          0);
             }
-            DrawHudText(NULL, s_mapRouteTitle, g_windowWidth2 / 2, s_routeTitleTextTop, g_unkDisplayedMessage,
+            DrawHudText(NULL, s_mapRouteTitle, g_hudWidth / 2, s_routeTitleTextTop, g_hudTextSize,
                         0xffffffff, HUD_ALIGN_CENTRED, -1, 0);
         }
         switch (s_mapRouteKind) {
@@ -251,16 +271,16 @@ int DrawShipRouteOverlay(const MapView* view)
             g_strBuffer[0] = '\0';
             break;
         case SRK_EvilSpaniard:
-            g_struct1.SetText("Evil Spaniard");
+            g_textFormatter.SetText("Evil Spaniard");
             break;
         case SRK_Smuggler:
-            g_struct1.SetText("Smuggler");
+            g_textFormatter.SetText("Smuggler");
             break;
         case SRK_ShipName:
-            g_struct1.SetText("@SHIPNAME", s_mapRouteShipName);
+            g_textFormatter.SetText("@SHIPNAME", s_mapRouteShipName);
             break;
         }
-        DrawHudText(NULL, g_strBuffer, x, y + 4, g_unkDisplayedMessage, s_routeLabelColour, HUD_ALIGN_CENTRED, -1,
+        DrawHudText(NULL, g_strBuffer, x, y + 4, g_hudTextSize, s_routeLabelColour, HUD_ALIGN_CENTRED, -1,
                     0);
     }
     return 0;
@@ -281,15 +301,15 @@ void ShowShipRouteOnMap(const char* title, int shipIndex, int kind)
     s_mapRouteShipName.text = g_sTmpShipName.text.m_chars;
     s_mapRouteShipName.gender = g_sTmpShipName.gender;
     s_mapRouteShipName.plural = g_sTmpShipName.plural;
-    const ship& s = g_ships[shipIndex];
+    const Ship& s = g_ships[shipIndex];
     s_mapRouteFromCity = s.startingCity;
     s_mapRouteToCity = s.destinationCity;
     s_mapRouteShip = shipIndex;
 #ifdef PIRATES_BUGFIX
     // A ship without a starting city or a destination has no route between cities: g_cityStats[-1] would be read
     // for its length and for the centre. Measure and centre on the ship's end of it instead.
-    int fromX = s.xPosHi / s_hiPerLo;
-    int fromY = s.yPosHi / s_hiPerLo;
+    int fromX = s.xPosHi / HI_PER_LO;
+    int fromY = s.yPosHi / HI_PER_LO;
     int toX = fromX;
     int toY = fromY;
     if (s_mapRouteFromCity != -1) {
@@ -308,14 +328,14 @@ void ShowShipRouteOnMap(const char* title, int shipIndex, int kind)
         length = s_routeLengthIfZero;
     }
     if (s_mapRouteToCity != -1) {
-        const cityLocation& to = g_cityLocations[s_mapRouteToCity];
-        FindMapRoute(1, s.xPosHi / s_hiPerLo, s.yPosHi / s_hiPerLo, to.unkXPosMed / s_medPerLo,
-                     to.unkYPosMed / s_medPerLo);
+        const CityLocation& to = g_cityLocations[s_mapRouteToCity];
+        FindMapRoute(1, s.xPosHi / HI_PER_LO, s.yPosHi / HI_PER_LO, to.xPosMed / MED_PER_LO,
+                     to.yPosMed / MED_PER_LO);
     }
     if (s_mapRouteFromCity != -1 && s_mapRouteToCity != s_mapRouteFromCity) {
-        const cityLocation& from = g_cityLocations[s_mapRouteFromCity];
-        FindMapRoute(0, from.unkXPosMed / s_medPerLo, from.unkYPosMed / s_medPerLo, s.xPosHi / s_hiPerLo,
-                     s.yPosHi / s_hiPerLo);
+        const CityLocation& from = g_cityLocations[s_mapRouteFromCity];
+        FindMapRoute(0, from.xPosMed / MED_PER_LO, from.yPosMed / MED_PER_LO, s.xPosHi / HI_PER_LO,
+                     s.yPosHi / HI_PER_LO);
     }
     int zoom = s_routeZoomScale / (length + 1);
     g_strBuffer[0] = '\0';
@@ -331,7 +351,7 @@ void ShowShipRouteOnMap(const char* title, int shipIndex, int kind)
             (g_cityStats[s_mapRouteFromCity].yPosLo + g_cityStats[s_mapRouteToCity].yPosLo) / 2, zoom, 0,
             DrawShipRouteOverlay, false, -1);
 #endif
-    UnkPlaySound1(0, -1, -1, s_routeSoundId, -1, -1, -1.0f);
+    QueuePlaySound2D(S2D_Generic_IFBack, -1, -1, -1, NULL, -1.0f, -1);
     strcpy(g_strBuffer, savedText);
     s_mapRouteToCity = -1;
     s_mapRouteFromCity = -1;
@@ -340,19 +360,29 @@ void ShowShipRouteOnMap(const char* title, int shipIndex, int kind)
 int DrawCityRouteOverlay(const MapView* view)
 {
     if (s_mapRouteTitle[0] != '\0') {
-        int size = g_windowWidth * 100 / 1024;
-        g_unkDisplayedMessage = 100;
-        g_pCurrentFont = WorldLabelManager;
-        int width = (int)(g_windowWidth3 * MeasureText(WorldLabelManager, s_mapRouteTitle, false) / g_windowWidth
+#ifdef PIRATES_MODERN
+        // Widescreen: the interface's width in pixels (MeasureTextScaled); vanilla's window width, the same at 4:3.
+        int pixelWidth = GetInterfacePixelWidth();
+        int size = pixelWidth * 100 / DESIGN_WIDTH;
+        g_hudTextSize = 100;
+        g_pCurrentFont = g_pDefaultFont;
+        int width = (int)(g_interfaceWidth * MeasureText(g_pDefaultFont, s_mapRouteTitle, false) / pixelWidth
                           * size * 0.01f);
-        int left = g_windowWidth2 / 2 - width / 2 - 16;
+#else
+        int size = g_windowWidth * 100 / DESIGN_WIDTH;
+        g_hudTextSize = 100;
+        g_pCurrentFont = g_pDefaultFont;
+        int width = (int)(g_interfaceWidth * MeasureText(g_pDefaultFont, s_mapRouteTitle, false) / g_windowWidth
+                          * size * 0.01f);
+#endif
+        int left = g_hudWidth / 2 - width / 2 - 16;
         if (width + 32 > s_cityRouteTitleHeight) {
             DrawDialogFrame(width + 32, s_cityRouteTitleHeight, left, s_routeTitleTop);
         } else {
-            kHudQuad(NULL, 0, 0, 0, 0, left, s_routeTitleTop, width + 32, s_cityRouteTitleHeight, s_routeTitleShade,
+            DrawHudQuad(NULL, 0, 0, 0, 0, left, s_routeTitleTop, width + 32, s_cityRouteTitleHeight, s_routeTitleShade,
                      0);
         }
-        DrawHudText(NULL, s_mapRouteTitle, g_windowWidth2 / 2, s_routeTitleTextTop, g_unkDisplayedMessage,
+        DrawHudText(NULL, s_mapRouteTitle, g_hudWidth / 2, s_routeTitleTextTop, g_hudTextSize,
                     0xffffffff, HUD_ALIGN_CENTRED, -1, 0);
     }
     if (s_mapRouteFromCity != -1 && s_mapRouteToCity != -1) {
@@ -377,9 +407,9 @@ void ShowCityRouteOnMap(const char* title, int fromCity, int toCity)
     s_mapRouteToCity = toCity;
     s_mapRouteDashCount = 3;
     if (fromCity != toCity) {
-        FindMapRoute(0, g_cityLocations[fromCity].unkXPosMed / s_medPerLo,
-                     g_cityLocations[fromCity].unkYPosMed / s_medPerLo, g_cityLocations[toCity].unkXPosMed / s_medPerLo,
-                     g_cityLocations[toCity].unkYPosMed / s_medPerLo);
+        FindMapRoute(0, g_cityLocations[fromCity].xPosMed / MED_PER_LO,
+                     g_cityLocations[fromCity].yPosMed / MED_PER_LO, g_cityLocations[toCity].xPosMed / MED_PER_LO,
+                     g_cityLocations[toCity].yPosMed / MED_PER_LO);
     }
     g_strBuffer[0] = '\0';
     int zoom;
@@ -393,7 +423,7 @@ void ShowCityRouteOnMap(const char* title, int fromCity, int toCity)
             -1);
     s_mapRouteToCity = -1;
     s_mapRouteFromCity = -1;
-    UnkPlaySound1(0, -1, -1, s_routeSoundId, -1, -1, -1.0f);
+    QueuePlaySound2D(S2D_Generic_IFBack, -1, -1, -1, NULL, -1.0f, -1);
 }
 
 int MapRouteEstimate(int x0, int y0, int x1, int y1)
@@ -401,14 +431,14 @@ int MapRouteEstimate(int x0, int y0, int x1, int y1)
     return GetRoundedDistance(x0 - x1, y0 - y1);
 }
 
-int MapRouteStepCost(PathNode* from, PathNode* to, int unk, void* userData, PathFinder* finder)
+int MapRouteStepCost(PathNode* from, PathNode* to, int event, void* userData, PathFinder* finder)
 {
     int cell = to->x * MAP_HEIGHT + to->y;
-    return (abs(to->y - from->y) + abs(to->x - from->x) + 2 + (short)g_heightMap[cell] * 100) * 3
+    return (abs(to->y - from->y) + abs(to->x - from->x) + 2 + g_heightMap[cell] * 100) * 3
         - g_distFromLandMap[cell];
 }
 
-int MapRouteCanStep(PathNode* from, PathNode* to, int unk, void* userData, PathFinder* finder)
+int MapRouteCanStep(PathNode* from, PathNode* to, int event, void* userData, PathFinder* finder)
 {
     return 1;
 }
@@ -422,7 +452,7 @@ void FindMapRoute(int slot, int xFrom, int yFrom, int xTo, int yTo)
                                 MapRouteCanStep, NULL, NULL, NULL);
         // From the end back: the found node's parents then run from (xFrom, yFrom) to (xTo, yTo).
         s_mapRoutes[slot]->FindPath(xTo, yTo, xFrom, yFrom, false, 0, false);
-        s_mapRouteDash = new SceneModel("treasuremap_icon_dash01.nif", 0, g_pInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0,
+        s_mapRouteDash = new SceneModel("treasuremap_icon_dash01.nif", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0,
                                         0, 0, 0);
     }
 }
@@ -446,7 +476,7 @@ int DrawMapRoutes(int dashCount, const MapView* view)
             }
             int x;
             int y;
-            if (node != NULL && MapPositionToScreen(node->x * s_medPerLo, node->y * s_medPerLo, view->zoom,
+            if (node != NULL && MapPositionToScreen(node->x * MED_PER_LO, node->y * MED_PER_LO, view->zoom,
                                                     view->originX, view->originY, &x, &y)) {
                 if (lastX != -1 && GetRoughDistanceFromComponents(lastX - x, lastY - y) <= s_routeDashSpacing) {
                     continue;
@@ -459,7 +489,7 @@ int DrawMapRoutes(int dashCount, const MapView* view)
                 }
                 if (lastX != -1) {
                     int heading = GetHeadingFromVector(x - lastX, y - lastY);
-                    kHudModel(s_mapRouteDash, lastX, lastY, (float)s_routeDashSize,
+                    DrawHudModel(s_mapRouteDash, lastX, lastY, (float)s_routeDashSize,
                               HeadingToDegrees(0x40000000 - heading));
                 }
                 ++drawn;
@@ -473,7 +503,7 @@ int DrawMapRoutes(int dashCount, const MapView* view)
 
 void DrawCityPrices(int cityIndex)
 {
-    if ((g_cityStats[cityIndex].flags & (CF_DetailsKnown | CF_Unknown8)) != 0 || (g_gameFlags & GF_Unknown5) != 0) {
+    if ((g_cityStats[cityIndex].flags & (CF_DetailsKnown | CF_LocationKnown)) != 0 || (g_gameFlags & GF_DebugMode) != 0) {
 #ifdef PIRATES_BUGFIX
         // g_strBuffer holds up to 4096 characters.
         char savedText[sizeof(g_strBuffer)];
@@ -481,21 +511,21 @@ void DrawCityPrices(int cityIndex)
         char savedText[1024];
 #endif
         strcpy(savedText, g_strBuffer);
-        g_struct1.SetText("Prices...");
+        g_textFormatter.SetText("Prices...");
         String title;
         title = g_strBuffer;
-        string_trimEndSet(&title, ".\x85");
-        g_unkDisplayedMessage = s_pricesTitleSize;
-        DrawHudText(NULL, title.m_chars, g_windowWidth2 * 7 / 10 - 32, g_windowHeight2 / 24 + 4,
-                    g_unkDisplayedMessage, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
+        title.TrimEnd(".\x85");
+        g_hudTextSize = s_pricesTitleSize;
+        DrawHudText(NULL, title.m_chars, g_hudWidth * 7 / 10 - 32, g_hudHeight / 24 + 4,
+                    g_hudTextSize, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
         for (int good = GT_Food; good < GT_Cannons; ++good) {
-            g_struct1.SetText("@ITEM: @NUM", good, g_cities[cityIndex].goodPrices[good]);
-            g_unkDisplayedMessage = s_pricesSize;
-            DrawHudText(NULL, g_strBuffer, g_windowWidth2 * 4 / 5 - 66,
-                        g_windowHeight2 / 24 + 24 + good * s_pricesRowHeight, g_unkDisplayedMessage, 0xffffffff,
+            g_textFormatter.SetText("@ITEM: @NUM", good, g_cities[cityIndex].goodPrices[good]);
+            g_hudTextSize = s_pricesSize;
+            DrawHudText(NULL, g_strBuffer, g_hudWidth * 4 / 5 - 66,
+                        g_hudHeight / 24 + 24 + good * s_pricesRowHeight, g_hudTextSize, 0xffffffff,
                         HUD_ALIGN_LEFT, -1, 0);
-            kHudModel(&g_goodIcons[good], g_windowWidth2 * 7 / 10 - 22,
-                      g_windowHeight2 / 24 + 32 + good * s_pricesRowHeight, s_pricesIconSize, 0.0f);
+            DrawHudModel(&g_goodIcons[good], g_hudWidth * 7 / 10 - 22,
+                      g_hudHeight / 24 + 32 + good * s_pricesRowHeight, s_pricesIconSize, 0.0f);
         }
         strcpy(g_strBuffer, savedText);
     }
@@ -528,26 +558,49 @@ void DrawMapImage(int zoom, int originX, int originY, int x, int y, int width, i
         AssetStream file;
         switch (zoom) {
         case 2:
-            file.Open("CaribbeanMap2.bmp", FM_Read, (eFileFlags)0, FILE_STREAM_BUFFER_SIZE);
+            file.Open("CaribbeanMap2.bmp", FM_Read, FF_None, FILE_STREAM_BUFFER_SIZE);
             break;
         case 4:
-            file.Open("CaribbeanMap4.bmp", FM_Read, (eFileFlags)0, FILE_STREAM_BUFFER_SIZE);
+            file.Open("CaribbeanMap4.bmp", FM_Read, FF_None, FILE_STREAM_BUFFER_SIZE);
             break;
         case 6:
-            file.Open("CaribbeanMap6.bmp", FM_Read, (eFileFlags)0, FILE_STREAM_BUFFER_SIZE);
+            file.Open("CaribbeanMap6.bmp", FM_Read, FF_None, FILE_STREAM_BUFFER_SIZE);
             break;
         }
         // The rows are stored bottom up: each row read is followed by a step back over it and the row before.
+#ifdef PIRATES_BUGFIX
+        // Image row r is file row height - 1 - r: the original started at the row above top. The bitmaps are
+        // 645 * zoom rows, so at the bottom of the map (originY at its clamp) the window ran 1, 5, 9 rows (zoom 2, 4,
+        // 6) past the image, into the header; those rows repeat the image's last one.
+        int rows = s_mapBitmaps[level].height - top;
+        if (rows > s_mapViewHeight) {
+            rows = s_mapViewHeight;
+        }
+        file.Seek((s_mapBitmaps[level].height - 1 - top) * stride + s_mapBitmaps[level].dataOffset + left,
+                  FILE_BEGIN);
+        for (int i = 0; i < s_mapViewHeight; ++i) {
+            if (i < rows) {
+                file.Read(row, s_mapTextureSize);
+                if (i + 1 < rows) {
+                    file.Seek(-s_mapTextureSize - stride, FILE_CURRENT);
+                }
+            } else {
+                memcpy(row, row - s_mapTextureSize, s_mapTextureSize);
+            }
+            row += s_mapTextureSize;
+        }
+#else
         file.Seek((s_mapBitmaps[level].height - top) * stride + s_mapBitmaps[level].dataOffset + left, FILE_BEGIN);
         for (int i = 0; i < s_mapViewHeight; ++i) {
             file.Read(row, s_mapTextureSize);
             file.Seek(-s_mapTextureSize - stride, FILE_CURRENT);
             row += s_mapTextureSize;
         }
+#endif
         file.Close();
         pixels->MarkAsChanged();
     }
-    kHudQuad(s_mapTexture, 0, 0, s_mapTextureSize, s_mapViewHeight, x, y, width, height, colour, 0);
+    DrawHudQuad(s_mapTexture, 0, 0, s_mapTextureSize, s_mapViewHeight, x, y, width, height, colour, 0);
 }
 
 void LoadMapBitmapHeader(int zoom)
@@ -556,13 +609,13 @@ void LoadMapBitmapHeader(int zoom)
     AssetStream file;
     switch (level) {
     case 0:
-        file.Open("CaribbeanMap2.bmp", FM_Read, (eFileFlags)0, FILE_STREAM_BUFFER_SIZE);
+        file.Open("CaribbeanMap2.bmp", FM_Read, FF_None, FILE_STREAM_BUFFER_SIZE);
         break;
     case 1:
-        file.Open("CaribbeanMap4.bmp", FM_Read, (eFileFlags)0, FILE_STREAM_BUFFER_SIZE);
+        file.Open("CaribbeanMap4.bmp", FM_Read, FF_None, FILE_STREAM_BUFFER_SIZE);
         break;
     case 2:
-        file.Open("CaribbeanMap6.bmp", FM_Read, (eFileFlags)0, FILE_STREAM_BUFFER_SIZE);
+        file.Open("CaribbeanMap6.bmp", FM_Read, FF_None, FILE_STREAM_BUFFER_SIZE);
         break;
     }
     BITMAPFILEHEADER fileHeader;
@@ -595,7 +648,7 @@ void ResetMapLabels()
                 set.size[zoom][city] = 40 + zoom * 10;
             }
         }
-        set.unk10 = 0;
+        set.unused10 = 0;
         set.red = 180;
         set.green = 110;
         set.blue = 10;
@@ -606,7 +659,7 @@ void ResetMapLabels()
 void LoadMapLabels()
 {
     AssetStream file;
-    if (file.Open("assets\\data\\maplabel.dta", FM_Read, (eFileFlags)0, FILE_STREAM_BUFFER_SIZE) != 0) {
+    if (file.Open("assets\\data\\maplabel.dta", FM_Read, FF_None, FILE_STREAM_BUFFER_SIZE) != 0) {
         ResetMapLabels();
     } else {
         file.Read(s_mapLabels, sizeof(s_mapLabels));
@@ -623,5 +676,842 @@ void FreeMapImages()
     if (s_mapRouteDash != NULL) {
         delete s_mapRouteDash;
         s_mapRouteDash = NULL;
+    }
+}
+
+// ShowMap's layout: the pause menu's map page has its buttons and filters around (w * 4 / 5, h * 2 / 3) of the
+// interface (g_hudWidth x g_hudHeight).
+static const int s_mapZoomMin = 2;
+static const int s_mapZoomMax = 6;
+static const int s_mapOriginMinX = 100;
+static const int s_mapOriginMinY = 1;
+// The region ids of the page's fixed click regions; a city's is s_mapCityRegion + the city. The page's buttons (ids
+// 15..25 of the pause menu) report the same inputs: INPUT_KEY_REGION + the region id.
+enum {
+    MAP_REGION_ZOOM_IN = 0,
+    MAP_REGION_ZOOM_OUT = 1,
+    MAP_REGION_UP = 2,
+    MAP_REGION_DOWN = 3,
+    MAP_REGION_LEFT = 4,
+    MAP_REGION_RIGHT = 5,
+    MAP_REGION_EVENTS = 6,
+    MAP_REGION_ROMANCE = 7,
+    MAP_REGION_SOLDIERS = 8,
+    MAP_REGION_WEALTH = 9,
+    MAP_REGION_CLOSE = 10,
+    MAP_REGION_CITY = 11,
+    MAP_REGION_END = 128,
+};
+static const int s_mapButtonFirst = 15;  // the pause menu's ids of zoomIn .. mapRight
+static const int s_mapButtonEnd = 26;    // and the ids the page hides with them
+static const int s_mapFilterIdFirst = 21;
+// The check boxes on the pause menu's map page, by index.
+enum {
+    MAP_FILTER_EVENTS = 0,
+    MAP_FILTER_SOLDIERS = 1,
+    MAP_FILTER_ROMANCE = 2,
+    MAP_FILTER_WEALTH = 3,
+    MAP_FILTER_COUNT = 4,
+};
+// The two passes over the cities each frame: the icons (placed by s_mapLabels[1]), then the names (s_mapLabels[0]).
+enum {
+    MAP_PASS_ICONS = 0,
+    MAP_PASS_LABELS = 1,
+    MAP_PASS_COUNT = 2,
+};
+// The places after the major cities and the two after them (missions, villages, ...): their names at zoom 4 and 6.
+static const int s_mapSiteFirst = 47;
+static const int s_mapLabelFlagSize = 60;
+static const int s_mapHintSize = 60;
+static const int s_mapEventSize = 50;
+static const int s_mapEventRowHeight = 12;
+static const int s_mapEventCount = 20;
+static const int s_mapEventRows = 75;
+// eLogEntryType: the player's own events (LE_PlayerAttackedShip and after) have this bit.
+static const int s_mapPlayerEventBit = 0x20;
+#ifdef PIRATES_BUGFIX
+// The rows ShowMap's rowTaken covers (900 units): MapPositionToScreen lets y reach 3 / 2 of the interface height
+// (720 of 480), so an interface taller than 600 indexed past the array (and could reach the return address).
+static const int s_mapEventRowsHeight = s_mapEventRows * s_mapEventRowHeight;
+#endif
+static const unsigned int s_mapVillainColour = 0xffc00000;
+static const int s_mapScrollStep = 12;  // / zoom; five times that for the arrow buttons
+#define MAP_HEADING_PER_DEGREE (4294967296.0 / 360.0)
+
+// The width of the text on the HUD at size (percent) in the font (NULL: the default), in interface units; makes the
+// size and the font the current ones.
+static double MeasureHudText(FFont* font, const char* text, int size)
+{
+#ifdef PIRATES_MODERN
+    // Widescreen: the interface's width in pixels (MeasureTextScaled); vanilla's window width, the same at 4:3.
+    int pixelWidth = GetInterfacePixelWidth();
+    int scaled = pixelWidth * size / DESIGN_WIDTH;
+    g_hudTextSize = size;
+    g_pCurrentFont = font != NULL ? font : g_pDefaultFont;
+    return g_interfaceWidth * MeasureText(g_pCurrentFont, text, false) / pixelWidth * scaled * 0.01f;
+#else
+    int scaled = g_windowWidth * size / DESIGN_WIDTH;
+    g_hudTextSize = size;
+    g_pCurrentFont = font != NULL ? font : g_pDefaultFont;
+    return g_interfaceWidth * MeasureText(g_pCurrentFont, text, false) / g_windowWidth * scaled * 0.01f;
+#endif
+}
+
+// A label set's font: 1 and 2 are menu fonts, anything else the default.
+static FFont* GetMapLabelFont(int font)
+{
+    if (font == 1) {
+        return g_fonts[MENU_FONT_HANDWRITING];
+    } else if (font == 2) {
+        return g_fonts[MENU_FONT_TITLE];
+    }
+    return g_pDefaultFont;
+}
+
+static void ClampMapOrigin(int zoom, int* originX, int* originY)
+{
+    if (*originX < s_mapOriginMinX) {
+        *originX = s_mapOriginMinX;
+    } else if (*originX > s_mapViewWidth - s_mapViewWidth / zoom) {
+        *originX = s_mapViewWidth - s_mapViewWidth / zoom;
+    }
+    if (*originY < s_mapOriginMinY) {
+        *originY = s_mapOriginMinY;
+    } else if (*originY > s_mapViewHeight - s_mapViewHeight / zoom) {
+        *originY = s_mapViewHeight - s_mapViewHeight / zoom;
+    }
+}
+
+void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, bool inPauseMenu, int focusCity)
+{
+    // [0] is drawn on no city: the town icons by population are [1] .. [4].
+    SceneModelPtr townIcons[5];
+    SceneModelPtr cityMarker;
+    SceneModelPtr xMark = new SceneModel("xMark.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+    SceneModelPtr townIcon = new SceneModel("mapTownIcon.nif", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0,
+                                            0);
+    SceneModelPtr heartIcon = new SceneModel("mapHeartIcon01.nif", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0, 0,
+                                             0, 0);
+    SceneModelPtr edgeMaskLarge = new SceneModel("mapEdgeMaskLarge.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff,
+                                                 0, 0, 0, 0);
+    SceneModelPtr edgeMask = new SceneModel("mapEdgeMask.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0,
+                                            0);
+    SceneModelPtr panel = new SceneModel("mapPanel.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+    FxCheckBoxPtr filters[MAP_FILTER_COUNT];
+    int originX = -1;
+    int originY = -1;
+    int x = -1;
+    int y = -1;
+    bool done = false;
+    int focus = focusCity;
+    int hoveredRegion = -1;
+    MapView view;
+    view.zoom = zoom;
+    view.originX = -1;
+    view.originY = -1;
+    int screenX;
+    int screenY;
+    cityMarker = new SceneModel("townIcon_0.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+    townIcons[0] = new SceneModel("townIcon_1.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+    townIcons[1] = new SceneModel("townIcon_2.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+    townIcons[2] = new SceneModel("townIcon_3.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+    townIcons[3] = new SceneModel("townIcon_4.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+    townIcons[4] = new SceneModel("townIcon_5.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+    if (!g_pPauseMenu->m_open) {
+        for (int font = 0; font < 3; ++font) {
+            LoadMenuFont(font);
+        }
+    }
+    if (zoom != 1) {
+        zoom = (zoom + 1) & ~1;
+    }
+    MapPositionToScreen(xPosLo * MED_PER_LO, yPosLo * MED_PER_LO, zoom, 0, 0, &screenX, &screenY);
+    switch (zoom) {
+    case 2:
+        originX = screenX * s_mapViewWidth / (g_hudWidth * 2) - 261;
+        originY = screenY * s_mapViewHeight / ((g_hudHeight - s_mapViewBottomBand) * 2) - 150;
+        if (focusCity != -1) {
+            originY -= 60;
+        }
+        break;
+    case 4:
+        originX = screenX * s_mapViewWidth / (g_hudWidth * 4) - 127;
+        originY = screenY * s_mapViewHeight / ((g_hudHeight - s_mapViewBottomBand) * 4) - 70;
+        break;
+    case 6:
+        originX = screenX * s_mapViewWidth / (g_hudWidth * 6) - 87;
+        originY = screenY * s_mapViewHeight / ((g_hudHeight - s_mapViewBottomBand) * 6) - 50;
+        if (focusCity != -1) {
+            originY -= 20;
+        }
+        break;
+    }
+    s_mapRouteDashCount = 0;
+    s_mapRouteDashTime = g_currentScaledInputLogTimeMs;
+    g_framesToSkip = 1;
+    LoadMapLabels();
+
+    if (inPauseMenu) {
+        if (!g_pPauseMenu->m_open) {
+            g_pInterface = new FInterface;
+            g_pInterface->m_widgets = g_pPauseMenu->m_widgets;
+        }
+        AddPauseMenuButton(g_pPauseMenu, 15, "zoomIn", "button_zoomIn.kfm", g_hudWidth * 4 / 5 - 20,
+                           g_hudHeight * 2 / 3 + 48, -10);
+        AddPauseMenuButton(g_pPauseMenu, 16, "zoomOut", "button_zoomOut.kfm", g_hudWidth * 4 / 5 + 102,
+                           g_hudHeight * 2 / 3 + 48, -10);
+        AddPauseMenuButton(g_pPauseMenu, 17, "mapUp", "button_upArrow.kfm", g_hudWidth * 4 / 5 + 42,
+                           g_hudHeight * 2 / 3 + 4, -10);
+        AddPauseMenuButton(g_pPauseMenu, 18, "mapDown", "button_downArrow.kfm", g_hudWidth * 4 / 5 + 42,
+                           g_hudHeight * 2 / 3 + 74, -10);
+        AddPauseMenuButton(g_pPauseMenu, 19, "mapLeft", "button_leftArrow.kfm", g_hudWidth * 4 / 5 + 4,
+                           g_hudHeight * 2 / 3 + 39, -10);
+        AddPauseMenuButton(g_pPauseMenu, 20, "mapRight", "button_rightArrow.kfm", g_hudWidth * 4 / 5 + 76,
+                           g_hudHeight * 2 / 3 + 39, -10);
+        for (int i = 0; i < MAP_FILTER_COUNT; ++i) {
+            String name;
+            String model;
+            float filterX;
+            float filterY;
+            // From the interface's 640 units to the widgets' 1024.
+            switch (i) {
+            case MAP_FILTER_EVENTS:
+                name = "mapLogFilter";
+                model = "button_events.kfm";
+                filterX = ((float)(g_hudWidth * 4 / 5) + 16.0f) * (float)DESIGN_WIDTH * (1.0f / LAYOUT_WIDTH);
+                filterY = ((float)(g_hudHeight * 2 / 3) + 14.0f) * (float)DESIGN_WIDTH * (1.0f / LAYOUT_WIDTH);
+                break;
+            case MAP_FILTER_SOLDIERS:
+                name = "mapFrtFilter";
+                model = "button_fortification.kfm";
+                filterX = ((float)(g_hudWidth * 4 / 5) + 19.0f) * (float)DESIGN_WIDTH * (1.0f / LAYOUT_WIDTH);
+                filterY = ((float)(g_hudHeight * 2 / 3) + 64.0f) * (float)DESIGN_WIDTH * (1.0f / LAYOUT_WIDTH);
+                break;
+            case MAP_FILTER_ROMANCE:
+                name = "mapRmnFilter";
+                model = "button_romance.kfm";
+                filterX = ((float)(g_hudWidth * 4 / 5) + 68.0f) * (float)DESIGN_WIDTH * (1.0f / LAYOUT_WIDTH);
+                filterY = ((float)(g_hudHeight * 2 / 3) + 16.0f) * (float)DESIGN_WIDTH * (1.0f / LAYOUT_WIDTH);
+                break;
+            case MAP_FILTER_WEALTH:
+                name = "mapEcnFilter";
+                model = "button_wealth.kfm";
+                filterX = ((float)(g_hudWidth * 4 / 5) + 64.0f) * (float)DESIGN_WIDTH * (1.0f / LAYOUT_WIDTH);
+                filterY = ((float)(g_hudHeight * 2 / 3) + 64.0f) * (float)DESIGN_WIDTH * (1.0f / LAYOUT_WIDTH);
+                break;
+            }
+            filters[i] = new FxCheckBox(name.m_chars, model.m_chars, filterX, filterY, -10.0f, 1.0f, 0);
+            FxCheckBox* filter = filters[i];
+            filter->m_sequence[0] = 0;
+            filter->m_sequence[1] = 1;
+            filter->m_id = s_mapFilterIdFirst + i;
+            FxWidgetManager* widgets = g_pPauseMenu->m_widgets;
+            widgets->AddWidget(filter);
+            widgets->m_root->AttachChild(filter, true);
+            filter->UpdateProperties();
+            filter->Update(0.0f, true);
+            filter->SetChecked(1);
+            // Shown checked from the start, not checking.
+            filter->m_animation->StopAll();
+            filter->m_animation->m_queue.RemoveAll();
+            filter->m_animation->Queue(1, 1.0f, 0, 0.0f, 1.0f);
+        }
+    }
+
+    g_framesToSkip = 1;
+    do {
+        if (g_bQuitting) {
+            break;
+        }
+        DrawMapImage(zoom, originX, originY, 0, 0, g_hudWidth, g_hudHeight - s_mapViewBottomBand,
+                     0xffffffff);
+#ifdef PIRATES_MODERN
+        // Widescreen: the 4:3 chart centred with black bars; vanilla's fills a 4:3 screen.
+        PillarboxFrame();
+#endif
+        g_clickRegionCount = 0;
+        if (inPauseMenu) {
+            int left = g_hudWidth * 4 / 5;
+            int top = g_hudHeight * 2 / 3;
+            AddClickRegion(MAP_REGION_ZOOM_IN, left - 32, top + 28, left - 8, top + 71);
+            AddClickRegion(MAP_REGION_ZOOM_OUT, left + 92, top + 28, left + 116, top + 71);
+            AddClickRegion(MAP_REGION_LEFT, left - 1, top + 30, left + 16, top + 50);
+            AddClickRegion(MAP_REGION_RIGHT, left + 69, top + 30, left + 86, top + 50);
+            AddClickRegion(MAP_REGION_UP, left + 34, top - 5, left + 54, top + 15);
+            AddClickRegion(MAP_REGION_DOWN, left + 34, top + 67, left + 54, top + 87);
+            AddClickRegion(MAP_REGION_EVENTS, left + 8, top + 10, left + 27, top + 26);
+            AddClickRegion(MAP_REGION_SOLDIERS, left + 12, top + 58, left + 31, top + 74);
+            AddClickRegion(MAP_REGION_ROMANCE, left + 60, top + 10, left + 79, top + 26);
+            AddClickRegion(MAP_REGION_WEALTH, left + 56, top + 58, left + 75, top + 74);
+        }
+
+        for (int pass = MAP_PASS_ICONS; pass < MAP_PASS_COUNT; ++pass) {
+            for (int city = 0; city < CITY_COUNT; ++city) {
+                const CityStats& stats = g_cityStats[city];
+                bool hovered = false;
+                if ((int)stats.flags < 0
+                    || !MapPositionToScreen(g_cityLocations[city].xPosMed, g_cityLocations[city].yPosMed, zoom,
+                                            originX, originY, &x, &y)) {
+                    continue;
+                }
+                if (s_mapRouteFromCity != -1 && city != s_mapRouteFromCity && city != s_mapRouteToCity) {
+                    continue;
+                }
+                if (hoveredRegion - MAP_REGION_CITY == city) {
+                    hovered = true;
+                }
+                int level = (zoom - 1) / 2;
+                if (city < MAJOR_CITY_COUNT) {
+                    bool clickable = inPauseMenu && !IsMapPointUnderPauseMenu(x, y);
+                    if (pass == MAP_PASS_ICONS) {
+                        if (clickable) {
+                            switch (zoom) {
+                            case 6:
+                                AddClickRegion(MAP_REGION_CITY + city, x - 10, y - 10, x + 10, y + 10);
+                                break;
+                            case 4:
+                                AddClickRegion(MAP_REGION_CITY + city, x - 8, y - 8, x + 8, y + 8);
+                                break;
+                            case 2:
+                                AddClickRegion(MAP_REGION_CITY + city, x - 6, y - 6, x + 6, y + 6);
+                                break;
+                            }
+                        }
+                        const MapLabelSet& icons = s_mapLabels[1];
+                        int iconX = icons.xOffset[level][city];
+                        int iconY = icons.yOffset[level][city];
+                        int iconSize = icons.size[level][city] / 3;
+                        int angle = icons.angle[level][city];
+                        // The filters' icons are lined up from (iconX, iconY) along the label's angle.
+                        int stepX = SafeGetAxisAlignedDistance(0x40000000 - (int)(angle * -MAP_HEADING_PER_DEGREE),
+                                                               iconSize);
+                        int heading = (int)(angle * MAP_HEADING_PER_DEGREE);
+                        int stepY = SafeGetAxisAlignedDistance(heading, iconSize);
+                        int count = 0;
+                        if (((stats.flags & (CF_DetailsKnown | CF_LocationKnown)) != 0 || (g_gameFlags & GF_DebugMode) != 0)
+                            && (focus == -1 || focus == city)) {
+                            int size = (unsigned char)stats.populationLevel * 2 / g_avgMajorCityPopulationLevel + 1;
+                            if (size < 1) {
+                                size = 1;
+                            } else if (size > 4) {
+                                size = 4;
+                            }
+                            switch (zoom) {
+                            case 6:
+                                DrawSceneModelScaled(townIcons[size], x - 18, y - 28, 55.0f);
+                                break;
+                            case 4:
+                                DrawSceneModelScaled(townIcons[size], x - 14, y - 24, 48.0f);
+                                break;
+                            case 2:
+                                DrawSceneModelScaled(townIcons[size], x - 12, y - 20, 41.0f);
+                                break;
+                            }
+                            if (focus == -1) {
+                                if (filters[MAP_FILTER_WEALTH] != NULL && filters[MAP_FILTER_WEALTH]->m_checked == 1) {
+                                    int coins = stats.wealthLevel / 50;
+                                    if (coins < 0) {
+                                        coins = 0;
+                                    } else if (coins > 3) {
+                                        coins = 3;
+                                    }
+                                    DrawHudModel(&g_mapCoinIcons[coins], x + iconX, y + iconY, (float)iconSize,
+                                              HeadingToDegrees(heading));
+                                    count = 1;
+                                }
+                                if (filters[MAP_FILTER_SOLDIERS] != NULL && stats.garrisonLevel >= 5
+                                    && filters[MAP_FILTER_SOLDIERS]->m_checked == 1) {
+                                    int guns = (stats.garrisonLevel + 5) / 10 - 1;
+                                    if (guns < 0) {
+                                        guns = 0;
+                                    } else if (guns > 3) {
+                                        guns = 3;
+                                    }
+                                    DrawHudModel(&g_mapCannonIcons[guns], x + iconX + count * stepX,
+                                              y + iconY + count * stepY, (float)iconSize, HeadingToDegrees(heading));
+                                    ++count;
+                                }
+                                if (filters[MAP_FILTER_ROMANCE] != NULL && g_cities[city].romanceProgress != 0
+                                    && filters[MAP_FILTER_ROMANCE]->m_checked == 1) {
+                                    int hearts = g_cities[city].romanceProgress - 1;
+                                    if (hearts < 0) {
+                                        hearts = 0;
+                                    } else if (hearts > 3) {
+                                        hearts = 3;
+                                    }
+                                    DrawHudModel(&g_mapHeartIcons[hearts], x + iconX + count * stepX,
+                                              y + iconY + count * stepY, (float)iconSize, HeadingToDegrees(heading));
+                                }
+                            }
+                        }
+                        if (focus == -1 || focus == city) {
+                            DrawHudModel(cityMarker, x, y, (float)(hovered ? 60 : 40), 0.0f);
+                        }
+                    } else if (pass == MAP_PASS_LABELS && (focus == -1 || focus == city)) {
+                        const MapLabelSet& labels = s_mapLabels[0];
+                        int labelX = labels.xOffset[level][city] + x;
+                        int labelY = labels.yOffset[level][city] + y;
+                        unsigned int colour = 0xff000000 | labels.red << 16 | labels.green << 8 | labels.blue;
+                        int size = labels.size[level][city];
+                        int angle = labels.angle[level][city];
+                        int space = size * 16 / 100;
+                        if (hovered) {
+                            colour = 0xffff0000;
+                        }
+                        FFont* font = GetMapLabelFont(labels.font);
+                        g_textFormatter.SetText("@CITYNAME", g_cityNames[city]);
+                        if (focus == city) {
+                            DrawHudText(font, g_strBuffer, x, y - 72, 75, colour, HUD_ALIGN_CENTRED, -1, 0);
+                            DrawHudModel(&g_nationFlagIcons[stats.nation], x, y - 24, (float)s_mapLabelFlagSize,
+                                      s_routeFlagRotation);
+                        } else {
+                            DrawHudText(font, g_strBuffer, labelX, labelY, size, colour, HUD_ALIGN_LEFT, -1, -angle);
+                            int width = (int)MeasureHudText(font, g_strBuffer, size);
+                            // The nation's flag after the name, along the name's angle.
+                            if (s_mapLabels[1].font == 0) {
+                                int heading = (int)(angle * MAP_HEADING_PER_DEGREE);
+                                int across = 0x40000000 - (int)(angle * -MAP_HEADING_PER_DEGREE);
+                                int back = -space * 2;
+                                int along = space * 3 / 2 + width;
+                                DrawHudModel(&g_nationFlagIcons[stats.nation],
+                                          labelX + SafeGetAxisAlignedDistance(heading, back)
+                                              + SafeGetAxisAlignedDistance(across, along),
+                                          labelY - SafeGetAxisAlignedDistance(across, back)
+                                              + SafeGetAxisAlignedDistance(heading, along),
+                                          (float)size, HeadingToDegrees(heading));
+                            }
+                        }
+                    }
+                }
+                if (city >= s_mapSiteFirst && zoom >= 4
+                    && ((stats.flags & CF_LocationKnown) != 0 || g_player.specialItems[5] != 0
+                        || (g_gameFlags & GF_DebugMode) != 0)
+                    && focus == -1) {
+                    FFont* font = GetMapLabelFont(s_mapLabels[0].font);
+                    unsigned int colour = 0xff000000 | s_mapLabels[0].red << 16 | s_mapLabels[0].green << 8
+                        | s_mapLabels[0].blue;
+                    g_hudTextSize = zoom / 2 * 8 + 10;
+                    if (pass == MAP_PASS_ICONS) {
+                        g_textFormatter.SetText("@CITYNAME", g_cityNames[city]);
+                        int negativeHalfWidth = (int)-MeasureHudText(font, g_strBuffer, g_hudTextSize) / 2;
+                        DrawHudModel(&g_nationFlagIcons[stats.nation], (zoom == 4 ? 3 : 5) - negativeHalfWidth + x,
+                                  y - (zoom == 4 ? 8 : 10), (float)(zoom == 4 ? 35 : 45), s_routeFlagRotation);
+                        DrawHudModel(cityMarker, x, y, 35.0f, 0.0f);
+                    } else {
+                        g_textFormatter.SetText("@CITYNAME", g_cityNames[city]);
+                        DrawHudText(font, g_strBuffer, x - 5, y + (zoom == 4 ? 8 : 4) - 24, g_hudTextSize,
+                                    colour, HUD_ALIGN_CENTRED, -1, 0);
+                    }
+                }
+            }
+
+            if (zoom > 4 && s_mapRouteFromCity == -1 && inPauseMenu && filters[MAP_FILTER_EVENTS]->m_checked == 1
+                && pass == MAP_PASS_LABELS && focus == -1) {
+                // The last log events and the villains' whereabouts, one text to a row of the screen.
+                char rowTaken[s_mapEventRows];
+                memset(rowTaken, 0, sizeof(rowTaken));
+                for (int age = s_mapEventCount; age > 0; --age) {
+                    const LogEntry& entry = g_eventLog[(g_logEventCount + EVENT_LOG_CAPACITY - age) % EVENT_LOG_CAPACITY];
+                    if (entry.xPosHi != 0 && entry.type != LE_PlayerVisitedCity && (entry.type & s_mapPlayerEventBit) != 0
+                        && MapPositionToScreen(entry.xPosHi / HI_PER_MED, entry.yPosHi / HI_PER_MED, zoom, originX,
+                                               originY, &x, &y)
+                        && y >= 0) {
+                        // The older, the paler.
+                        int fade = age * 5;
+                        ShowLogScreen(0, "", -1, 0x80, -age, 0xff000000 | fade << 16 | fade << 8 | fade);
+                        y = y / s_mapEventRowHeight * s_mapEventRowHeight;
+#ifdef PIRATES_BUGFIX
+                        if (y >= s_mapEventRowsHeight) {
+                            continue;
+                        }
+#endif
+                        g_hudTextSize = s_mapEventSize;
+                        while (rowTaken[y / s_mapEventRowHeight] && y < g_hudHeight - s_mapEventRowHeight
+#ifdef PIRATES_BUGFIX
+                               && y < s_mapEventRowsHeight - s_mapEventRowHeight
+#endif
+                        ) {
+                            y += s_mapEventRowHeight;
+                        }
+                        DrawHudText(NULL, g_strBuffer, x, y + 4, s_mapEventSize, 0xff000000, HUD_ALIGN_CENTRED, -1,
+                                    0);
+                        rowTaken[y / s_mapEventRowHeight] = 1;
+                    }
+                }
+                for (int questIndex = 0; questIndex < VILLAIN_QUEST_COUNT; ++questIndex) {
+                    const VillainQuest& quest = g_villainQuests[questIndex];
+                    if (quest.type <= 0) {
+                        continue;
+                    }
+                    if ((quest.flags & VQF_BaseCityKnown) != 0 && quest.baseCity != -1) {
+                        if (!MapPositionToScreen(g_cityLocations[quest.baseCity].xPosMed,
+                                                 g_cityLocations[quest.baseCity].yPosMed, zoom, originX, originY,
+                                                 &x, &y)
+                            || y < 0) {
+                            continue;
+                        }
+                        char initial = (char)(quest.missionIndex % 26 + 'A');
+                        if (quest.villain >= 40) {
+                            g_textFormatter.SetText("Home port of @EVILNAME", g_evilNames[quest.villain - 40]);
+                        } else if (quest.villain >= 30) {
+                            g_textFormatter.SetText("Home port of Mr. @CHAR. @NPCNAME", initial,
+                                              g_criminalNames[quest.villain - 30]);
+                        } else {
+                            g_textFormatter.SetText("Home port of @TOP10", g_topPirateNames[quest.villain]);
+                        }
+                    } else if ((quest.flags & VQF_LastLocationKnown) != 0 && quest.destinationCity != -1) {
+                        if (!MapPositionToScreen(g_cityLocations[quest.destinationCity].xPosMed,
+                                                 g_cityLocations[quest.destinationCity].yPosMed, zoom, originX,
+                                                 originY, &x, &y)
+                            || y < 0) {
+                            continue;
+                        }
+                        if (quest.startingCity == quest.destinationCity) {
+                            if (quest.villain >= 40) {
+                                g_textFormatter.SetText("@EVILNAME last seen here.", g_evilNames[quest.villain - 40]);
+                            } else if (quest.villain >= 30) {
+                                g_textFormatter.SetText("Mr. @NPCNAME last seen here.", g_criminalNames[quest.villain - 30]);
+                            } else {
+                                g_textFormatter.SetText("@TOP10 last seen here.", g_topPirateNames[quest.villain]);
+                            }
+                        } else {
+                            if (quest.villain >= 40) {
+                                g_textFormatter.SetText("@EVILNAME traveling here.", g_evilNames[quest.villain - 40]);
+                            } else if (quest.villain >= 30) {
+                                g_textFormatter.SetText("Mr. @NPCNAME traveling here.", g_criminalNames[quest.villain - 30]);
+                            } else {
+                                g_textFormatter.SetText("@TOP10 traveling here.", g_topPirateNames[quest.villain]);
+                            }
+                        }
+                    } else {
+                        continue;
+                    }
+#ifdef PIRATES_BUGFIX
+                    if (y >= s_mapEventRowsHeight) {
+                        continue;
+                    }
+#endif
+                    while (rowTaken[y / s_mapEventRowHeight] && y < g_hudHeight - s_mapEventRowHeight
+#ifdef PIRATES_BUGFIX
+                           && y < s_mapEventRowsHeight - s_mapEventRowHeight
+#endif
+                    ) {
+                        y += s_mapEventRowHeight;
+                    }
+                    g_hudTextSize = s_mapEventSize;
+                    DrawHudText(NULL, g_strBuffer, x + 1, y + 1, s_mapEventSize, 0xff000000, HUD_ALIGN_CENTRED, -1,
+                                0);
+                    g_hudTextSize = s_mapEventSize;
+                    DrawHudText(NULL, g_strBuffer, x, y, s_mapEventSize, s_mapVillainColour, HUD_ALIGN_CENTRED, -1, 0);
+                    rowTaken[y / s_mapEventRowHeight] = 1;
+                }
+            }
+            if (focus == -1) {
+                MapPositionToScreen(g_ships[0].xPosHi / HI_PER_MED, g_ships[0].yPosHi / HI_PER_MED, zoom, originX,
+                                    originY, &x, &y);
+                if (pass == MAP_PASS_ICONS) {
+                    DrawHudModel(xMark, x, y, (float)(zoom * 5 + 30), 0.0f);
+                } else {
+                    g_textFormatter.SetText((g_gameFlags & GF_InLandingParty) != 0 ? "Your ship is here." : "You are here.");
+                    g_hudTextSize = zoom * 5 / 2 + 55;
+                    DrawHudText(g_fonts[MENU_FONT_HEADING], g_strBuffer, x, y, g_hudTextSize, 0xff000000, HUD_ALIGN_CENTRED,
+                                -1, 0);
+                }
+            }
+        }
+
+        if (inPauseMenu && focus == -1) {
+            DrawSceneModelScaled(edgeMaskLarge, 0, g_hudHeight / 3, 62.5f);
+            DrawSceneModelScaled(panel, g_hudWidth * 4 / 5 - 19, g_hudHeight * 2 / 3 - 22, 50.0f);
+            DrawSceneModelScaled(&g_compassRose, g_hudWidth * 4 / 5 + 44, g_hudHeight * 2 / 3 + 41,
+                                 18.0f, 0.1f);
+        } else {
+            DrawSceneModelScaled(edgeMask, 0, g_hudHeight * 2 / 3, 62.5f);
+        }
+        for (int i = 0; i < MAP_FILTER_COUNT; ++i) {
+            if (filters[i] != NULL) {
+                filters[i]->SetAppCulled(!inPauseMenu);
+            }
+        }
+        for (int id = s_mapButtonFirst; id < s_mapButtonEnd; ++id) {
+            FxButton* button = g_pPauseMenu->GetButton(id);
+            if (button != NULL) {
+                button->SetAppCulled(!inPauseMenu);
+            }
+        }
+        int region = HitTestClickRegions(g_cursorX, g_cursorY);
+        if (mode == MAP_MODE_ONE_FRAME) {
+            s_mapImageZoom = -1;
+            FreeMapImages();
+            return;
+        }
+        if (overlay != NULL) {
+            view.zoom = zoom;
+            view.originX = originX;
+            view.originY = originY;
+            ClampMapOrigin(zoom, &originX, &originY);
+            if (overlay(&view) != 0) {
+                continue;
+            }
+        }
+
+        if (region >= MAP_REGION_CITY && region < MAP_REGION_END) {
+            if (hoveredRegion == -1) {
+                QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
+            }
+            hoveredRegion = region;
+        } else {
+            hoveredRegion = -1;
+        }
+        if (region != -1) {
+            // What the button under the mouse does; nothing for a city.
+            g_strBuffer[0] = '\0';
+            int align = HUD_ALIGN_LEFT;
+            switch (region) {
+            case MAP_REGION_ZOOM_IN:
+                g_textFormatter.SetText("Zoom In");
+                screenX = g_hudWidth * 4 / 5;
+                screenY = g_hudHeight * 2 / 3 + 68;
+                align = HUD_ALIGN_RIGHT;
+                break;
+            case MAP_REGION_ZOOM_OUT:
+                screenX = g_hudWidth * 4 / 5 + 82;
+                screenY = g_hudHeight * 2 / 3 + 68;
+                g_textFormatter.SetText("Zoom Out");
+                break;
+            case MAP_REGION_UP:
+                screenY = g_hudHeight * 2 / 3 - 20;
+                screenX = g_hudWidth * 4 / 5 + 42;
+                g_textFormatter.SetText("Up");
+                align = HUD_ALIGN_CENTRED;
+                break;
+            case MAP_REGION_DOWN:
+                screenY = g_hudHeight * 2 / 3 + 84;
+                screenX = g_hudWidth * 4 / 5 + 42;
+                g_textFormatter.SetText("Down");
+                align = HUD_ALIGN_CENTRED;
+                break;
+            case MAP_REGION_LEFT:
+                screenX = g_hudWidth * 4 / 5 + 12;
+                screenY = g_hudHeight * 2 / 3 + 45;
+                g_textFormatter.SetText("Left");
+                break;
+            case MAP_REGION_RIGHT:
+                screenX = g_hudWidth * 4 / 5 + 74;
+                screenY = g_hudHeight * 2 / 3 + 45;
+                g_textFormatter.SetText("Right");
+                align = HUD_ALIGN_RIGHT;
+                break;
+            case MAP_REGION_EVENTS:
+                g_textFormatter.SetText(filters[MAP_FILTER_EVENTS]->m_checked == 1 ? "Hide\nEvents" : "Show\nEvents");
+                screenX = g_hudWidth * 4 / 5 + 16;
+                screenY = g_hudHeight * 2 / 3 - 18;
+                align = HUD_ALIGN_RIGHT;
+                break;
+            case MAP_REGION_ROMANCE:
+                g_textFormatter.SetText(filters[MAP_FILTER_ROMANCE]->m_checked == 1 ? "Hide\nRomance" : "Show\nRomance");
+                screenX = g_hudWidth * 4 / 5 + 68;
+                screenY = g_hudHeight * 2 / 3 - 18;
+                break;
+            case MAP_REGION_SOLDIERS:
+                g_textFormatter.SetText(filters[MAP_FILTER_SOLDIERS]->m_checked == 1 ? "Hide\nSoldiers" : "Show\nSoldiers");
+                screenX = g_hudWidth * 4 / 5 + 20;
+                screenY = g_hudHeight * 2 / 3 + 78;
+                align = HUD_ALIGN_RIGHT;
+                break;
+            case MAP_REGION_WEALTH:
+                g_textFormatter.SetText(filters[MAP_FILTER_WEALTH]->m_checked == 1 ? "Hide\nWealth" : "Show\nWealth");
+                screenX = g_hudWidth * 4 / 5 + 64;
+                screenY = g_hudHeight * 2 / 3 + 78;
+                break;
+            }
+            // Kept on the screen at the right.
+            if (align != HUD_ALIGN_RIGHT) {
+                int width = (int)MeasureHudText(NULL, g_strBuffer, s_mapHintSize);
+                if (align == HUD_ALIGN_CENTRED) {
+                    width /= 2;
+                }
+                if (screenX + width > g_hudWidth - 5) {
+                    screenX = g_hudWidth - width - 10;
+                }
+            }
+            DrawHudText(NULL, g_strBuffer, screenX, screenY, s_mapHintSize, 0xffffffff, align, -1, 0);
+        }
+        if (focus != -1) {
+            GetCityDescription(focus);
+            DrawDialogFrame(g_hudWidth - g_hudWidth / 6, g_hudHeight / 3, g_hudWidth / 24,
+                            g_hudHeight / 24);
+            WordWrap(70, 0);
+            DrawHudText(NULL, g_strBuffer, g_hudWidth / 16, g_hudHeight / 8, 60, 0xffffffff, HUD_ALIGN_LEFT,
+                        -1, 0);
+            g_textFormatter.SetText("@CITYNAME Information", g_cityNames[focus]);
+            DrawHudText(NULL, g_strBuffer, g_hudWidth / 16, g_hudHeight / 24 + 4, 95, 0xffffffff,
+                        HUD_ALIGN_LEFT, -1, 0);
+            DrawCityPrices(focus);
+        }
+        if (!inPauseMenu) {
+            if (focus == -1) {
+                DrawContinueButton(g_hudHeight - 100, 0, g_hudWidth - 40, 10);
+            } else {
+                DrawContinueButton(g_hudHeight - 340, 0, g_hudWidth - 60, 10);
+            }
+        }
+
+        g_clickButton = 0;
+        int input;
+        if (g_pPauseMenu->m_open) {
+            DrawPauseMenuBackdrop(g_pPauseMenu, true);
+            input = GetPauseMenuInput(g_pPauseMenu, false);
+#ifdef PIRATES_MODERN
+            // WASD scheme: the page's input comes through the "Menu" bindings, which that map leaves empty so names
+            // can be typed, so the map's own keys (KeyMap_WASD.ini's [Map], which the maps below read directly) are
+            // applied here, after the pause menu has had the key (it takes only F keys, End and PgDn).
+            if (g_controlScheme == CTRL_SCHEME_Wasd && g_boundKeyToGameKey != NULL) {
+                char name[32];
+                sprintf(name, "Map_%03X", input);
+                g_boundKeyToGameKey->GetAt(name, input);
+            }
+#endif
+        } else {
+            RenderFrame(false, 0.0f, NULL);
+            input = GetInput("Map");
+        }
+        if (input >= INPUT_KEY_REGION + MAP_REGION_CITY
+            && input < INPUT_KEY_REGION + MAP_REGION_CITY + MAJOR_CITY_COUNT) {
+            // A city clicked on the pause menu's map: shown close up, as a focus city, until Escape.
+            PlayMenuSound(MNS_Select);
+            view.zoom = zoom;
+            view.originX = originX;
+            view.originY = originY;
+            focus = input - (INPUT_KEY_REGION + MAP_REGION_CITY);
+            inPauseMenu = false;
+            zoom = 6;
+            MapPositionToScreen(g_cityLocations[focus].xPosMed, g_cityLocations[focus].yPosMed, 6, 0, 0,
+                                &screenX, &screenY);
+            originX = screenX * s_mapViewWidth / (g_hudWidth * 6) - 87;
+            originY = screenY * s_mapViewHeight / ((g_hudHeight - s_mapViewBottomBand) * 6) - 70;
+        }
+        int step = s_mapScrollStep / zoom;
+        switch (input) {
+        case MI_PageChanged:
+            done = true;
+            break;
+        case MI_Enter:
+        case MI_Escape:
+        case MI_Space:
+        case INPUT_KEY_REGION + MAP_REGION_CLOSE:
+            PlayUiSound(UIS_ButtonClick);
+            if (focus == -1 || focusCity != -1) {
+                done = true;
+            } else {
+                focus = -1;
+                zoom = view.zoom;
+                originX = view.originX;
+                originY = view.originY;
+                inPauseMenu = true;
+            }
+            break;
+        case '+':
+        case INPUT_KEY_VIRTUAL + VK_PRIOR:
+        case INPUT_KEY_REGION + MAP_REGION_ZOOM_IN:
+            g_zoomLevel = -1;
+            break;
+        case '-':
+        case INPUT_KEY_VIRTUAL + VK_HOME:
+        case INPUT_KEY_REGION + MAP_REGION_ZOOM_OUT:
+            g_zoomLevel = 1;
+            break;
+        case INPUT_KEY_REGION + MAP_REGION_UP:
+            PlayMenuSound(MNS_Select);
+            input = INPUT_KEY_VIRTUAL + VK_UP;
+            step *= 5;
+            break;
+        case INPUT_KEY_REGION + MAP_REGION_DOWN:
+            PlayMenuSound(MNS_Select);
+            input = INPUT_KEY_VIRTUAL + VK_DOWN;
+            step *= 5;
+            break;
+        case INPUT_KEY_REGION + MAP_REGION_LEFT:
+            PlayMenuSound(MNS_Select);
+            input = INPUT_KEY_VIRTUAL + VK_LEFT;
+            step *= 5;
+            break;
+        case INPUT_KEY_REGION + MAP_REGION_RIGHT:
+            PlayMenuSound(MNS_Select);
+            input = INPUT_KEY_VIRTUAL + VK_RIGHT;
+            step *= 5;
+            break;
+        }
+        if (inPauseMenu) {
+            // The view stays centred on about the same point.
+            if (g_zoomLevel < 0 && zoom < s_mapZoomMax) {
+                PlayMenuSound(MNS_Select);
+                zoom += 2;
+                if (zoom == 6) {
+                    originX += 40;
+                    originY += 27;
+                } else {
+                    originX += 120;
+                    originY += 80;
+                }
+            }
+            if (g_zoomLevel > 0 && zoom > s_mapZoomMin) {
+                PlayMenuSound(MNS_Select);
+                zoom -= 2;
+                if (zoom == 4) {
+                    originX -= 40;
+                    originY -= 27;
+                } else {
+                    originX -= 120;
+                    originY -= 80;
+                }
+            }
+        }
+        g_zoomLevel = 0;
+        if (inPauseMenu) {
+            // The arrow keys, or the mouse at an edge of the screen.
+            if (g_cursorX < 2 || input == INPUT_KEY_VIRTUAL + VK_LEFT) {
+                originX -= step;
+            }
+            if (g_cursorX >= g_hudWidth - 2 || input == INPUT_KEY_VIRTUAL + VK_RIGHT) {
+                originX += step;
+            }
+            if (g_cursorY < 2 || input == INPUT_KEY_VIRTUAL + VK_UP) {
+                originY -= step;
+            }
+            if (g_cursorY >= g_hudHeight - 2 || input == INPUT_KEY_VIRTUAL + VK_DOWN) {
+                originY += step;
+            }
+        }
+        ClampMapOrigin(zoom, &originX, &originY);
+    } while (!done);
+
+    g_clickRegionCount = 0;
+    s_mapImageZoom = -1;
+    FreeMapImages();
+    if (!g_pPauseMenu->m_open) {
+        FreeMenuFonts();
+    }
+    if (inPauseMenu || focus != -1) {
+        for (int id = s_mapButtonFirst; id < s_mapButtonEnd; ++id) {
+            RemovePauseMenuButton(g_pPauseMenu, id);
+        }
+        for (int i = 0; i < MAP_FILTER_COUNT; ++i) {
+            if (filters[i] != NULL) {
+                g_pPauseMenu->m_widgets->RemoveWidget(filters[i]);
+                filters[i]->GetParent()->DetachChild(filters[i]);
+            }
+            filters[i] = NULL;
+        }
+        if (!g_pPauseMenu->m_open && g_pInterface != NULL) {
+            delete g_pInterface;
+            g_pInterface = NULL;
+        }
+    }
+    for (int slot = 0; slot < MAP_ROUTE_COUNT; ++slot) {
+        if (s_mapRoutes[slot] != NULL) {
+            delete s_mapRoutes[slot];
+            s_mapRoutes[slot] = NULL;
+        }
     }
 }

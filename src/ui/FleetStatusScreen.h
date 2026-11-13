@@ -1,10 +1,9 @@
-// Provisional: seeded from the prototypes on record (tools/plan/headers.py), not yet written by its
-// unit's worker. Prototypes are earlier readings; FUN_ names are placeholders for functions nobody has named.
 #ifndef UI_FLEETSTATUSSCREEN_H
 #define UI_FLEETSTATUSSCREEN_H
 
-#include "game/GameTypes.h"
-
-int FUN_0043e550(char a1);
+// The pause menu's fleet page: the ships with their crews, damage and upgrades, and the specialists aboard. With
+// editable (the pause menu's filesEnabled), a ship other than the flagship can be made the flagship or abandoned;
+// any can be renamed. Runs until the page is left.
+void ShowFleetScreen(bool editable);
 
 #endif

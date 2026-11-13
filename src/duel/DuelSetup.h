@@ -1,6 +1,7 @@
 #ifndef DUEL_DUELSETUP_H
 #define DUEL_DUELSETUP_H
 
+#include "duel/Duel.h"
 #include "game/GameTypes.h"
 
 class NiAVObject;
@@ -16,29 +17,35 @@ enum eDuelLight {
     DL_Night = 2,
 };
 
-// The times of day (hhmm) the lighting is set to for each.
+// The times of day (hhmm) the lighting is set to for each, and where each starts (night before the day).
 enum {
     DUEL_NOON_TIME = 1200,
     DUEL_SUNSET_TIME = 1930,
     DUEL_NIGHT_TIME = 2300,
+    DUEL_DAY_START = 1000,
+    DUEL_SUNSET_START = 1500,
+    DUEL_NIGHT_START = 2030,
 };
 
-extern bool g_bNotInDuelTest;               // 323880: false while the duel-test menu's duel runs
-extern const char* g_swordModels[11];       // 323890: the duel swords' .nif files
-extern const char* g_crewSwordModels[3][3]; // 3238d4
-extern int g_duelSwordModel;                // 3238f8: index into g_swordModels, -1 for none
-extern bool g_bSwordsAttached;              // 4c9df4
-extern int g_crewSwordSet;                  // 4ca920: first index into g_crewSwordModels
-extern int g_crewSwordIndex;                // 4ca924: second index
-extern bool g_bTavernInterfaceLoaded;       // 4ca928
+extern bool g_bNotInDuelTest;               // false while the duel-test menu's duel runs
+extern const char* g_swordModels[DUEL_SWORD_MODEL_COUNT];  // the duel swords' .nif files
+// The player's and his crew's swords: by the weapon picked (eDuelWeapon) and the swords he owns (the special item).
+enum { DUEL_WEAPON_COUNT = DW_Cutlass + 1, DUEL_SWORD_GRADES = 3 };
+extern const char* g_crewSwordModels[DUEL_WEAPON_COUNT][DUEL_SWORD_GRADES];
+extern int g_duelSwordModel;                // index into g_swordModels, -1 for none
+extern int g_crewSwordSet;                  // first index into g_crewSwordModels
+extern int g_crewSwordIndex;                // second index
+extern bool g_bTavernInterfaceLoaded;
 
 // A villain's special move: one of the first three (firstThree) or of all six.
 eDuelingSkill GetRandomDuelingSkill(bool firstThree);
 // The developer's duel test: stage, difficulty, time, nationality and opponent from menus, then the duel.
 void DuelTestMenu();
-void RandomlyClearDuelCells();
-bool IsSpecialDuelAnim(int anim);
-// 1 when the game is not paused and neither fighter is in a special animation.
+// Forgets about half of the opponent's g_duelAnimResults.
+void ForgetDuelAnimResults();
+// The animations over the stairs and the tavern's own (the fall over the railing, the climb upstairs).
+bool IsDuelStairsAnim(int anim);
+// 1 when the game is not paused and neither fighter is going over the stairs (IsDuelStairsAnim).
 int DuelFightersFree();
 // Hangs the crew's swords (g_crewSwordModels) at the model's sword nodes.
 void AttachCrewSwords(SceneModel* model);
@@ -55,8 +62,9 @@ void RenderDuelWaterReflection(Reflection* reflection, NiAVObject* reflected);
 // stage's node "shadow_<shadow>".
 void SetDuelShadowPoints(int shadow, NiPointer<SceneModel>* fighters, SceneModel* stage,
                          NiPointer<SceneModel>* extras1, NiPointer<SceneModel>* extras2);
-// The keypad, the key of the player's current move highlighted.
-unsigned int DrawDuelKeypad(unsigned int flags, int a2);
+// The keypad (DrawKeypad's highlight, eKeypadHighlight, and expanded), the key of the player's current move highlighted
+// too.
+unsigned int DrawDuelKeypad(unsigned int highlight, int expanded);
 // eDuelLight for the time (hhmm); with apply, also sets the scene's lighting for it.
 int SetDuelTimeOfDay(int time, bool apply);
 

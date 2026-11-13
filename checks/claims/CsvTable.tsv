@@ -7,3 +7,4 @@
 ?LoadCueFile@CueList@@QAEHPBD@Z	fb210	was FUN_004fb210
 ?LoadWaveCues@CueList@@QAEHPAD@Z	fb400	was FUN_004fb400
 ?CompareCuePositions@@YAHPBX0@Z	fb620	was FUN_004fb620
+?Get@CsvTable@@QBEPBDHH@Z	fb1f0	inline in core/CsvTable.h; the out-of-line copy (gap sweep)

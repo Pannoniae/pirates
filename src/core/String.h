@@ -1,6 +1,7 @@
 #ifndef CORE_STRING_H
 #define CORE_STRING_H
 
+#include <ctype.h>
 #include <locale.h>
 #include <stdarg.h>
 #include <string.h>
@@ -12,15 +13,18 @@ struct string {
     int length;
 };
 
-// The shared empty string: g_emptysStr is its header, and its (empty) characters follow it directly (4cacd0, the
-// database's g_emptyStr). One object: the characters are addressed through the header.
-extern string g_emptysStr;  // 4cacc8
-extern char g_emptyStr;     // 4cacd0: g_emptysStr's characters; prefer BasicString::EmptyChars()
+// The shared empty string: a header and the (empty, zero) characters right after it, in one object, so that the
+// characters are where every String expects them, just past the header. Narrow and wide strings share it.
+struct EmptyStringBlock {
+    string header;
+    char chars[4];
+};
+extern EmptyStringBlock g_emptyStringBlock;
 
 // The game's string: a pointer to the characters, preceded in the same block by a `string` header {capacity,
 // length}. The block holds capacity + 1 characters; the characters are always terminated. Every string without a
-// block of its own points at g_emptyStr, whose header is g_emptysStr: it is never freed, and narrow and wide
-// strings share it.
+// block of its own points at g_emptyStringBlock's characters: it is never freed, and narrow and wide strings share
+// it.
 template <class T>
 class BasicString {
 public:
@@ -28,11 +32,15 @@ public:
 
     BasicString() : m_chars(EmptyChars()) {}
     BasicString(const T* text);
-    BasicString(const BasicString& other);
+    __declspec(noinline) BasicString(const BasicString& other) : m_chars(EmptyChars()) {
+        Assign(other.m_chars, other.Length());
+    }
     BasicString(const T* src, int count);
+    // count copies of c.
+    BasicString(T c, int count);
     ~BasicString() {
         string* header = Header();
-        if (header != NULL && header != &g_emptysStr) {
+        if (header != NULL && header != &g_emptyStringBlock.header) {
             delete[] reinterpret_cast<char*>(header);
         }
         m_chars = EmptyChars();
@@ -60,7 +68,31 @@ public:
 
     void Reallocate(int capacity);
     void SetLength(int length);
-    void Clear();
+    // SetLength's body, for the members the original has it inlined into (SetLength itself stays out of line).
+    __forceinline void SetLengthInline(int length) {
+        if (length == 0) {
+            if (Length() != 0) {
+                m_chars[0] = 0;
+                Header()->length = 0;
+            }
+        } else if (length > 0) {
+            if (length > Capacity()) {
+                Reallocate(CapacityFor(length));
+            }
+            Header()->length = length;
+        }
+    }
+    void Clear() {
+        if (Length() != 0) {
+            m_chars[0] = 0;
+            Header()->length = 0;
+        }
+    }
+    // Clear, never inlined: the original inlines Clear where it is called directly but calls it from the inlined
+    // Assign (operator=), whose callers would otherwise stop inlining it. One function with Clear in the original.
+    __declspec(noinline) void ClearOutOfLine() {
+        Clear();
+    }
     // Gives the block back; the string is empty afterwards.
     void Free();
 
@@ -71,7 +103,7 @@ public:
                 memmove(m_chars, src, count * sizeof(T));
                 m_chars[Length()] = 0;
             } else {
-                Clear();
+                ClearOutOfLine();
             }
         }
     }
@@ -93,8 +125,24 @@ public:
 
     // The buffer for writing at least minLength characters; ReleaseBuffer then sets the length, by default to the
     // terminated text written.
-    T* GetBuffer(int minLength);
-    void ReleaseBuffer(int length = -1);
+    T* GetBuffer(int minLength) {
+        if (minLength > Capacity()) {
+            int length = Length();
+            SetLengthInline(minLength);
+            Header()->length = length;
+        }
+        return m_chars;
+    }
+    void ReleaseBuffer(int length = -1) {
+        if (length == -1) {
+            Header()->length = TextLength(m_chars);
+            return;
+        }
+        Header()->length = length;
+        if (length > 0) {
+            m_chars[length] = 0;
+        }
+    }
 
     // A string whose capacity is negative (a locked buffer) is emptied and given its length back.
     void Unlock() {
@@ -111,6 +159,45 @@ public:
     int Delete(int index, int count);
     BasicString Mid(int first, int count) const;
     BasicString Left(int count) const;
+    BasicString Right(int count) const { return Mid(Length() - count, count); }
+
+    // Text operations (String.cpp). The ones without T in their signature exist for one of String and WideString
+    // only: AssignNarrow for WideString, the rest for String.
+    void Format(const T* format, ...);
+    void FormatV(const T* format, va_list args);
+    // Constructs the string over uninitialised storage (the old characters are not freed) and formats into it.
+    BasicString& InitFormat(const char* format, ...);
+    // The one character (empty for '\0').
+    BasicString& AssignChar(char c);
+    BasicString& AssignWide(const wchar_t* src);
+    void AssignWide(const wchar_t* src, int start, int count);
+    BasicString& AssignNarrow(const char* src);
+    void AssignNarrow(const char* src, int start, int count);
+    BasicString Tokenize(int* pos, char separator) const;
+    BasicString Between(int* pos, char open, char close) const;
+    BasicString Extension() const;
+    void TrimEnd();
+    void TrimEnd(char c);
+    void TrimEnd(const T* set);
+    void TrimStart();
+    void TrimStart(char c);
+    void TrimStart(const T* set);
+    // Both ends.
+    void Trim(char c);
+    int EraseAll(const char* text);
+    int Insert(int index, char c);
+    int Insert(int index, const char* text);
+    int CollapseRuns(char c);
+    int Replace(char from, char to);
+    int Replace(const char* from, const char* to);
+    int WordWrap(int width);
+    int Count(char c, int start) const;
+    int FindWord(const char* word, int start) const;
+    void Unescape();
+    int ParseInt(int radix) const;
+    // The .pse scramble: every character one up, wrapping past 0 (IniFile).
+    void Encrypt();
+    void Decrypt();
 
     // Positions are indexes into the characters, -1 for none. ReverseFind looks before `before` only (the whole
     // string for -1).
@@ -160,7 +247,7 @@ public:
     static int TextLength(const char* text) { return (int)strlen(text); }
     static int TextLength(const wchar_t* text) { return (int)wcslen(text); }
 
-    static T* EmptyChars() { return reinterpret_cast<T*>(&g_emptysStr + 1); }
+    static T* EmptyChars() { return reinterpret_cast<T*>(g_emptyStringBlock.chars); }
 
     // Room for length characters and the terminator, in whole 32-byte blocks, less the terminator.
     static int CapacityFor(int length) {
@@ -171,11 +258,70 @@ public:
 typedef BasicString<char> String;
 typedef BasicString<wchar_t> WideString;
 
+// isalnum for a char of either signedness.
+inline bool IsAlnumChar(int c) {
+    return c >= -128 && c < 256 && isalnum((unsigned char)c) != 0;
+}
+
+// isprint for a char of either signedness.
+inline bool IsPrintChar(int c) {
+    return c >= -128 && c < 256 && isprint((unsigned char)c) != 0;
+}
+
+// isdigit for a char of either signedness.
+inline bool IsDigitChar(int c) {
+    return c >= -128 && c < 256 && isdigit((unsigned char)c) != 0;
+}
+
+// _tolower (an upper-case letter's lower case, nothing checked) for a char of either signedness; 0 out of range.
+inline int ToLowerChar(int c) {
+    return c >= -128 && c < 256 ? _tolower((unsigned char)c) : 0;
+}
+
 template <> String::BasicString(const char* src, int count);
+template <> String::BasicString(char c, int count);
 
 String operator+(const char* lhs, const String& rhs);
 String operator+(const String& lhs, const char* rhs);
 String operator+(const String& lhs, const String& rhs);
+String operator+(const String& lhs, char rhs);
+String operator+(char lhs, const String& rhs);
+
+template <> void String::Format(const char* format, ...);
+template <> void String::FormatV(const char* format, va_list args);
+template <> String& String::InitFormat(const char* format, ...);
+template <> String& String::AssignChar(char c);
+template <> String& String::AssignWide(const wchar_t* src);
+template <> void String::AssignWide(const wchar_t* src, int start, int count);
+template <> String String::Tokenize(int* pos, char separator) const;
+template <> String String::Between(int* pos, char open, char close) const;
+template <> String String::Extension() const;
+template <> void String::TrimEnd();
+template <> void String::TrimEnd(char c);
+template <> void String::TrimEnd(const char* set);
+template <> void String::TrimStart();
+template <> void String::TrimStart(char c);
+template <> void String::TrimStart(const char* set);
+template <> void String::Trim(char c);
+template <> int String::EraseAll(const char* text);
+template <> int String::Insert(int index, char c);
+template <> int String::Insert(int index, const char* text);
+template <> int String::CollapseRuns(char c);
+template <> int String::Replace(char from, char to);
+template <> int String::Replace(const char* from, const char* to);
+template <> int String::WordWrap(int width);
+template <> int String::Count(char c, int start) const;
+template <> int String::FindWord(const char* word, int start) const;
+template <> void String::Unescape();
+template <> int String::ParseInt(int radix) const;
+template <> void String::Encrypt();
+template <> void String::Decrypt();
+template <> void WideString::Format(const wchar_t* format, ...);
+template <> void WideString::FormatV(const wchar_t* format, va_list args);
+template <> WideString& WideString::AssignNarrow(const char* src);
+template <> void WideString::AssignNarrow(const char* src, int start, int count);
+template <> void WideString::TrimEnd(const wchar_t* set);
+template <> void WideString::TrimStart(const wchar_t* set);
 
 // Restores a locale category on destruction (setlocale's own string is overwritten by the next call, so the old
 // name is copied).
@@ -192,40 +338,5 @@ public:
     int m_category;
     char* m_saved;
 };
-
-String* string_initFormat(String* s, const char* format, ...);
-void string_setWide(String* dest, const wchar_t* src, int start, int count);
-String* string_assignWide(String* dest, const wchar_t* src);
-String string_tokenize(const String* src, int* pos, char separator);
-String string_between(const String* src, int* pos, char open, char close);
-String string_getExtension(const String* path);
-void string_trimEnd(String* s);
-void string_trimEndChar(String* s, char c);
-void string_trimEndSet(String* s, const char* set);
-void string_trimStart(String* s);
-void string_trimStartChar(String* s, char c);
-void string_trimStartSet(String* s, const char* set);
-int string_removeAll(String* s, const char* text);
-int string_insertChar(String* s, int index, char c);
-int string_insert(String* s, int index, const char* text);
-int string_collapseRuns(String* s, char c);
-int string_replaceChar(String* s, char from, char to);
-int string_replace(String* s, const char* from, const char* to);
-int string_wordWrap(String* s, int width);
-int string_countChar(const String* s, char c, int start);
-int string_findWord(const String* s, const char* word, int start);
-void string_format(String* s, const char* format, ...);
-void string_vsformat(String* s, const char* format, va_list args);
-void string_unescape(String* s);
-int string_parseInt(const String* s, int radix);
-void string_shiftUp(String* s);
-void string_shiftDown(String* s);
-
-WideString* wstring_assignNarrow(WideString* dest, const char* src);
-void wstring_setNarrow(WideString* dest, const char* src, int start, int count);
-void wstring_trimEndSet(WideString* s, const wchar_t* set);
-void wstring_trimStartSet(WideString* s, const wchar_t* set);
-void wstring_format(WideString* s, const wchar_t* format, ...);
-void wstring_vsformat(WideString* s, const wchar_t* format, va_list args);
 
 #endif

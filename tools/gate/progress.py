@@ -57,14 +57,19 @@ def main():
         st[v][0] += 1
         st[v][1] += game.get(rva, 0)
     tot_n, tot_b = len(game), sum(game.values())
-    done = sum(st[k][0] for k in st if k in ('identical', 'match') or k.startswith('known'))
-    done_b = sum(st[k][1] for k in st if k in ('identical', 'match') or k.startswith('known'))
+    # inlined+ (every difference is a helper one side inlined, checked against the original's bodies) counts as
+    # done, on its own line: it is not a match
+    isdone = lambda k: k in ('identical', 'match', 'inlined+') or k.startswith('known')
+    done = sum(st[k][0] for k in st if isdone(k))
+    done_b = sum(st[k][1] for k in st if isdone(k))
     print('game band: %d functions, %d bytes (below rva %x)' % (tot_n, tot_b, band_end or 0))
     print('claimed:   %d functions' % len(claims))
     for k in sorted(st):
         print('  %-28s %5d functions %9d bytes' % (k, st[k][0], st[k][1]))
     print('done:      %d functions (%.2f%%), %d bytes (%.2f%%)'
           % (done, 100.0 * done / max(1, tot_n), done_b, 100.0 * done_b / max(1, tot_b)))
+    if st['inlined+'][0]:
+        print('  of which inlined+: %d functions, %d bytes' % tuple(st['inlined+']))
 
 
 if __name__ == '__main__':

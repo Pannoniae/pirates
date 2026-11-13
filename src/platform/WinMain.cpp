@@ -8,233 +8,431 @@
 #include "audio/AudioManager.h"
 #include "audio/AudioSystem.h"
 #include "core/FileStream.h"
+#include "core/IniFile.h"
 #include "core/Remarks.h"
+#include "core/String.h"
 #include "core/TextFormat.h"
 #include "game/CityEconomy.h"
 #include "input/Input.h"
+#include "menu/MainMenu.h"
+#include "platform/Benchmark.h"
+#include "platform/CrashHandler.h"
+#include "platform/HeadlessScript.h"
 #include "platform/MovieAndGamepad.h"
 #include "quest/TreasureMaps.h"
-#include "render/EffectManager.h"
+#include "render/AdvancedLighting.h"
 #include "render/FShadowManager.h"
+#include "render/FTrail.h"
+#include "render/FrameRender.h"
+#include "render/GameCamera.h"
 #include "render/HudDraw.h"
+#include "render/InterfaceTexture.h"
 #include "render/Renderer.h"
 #include "render/SceneLighting.h"
-#include "render/ShipShaders.h"
+#include "render/SceneModel.h"
+#include "render/ShaderChoice.h"
 #include "render/TimedEffects.h"
 #include "render/Wake.h"
+#include "render/Widescreen.h"
 #include "sailing/SeaLife.h"
-#include "sailing/ShipWakeFx.h"
-#include "scene/TownScenery.h"
 #include "terrain/FLandscapeCells.h"
 #include "ui/FFont.h"
-#include "ui/Fonts.h"
 
 PiratesApp g_app;
 char g_windowTitle[] = "Sid Meier's ~ Pirates!";
 String g_audio3DDriverName;
-String g_unkAppText;
+String g_versionText;
 String g_commandLineSaveFile;
 int g_interfaceCameraDistance = 640;
 FILETIME g_exeFileTime;
+char g_buildVersion[BUILD_VERSION_CAPACITY];
 int g_watchdogLateMsTotal;
 DWORD g_recentWatchdogWarnings[WATCHDOG_WARNING_CAPACITY];
 int g_heapCheck;
 char g_bDisableShadersActive;
-bool g_bUnkPausedBeforeDeactivate;
-void* g_pUnkFont;
+bool g_bPausedBeforeDeactivate;
+FFont* g_pWorldTextFont;
 
 NiCameraPtr g_spCamera;
-NiCameraPtr g_spUnkCamera;
-NiCameraPtr kUiCamera;
+NiCameraPtr g_spMainCamera;
+NiCameraPtr g_spInterfaceCamera;
 NiNodePtr g_spSceneRoot;
-NiNodePtr g_spUnkWorldRoot;
+NiNodePtr g_spSetRoot;
 NiNodePtr g_spBattleModelParent;
-NiNodePtr g_spUnkLitNode;
-NiNodePtr g_spUnkSceneNode1;
-NiNodePtr g_spUnkSceneNode2;
-NiNodePtr g_spUnkSceneNode3;
-NiNodePtr g_spUnkSceneNode4;
+NiNodePtr g_spWaterRoot;
+NiNodePtr g_spModelRoot;
+NiNodePtr g_spCutsceneRoot;
+NiNodePtr g_spActorRoot;
+NiNodePtr g_spWorldTextRoot;
 NiNodePtr g_spInterfaceRoot;
-NiNodePtr g_spUnkSceneNode5;
-NiNodePtr g_spUnkSceneNode6;
+NiNodePtr g_spBackdropRoot;
+NiNodePtr g_spLowDetailModelRoot;
 
 static const float s_cameraTurnRadians = 0.785398163f;
 static const float s_defaultFieldOfView = 45.0f;
 static const float s_minGamma = 0.5f;
 static const float s_maxGamma = 1.5f;
 static const DWORD s_watchdogExitCode = 0x45;
-static const int s_titleScreenWidth = 1024;
-static const int s_titleScreenHeight = 768;
 static char s_fileTimeText[64];
+// The command line's /BREAK=n: read and ignored.
+static const char BREAK_OPTION[] = "/BREAK=";
 
 // ---- Config.ini
+
+// Config.ini: its one group and its keys.
+static const char* const CONFIG_FILE_NAME = "Config.ini";
+static const char* const CONFIG_GROUP = "User Settings";
+static const char* const CONFIG_WINDOW_WIDTH = "WindowWidth";
+static const char* const CONFIG_WINDOW_HEIGHT = "WindowHeight";
+static const char* const CONFIG_AUDIO_SYSTEM = "AudioSystem";
+static const char* const CONFIG_FULL_SCREEN = "FullScreen";
+static const char* const CONFIG_GAMESPY = "GameSpy";
+static const char* const CONFIG_WATCHDOG = "WatchDog";
+static const char* const CONFIG_HEAP_CHECK = "HeapCheck";
+static const char* const CONFIG_DEBUG_KEYS = "DebugKeys";
+static const char* const CONFIG_GAMMA = "Gamma";
+static const char* const CONFIG_ALLOW_SCREEN_SHOTS = "AllowScreenShots";
+static const char* const CONFIG_DEBUG_SHADERS = "DebugShaders";
+static const char* const CONFIG_CREATE_FNT = "CreateFNT";
+static const char* const CONFIG_TIME_IN_MENU = "TimeInMenu";
+static const char* const CONFIG_ATTRACT_AUDIO_LEVEL = "AttractAudioLevel";
+static const char* const CONFIG_TERRAIN_SHADER = "TerrainShader";
+static const char* const CONFIG_KEYPAD_STATUS = "KeypadStatus";
+static const char* const CONFIG_AUDIO_3D_DRIVER = "3DAudioDriver";
+static const char* const CONFIG_MASTER_VOLUME = "MasterVolume";
+static const char* const CONFIG_MUSIC_VOLUME = "MusicVolume";
+static const char* const CONFIG_SFX_VOLUME = "SFXVolume";
+static const char* const CONFIG_DANCE_VOLUME = "DanceVolume";
+static const char* const CONFIG_WATER_DETAIL = "WaterDetail";
+static const char* const CONFIG_WORLD_DETAIL = "WorldDetail";
+static const char* const CONFIG_OBJECT_DETAIL = "ObjectDetail";
+static const char* const CONFIG_MY_NAME = "MyName";
+static const char* const CONFIG_REMARKS = "Remarks";
+static const char* const CONFIG_SHOW_MENU_BOX = "ShowMenuBox";
+static const char* const CONFIG_DISPLAY_SHADOWS = "DisplayShadows";
+static const char* const CONFIG_TRILINEAR_FILTERING = "TrilinearFiltering";
+static const char* const CONFIG_DISABLE_SHADERS = "DisableShaders";
+static const char* const CONFIG_ADVANCED_LIGHTING = "AdvancedLighting";
+static const char* const CONFIG_CUSTOM_SAIL = "CustomSail";
+static const char* const CONFIG_CUSTOM_FLAG = "CustomFlag";
+static const char* const CONFIG_IS_SLOW_MACHINE = "IsSlowMachine";
+static const char* const CONFIG_SKIP_INTRO = "SkipIntro";
+static const char* const CONFIG_SKIP_MOVIE = "SkipMovie";
+static const char* const CONFIG_MAX_DOLPHINS = "MaxDolphinz";
+static const char* const CONFIG_DOLPHIN_FREQ = "DolphinzFreq";
+static const char* const CONFIG_DOLPHINS_START_AT = "DolphinzStartAt";
+static const char* const CONFIG_MAX_GULLS = "MaxGullz";
+static const char* const CONFIG_GULL_FREQ = "GullzFreq";
+static const char* const CONFIG_GULLS_END_AT = "GullzEndAt";
+static const char* const CONFIG_CANUCK = "Canuck";
+
+#ifdef PIRATES_MODERN
+// The gameplay fixes (game/GameGlobals.h): LoadConfigFile turns them all on, then Config.ini's [Fixes] group can
+// turn one off.
+bool g_fixEnabled[FIX_COUNT];
+
+static const char* const s_fixGroup = "Fixes";
+// Each gameplay fix's [Fixes] key and its line on the options page's Gameplay Fixes list, by eGameplayFix.
+struct FixOption {
+    eGameplayFix fix;
+    const char* key;
+    const char* label;  // at most 30 characters
+};
+static constexpr FixOption s_fixOptions[] = {
+    {FIX_LandBattleSighting, "LandBattleSighting", "Land battle: sighting range"},
+    {FIX_LandBattleRockStep, "LandBattleRockStep", "Land battle: steps into rocks"},
+    {FIX_DefenderPathCost, "DefenderPathCost", "Land battle: defender paths"},
+    {FIX_MerchantEscort, "MerchantEscort", "Sea battle: merchant escorts"},
+    {FIX_FleeingTraderHeading, "FleeingTraderHeading", "Fleeing traders steer away"},
+    {FIX_ShipUpgradeRoll, "ShipUpgradeRoll", "Random ship upgrades"},
+    {FIX_CrewOverflow, "CrewOverflow", "Crew overflow between ships"},
+    {FIX_FleetSpeedCapacity, "FleetSpeedCapacity", "Fleet speed warning"},
+    {FIX_ClosestVillainQuest, "ClosestVillainQuest", "Closest villain quest"},
+    {FIX_SurfDistance, "SurfDistance", "Surf sound distance"},
+    {FIX_LandingPartyBackUp, "LandingPartyBackUp", "Landing party steps back"},
+    {FIX_TreasureTemples, "TreasureTemples", "Inland treasure temples"},
+    {FIX_AxisDistance, "AxisDistance", "Distances along headings"},
+    {FIX_ArtifactVillages, "ArtifactVillages", "Indian artifacts"},
+};
+static_assert(sizeof(s_fixOptions) / sizeof(s_fixOptions[0]) == FIX_COUNT, "an entry for every gameplay fix");
+static constexpr bool AreFixOptionsInOrder() {
+    for (int i = 0; i < FIX_COUNT; i++) {
+        if (s_fixOptions[i].fix != i) {
+            return false;
+        }
+    }
+    return true;
+}
+static_assert(AreFixOptionsInOrder(), "s_fixOptions is in eGameplayFix's order");
+
+const char* GetFixLabel(eGameplayFix fix) {
+    return s_fixOptions[fix].label;
+}
+
+static void LoadFixOptions(IniFile* ini, const String& path);
+static void WriteFixOptions(IniFile* ini);
+
+// The keys the original does not have, other than the gameplay fixes', are in their own group.
+static const char* const s_modernGroup = "Modern";
+// The display keys (platform/Application.h's eWindowMode and g_bClipCursor). WindowMode takes over from FullScreen,
+// which is still written to agree with it (1 for both full-screen modes), for the original's sake.
+static const char* const CONFIG_WINDOW_MODE = "WindowMode";
+static const char* const CONFIG_CLIP_CURSOR = "ClipCursor";
+
+static void LoadModernOptions(IniFile* ini, const String& path);
+static void WriteModernOptions(IniFile* ini);
+
+// The key map, in [Modern]: input/Input.h's eControlScheme (0 the number pad, the original's; 1 WASD).
+static const char* const CONFIG_CONTROL_SCHEME = "ControlScheme";
+// The monitor, in [Modern]: platform/Application.h's g_monitor (0 the primary, N the N-th of GetMonitorList).
+static const char* const CONFIG_MONITOR = "Monitor";
+
+// The release is unpacked into the game's folder, beside the original's exe. Our Config.ini lives there too (the
+// original keeps its own in My Games, so the two never collide); an unwritable game folder falls back to
+// Config64.ini in My Games. Saves, KeyMap.ini and champ.ion stay in My Games, shared with the original.
+static const char* const CONFIG_REGISTER_SAVE_FILES = "RegisterSaveFiles";
+static const char* const CONFIG_CREATE_SHORTCUTS = "CreateShortcuts";
+static const char* const CONFIG_FALLBACK_FILE_NAME = "Config64.ini";
+static String s_configPath;
+static bool s_bConfigInGameFolder;
+static bool s_bConfigCreated;  // no config of ours existed: written in full once the engine is up
+static int s_registerSaveFiles;
+static int s_createShortcuts;
+
+// Picks the config file, once, while the current directory is the exe's folder. A new one is seeded from the
+// original's My Games\<folder>\Config.ini when that exists.
+static void ResolveConfigPath() {
+    String original = GetUserGameDirectory() + CONFIG_FILE_NAME;
+    String local;
+    GetCurrentDirectoryA(MAX_PATH, local.GetBuffer(MAX_PATH));
+    local.ReleaseBuffer();
+    local.TrimEnd('\\');
+    local += "\\";
+    local += CONFIG_FILE_NAME;
+    s_bConfigInGameFolder = true;
+    s_configPath = local;
+    HANDLE probe = CreateFileA(local.m_chars, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    if (probe != INVALID_HANDLE_VALUE) {
+        CloseHandle(probe);
+        return;
+    }
+    if (GetLastError() == ERROR_FILE_NOT_FOUND) {
+        probe = CreateFileA(local.m_chars, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_FLAG_DELETE_ON_CLOSE, NULL);
+        if (probe != INVALID_HANDLE_VALUE) {
+            CloseHandle(probe);
+            s_bConfigCreated = true;
+            CopyFileA(original.m_chars, local.m_chars, TRUE);
+            return;
+        }
+    }
+    s_bConfigInGameFolder = false;
+    s_configPath = GetUserGameDirectory() + CONFIG_FALLBACK_FILE_NAME;
+    if (!DoesPathExist(s_configPath.m_chars)) {
+        s_bConfigCreated = true;
+        CopyFileA(original.m_chars, s_configPath.m_chars, TRUE);
+    }
+}
+#endif
 
 void LoadConfigFile(const char* fileName) {
     IniFile ini;
     String path;
+#ifdef PIRATES_MODERN
+    (void)fileName;
+    path = s_configPath;
+#else
     path = GetUserGameDirectory();
     path += fileName;
-    if (IniFile_Load(&ini, path.m_chars)) {
+#endif
+#ifdef PIRATES_MODERN
+    for (int i = 0; i < FIX_COUNT; i++) {
+        g_fixEnabled[i] = true;
+    }
+#endif
+    if (ini.Load(path.m_chars)) {
         int value;
-        IniFile_SetGroup(&ini, "User Settings");
-        IniFile_GetInt(&ini, "WindowWidth", &g_windowWidth);
-        IniFile_GetInt(&ini, "WindowHeight", &g_windowHeight);
-        if (IniFile_GetInt(&ini, "AudioSystem", &value)) {
+        ini.SetGroup(CONFIG_GROUP);
+        ini.GetInt(CONFIG_WINDOW_WIDTH, &g_windowWidth);
+        ini.GetInt(CONFIG_WINDOW_HEIGHT, &g_windowHeight);
+        if (ini.GetInt(CONFIG_AUDIO_SYSTEM, &value)) {
             g_bEnableSound = value != 0;
         }
-        if (IniFile_GetInt(&ini, "FullScreen", &value)) {
+        if (ini.GetInt(CONFIG_FULL_SCREEN, &value)) {
             g_bFullscreen = value != 0;
         } else {
             g_bFullscreen = true;
         }
-        if (IniFile_GetInt(&ini, "GameSpy", &value)) {
+        if (ini.GetInt(CONFIG_GAMESPY, &value)) {
             g_bUseGameSpy = value != 0;
         }
-        IniFile_GetInt(&ini, "WatchDog", &g_watchdogPriority);
-        IniFile_GetInt(&ini, "HeapCheck", &g_heapCheck);
-        if (IniFile_GetInt(&ini, "DebugKeys", &value)) {
+        ini.GetInt(CONFIG_WATCHDOG, &g_watchdogPriority);
+        ini.GetInt(CONFIG_HEAP_CHECK, &g_heapCheck);
+        if (ini.GetInt(CONFIG_DEBUG_KEYS, &value)) {
             g_bEnableDebugKeys = value != 0;
         }
-        IniFile_GetFloat(&ini, "Gamma", &g_gamma);
+        ini.GetFloat(CONFIG_GAMMA, &g_gamma);
         if (g_gamma < s_minGamma) {
             g_gamma = s_minGamma;
         } else if (g_gamma > s_maxGamma) {
             g_gamma = s_maxGamma;
         }
-        if (IniFile_GetInt(&ini, "AllowScreenShots", &value)) {
+        if (ini.GetInt(CONFIG_ALLOW_SCREEN_SHOTS, &value)) {
             g_bAllowScreenshots = value != 0;
         }
-        if (IniFile_GetInt(&ini, "DebugShaders", &value)) {
+        if (ini.GetInt(CONFIG_DEBUG_SHADERS, &value)) {
             g_bDebugShaders = value != 0;
         }
-        if (IniFile_GetInt(&ini, "CreateFNT", &value)) {
+        if (ini.GetInt(CONFIG_CREATE_FNT, &value)) {
             g_bCreateFNT = value != 0;
         }
         // In minutes.
         float timeInMenu = -1.0f;
-        IniFile_GetFloat(&ini, "TimeInMenu", &timeInMenu);
+        ini.GetFloat(CONFIG_TIME_IN_MENU, &timeInMenu);
         if (timeInMenu != -1.0f) {
             g_msInMenu = (int)(timeInMenu * 1000.0f * 60.0f);
         }
         // In percent.
-        IniFile_GetFloat(&ini, "AttractAudioLevel", &g_attractAudioLevel);
+        ini.GetFloat(CONFIG_ATTRACT_AUDIO_LEVEL, &g_attractAudioLevel);
         g_attractAudioLevel = g_attractAudioLevel * 0.01f;
-        if (IniFile_GetInt(&ini, "TerrainShader", &value)) {
+        if (ini.GetInt(CONFIG_TERRAIN_SHADER, &value)) {
             g_bUseTerrainShader = value != 0;
         }
-        if (IniFile_GetInt(&ini, "KeypadStatus", &value)) {
-            g_bKeypadSomething = value != 0;
+        if (ini.GetInt(CONFIG_KEYPAD_STATUS, &value)) {
+            g_bKeypadExpanded = value != 0;
         } else {
-            g_bKeypadSomething = true;
+            g_bKeypadExpanded = true;
         }
-        IniFile_GetString(&ini, "3DAudioDriver", &g_audio3DDriverName);
+        ini.GetString(CONFIG_AUDIO_3D_DRIVER, &g_audio3DDriverName);
         SetAudio3DDriver(g_audio3DDriverName);
-        IniFile_GetFloat(&ini, "MasterVolume", &MasterVolume());
-        IniFile_GetFloat(&ini, "MusicVolume", &MusicVolume());
-        IniFile_GetFloat(&ini, "SFXVolume", &SfxVolume());
-        IniFile_GetFloat(&ini, "DanceVolume", &DanceVolume());
-        IniFile_GetInt(&ini, "WaterDetail", &g_waterDetail);
-        IniFile_GetInt(&ini, "WorldDetail", &g_worldDetail);
-        IniFile_GetInt(&ini, "ObjectDetail", &g_objectDetail);
+        ini.GetFloat(CONFIG_MASTER_VOLUME, &g_masterVolume);
+        ini.GetFloat(CONFIG_MUSIC_VOLUME, &g_musicVolume);
+        ini.GetFloat(CONFIG_SFX_VOLUME, &g_sfxVolume);
+        ini.GetFloat(CONFIG_DANCE_VOLUME, &g_danceVolume);
+        ini.GetInt(CONFIG_WATER_DETAIL, &g_waterDetail);
+        ini.GetInt(CONFIG_WORLD_DETAIL, &g_worldDetail);
+        ini.GetInt(CONFIG_OBJECT_DETAIL, &g_objectDetail);
         String name;
-        if (IniFile_GetString(&ini, "MyName", &name)) {
+        if (ini.GetString(CONFIG_MY_NAME, &name)) {
             g_playerName.text = name.m_chars;
         }
         String remarks;
-        if (IniFile_GetString(&ini, "Remarks", &remarks)) {
+        if (ini.GetString(CONFIG_REMARKS, &remarks)) {
             ParseRemarkOptions(remarks.m_chars);
         }
-        if (IniFile_GetInt(&ini, "ShowMenuBox", &value)) {
+        if (ini.GetInt(CONFIG_SHOW_MENU_BOX, &value)) {
             g_bShowMenuBox = value != 0;
         } else {
             g_bShowMenuBox = true;
         }
-        if (IniFile_GetInt(&ini, "DisplayShadows", &value)) {
+        if (ini.GetInt(CONFIG_DISPLAY_SHADOWS, &value)) {
             g_bEnableShadows = value != 0;
         } else {
             g_bEnableShadows = true;
         }
-        if (IniFile_GetInt(&ini, "TrilinearFiltering", &value)) {
+        if (ini.GetInt(CONFIG_TRILINEAR_FILTERING, &value)) {
             g_bTrilinearFiltering = value != 0;
         } else {
             g_bTrilinearFiltering = true;
         }
-        FUN_004d05f0(g_bTrilinearFiltering != 0);
-        if (IniFile_GetInt(&ini, "DisableShaders", &value)) {
+        SetTrilinearFiltering(g_bTrilinearFiltering != 0);
+        if (ini.GetInt(CONFIG_DISABLE_SHADERS, &value)) {
             g_bDisableShaders = value != 0;
         } else {
             g_bDisableShadersActive = !AreShadersSupported();
         }
-        if (IniFile_GetInt(&ini, "AdvancedLighting", &value)) {
+        if (ini.GetInt(CONFIG_ADVANCED_LIGHTING, &value)) {
             g_bEnableAdvLighting = value != 0;
         } else {
             g_bEnableAdvLighting = false;
         }
-        IniFile_GetString(&ini, "CustomSail", &CustomSailName);
-        IniFile_GetString(&ini, "CustomFlag", &CustomFlagName);
-        if (IniFile_GetInt(&ini, "IsSlowMachine", &value)) {
+        ini.GetString(CONFIG_CUSTOM_SAIL, &g_customSailName);
+        ini.GetString(CONFIG_CUSTOM_FLAG, &g_customFlagName);
+        if (ini.GetInt(CONFIG_IS_SLOW_MACHINE, &value)) {
             g_bIsSlowMachine = value != 0;
         }
-        if (IniFile_GetInt(&ini, "SkipIntro", &value)) {
+        if (ini.GetInt(CONFIG_SKIP_INTRO, &value)) {
             g_bSkipIntro = value != 0;
         }
-        if (IniFile_GetInt(&ini, "SkipMovie", &value)) {
+        if (ini.GetInt(CONFIG_SKIP_MOVIE, &value)) {
             g_bSkipMovie = value != 0;
         }
-        IniFile_GetInt(&ini, "MaxDolphinz", &g_maxDolphins);
-        IniFile_GetInt(&ini, "DolphinzFreq", &g_dolphinFreq);
-        IniFile_GetInt(&ini, "DolphinzStartAt", &g_dolphinsStartAt);
-        IniFile_GetInt(&ini, "MaxGullz", &g_maxGulls);
-        IniFile_GetInt(&ini, "GullzFreq", &g_gullFreq);
-        IniFile_GetInt(&ini, "GullzEndAt", &g_gullsEndAt);
-        if (IniFile_GetInt(&ini, "Canuck", &value)) {
+        ini.GetInt(CONFIG_MAX_DOLPHINS, &g_maxDolphins);
+        ini.GetInt(CONFIG_DOLPHIN_FREQ, &g_dolphinFreq);
+        ini.GetInt(CONFIG_DOLPHINS_START_AT, &g_dolphinsStartAt);
+        ini.GetInt(CONFIG_MAX_GULLS, &g_maxGulls);
+        ini.GetInt(CONFIG_GULL_FREQ, &g_gullFreq);
+        ini.GetInt(CONFIG_GULLS_END_AT, &g_gullsEndAt);
+        if (ini.GetInt(CONFIG_CANUCK, &value)) {
             g_bCanadian = value != 0;
         }
+#ifdef PIRATES_MODERN
+        LoadModernOptions(&ini, path);
+        LoadFixOptions(&ini, path);
+#endif
     }
     if (g_windowWidth == 0) {
         g_bRecreateConfigFile = true;
         g_windowWidth = DEFAULT_WINDOW_WIDTH;
         g_windowHeight = DEFAULT_WINDOW_HEIGHT;
+#ifdef PIRATES_MODERN
+        // Widescreen: the first run takes the desktop's size (the registered mode of the monitor the game runs on,
+        // Config.ini's Monitor, whatever the display is at now); vanilla takes 800 x 600.
+        MONITORINFOEXA monitor;
+        monitor.cbSize = sizeof(monitor);
+        if (!GetMonitorInfoA(GetGameMonitor(), &monitor)) {
+            monitor.szDevice[0] = '\0';
+        }
+        DEVMODEA desktop;
+        memset(&desktop, 0, sizeof(desktop));
+        desktop.dmSize = sizeof(desktop);
+        if (EnumDisplaySettingsA(monitor.szDevice[0] != '\0' ? monitor.szDevice : NULL, ENUM_REGISTRY_SETTINGS,
+                                 &desktop) &&
+            desktop.dmPelsWidth >= 640
+            && desktop.dmPelsHeight >= 480) {
+            g_windowWidth = desktop.dmPelsWidth;
+            g_windowHeight = desktop.dmPelsHeight;
+        }
+#endif
     }
-    g_windowWidth4 = g_windowWidth;
+    g_frustumWindowWidth = g_windowWidth;
 }
 
 // Replaces the key's value, or adds the key.
 __declspec(noinline) void WriteConfigString(IniFile* ini, const char* key, String value) {
     String existing;
-    if (IniFile_GetString(ini, key, &existing)) {
-        IniFile_SetString(ini, key, value.m_chars);
+    if (ini->GetString(key, &existing)) {
+        ini->SetString(key, value.m_chars);
     } else {
-        IniFile_PutString(ini, key, value.m_chars);
+        ini->PutString(key, value.m_chars);
     }
 }
 
 static inline void WriteConfigInt(IniFile* ini, const char* key, int value) {
     int existing;
-    if (IniFile_GetInt(ini, key, &existing)) {
-        IniFile_SetInt(ini, key, &value);
+    if (ini->GetInt(key, &existing)) {
+        ini->SetInt(key, &value);
     } else {
-        IniFile_PutInt(ini, key, &value);
+        ini->PutInt(key, &value);
     }
 }
 
 static inline void WriteConfigBool(IniFile* ini, const char* key, bool value) {
     int intValue;
-    if (IniFile_GetInt(ini, key, &intValue)) {
+    if (ini->GetInt(key, &intValue)) {
         intValue = value;
-        IniFile_SetInt(ini, key, &intValue);
+        ini->SetInt(key, &intValue);
     } else {
         intValue = value;
-        IniFile_PutInt(ini, key, &intValue);
+        ini->PutInt(key, &intValue);
     }
 }
 
 static inline void WriteConfigFloat(IniFile* ini, const char* key, float value) {
     float existing;
-    if (IniFile_GetFloat(ini, key, &existing)) {
-        IniFile_SetFloat(ini, key, &value);
+    if (ini->GetFloat(key, &existing)) {
+        ini->SetFloat(key, &value);
     } else {
-        IniFile_PutFloat(ini, key, &value);
+        ini->PutFloat(key, &value);
     }
 }
 
@@ -242,35 +440,127 @@ static inline void WriteConfigFloat(IniFile* ini, const char* key, float value) 
 void WriteConfigFile(const char* fileName) {
     IniFile ini;
     String path;
+#ifdef PIRATES_MODERN
+    (void)fileName;
+    path = s_configPath;
+#else
     path = GetUserGameDirectory();
     path += fileName;
-    if (IniFile_Load(&ini, path.m_chars)) {
-        IniFile_SetGroup(&ini, "User Settings");
+#endif
+    if (ini.Load(path.m_chars)) {
+        ini.SetGroup(CONFIG_GROUP);
     } else {
-        IniFile_AddGroup(&ini, "User Settings");
+        ini.AddGroup(CONFIG_GROUP);
     }
-    WriteConfigString(&ini, "MyName", g_playerName.text);
-    WriteConfigFloat(&ini, "Gamma", g_gamma);
-    WriteConfigBool(&ini, "KeypadStatus", g_bKeypadSomething != 0);
-    WriteConfigBool(&ini, "DisplayShadows", g_bEnableShadows != 0);
-    WriteConfigBool(&ini, "TrilinearFiltering", g_bTrilinearFiltering != 0);
-    WriteConfigBool(&ini, "DisableShaders", g_bDisableShaders != 0);
-    WriteConfigBool(&ini, "AdvancedLighting", g_bEnableAdvLighting != 0);
-    WriteConfigInt(&ini, "WindowWidth", g_windowWidth);
-    WriteConfigInt(&ini, "WindowHeight", g_windowHeight);
-    WriteConfigInt(&ini, "WaterDetail", g_waterDetail);
-    WriteConfigInt(&ini, "WorldDetail", g_worldDetail);
-    WriteConfigInt(&ini, "ObjectDetail", g_objectDetail);
-    WriteConfigString(&ini, "3DAudioDriver", g_audioManager.m_3dDriverName);
-    WriteConfigFloat(&ini, "MasterVolume", MasterVolume());
-    WriteConfigFloat(&ini, "MusicVolume", MusicVolume());
-    WriteConfigFloat(&ini, "SFXVolume", SfxVolume());
-    WriteConfigFloat(&ini, "DanceVolume", DanceVolume());
-    WriteConfigString(&ini, "CustomSail", CustomSailName);
-    WriteConfigString(&ini, "CustomFlag", CustomFlagName);
-    WriteConfigBool(&ini, "IsSlowMachine", g_bIsSlowMachine != 0);
-    IniFile_Save(&ini, path.m_chars, false);
+    WriteConfigString(&ini, CONFIG_MY_NAME, g_playerName.text);
+    WriteConfigFloat(&ini, CONFIG_GAMMA, g_gamma);
+    WriteConfigBool(&ini, CONFIG_KEYPAD_STATUS, g_bKeypadExpanded != 0);
+    WriteConfigBool(&ini, CONFIG_DISPLAY_SHADOWS, g_bEnableShadows != 0);
+    WriteConfigBool(&ini, CONFIG_TRILINEAR_FILTERING, g_bTrilinearFiltering != 0);
+    WriteConfigBool(&ini, CONFIG_DISABLE_SHADERS, g_bDisableShaders != 0);
+    WriteConfigBool(&ini, CONFIG_ADVANCED_LIGHTING, g_bEnableAdvLighting != 0);
+    WriteConfigInt(&ini, CONFIG_WINDOW_WIDTH, g_windowWidth);
+    WriteConfigInt(&ini, CONFIG_WINDOW_HEIGHT, g_windowHeight);
+    WriteConfigInt(&ini, CONFIG_WATER_DETAIL, g_waterDetail);
+    WriteConfigInt(&ini, CONFIG_WORLD_DETAIL, g_worldDetail);
+    WriteConfigInt(&ini, CONFIG_OBJECT_DETAIL, g_objectDetail);
+    WriteConfigString(&ini, CONFIG_AUDIO_3D_DRIVER, g_audioManager.m_3dDriverName);
+    WriteConfigFloat(&ini, CONFIG_MASTER_VOLUME, g_masterVolume);
+    WriteConfigFloat(&ini, CONFIG_MUSIC_VOLUME, g_musicVolume);
+    WriteConfigFloat(&ini, CONFIG_SFX_VOLUME, g_sfxVolume);
+    WriteConfigFloat(&ini, CONFIG_DANCE_VOLUME, g_danceVolume);
+    WriteConfigString(&ini, CONFIG_CUSTOM_SAIL, g_customSailName);
+    WriteConfigString(&ini, CONFIG_CUSTOM_FLAG, g_customFlagName);
+    WriteConfigBool(&ini, CONFIG_IS_SLOW_MACHINE, g_bIsSlowMachine != 0);
+#ifdef PIRATES_MODERN
+    WriteModernOptions(&ini);
+    WriteFixOptions(&ini);
+#endif
+    ini.Save(path.m_chars, false);
 }
+
+#ifdef PIRATES_MODERN
+// Reads each gameplay fix's key. A file that lacks one gets the whole group written back with the current settings,
+// so that every key shows in the file with its default the first time the game runs.
+static void LoadFixOptions(IniFile* ini, const String& path) {
+    bool missing = false;
+    ini->AddGroup(s_fixGroup);
+    for (int i = 0; i < FIX_COUNT; i++) {
+        int value;
+        if (ini->GetInt(s_fixOptions[i].key, &value)) {
+            g_fixEnabled[i] = value != 0;
+        } else {
+            missing = true;
+        }
+    }
+    if (missing) {
+        WriteFixOptions(ini);
+        ini->Save(path.m_chars, false);
+    }
+}
+
+static void WriteFixOptions(IniFile* ini) {
+    ini->AddGroup(s_fixGroup);
+    for (int i = 0; i < FIX_COUNT; i++) {
+        WriteConfigBool(ini, s_fixOptions[i].key, g_fixEnabled[i]);
+    }
+}
+
+// Reads the [Modern] group: the keys the original does not have. Without WindowMode, a file from the original keeps
+// its choice: FullScreen = 0 stays windowed, and full screen becomes borderless. A file that lacks a display key gets
+// the group written back, as LoadFixOptions does.
+static void LoadModernOptions(IniFile* ini, const String& path) {
+    bool missing = false;
+    int value;
+    ini->AddGroup(s_modernGroup);
+    ini->GetInt(CONFIG_REGISTER_SAVE_FILES, &s_registerSaveFiles);
+    ini->GetInt(CONFIG_CREATE_SHORTCUTS, &s_createShortcuts);
+    if (ini->GetInt(CONFIG_WINDOW_MODE, &value) && value >= WMODE_Windowed && value < WMODE_COUNT) {
+        g_windowMode = (eWindowMode)value;
+    } else {
+        g_windowMode = g_bFullscreen ? WMODE_Borderless : WMODE_Windowed;
+        missing = true;
+    }
+    g_windowModeSetting = g_windowMode;
+    g_bFullscreen = g_windowMode != WMODE_Windowed;
+    if (ini->GetInt(CONFIG_CLIP_CURSOR, &value)) {
+        g_bClipCursor = value != 0;
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_CONTROL_SCHEME, &value)) {
+        if (value >= 0 && value < CTRL_SCHEME_COUNT) {
+            g_controlScheme = value;
+        }
+    } else {
+        missing = true;
+    }
+    // A monitor that is not there (unplugged) is the primary for this run (GetGameMonitor); the setting is kept.
+    if (ini->GetInt(CONFIG_MONITOR, &value)) {
+        g_monitor = value > 0 ? value : 0;
+    } else {
+        missing = true;
+    }
+    g_monitorSetting = g_monitor;
+    if (missing) {
+        WriteModernOptions(ini);
+        ini->Save(path.m_chars, false);
+    }
+}
+
+// FullScreen, in the user settings where the original reads it, then the [Modern] group.
+static void WriteModernOptions(IniFile* ini) {
+    ini->SetGroup(CONFIG_GROUP);
+    WriteConfigBool(ini, CONFIG_FULL_SCREEN, g_windowModeSetting != WMODE_Windowed);
+    ini->AddGroup(s_modernGroup);
+    WriteConfigInt(ini, CONFIG_WINDOW_MODE, g_windowModeSetting);
+    WriteConfigBool(ini, CONFIG_CLIP_CURSOR, g_bClipCursor);
+    WriteConfigInt(ini, CONFIG_REGISTER_SAVE_FILES, s_registerSaveFiles);
+    WriteConfigInt(ini, CONFIG_CREATE_SHORTCUTS, s_createShortcuts);
+    WriteConfigInt(ini, CONFIG_CONTROL_SCHEME, g_controlScheme);
+    WriteConfigInt(ini, CONFIG_MONITOR, g_monitorSetting);
+}
+#endif
 
 // ---- Start-up and shut-down
 
@@ -327,16 +617,16 @@ void LoadWaitCursor() {
     g_hWaitCursor = LoadCursorFromFileA(path.m_chars);
 }
 
-bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool unk) {
+bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockableBackBuffer) {
     g_bDisableShadersActive = g_bDisableShaders;
     if (g_watchdogPriority != 0) {
         HANDLE thread = CreateThread(NULL, 0, WatchdogThreadFunc, NULL, 0, NULL);
         SetThreadPriority(thread, g_watchdogPriority);
         CloseHandle(thread);
     }
-    int error = CreateRenderer(NULL, fullscreen, hWnd, width, height, unk);
+    int error = CreateRenderer(NULL, fullscreen, hWnd, width, height, lockableBackBuffer);
     ShutdownAssetIndexes();
-    g_pBaseAssetIndex = NewAssetIndex("Assets");
+    g_pBaseAssetIndex = new AssetIndex("Assets", NULL, NULL, NULL, NULL);
     LoadWaitCursor();
     HCURSOR waitCursor = g_hWaitCursor;
     if (waitCursor == NULL) {
@@ -344,18 +634,18 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool unk) {
     }
     HCURSOR previousCursor = GetCursor();
     SetCursor(waitCursor);
-    if (g_struct1.LoadTokens("Text.INI")) {
-        g_struct1.m_output = g_strBuffer;
-        g_struct1.m_outputSize = sizeof(g_strBuffer);
-        g_struct1.m_tokenPrefix = '@';
-        g_struct1.SelectDefaultLanguage(true);
+    if (g_textFormatter.LoadTokens("Text.INI")) {
+        g_textFormatter.m_output = g_strBuffer;
+        g_textFormatter.m_outputSize = sizeof(g_strBuffer);
+        g_textFormatter.m_tokenPrefix = '@';
+        g_textFormatter.SelectDefaultLanguage(true);
     }
     if (error != 0) {
         DWORD directXVersion;
         GetDirectXVersion(&directXVersion);
         if (directXVersion < DIRECTX_VERSION_9_0C) {
             MessageBoxA(g_app.m_hWnd,
-                        g_struct1.SetText("Pirates! requires DirectX 9.0c.  Please Install and try again."), NULL,
+                        g_textFormatter.SetText("Pirates! requires DirectX 9.0c.  Please Install and try again."), NULL,
                         MB_OK);
             SetCursor(previousCursor);
             return false;
@@ -363,10 +653,17 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool unk) {
         {
             String caption;
             String text;
-            g_struct1.SetText("Initialization Error");
+            g_textFormatter.SetText("Initialization Error");
             caption = g_strBuffer;
-            g_struct1.SetText(
+#ifdef PIRATES_MODERN
+            // Direct3D 9 is DXVK (d3d9x64.dll beside the exe), which needs Vulkan; there is no fallback to Windows' own.
+            g_textFormatter.SetText(
+                "Unable to initialize DirectX.\n\nThis version draws through DXVK (d3d9x64.dll), which needs a "
+                "graphics card and driver with Vulkan 1.4 support. Update the graphics driver and try again.");
+#else
+            g_textFormatter.SetText(
                 "Unable to initialize DirectX.\n\nView the readme file for possible solutions to this error.");
+#endif
             text = g_strBuffer;
             MessageBoxA(hWnd, text.m_chars, caption.m_chars, MB_OK);
             ShutdownAssetIndexes();
@@ -378,14 +675,14 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool unk) {
     SetGamma(g_gamma);
     g_screenStack[g_screenDepth] = g_screenId;
     g_screenDepth++;
-    if (g_bEnableSound && !FUN_00497fd0(&g_audioManager)) {
+    if (g_bEnableSound && !g_audioManager.Init()) {
         g_bEnableSound = false;
     }
     if (DoesPathExist("custom")) {
-        MountAssetIndexDir("custom");
+        MountAssetIndex("custom", NULL);
     }
     if (DoesPathExist((GetUserGameDirectory() + "custom").m_chars)) {
-        MountAssetIndexDir((GetUserGameDirectory() + "custom").m_chars);
+        MountAssetIndex((GetUserGameDirectory() + "custom").m_chars, NULL);
     }
     OutputMainRemarksF(RL_Info, "FPU is %s precision", (_control87(0, 0) & _MCW_PC) == _PC_24 ? "SINGLE" : "DOUBLE");
     LoadShaderLibrary("assets/shaders/lib", "assets/shaders/fx/", "NiD3DXEffectShaderLib.nl9");
@@ -395,24 +692,24 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool unk) {
     g_pScreenFlash = new ScreenFlash;
 
     g_spSceneRoot = new NiNode;
-    g_spUnkWorldRoot = new NiNode;
+    g_spSetRoot = new NiNode;
     g_spBattleModelParent = new NiNode;
-    g_spUnkLitNode = new NiNode;
-    g_spUnkSceneNode1 = new NiNode;
-    g_spUnkSceneNode2 = new NiNode;
-    g_spUnkSceneNode3 = new NiNode;
-    g_spUnkSceneNode4 = new NiNode;
+    g_spWaterRoot = new NiNode;
+    g_spModelRoot = new NiNode;
+    g_spCutsceneRoot = new NiNode;
+    g_spActorRoot = new NiNode;
+    g_spWorldTextRoot = new NiNode;
     g_spInterfaceRoot = new NiNode;
-    g_spUnkSceneNode5 = new NiNode;
-    g_spUnkSceneNode6 = new NiNode;
-    g_spSceneRoot->AttachChild(g_spUnkWorldRoot, true);
+    g_spBackdropRoot = new NiNode;
+    g_spLowDetailModelRoot = new NiNode;
+    g_spSceneRoot->AttachChild(g_spSetRoot, true);
     g_spSceneRoot->AttachChild(g_spBattleModelParent, true);
-    g_spSceneRoot->AttachChild(g_spUnkSceneNode1, true);
-    g_spSceneRoot->AttachChild(g_spUnkSceneNode2, true);
-    g_spSceneRoot->AttachChild(g_spUnkLitNode, true);
-    g_spSceneRoot->AttachChild(g_spUnkSceneNode3, true);
-    g_spSceneRoot->AttachChild(g_spUnkSceneNode4, true);
-    g_spSceneRoot->AttachChild(g_spUnkSceneNode5, true);
+    g_spSceneRoot->AttachChild(g_spModelRoot, true);
+    g_spSceneRoot->AttachChild(g_spCutsceneRoot, true);
+    g_spSceneRoot->AttachChild(g_spWaterRoot, true);
+    g_spSceneRoot->AttachChild(g_spActorRoot, true);
+    g_spSceneRoot->AttachChild(g_spWorldTextRoot, true);
+    g_spSceneRoot->AttachChild(g_spBackdropRoot, true);
     g_spInterfaceRoot->AttachChild(new NiNode, true);
 
     g_spCamera = new GameCamera(s_defaultFieldOfView);
@@ -424,7 +721,11 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool unk) {
     g_spCamera->SetRotate(g_spCamera->GetRotate() * turn);
     turn.MakeZRotation(s_cameraTurnRadians);
     g_spCamera->SetRotate(g_spCamera->GetRotate() * turn);
-    g_spUnkCamera = g_spCamera;
+    g_spMainCamera = g_spCamera;
+#ifdef PIRATES_MODERN
+    // Widescreen: the world camera at the screen's aspect; vanilla's constructor leaves it at 4:3.
+    SetCameraFov(g_spCamera, s_defaultFieldOfView, GetScreenAspect());
+#endif
 
     NiFogPropertyPtr spFog = new NiFogProperty;
     spFog->SetFogColor(NiColor(93 / 255.0f, 163 / 255.0f, 225 / 255.0f));
@@ -432,37 +733,45 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool unk) {
     spFog->SetFogFunction(NiFogProperty::FOG_Z_LINEAR);
     spFog->SetDepth(0.99f);
     g_spSceneRoot->AttachProperty(spFog);
-    FUN_004d0080();
+    CreateSceneLights();
 
     // The interface is a plane g_interfaceCameraDistance in front of its camera, as wide as the field of view; how
     // much of its height shows follows the window's shape.
-    float halfWidth = ((float)g_windowWidth / (float)g_windowWidth4) * 0.5f;
-    float halfHeight = ((float)g_windowHeight / (float)g_windowWidth4) * 0.5f;
-    kUiCamera = new GameCamera(s_defaultFieldOfView);
-    kUiCamera->SetScene(g_spInterfaceRoot);
-    kUiCamera->SetRenderer(g_spRenderer);
-    kUiCamera->SetRotate(NiMatrix3(NiPoint3::UNIT_Y, NiPoint3::UNIT_Z, NiPoint3::UNIT_X));
+#ifdef PIRATES_MODERN
+    // Widescreen: on a wider screen the plane is fitted to the height and centred (pillarboxed); vanilla fits it to
+    // the width, which cuts off the HUD's top and bottom rows. The same at 4:3 and narrower.
+    float halfWidth;
+    float halfHeight;
+    GetInterfaceFrustum(&halfWidth, &halfHeight);
+#else
+    float halfWidth = ((float)g_windowWidth / (float)g_frustumWindowWidth) * 0.5f;
+    float halfHeight = ((float)g_windowHeight / (float)g_frustumWindowWidth) * 0.5f;
+#endif
+    g_spInterfaceCamera = new GameCamera(s_defaultFieldOfView);
+    g_spInterfaceCamera->SetScene(g_spInterfaceRoot);
+    g_spInterfaceCamera->SetRenderer(g_spRenderer);
+    g_spInterfaceCamera->SetRotate(NiMatrix3(NiPoint3::UNIT_Y, NiPoint3::UNIT_Z, NiPoint3::UNIT_X));
     float distance = (float)g_interfaceCameraDistance;
-    kUiCamera->SetViewFrustum(
+    g_spInterfaceCamera->SetViewFrustum(
         NiFrustum(-halfWidth, halfWidth, halfHeight, -halfHeight, distance * 0.9f, distance * 1.5f, false));
-    kUiCamera->SetTranslate(NiPoint3(0.0f, (float)-g_interfaceCameraDistance, 0.0f));
-    kUiCamera->Update(0.0f, true);
+    g_spInterfaceCamera->SetTranslate(NiPoint3(0.0f, (float)-g_interfaceCameraDistance, 0.0f));
+    g_spInterfaceCamera->Update(0.0f, true);
 
     g_pShadowManager = new FShadowManager(g_spCamera, NiColorA(0.05f, 0.0f, 0.05f, 0.5f));
-    g_pUnkNodeList = new UnkNodeList;
+    g_pTrailList = new TrailList;
     if (g_bCreateFNT) {
-        FUN_004cff30();
+        CreateFontFiles();
     }
     FFont* defaultFont = new FFont;
-    WorldLabelManager = defaultFont;
-    FUN_00508670(defaultFont, "NewFontWithButtons_150.fnt");
-    defaultFont->m_unk64 = g_pUnkFontSource->Unk1(2, 0);
-    g_pCurrentFont = WorldLabelManager;
-    g_pUnkFont = WorldLabelManager;
+    g_pDefaultFont = defaultFont;
+    defaultFont->Load("NewFontWithButtons_150.fnt");
+    defaultFont->CreateGeometryGroup();
+    g_pCurrentFont = g_pDefaultFont;
+    g_pWorldTextFont = g_pDefaultFont;
     g_spSceneRoot->Update(0.0f, true);
     g_spSceneRoot->UpdateEffects();
     g_spSceneRoot->UpdateProperties();
-    FUN_004ff6b0(g_spCamera, 0.0f);
+    AnimateCamera(g_spCamera, 0.0f);
 
     g_shaderChoices = new ShaderChoice*[SHADER_CHOICE_COUNT];
     g_shaderChoices[SHADER_CHOICE_SAIL] = new SailShaderChoice;
@@ -484,37 +793,34 @@ void ShutdownEngine() {
     // The first pass marks every text unused, the second deletes them all.
     PurgeTextCache();
     PurgeTextCache();
-    FUN_004bb2d0();
-    g_spUnkWorldRoot = NULL;
+    ReleaseSceneModels();
+    g_spSetRoot = NULL;
     g_spBattleModelParent = NULL;
-    g_spUnkSceneNode1 = NULL;
-    g_spUnkLitNode = NULL;
-    g_spUnkSceneNode2 = NULL;
-    g_spUnkSceneNode3 = NULL;
-    g_spUnkSceneNode4 = NULL;
+    g_spModelRoot = NULL;
+    g_spWaterRoot = NULL;
+    g_spCutsceneRoot = NULL;
+    g_spActorRoot = NULL;
+    g_spWorldTextRoot = NULL;
     g_spInterfaceRoot = NULL;
     g_spSceneRoot = NULL;
-    g_spUnkSceneNode5 = NULL;
-    g_spUnkCamera = NULL;
+    g_spBackdropRoot = NULL;
+    g_spMainCamera = NULL;
     g_spCamera = NULL;
-    kUiCamera = NULL;
-    g_spUnkSceneNode6 = NULL;
-    // TODO(handoff): drop the cast when WorldLabelManager is an FFont* (game/GameGlobals.h)
-    FFont* defaultFont = static_cast<FFont*>(WorldLabelManager);
+    g_spInterfaceCamera = NULL;
+    g_spLowDetailModelRoot = NULL;
+    FFont* defaultFont = g_pDefaultFont;
     if (defaultFont != NULL) {
         delete defaultFont;
     }
     if (g_pShadowManager != NULL) {
         delete g_pShadowManager;
     }
-    if (g_pUnkNodeList != NULL) {
-        delete g_pUnkNodeList;
-        g_pUnkNodeList = NULL;
+    if (g_pTrailList != NULL) {
+        delete g_pTrailList;
+        g_pTrailList = NULL;
     }
-    // TODO(handoff): drop the cast when g_pAdvancedLighting is an AdvancedLighting* (input/Input.h)
-    AdvancedLighting* advancedLighting = static_cast<AdvancedLighting*>(g_pAdvancedLighting);
-    if (advancedLighting != NULL) {
-        delete advancedLighting;
+    if (g_pAdvancedLighting != NULL) {
+        delete g_pAdvancedLighting;
         g_pAdvancedLighting = NULL;
     }
     ShutdownWakes();
@@ -526,29 +832,111 @@ void ShutdownEngine() {
         g_shaderChoices = NULL;
     }
     if (g_bEnableSound) {
-        FUN_00498260(&g_audioManager);
+        g_audioManager.Shutdown();
     }
-    TextFormatter_Reset(&g_struct1);
+    g_textFormatter.Reset();
     ShutdownAssetIndexes();
     DestroyRenderer();
 }
+
+#ifdef PIRATES_MODERN
+static bool s_bFittingWindow;  // FitWindowToResolution is sizing the window: its WM_SIZE is not the player's
+static bool s_bInSizeMove;     // the player is dragging the window's border or caption
+
+// A window's client area becomes the resolution (the options page's choice), keeping the window where it is; a
+// maximised window is restored first.
+static void FitWindowToResolution(int width, int height) {
+    HWND hWnd = g_app.m_hWnd;
+    RECT client;
+    GetClientRect(hWnd, &client);
+    if (client.right == width && client.bottom == height) {
+        return;
+    }
+    s_bFittingWindow = true;
+    if (IsZoomed(hWnd)) {
+        ShowWindow(hWnd, SW_RESTORE);
+    }
+    SIZE frame;
+    GetFrameForClient(hWnd, g_app.m_windowStyle, g_app.m_windowExStyle, width, height, &frame);
+    SetWindowPos(hWnd, NULL, 0, 0, frame.cx, frame.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    s_bFittingWindow = false;
+}
+
+// The player resized the window (a drag of its border has ended, or it was maximised, restored or snapped): the back
+// buffer, the cameras and the interface take the client area's size, as an options-page resolution change does, and
+// it is saved as the resolution. During a drag the old back buffer is stretched to the window. The game does not run
+// during a drag: Windows' modal sizing loop holds the thread.
+static void OnWindowResized(HWND hWnd) {
+    if (g_windowMode != WMODE_Windowed || s_bFittingWindow || s_bInSizeMove || g_spRenderer == NULL ||
+        IsIconic(hWnd)) {
+        return;
+    }
+    RECT client;
+    GetClientRect(hWnd, &client);
+    if (client.right <= 0 || client.bottom <= 0 ||
+        (client.right == g_windowWidth && client.bottom == g_windowHeight)) {
+        return;
+    }
+    SetResolution(client.right, client.bottom);
+    WriteConfigFile(CONFIG_FILE_NAME);
+}
+#endif
 
 void SetResolution(int width, int height) {
     if (g_windowWidth != width || g_windowHeight != height) {
         g_windowWidth = width;
         g_windowHeight = height;
-        g_windowWidth4 = width;
-        g_windowWidth2 = g_windowWidth3;
-        g_windowHeight2 = g_windowHeight3;
-        if (kUiCamera != NULL) {
-            float halfWidth = ((float)g_windowWidth / (float)g_windowWidth4) * 0.5f;
-            float halfHeight = ((float)g_windowHeight / (float)g_windowWidth4) * 0.5f;
+        g_frustumWindowWidth = width;
+        g_hudWidth = g_interfaceWidth;
+        g_hudHeight = g_interfaceHeight;
+        if (g_spInterfaceCamera != NULL) {
+#ifdef PIRATES_MODERN
+            // Widescreen: as InitEngine, the plane fitted to the height on a wider screen; vanilla fits the width.
+            float halfWidth;
+            float halfHeight;
+            GetInterfaceFrustum(&halfWidth, &halfHeight);
+#else
+            float halfWidth = ((float)g_windowWidth / (float)g_frustumWindowWidth) * 0.5f;
+            float halfHeight = ((float)g_windowHeight / (float)g_frustumWindowWidth) * 0.5f;
+#endif
             float distance = (float)g_interfaceCameraDistance;
-            kUiCamera->SetViewFrustum(
+            g_spInterfaceCamera->SetViewFrustum(
                 NiFrustum(-halfWidth, halfWidth, halfHeight, -halfHeight, distance * 0.9f, distance * 1.5f, false));
-            kUiCamera->SetTranslate(NiPoint3(0.0f, (float)-g_interfaceCameraDistance, 0.0f));
-            kUiCamera->Update(0.0f, true);
+            g_spInterfaceCamera->SetTranslate(NiPoint3(0.0f, (float)-g_interfaceCameraDistance, 0.0f));
+            g_spInterfaceCamera->Update(0.0f, true);
         }
+#ifdef PIRATES_MODERN
+        // Widescreen: the world camera, the main camera and every camera on the camera stack take the new aspect,
+        // keeping their 4:3 frustum. Vanilla leaves them at 4:3 whatever the new shape.
+        if (g_spCamera != NULL) {
+            SetCameraFov(g_spCamera, GetCameraFov(g_spCamera), GetScreenAspect());
+        }
+        if (g_spMainCamera != NULL) {
+            SetCameraFov(g_spMainCamera, GetCameraFov(g_spMainCamera), GetScreenAspect());
+        }
+        for (int i = 0; i < g_cameraDepth; i++) {
+            if (g_cameraStack[i] != NULL) {
+                SetCameraFov(g_cameraStack[i], GetCameraFov(g_cameraStack[i]), GetScreenAspect());
+            }
+        }
+#endif
+#ifdef PIRATES_MODERN
+        // A borderless window keeps covering its monitor: only the back buffer changes size. A window keeps its place
+        // and takes the size at its DPI (FitWindowToResolution); the original moves it to (w / 8, h / 8) of the
+        // primary monitor. An exclusive one goes to the corner of its monitor.
+        if (g_windowMode == WMODE_Windowed) {
+            FitWindowToResolution(width, height);
+        } else if (g_windowMode == WMODE_Exclusive) {
+            SIZE frame;
+            GetFrameForClient(g_app.m_hWnd, g_app.m_windowStyle, g_app.m_windowExStyle, width, height, &frame);
+            MONITORINFO monitor;
+            monitor.cbSize = sizeof(monitor);
+            if (!GetMonitorInfoA(MonitorFromWindow(g_app.m_hWnd, MONITOR_DEFAULTTOPRIMARY), &monitor)) {
+                SetRect(&monitor.rcMonitor, 0, 0, width, height);
+            }
+            MoveWindow(g_app.m_hWnd, monitor.rcMonitor.left, monitor.rcMonitor.top, frame.cx, frame.cy, TRUE);
+        }
+#else
         RECT window;
         window.left = 0;
         window.top = 0;
@@ -557,6 +945,7 @@ void SetResolution(int width, int height) {
         AdjustWindowRectEx(&window, g_app.m_windowStyle, FALSE, g_app.m_windowExStyle);
         MoveWindow(g_app.m_hWnd, g_windowWidth / 8, g_windowHeight / 8, window.right - window.left,
                    window.bottom - window.top, TRUE);
+#endif
         g_spRenderer->Recreate(g_windowWidth, g_windowHeight);
     }
 }
@@ -594,11 +983,57 @@ char* FormatFileTime(const FILETIME* time, char* buffer) {
 // ---- The application
 
 bool PiratesApp::Idle() {
-    FUN_0042b810();
+    RunMainMenu();
     return false;
 }
 
+#ifdef PIRATES_MODERN
+// A mouse message's position in back-buffer pixels, which is what the game takes window pixels to be. The two differ
+// when the client area is not the back buffer's size: a borderless window covers the monitor at any resolution
+// (Present stretches the frame to it), and a windowed one can be maximised. The wheel's position is on the screen,
+// the other messages' in the client area.
+static LPARAM ScaleMouseToBackBuffer(HWND hWnd, UINT msg, LPARAM lParam) {
+    if (msg < WM_MOUSEFIRST || msg > WM_MOUSELAST) {
+        return lParam;
+    }
+    RECT client;
+    GetClientRect(hWnd, &client);
+    if (client.right <= 0 || client.bottom <= 0 ||
+        (client.right == g_windowWidth && client.bottom == g_windowHeight)) {
+        return lParam;
+    }
+    POINT point = {(short)LOWORD(lParam), (short)HIWORD(lParam)};
+    bool onScreen = msg == WM_MOUSEWHEEL || msg == WM_MOUSEHWHEEL;
+    if (onScreen) {
+        ScreenToClient(hWnd, &point);
+    }
+    point.x = MulDiv(point.x, g_windowWidth, client.right);
+    point.y = MulDiv(point.y, g_windowHeight, client.bottom);
+    if (onScreen) {
+        ClientToScreen(hWnd, &point);
+    }
+    return MAKELPARAM(point.x, point.y);
+}
+#endif
+
 bool PiratesApp::HandleMessage(LRESULT* result, HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+#ifdef PIRATES_MODERN
+    lParam = ScaleMouseToBackBuffer(hWnd, msg, lParam);
+    switch (msg) {
+    case WM_ENTERSIZEMOVE:
+        s_bInSizeMove = true;
+        break;
+    case WM_EXITSIZEMOVE:
+        s_bInSizeMove = false;
+        OnWindowResized(hWnd);
+        break;
+    case WM_SIZE:
+        if (wParam == SIZE_MAXIMIZED || wParam == SIZE_RESTORED) {
+            OnWindowResized(hWnd);
+        }
+        break;
+    }
+#endif
     if (FilterInputMessage(msg, wParam, lParam)) {
         *result = 0;
         return true;
@@ -610,22 +1045,38 @@ bool PiratesApp::HandleMessage(LRESULT* result, HWND hWnd, UINT msg, WPARAM wPar
 }
 
 void PiratesApp::OnActivate() {
-    if (!g_bUnkPausedBeforeDeactivate) {
-        g_gameFlags &= ~GF_UnkPaused;
+    if (!g_bPausedBeforeDeactivate) {
+        g_gameFlags &= ~GF_Paused;
     }
     g_audioManager.Resume(true);
+#ifdef PIRATES_MODERN
+    // The black frame covers the device's restore after an exclusive-mode switch; a windowed device is never lost
+    // on a switch, and the frame would only blink.
+    if (g_spSceneRoot != NULL && g_windowMode == WMODE_Exclusive) {
+#else
     if (g_spSceneRoot != NULL) {
-        int savedVariant = g_unkHudModelVariant;
-        g_unkHudModelVariant = BLANK_SCREEN_HUD_LAYER;
-        kHudQuad(NULL, 0, 0, 0, 0, 0, 0, g_windowWidth2, g_windowHeight2, 0xff000000, 0);
-        g_unkHudModelVariant = savedVariant;
+#endif
+        int savedCount = g_hudModelCount;
+        g_hudModelCount = BLANK_SCREEN_HUD_LAYER;
+#ifdef PIRATES_MODERN
+        // Widescreen: the black quad covers the whole screen; vanilla's covers the 640 x 480 HUD.
+        int screenX;
+        int screenY;
+        int screenWidth;
+        int screenHeight;
+        GetHudScreenRect(&screenX, &screenY, &screenWidth, &screenHeight);
+        DrawHudQuad(NULL, 0, 0, 0, 0, screenX, screenY, screenWidth, screenHeight, 0xff000000, 0);
+#else
+        DrawHudQuad(NULL, 0, 0, 0, 0, 0, 0, g_hudWidth, g_hudHeight, 0xff000000, 0);
+#endif
+        g_hudModelCount = savedCount;
     }
 }
 
 void PiratesApp::OnDeactivate() {
     g_audioManager.Pause(true, false);
-    g_bUnkPausedBeforeDeactivate = (g_gameFlags & GF_UnkPaused) != 0;
-    g_gameFlags |= GF_UnkPaused;
+    g_bPausedBeforeDeactivate = (g_gameFlags & GF_Paused) != 0;
+    g_gameFlags |= GF_Paused;
 }
 
 void PiratesApp::OnSessionLogoff() {
@@ -650,43 +1101,101 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         *lastSeparator = '\0';
         SetCurrentDirectoryA(exeDir);
     }
-    LoadConfigFile("Config.ini");
+#ifdef PIRATES_MODERN
+    // The release is unpacked into the game's folder; everything below reads the install's Assets\ from here.
+    if (GetFileAttributesA("Assets\\Pak0.FPK") == INVALID_FILE_ATTRIBUTES) {
+        MessageBoxA(NULL,
+                    "Assets\\Pak0.FPK was not found beside this program.\n\nUnpack this release into the folder of "
+                    "an installed Sid Meier's Pirates! (the one that holds Pirates!.exe and Assets) and run it from "
+                    "there.",
+                    "Sid Meier's Pirates!", MB_OK | MB_ICONERROR);
+        return 1;
+    }
+    ResolveConfigPath();
+#endif
+    LoadConfigFile(CONFIG_FILE_NAME);
+#ifdef PIRATES_MODERN
+    OutputMainRemarksF(RL_Info, "Build %s", GetBuildId());
+    OutputMainRemarksF(RL_Info, "Config: %s (%s%s)", s_configPath.m_chars,
+                       s_bConfigInGameFolder ? "game folder" : "game folder not writable, My Games",
+                       s_bConfigCreated ? ", new" : "");
+#endif
     g_bSafeMode = strstr(lpCmdLine, "/SAFEMODE") != NULL;
     if (g_bSafeMode) {
         g_windowWidth = DEFAULT_WINDOW_WIDTH;
-        g_windowWidth4 = DEFAULT_WINDOW_WIDTH;
+        g_frustumWindowWidth = DEFAULT_WINDOW_WIDTH;
         g_windowHeight = DEFAULT_WINDOW_HEIGHT;
-        WriteConfigFile("Config.ini");
+        WriteConfigFile(CONFIG_FILE_NAME);
     }
-    const char* breakOption = strstr(lpCmdLine, "/BREAK=");
+    const char* breakOption = strstr(lpCmdLine, BREAK_OPTION);
     if (breakOption != NULL) {
-        atoi(breakOption + 7);
+        atoi(breakOption + sizeof(BREAK_OPTION) - 1);
     }
+#ifdef PIRATES_MODERN
+    g_bHeadlessTest = strstr(lpCmdLine, "/headlesstest") != NULL;
+    if (g_bHeadlessTest) {
+        g_windowMode = WMODE_Windowed;
+        g_bFullscreen = false;
+        g_bClipCursor = false;
+    }
+#endif
     HICON icon = LoadIconA(hInstance, "PiratesIcon");
+#ifdef PIRATES_MODERN
+    // A test run beside the user's own game: no single-instance check (it would bring that game's window forward).
+    if (g_app.Create(g_bHeadlessTest ? NULL : "Sid Meier's Pirates! 21031", g_windowTitle, hInstance, g_windowWidth,
+                     g_windowHeight, g_bFullscreen, icon, icon) == NULL) {
+#else
     if (g_app.Create("Sid Meier's Pirates! 21031", g_windowTitle, hInstance, g_windowWidth, g_windowHeight,
                      g_bFullscreen, icon, icon) == NULL) {
+#endif
         SetNumLock(numLockOn);
         return -1;
     }
-    g_unkAppText = g_app.m_unk48;
+#ifdef PIRATES_MODERN
+    if (g_bHeadlessTest) {
+        g_app.m_bActive = true;  // the hidden window is never activated
+        StartHeadlessScript(g_app.m_hWnd, lpCmdLine);
+    }
+#endif
+    g_versionText = g_app.m_version.text;
     g_bUpdate = strstr(lpCmdLine, "/UPDATE") != NULL;
+#ifdef PIRATES_MODERN
+    // Borderless is a popup window (g_bFullscreen) over a windowed device: only exclusive mode makes a full-screen one.
+    if (!InitEngine(g_app.m_hWnd, g_windowWidth, g_windowHeight, g_windowMode == WMODE_Exclusive, true)) {
+#else
     if (!InitEngine(g_app.m_hWnd, g_windowWidth, g_windowHeight, g_bFullscreen, true)) {
+#endif
         SetNumLock(numLockOn);
         return 100;
     }
-    g_windowWidth2 = g_windowWidth3;
-    g_windowHeight2 = g_windowHeight3;
-    if (g_app.m_version[0] < 1) {
+    g_hudWidth = g_interfaceWidth;
+    g_hudHeight = g_interfaceHeight;
+#ifdef PIRATES_MODERN
+    // Only on request (RegisterSaveFiles / CreateShortcuts in the config): the association takes .pirates_savegame
+    // from the original's exe, and the shortcuts are files added to the player's install. The original registers when
+    // its file version's major number is below 1 (no version resource); ours is 1.0.2 (src/res/pirates.rc), so that
+    // test would not register either.
+    if (s_registerSaveFiles != 0) {
+        RegisterSaveFileAssociation(".pirates_savegame");
+    }
+    if (s_createShortcuts != 0) {
+        CreateShortcut("Saves", GetUserGameDirectory().m_chars);
+        CreateShortcut("Config", s_configPath.m_chars);
+        CreateShortcut("KeyMap", (GetUserGameDirectory() + "KeyMap.ini").m_chars);
+    }
+#else
+    if (g_app.m_version.major < 1) {
         RegisterSaveFileAssociation(".pirates_savegame");
     }
     CreateShortcut("Saves", GetUserGameDirectory().m_chars);
-    CreateShortcut("Config", (GetUserGameDirectory() + "Config.ini").m_chars);
+    CreateShortcut("Config", (GetUserGameDirectory() + CONFIG_FILE_NAME).m_chars);
     CreateShortcut("KeyMap", (GetUserGameDirectory() + "KeyMap.ini").m_chars);
+#endif
     if (!g_bSkipIntro) {
         PlayBikMovie("Firaxis_Logo.bik", 1.0f);
         PlayBikMovie("Logos.bik", 1.0f);
     }
-    FUN_0042c000();
+    WaitWhileInactive();
     if (g_bQuitting) {
         ShutdownEngine();
 #ifdef PIRATES_BUGFIX
@@ -695,20 +1204,30 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 #endif
         return 0;
     }
-    if (g_struct1.m_language == LANGUAGE_ENGLISH_US || g_struct1.m_language == LANGUAGE_ENGLISH_CANADA) {
-        int width = s_titleScreenWidth;
-        int height = s_titleScreenHeight;
-        NiTexture* titleScreen = FUN_004cddf0("titleScreen.dds", 0, 0, &width, &height);
-        kHudQuad(titleScreen, 0, 0, width, height, 0, 0, g_windowWidth2, g_windowHeight2, 0xffffffff, 0);
+    if (g_textFormatter.m_language == LANGUAGE_ENGLISH_US || g_textFormatter.m_language == LANGUAGE_ENGLISH_CANADA) {
+        int width = DESIGN_WIDTH;
+        int height = DESIGN_HEIGHT;
+        NiTexture* titleScreen = LoadInterfaceTexture("titleScreen.dds", 0, 0, &width, &height);
+        DrawHudQuad(titleScreen, 0, 0, width, height, 0, 0, g_hudWidth, g_hudHeight, 0xffffffff, 0);
     } else {
-        DrawHudImage("titleScreen_Euro.dds", 0, 0, s_titleScreenWidth, s_titleScreenHeight, 0, 0, g_windowWidth2,
-                     g_windowHeight2, 0xffffffff, 0);
+        DrawHudImage("titleScreen_Euro.dds", 0, 0, DESIGN_WIDTH, DESIGN_HEIGHT, 0, 0, g_hudWidth,
+                     g_hudHeight, 0xffffffff, 0);
     }
-    FUN_004d0cd0(false, 0.0f, 0);
+#ifdef PIRATES_MODERN
+    // Widescreen: the 4:3 title centred with black bars; vanilla's fills a 4:3 screen.
+    PillarboxFrame();
+#endif
+    RenderFrame(false, 0.0f, NULL);
     if (g_bRecreateConfigFile) {
         BenchmarkSystem();
-        WriteConfigFile("Config.ini");
+        WriteConfigFile(CONFIG_FILE_NAME);
     }
+#ifdef PIRATES_MODERN
+    // A config seeded from the original's gets every key of ours written once, with its default.
+    else if (s_bConfigCreated) {
+        WriteConfigFile(CONFIG_FILE_NAME);
+    }
+#endif
     CreateWorldScene();
     g_commandLineSaveFile = GetCommandLineSaveFile();
     int exitCode = g_app.Run();
@@ -721,10 +1240,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 // ---- Settings applied elsewhere
 
 void ApplyVolumeSettings() {
-    g_audioSystem.GetChannel(VC_Master)->m_volume = MasterVolume();
-    g_audioSystem.GetChannel(VC_Music)->m_volume = MusicVolume();
-    g_audioSystem.GetChannel(VC_Sound)->m_volume = SfxVolume();
-    g_audioSystem.GetChannel(VC_Dance)->m_volume = DanceVolume();
+    g_audioSystem.GetChannel(VC_Master)->m_volume = g_masterVolume;
+    g_audioSystem.GetChannel(VC_Music)->m_volume = g_musicVolume;
+    g_audioSystem.GetChannel(VC_Sound)->m_volume = g_sfxVolume;
+    g_audioSystem.GetChannel(VC_Dance)->m_volume = g_danceVolume;
 }
 
 __declspec(noinline) void SetAudio3DDriver(String name) {

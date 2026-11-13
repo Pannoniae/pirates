@@ -1,5 +1,5 @@
 #rva	kind	name	evidence	old name
-e65a0	func	??0LandscapeManager@@QAE@MMMMMMM@Z	LandscapeManager::LandscapeManager: body: builds the manager's maps and lists, sets its scales, gets the stream controller, calls e6ac0; caller CreateWorldScene keeps it in g_pUnkCameraController	FUN_004e65a0
+e65a0	func	??0LandscapeManager@@QAE@MMMMMMM@Z	LandscapeManager::LandscapeManager: body: builds the manager's maps and lists, sets its scales, gets the stream controller, calls e6ac0; caller CreateWorldScene keeps it in g_pLandscapeManager	FUN_004e65a0
 e6770	func	??1LandscapeManager@@QAE@XZ	LandscapeManager::~LandscapeManager: body: the counterpart; caller DestroyWorldScene deletes it	FUN_004e6770
 e6ac0	func	LandscapeManager::LoadLandscape	string "assets\data\Landscape.ini"; makes a Terrain per [Terrain%d] group	FUN_004e6ac0
 e6fe0	func	??_ETerrain@@UAEPAXI@Z	vtable 30fe2c slot 0; vector deleting destructor over FUN_004e9170 with element size 0x124	FUN_004e6fe0
@@ -55,7 +55,7 @@ ee250	func	??1?$NiTPointerList@V?$NiPointer@VNiAVObject@@@@@@UAE@XZ	engine templ
 326bf8	data	g_sandWetColor	string "f4SandWetColor" (ef080); Color of TextureID 49	DAT_00726bf8
 30fe2c	type	Terrain	vtable 30fe2c, 0x124 bytes (e6ac0's new[]), derived from FLandscape (vtable 311868)
 311868	type	FLandscape	string ".\FLandscape.cpp" and "FLandscape::..." in its unit; vtable 311868, 0xac bytes
-	type	LandscapeManager	body: e65a0..e7f00, 0xcc bytes; is game/CityEconomy's UnkCameraController (g_pUnkCameraController, 32cd78)	UnkCameraController
+	type	LandscapeManager	body: e65a0..e7f00, 0xcc bytes; is game/CityEconomy's UnkCameraController (g_pLandscapeManager, 32cd78)	UnkCameraController
 	type	TerrainConfig	strings: the [Terrain%d] keys, 0x2cc bytes each
 	type	LandscapeRenderMode	body: 4-byte objects with one virtual, chosen by render mode (FLandscape +0xa8)
 	type	FLandscapeStreamController	string "FLandscapeStreamController::Update took %d ms"; 0x180 bytes

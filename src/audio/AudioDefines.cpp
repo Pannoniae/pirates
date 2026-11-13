@@ -1,5 +1,6 @@
 #include "audio/AudioDefines.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "audio/AudioSystem.h"
@@ -48,6 +49,44 @@ enum eAudio2DScriptsColumn {
     A2C_TaperForSoundtracks = 14,
     A2C_LengthOfSound = 15,
     A2C_COUNT = 16,
+};
+
+// Audio3DScripts.csv's columns, found by their headers in row 0.
+enum eAudio3DScriptsColumn {
+    A3C_ScriptId = 0,
+    A3C_SoundId = 1,
+    A3C_SoundType = 2,
+    A3C_MinVolume = 3,
+    A3C_MaxVolume = 4,
+    A3C_PitchChangeDown = 5,
+    A3C_PitchChangeUp = 6,
+    A3C_Looping = 7,
+    A3C_MinTimeDelay = 8,
+    A3C_MaxTimeDelay = 9,
+    A3C_StartPosition = 10,
+    A3C_EndPosition = 11,
+    A3C_MinVelocity = 12,
+    A3C_MaxVelocity = 13,
+    A3C_MinDistFromListener = 14,
+    A3C_MaxDistFromListener = 15,
+    A3C_MinDistForMaxVolume = 16,
+    A3C_MaxDistForMaxVolume = 17,
+    A3C_MinCutoffDistance = 18,
+    A3C_MaxCutoffDistance = 19,
+    A3C_TaperForSoundtracks = 20,
+    A3C_LengthOfSound = 21,
+    A3C_COUNT = 22,
+};
+
+// AudioSoundScapeScripts.csv's columns, found by their headers in row 0: "ScriptN ID" and "ScriptN Type" for
+// N = 1..SOUNDSCAPE_SCRIPT_COUNT.
+enum eSoundScapeColumn {
+    SSC_SoundScapeId = 0,
+    SSC_MinVolume = 1,
+    SSC_MaxVolume = 2,
+    SSC_FirstScriptId = 3,
+    SSC_FirstScriptType = SSC_FirstScriptId + SOUNDSCAPE_SCRIPT_COUNT,
+    SSC_COUNT = SSC_FirstScriptType + SOUNDSCAPE_SCRIPT_COUNT,
 };
 
 // A list of names from one column, count rows from firstRow, NULL-terminated.
@@ -188,10 +227,10 @@ bool LoadAudioDefines() {
         strcpy(g_audioSystem.m_soundIdNames[row - 1], table.Get(row, columns[ADC_SoundId]));
         strcpy(define.filename, table.Get(row, columns[ADC_Filename]));
         define.loadType = g_audioSystem.FindLoadType(table.Get(row, columns[ADC_LoadType]));
-        define.compressed = CsvTable_GetInt(table, row, columns[ADC_Compressed]) != 0;
+        define.compressed = table.GetInt(row, columns[ADC_Compressed]) != 0;
         define.contexts = 0;
         for (int context = 0; context < SC_COUNT; context++) {
-            if (CsvTable_GetInt(table, row, columns[ADC_FirstContext + context]) != 0) {
+            if (table.GetInt(row, columns[ADC_FirstContext + context]) != 0) {
                 define.contexts += contextMasks[context];
             }
         }
@@ -286,22 +325,190 @@ bool LoadAudio2DScripts() {
         script.id = row - 1;
         script.soundType = g_audioSystem.FindSoundType(table.Get(row, columns[A2C_SoundType]));
         script.soundId = g_audioSystem.FindSoundId(table.Get(row, columns[A2C_SoundId]));
-        script.minVolume = CsvTable_GetInt(table, row, columns[A2C_MinVolume]);
-        script.maxVolume = CsvTable_GetInt(table, row, columns[A2C_MaxVolume]);
-        script.pitchChangeDown = CsvTable_GetInt(table, row, columns[A2C_PitchChangeDown]);
-        script.pitchChangeUp = CsvTable_GetInt(table, row, columns[A2C_PitchChangeUp]);
-        script.minLeftPan = CsvTable_GetInt(table, row, columns[A2C_MinLeftPan]);
-        script.maxLeftPan = CsvTable_GetInt(table, row, columns[A2C_MaxLeftPan]);
-        script.minRightPan = CsvTable_GetInt(table, row, columns[A2C_MinRightPan]);
-        script.maxRightPan = CsvTable_GetInt(table, row, columns[A2C_MaxRightPan]);
-        script.looping = CsvTable_GetInt(table, row, columns[A2C_Looping]) != 0;
-        script.minTimeDelay = CsvTable_GetInt(table, row, columns[A2C_MinTimeDelay]);
-        script.maxTimeDelay = CsvTable_GetInt(table, row, columns[A2C_MaxTimeDelay]);
-        script.taperForSoundtracks = CsvTable_GetInt(table, row, columns[A2C_TaperForSoundtracks]) != 0;
-        script.lengthOfSound = CsvTable_GetInt(table, row, columns[A2C_LengthOfSound]);
+        script.minVolume = table.GetInt(row, columns[A2C_MinVolume]);
+        script.maxVolume = table.GetInt(row, columns[A2C_MaxVolume]);
+        script.pitchChangeDown = table.GetInt(row, columns[A2C_PitchChangeDown]);
+        script.pitchChangeUp = table.GetInt(row, columns[A2C_PitchChangeUp]);
+        script.minLeftPan = table.GetInt(row, columns[A2C_MinLeftPan]);
+        script.maxLeftPan = table.GetInt(row, columns[A2C_MaxLeftPan]);
+        script.minRightPan = table.GetInt(row, columns[A2C_MinRightPan]);
+        script.maxRightPan = table.GetInt(row, columns[A2C_MaxRightPan]);
+        script.looping = table.GetInt(row, columns[A2C_Looping]) != 0;
+        script.minTimeDelay = table.GetInt(row, columns[A2C_MinTimeDelay]);
+        script.maxTimeDelay = table.GetInt(row, columns[A2C_MaxTimeDelay]);
+        script.taperForSoundtracks = table.GetInt(row, columns[A2C_TaperForSoundtracks]) != 0;
+        script.lengthOfSound = table.GetInt(row, columns[A2C_LengthOfSound]);
     }
     g_audioSystem.m_script2DNames[row - 1] = NULL;
     g_audioSystem.m_script2DCount = SCRIPT2D_COUNT;
     g_audioSystem.m_scripts2D = scripts;
+    return true;
+}
+
+bool LoadAudio3DScripts() {
+    CsvTable table(1 + SCRIPT3D_COUNT, A3C_COUNT, true);
+    if (!table.Load("Audio3DScripts.csv")) {
+        return false;
+    }
+
+    int columns[A3C_COUNT];
+    int i;
+    for (i = 0; i < A3C_COUNT; i++) {
+        columns[i] = -1;
+    }
+    for (int column = 0; column < table.m_columnCount; column++) {
+        if (_stricmp(table.Get(0, column), "Script ID") == 0) {
+            columns[A3C_ScriptId] = column;
+        } else if (_stricmp(table.Get(0, column), "Sound ID") == 0) {
+            columns[A3C_SoundId] = column;
+        } else if (_stricmp(table.Get(0, column), "Sound Type") == 0) {
+            columns[A3C_SoundType] = column;
+        } else if (_stricmp(table.Get(0, column), "Min Volume") == 0) {
+            columns[A3C_MinVolume] = column;
+        } else if (_stricmp(table.Get(0, column), "Max Volume") == 0) {
+            columns[A3C_MaxVolume] = column;
+        } else if (_stricmp(table.Get(0, column), "Pitch Change Down") == 0) {
+            columns[A3C_PitchChangeDown] = column;
+        } else if (_stricmp(table.Get(0, column), "Pitch Change Up") == 0) {
+            columns[A3C_PitchChangeUp] = column;
+        } else if (_stricmp(table.Get(0, column), "Looping") == 0) {
+            columns[A3C_Looping] = column;
+        } else if (_stricmp(table.Get(0, column), "Min Time Delay") == 0) {
+            columns[A3C_MinTimeDelay] = column;
+        } else if (_stricmp(table.Get(0, column), "Max Time Delay") == 0) {
+            columns[A3C_MaxTimeDelay] = column;
+        } else if (_stricmp(table.Get(0, column), "Start Position") == 0) {
+            columns[A3C_StartPosition] = column;
+        } else if (_stricmp(table.Get(0, column), "End Position") == 0) {
+            columns[A3C_EndPosition] = column;
+        } else if (_stricmp(table.Get(0, column), "Min Velocity") == 0) {
+            columns[A3C_MinVelocity] = column;
+        } else if (_stricmp(table.Get(0, column), "Max Velocity") == 0) {
+            columns[A3C_MaxVelocity] = column;
+        } else if (_stricmp(table.Get(0, column), "Min Dist From Listener") == 0) {
+            columns[A3C_MinDistFromListener] = column;
+        } else if (_stricmp(table.Get(0, column), "Max Dist From Listener") == 0) {
+            columns[A3C_MaxDistFromListener] = column;
+        } else if (_stricmp(table.Get(0, column), "Min Dist For Max Volume") == 0) {
+            columns[A3C_MinDistForMaxVolume] = column;
+        } else if (_stricmp(table.Get(0, column), "Max Dist For Max Volume") == 0) {
+            columns[A3C_MaxDistForMaxVolume] = column;
+        } else if (_stricmp(table.Get(0, column), "Min Cutoff Distance") == 0) {
+            columns[A3C_MinCutoffDistance] = column;
+        } else if (_stricmp(table.Get(0, column), "Max Cutoff Distance") == 0) {
+            columns[A3C_MaxCutoffDistance] = column;
+        } else if (_stricmp(table.Get(0, column), "Taper For Soundtracks") == 0) {
+            columns[A3C_TaperForSoundtracks] = column;
+        } else if (_stricmp(table.Get(0, column), "Length Of Sound") == 0) {
+            columns[A3C_LengthOfSound] = column;
+        }
+    }
+    for (i = 0; i < A3C_COUNT; i++) {
+        if (columns[i] == -1) {
+            return false;
+        }
+    }
+
+    Script3D* scripts = new Script3D[SCRIPT3D_COUNT];
+    g_audioSystem.m_script3DNames = NewAudioNameList(SCRIPT3D_COUNT);
+    int row;
+    for (row = 1; row < table.m_rowCount; row++) {
+        strcpy(g_audioSystem.m_script3DNames[row - 1], table.Get(row, columns[A3C_ScriptId]));
+        Script3D& script = scripts[row - 1];
+        script.id = row - 1;
+        script.soundType = g_audioSystem.FindSoundType(table.Get(row, columns[A3C_SoundType]));
+        script.soundId = g_audioSystem.FindSoundId(table.Get(row, columns[A3C_SoundId]));
+        script.minVolume = table.GetInt(row, columns[A3C_MinVolume]);
+        script.maxVolume = table.GetInt(row, columns[A3C_MaxVolume]);
+        script.pitchChangeDown = table.GetInt(row, columns[A3C_PitchChangeDown]);
+        script.pitchChangeUp = table.GetInt(row, columns[A3C_PitchChangeUp]);
+        script.looping = table.GetInt(row, columns[A3C_Looping]) != 0;
+        script.minTimeDelay = table.GetInt(row, columns[A3C_MinTimeDelay]);
+        script.maxTimeDelay = table.GetInt(row, columns[A3C_MaxTimeDelay]);
+        script.startPosition = g_audioSystem.FindPositionType(table.Get(row, columns[A3C_StartPosition]));
+        script.endPosition = g_audioSystem.FindPositionType(table.Get(row, columns[A3C_EndPosition]));
+        script.minVelocity = table.GetInt(row, columns[A3C_MinVelocity]);
+        script.maxVelocity = table.GetInt(row, columns[A3C_MaxVelocity]);
+        script.minDistFromListener = table.GetInt(row, columns[A3C_MinDistFromListener]);
+        script.maxDistFromListener = table.GetInt(row, columns[A3C_MaxDistFromListener]);
+        script.minDistForMaxVolume = table.GetInt(row, columns[A3C_MinDistForMaxVolume]);
+        script.maxDistForMaxVolume = table.GetInt(row, columns[A3C_MaxDistForMaxVolume]);
+        script.minCutoffDistance = table.GetInt(row, columns[A3C_MinCutoffDistance]);
+        script.maxCutoffDistance = table.GetInt(row, columns[A3C_MaxCutoffDistance]);
+        script.taperForSoundtracks = table.GetInt(row, columns[A3C_TaperForSoundtracks]) != 0;
+        script.lengthOfSound = table.GetInt(row, columns[A3C_LengthOfSound]);
+    }
+    g_audioSystem.m_script3DNames[row - 1] = NULL;
+    g_audioSystem.m_script3DCount = SCRIPT3D_COUNT;
+    g_audioSystem.m_scripts3D = scripts;
+    return true;
+}
+
+bool LoadSoundScapes() {
+    CsvTable table(1 + SOUNDSCAPE_COUNT, SSC_COUNT, true);
+    if (!table.Load("AudioSoundScapeScripts.csv")) {
+        return false;
+    }
+
+    int columns[SSC_COUNT];
+    int i;
+    for (i = 0; i < SSC_COUNT; i++) {
+        columns[i] = -1;
+    }
+    for (int column = 0; column < table.m_columnCount; column++) {
+        if (_stricmp(table.Get(0, column), "SoundScape Script ID") == 0) {
+            columns[SSC_SoundScapeId] = column;
+        } else if (_stricmp(table.Get(0, column), "Min Volume") == 0) {
+            columns[SSC_MinVolume] = column;
+        } else if (_stricmp(table.Get(0, column), "Max Volume") == 0) {
+            columns[SSC_MaxVolume] = column;
+        } else {
+            for (int slot = 0; slot < SOUNDSCAPE_SCRIPT_COUNT; slot++) {
+                char idHeader[32];
+                char typeHeader[32];
+                sprintf(idHeader, "Script%d ID", slot + 1);
+                sprintf(typeHeader, "Script%d Type", slot + 1);
+                if (_stricmp(table.Get(0, column), idHeader) == 0) {
+                    columns[SSC_FirstScriptId + slot] = column;
+                    break;
+                }
+                if (_stricmp(table.Get(0, column), typeHeader) == 0) {
+                    columns[SSC_FirstScriptType + slot] = column;
+                    break;
+                }
+            }
+        }
+    }
+    for (i = 0; i < SSC_COUNT; i++) {
+        if (columns[i] == -1) {
+            return false;
+        }
+    }
+
+    SoundScape* scapes = new SoundScape[SOUNDSCAPE_COUNT];
+    g_audioSystem.m_soundScapeNames = NewAudioNameList(SOUNDSCAPE_COUNT);
+    int row;
+    for (row = 1; row < table.m_rowCount; row++) {
+        strcpy(g_audioSystem.m_soundScapeNames[row - 1], table.Get(row, columns[SSC_SoundScapeId]));
+        SoundScape& scape = scapes[row - 1];
+        scape.id = row - 1;
+        scape.minVolume = table.GetInt(row, columns[SSC_MinVolume]);
+        scape.maxVolume = table.GetInt(row, columns[SSC_MaxVolume]);
+        for (int slot = 0; slot < SOUNDSCAPE_SCRIPT_COUNT; slot++) {
+            SoundScapeScript& entry = scape.scripts[slot];
+            int type = g_audioSystem.FindScriptType(table.Get(row, columns[SSC_FirstScriptType + slot]));
+            if (type == SCRIPT_None) {
+                entry.type = SCRIPT_None;
+                entry.script = -1;
+            } else {
+                entry.type = type;
+                entry.script = g_audioSystem.FindName(type == SCRIPT_2D ? ANL_Script2D : ANL_Script3D,
+                                                      table.Get(row, columns[SSC_FirstScriptId + slot]));
+            }
+        }
+    }
+    g_audioSystem.m_soundScapeNames[row - 1] = NULL;
+    g_audioSystem.m_soundScapes = scapes;
+    g_audioSystem.m_soundScapeCount = SOUNDSCAPE_COUNT;
     return true;
 }

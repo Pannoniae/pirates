@@ -47,3 +47,4 @@ aa340	func	?SetCell@LandGroundDecals@@QAEXHGG_NM@Z	LandGroundDecals::SetCell: u0
 	enum	LUT_NativeScouts	row 7; "indian_scout.kfm"
 	enum	LUT_Officers	row 8; "land_battle_cpt_grd_s.kfm"
 	enum	eLandGroundLayer	u075 aa950: the textures it loads for layers 0..5
+ed370	func	?AddFeature@LandscapeManager@@QAEX_NMMMM@Z	LandscapeManager::AddFeature: u105 body: AL picks a 0x10-byte item into +0xac or a 0x24-byte one (x, y, z, radius) into +0xbc (m_features); u020 adds the town (radius 2000) and the native village (1000)	FUN_004ed370

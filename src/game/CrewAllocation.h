@@ -1,20 +1,19 @@
-// Provisional: seeded from the prototypes on record (tools/plan/headers.py), not yet written by its
-// unit's worker. Prototypes are earlier readings; FUN_ names are placeholders for functions nobody has named.
 #ifndef GAME_CREWALLOCATION_H
 #define GAME_CREWALLOCATION_H
 
 #include "game/GameTypes.h"
 
-int GetCityNearShip(int shipIndex);
-void SendShipToNearestPort(int shipIndex);
-// shipKind is the ship type % 9 (the model kind); returns the ship's new sailing-animation time (ship.field_4E).
-int FUN_0045b770(int shipIndex, int shipKind, int windFromHeading, int heading, int a5);
-char kCardFn();
+// The crew the ship needs to sail at full speed.
 int CalculateCrewRequirement(int shipIndex);
+// The room for more crew in the player's fleet (each ship's type's capacity, without upgrades).
 int GetCrewSpaceAvailable();
-void UpdateCrewAndCargoAllocation(int a1, int bUpdateCargo);
-unsigned int FUN_0045c070(unsigned int a1);
-char FUN_0045c270(char a1);
-int FUN_0045cab0(char a1);
+// Shares the player's crew out over the fleet: each ship gets what it needs (the flagship the rest), no ship more
+// than its capacity (the overflow goes to the ships after it), and "Insufficient Crew" (GF_ShortOfCrew) when there are
+// not enough men; gatherFleet also puts the fleet behind the flagship, updateCargo dumps what no longer fits.
+void UpdateCrewAndCargoAllocation(int gatherFleet, int updateCargo);
+
+// The rest of u040's range is not crew code: the ships' home ports are in sailing/ShipNavigation, the sails' trim in
+// sailing/FleetAndLandmarks, the sailing master's card in sailing/SailingLoop, the landing party in
+// sailing/LandingParty.
 
 #endif

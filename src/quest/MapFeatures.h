@@ -6,6 +6,37 @@
 // The treasure-map quests on the feature map (g_featureMap): where each quest's X, its landmark and the scenery
 // drawn on its map lie, and what a feature is called on the map.
 
+// The treasure map's pictures (quest/TreasureMaps' art, loaded in this order of file names): what DescribeMapFeature
+// returns, and the coast pieces the map is drawn with.
+enum eMapFeatureIcon {
+    MFI_NamedLandmark = 0,  // treasure_map_icon_skullrock.dds
+    MFI_Geyser = 1,
+    MFI_Tree = 2,           // also every feature without a picture of its own
+    MFI_Water = 3,
+    MFI_Hill = 4,
+    MFI_Ship = 5,
+    MFI_Treasure = 6,       // the X
+    MFI_Trees = 7,          // treasure_map_icon_deadtree.dds
+    MFI_Temple = 8,
+    MFI_TotemPole = 9,
+    MFI_CoastHorizontalLower = 10,
+    MFI_CoastHorizontalUpper = 11,
+    MFI_CoastInsideLL = 12,
+    MFI_CoastInsideLR = 13,
+    MFI_CoastInsideUL = 14,
+    MFI_CoastInsideUR = 15,
+    MFI_CoastOutsideLL = 16,
+    MFI_CoastOutsideLR = 17,
+    MFI_CoastOutsideUL = 18,
+    MFI_CoastOutsideUR = 19,
+    MFI_CoastVertLeft = 20,
+    MFI_CoastVertRight = 21,
+    MFI_Building = 24,      // a city or a cabin
+    MFI_StoneHead = 25,     // treasure_map_icon_templ_head.dds
+    MFI_Rock = 26,          // treasure_map_icon_rockarch.dds
+    MAP_FEATURE_ICON_COUNT = 30,
+};
+
 // Marks each quest's X on the feature map, drops the features of the quests' maps that are cities (marking them
 // as cities), and marks every city cell as a city.
 void RefreshMapQuestFeatures();
@@ -17,20 +48,8 @@ void ChooseMapQuestSite(int quest, int nearXPosLo, int nearYPosLo);
 bool IsMapQuestFeature(int xPosLo, int yPosLo);
 // Ends the quest whose X is at the cell (quest 0 when none is) and clears its features from the feature map.
 void RemoveMapQuestAt(int xPosLo, int yPosLo);
-// Sets the feature's name in g_struct1 (the cell's own feature, defaultFeature where it has none) and returns the
+// Sets the feature's name in g_textFormatter (the cell's own feature, defaultFeature where it has none) and returns the
 // feature's map icon.
 int DescribeMapFeature(eMapFeature defaultFeature, int xPosLo, int yPosLo, eMapQuestType mapQuestType);
-
-// Not this unit's: the sneak scene's set-up and tear-down (sneak lane), see checks/lanes/quest.md, u065.
-int FUN_004914e0();
-int FUN_004915a0();
-// TODO(u065): not transcribed: the treasure map's art (treasureMapBG.dds and the rest), 923b0.
-int FUN_004923b0();
-
-// TODO(handoff): remove when sailing/SailingLoop.cpp is updated
-inline int FUN_004917a0() {
-    RefreshMapQuestFeatures();
-    return 0;
-}
 
 #endif

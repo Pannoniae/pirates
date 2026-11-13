@@ -160,3 +160,144 @@ Next in this lane: finish u102 from e55f0 / e4f70, then e4660. e55f0 calls Sampl
 alpha), Sample again (to e5440, a z rotation in degrees) and SampleNearest (times m_scale, the node's scale): that
 fits SparkleAlphaFunction, SparkleRotationFunction, SparkleScaleFunction, but read which of 726bc8 / 726bd4 / 726be0
 each call gets from its register before naming them.
+
+## u102 render/WaterSparkle (finished), 2026-11-13 (wave 3)
+
+State: 23 claimed in WaterSparkle.tsv: 4 identical, 12 match, 1 inlined, 6 open, 0 not written. e65a0 / e6770 are
+LandscapeManager's (terrain); e6560 / e6580 are deleting destructors of LandscapeManager's NiTPointerList
+instances (vtables 30fd00 / 30fdc4, called from e65a0 / e6770): the terrain lane's file emits them, not claimed here.
+e6420 is NiTMapBase::RemoveAll, shared (named, not claimed).
+
+Open:
+- e4660 `LoadWaterSparkleSettings`: our frame is 0x10 bigger (0x107c, the three 1 KB buffers and locals laid out
+  differently), `__chkstk` vs `_alloca_probe` (same CRT routine), and the original calls NiPointer::operator= (11ac30)
+  and the list destructor e6320 out of line where ours inlines them; the list's NewItem is called through the vtable
+  constant on its side, through the symbol on ours. Same calls, order and stores otherwise.
+- e6300 / e4d00 (list and SceneFunctorList deleting destructors): the original calls the list destructor e6320, ours
+  inlines it (RemoveAll).
+- e63c0 NiTMap::DeleteItem: the original frees the item through b0650 (u078's range, not identified), ours through
+  operator delete.
+- e6150 `SetEmittance`: the original calls NiVertexColorProperty's constructor (aae10), ours inlines it.
+- e5530 `SetTextureScale`: the original divides by 2 with DIV (i % 2, i / 2 at once) and sets the consistency /
+  dirty bits with two byte operations; ours shifts and merges the flags into one word store. Same values.
+Also: render/Water's `Water::Update` (e2ec0) is now open on `-FUN_004e59f0 +FUN_004e4f70`: the original inlines
+SetActive(false) there (its m_bActive test is the only one, so `Stop()` is gone and Water calls SetActive(false)).
+
+What the unit is: `WaterSparkle` (0x3c, two in Water), the sun-sparkle quad (NiTriStrips, one or two texture sets,
+TWaterSparkle_11 shader without the animation) and its swirl (a clone of SwirlModel, a particle effect, attached to
+g_spUnkLitNode only while it plays). e59f0 is `CreateGeometry` (it builds once; u101's `Reset` was wrong).
+`SetActive(bool)` (e4f70) places a sparkle away from the wind near the flagship (g_ships[0] / 1000) with random
+scale and speed; `Update` (e55f0) spawns by SparkleSpawnProbability, moves it, samples the curves, starts a swirl.
+`SetColor` (e52c0, called by u077 adc20 with the light colour) and `SetEmittance` (e6150, called by c27a0).
+The three curves (evidence: e4660's ESI per Load, e55f0's EDI / ESI per sample): 326bc8 SparkleAlphaFunction
+(Sample -> SetAlpha), 326bd4 SparkleRotationFunction (Sample -> SetRotationDegrees), 326be0 SparkleScaleFunction
+(SampleNearest -> scale). One array `g_sparkleFunctions[3]`, `eSparkleFunction` SPF_*.
+
+Header changes outside render/WaterSparkle.h (buildcheck clean for each):
+- terrain/FLandscapeCells.h (u122, unwritten): the scene functors `SceneFunctor`, `SceneFunctorList`,
+  `ParticleSystemFunctor` (115270), `MoveUpFunctor` (115140) and `TraverseScene` (114f80), replacing their FUN_ lines.
+- audio/TimeOfDayAudio.h: FUN_004a9600 -> `float RandomUnit(unsigned int* seed)` (u074 defines it; not written).
+- render/BackgroundObjects.h: FUN_004c27a0 -> `SetEmittanceRecursive(NiAVObject*, const NiColor*)`.
+- render/EngineExtras.h (new): `UpdateDownwardPassVisible`, the added scene-object virtual (below).
+- render/Wake.h: dropped the FUN_004e1470 forwarder (GameState.cpp already deletes the wake) and the duplicate
+  g_spSceneRoot (GameGlobals.h has it; Wake.h includes GameGlobals.h now).
+- render/Water.h: its "after consolidation" block is gone: g_bWidescreen (4cac36) moved to GameGlobals.h;
+  OverworldCamera was already gone from the tree.
+- game/CityEconomy.cpp: the scene lights attach `g_pWater->m_spBasin` (+0x1c), not m_spLitNode (+0xc), as the
+  previous worker reported; calls LoadWaterSparkleSettings / ShutdownWaterSparkles by name.
+- render/Water.cpp: the e340e call through UpdateDownwardPassVisible; SetActive(false) instead of Stop().
+
+The added scene-object virtual: e340e (MirrorReflectedScene) is the only +0x4c call on a scene object in the lane's
+code (u100..u102 corpora). Corrected. terrain/Terrain.cpp's three UpdateDownwardPass calls are +0x48 in the
+original (ea1cb / ea265 / ea33e): right. NOTES.md 2026-11-13 (u102).
+
+Bug fixed under PIRATES_BUGFIX: e4660 tested the texture array instead of the loaded texture (NOTES.md).
+Oddities left alone: Update reads m_spSwirl->GetParent() without a NULL test where its first use tests it (the
+swirl always exists once the sparkle is created); the spawn and swirl tests compare a fresh random number with
+`1 - probability` (so the probabilities are per update, frame-rate dependent).
+
+Names I am unsure of (provisional_names.tsv): the functor family's names, SetColor / SetEmittance(Recursive),
+RandomUnit. 327424 (g_tavernBackgroundColor) is most likely NiColor::BLACK (used as a material colour here).
+
+Next in this lane: u113 render/Renderer (the next render unit by address that no lane holds; no .cpp yet). Its
+header already has FUN_00500600 (load a NIF, used for SwirlModel and the water tiles) and LoadTexture.
+
+## u113 render/Renderer (+ GameCamera, SkyBox, SceneGraph), 2026-11-13 (wave 3)
+
+State: 53 claimed, 8 not transcribed (engine / template code): 8 identical, 30 match, 13 inlined, 2 open, 0 not
+written. Gate: `python tools/gate/tucheck.py src/render/<File>.cpp` for GameCamera, Renderer, SkyBox, SceneGraph.
+
+Open:
+- ff930 `GetCameraViewMatrix`: `-0x110`: the original forms &m_kWorldUp with `add esi, 0x110`, ours addresses it
+  directly; and ours copies the sea point into a D3DXVECTOR3 where the original passes the NiPoint3. Same calls.
+- 100ce0 `SkyBox::SkyBox`: 108 / 172 instructions: the original's FEntity::GetRoot returned a NiNodePtr by value
+  (an inc / dec around every use); render/FEntity.h (u126, in progress) has it return NiNode*. Same calls and stores.
+Inlined: SceneGraph's recursive walkers show their own self-call as `+FUN_...` (a gate quirk); GetTexture
+(UnlockTextureList is a call in ours), BackgroundLoadOnExit (ours calls NiObject::DynamicCast, the original inlines it).
+
+Files (checks/units.tsv has the split): ff360..ffa7f `render/GameCamera` (GameCamera: ctor, AttachScene, Dolly,
+TakeStep, Animate; GetCameraFov, SetCameraFov, SetCameraClipPlanes, CenterCameraOn, GetCameraSeaPoint, the D3D view /
+projection matrices, IsBoundVisible); ffa80..100cdf `render/Renderer` (CreateRenderer, DestroyRenderer, the stream
+GameStream with GameSearchPath and GameTexturePalette, LoadNif, the background loads QueueBackgroundLoad /
+PollBackgroundLoads / GameStream::BackgroundLoadOnExit, LoadTexture, ListSourceTextures, GetD3DDevice (inline),
+GetSupportedShaderVersions, AreShadersSupported, CreateShaderLibrary, LoadShaderLibrary, SetBackgroundColor, SetGamma,
+ChooseDeviceDesc, FreeLandscapeObjects, Renderer::Get, OutputFAxisRemarksF); 100ce0..10113f `render/SkyBox`;
+101140..10225f `render/SceneGraph` (FindObjectOfType, Attach/DetachShaderTree (u095's names), SetPropertyTree,
+GetLatestKeyTime, PrecacheGeometryTree, MergeTriStrips, BakeWorldTransform, DetachObjectsNamed, SetVisibleByName,
+DetachEnvironmentMaps, RemoveTextureMap, StripTangentSpace). The unit ends at 10225f; 102260.. is ui/FxWidgets.
+
+Engine / template code, not transcribed (named in checks/names/u113.tsv where callers need it): 1002b0 / 100b10 /
+100ba0 the background-load list's NiTPointerList destructors (vtables 710ac8 -> 710b3c); 100b50
+NiTPointerList::Remove; 100bf0 NiD3DShaderProgramFactory::SetProgramDirectory (also called by the engine, 1bdd70);
+1021b0 a template array's deleting destructor (vtable 710bf8); 1021e0 / 102220 NiTexturingProperty::SetGlowMap /
+SetGlossMap. Outside the range, engine in the game band: 100bc0 NiStream::SaveLinkID.
+
+Engine layouts (the lead's question): no code in u113 reads or writes NiDX9Renderer past 0x604, the texture manager's
+flag or NiGeometryBufferData +0x30. Two engine-header dependencies, both in render/EngineExtras.h with TODO(engine):
+`GetFormattedSize` (NiDX9SourceTextureData::m_uiFormattedSize, +0x50, protected in the SDK; ListSourceTextures) and
+`DropReferenceKeepObject` (LoadNif and BackgroundLoadOnExit decrement a node's count without the delete test). No +0x4c
+call in the range; NiNode::DetachChild (+0x74 in the image: 100f02, 101d62, 101ee2) and NiCamera::Click (+0x70: 101130)
+are called by name. GetD3DDevice reads NiRenderer::ms_pkRenderer (327c30): u063's names row had put that symbol at
+4ea08c (g_spRenderer); corrected.
+
+Widescreen / alt-tab (details in NOTES.md 2026-11-13 u113): CreateRenderer makes the device at the window's size
+(any aspect), X8R8G8B8 / D24S8, vsync (PRESENT_INTERVAL_ONE), DISCARD, 2 back buffers, lockable, default refresh,
+adapter 0, USE_FULLSCREEN only when full screen. No mode enumeration here (BuildModeList's 4:3 filter, u080, reads the
+engine's adapter mode list). GameCamera's frustum is 4:3 whatever the window (fov across the diagonal, aspect fixed);
+the 16:9 path of the other SetCameraFov callers hangs on g_bWidescreen (4cac36), which no code stores. No
+TestCooperativeLevel / Reset in the range: lost devices are the engine's.
+
+Header changes outside my files (buildcheck: only failures that are not mine: render/SceneModel.h's
+SetFlagNodeTexture / SetNationTexture (in progress), ui/ and sailing/ files' own errors):
+- render/SceneModel.h (scenemodel lane): SceneModelLoad's +4..+0xf named (m_pfnLoaded, m_spPath, m_pScene).
+- render/FEntity.h (u126, in progress): UnkEntitySingleton (4ca53c, constructor 11ffd0), DestroyUnkEntitySingleton
+  (120050), g_spUnkEntityModel (4ea52c), appended at the end.
+- core/BackgroundLoader.h: ShutdownUnkStringMap (118d30). render/EngineExtras.h: the two accessors above.
+- render/Sky.h includes render/SkyBox.h. input/Input.h: g_pBackgroundStream moved to render/Renderer.h.
+- game/ShipSpawn.cpp, game/CityEconomy.cpp, input/Input.cpp, render/Water.cpp, render/WaterSparkle.cpp call the new
+  names. Water::Update's reflection camera calls GameCamera::Animate.
+- checks/names/u063.tsv: ms_pkRenderer's rva.
+
+Forwarders (TODO(handoff)): render/Renderer.h includes GameCamera.h / SceneGraph.h / SkyBox.h for files in progress;
+FUN_00500600 (LoadNif: land/LandBattleScene, terrain/LandscapeConfig, render/SceneModel), FUN_005007e0
+(PollBackgroundLoads) and FUN_00500b50 (g_pSceneModelLoads->Remove) for render/SceneModel; FUN_004ff6b0 and
+AnimateCamera in render/GameCamera.h (pedia/PediaPages, platform/WinMain: their cameras are declared NiCamera though
+they are GameCameras, as are game/GameGlobals.h's g_pCamera / g_spCamera / kUiCamera); FUN_00501e50 / FUN_00501f40 in
+render/SceneGraph.h for duel/Duel.
+
+For render/ShipShaders.cpp (in progress): it calls SetCameraNearFar without including game/ShipSpawn.h; the original
+(d4fc9) calls ShipSpawn's 12840, so the include is the fix. u113's ff590 is SetCameraClipPlanes (renamed to keep
+ShipSpawn's name).
+
+Bug fixed under PIRATES_BUGFIX: GetSupportedShaderVersions leaked the IDirect3D9 it made when no device existed
+(NOTES.md). Oddities left alone: GetLatestKeyTime tests the object for NULL only around the child loop, then reads its
+properties; DestroyRenderer leaves g_pBackgroundStream, g_pSceneModelLoads and Renderer::ms_pInstance dangling;
+GetCameraProjectionMatrix gives D3DXMatrixPerspectiveRH the frustum's size at distance 1 as the size at the near plane
+(right only for near 1; Water's reflection camera has near 10: worth checking against the shader's use of
+"mtxReflect"); GetCameraSeaPoint returns a point above the camera for an upward view.
+
+Names I am unsure of: checks/provisional_names.tsv (GameCamera's pitch / roll, Animate, the Game* stream classes,
+the Unk landscape objects and entity singleton, GetLatestKeyTime, StripTangentSpace, SetPropertyTree's flags).
+
+Next in this lane: render/Sky (u097) now has SkyBox to build on (UnkSkyDome's d94f0 builds a SkyBox first); then the
+render units by address after ui/FxWidgets.

@@ -6,8 +6,15 @@
 #include <string.h>
 
 #include "core/Remarks.h"
+#include "core/TextFormat.h"
 #include "game/GameGlobals.h"
+#include "input/Input.h"
 #include "platform/MovieAndGamepad.h"
+#include "render/FShadowManager.h"
+#include "render/FrameRender.h"
+#include "render/HudDraw.h"
+#include "render/SceneModel.h"
+#include "render/SceneModelSetup.h"
 
 enum {
     GAMEPAD_PORT_COUNT = 4,
@@ -87,6 +94,8 @@ struct GamepadPort {
 char g_bGamepadReconnectActive;
 
 static const char* s_gamepadRemarksGroup = "GamePad";
+// Registered when the program starts, as the original's static initialiser does (the id is not used).
+static const char* s_gamepadRemarksGroupId = RegisterRemarkGroup(s_gamepadRemarksGroup);
 static float s_gamepadThumbDeadZone = 0.375f;
 static MMRESULT s_gamepadJoystickStatus = JOYERR_UNPLUGGED;
 static GamepadPort s_gamepadPorts[GAMEPAD_PORT_COUNT];
@@ -197,11 +206,159 @@ void UpdateGamepadChannels() {
     }
 }
 
-// The "Player N, please reconnect the controller" screen. It is reached only when a pad is pulled out, which the PC
-// build never reports (GetGamepadChanges).
+// The reconnect screen's layout, in interface units: the flag picture and the texts of player 1 (player 2's are
+// at s_reconnectPlayer2X); with one player the texts are centred.
+static const int s_reconnectCaptureSize = 1024;
+static const int s_reconnectFlagWidth = 320;
+static const int s_reconnectFlagHeight = 240;
+static const int s_reconnectFlagTexels = 128;
+static const unsigned int s_reconnectShade = 0x80ffffff;
+static const float s_reconnectModelScale = 100.0f;
+static const int s_reconnectCentreX = 320;
+static const int s_reconnectPlayer1X = 160;
+static const int s_reconnectPlayer2X = 480;
+static const float s_reconnectFlagOffsetY = 120.0f;
+static const int s_reconnectTextY = 200;
+static const int s_reconnectStartTextY = 220;
+static const int s_reconnectTextSize = 150;
+static const unsigned int s_reconnectWarningColour = 0xffff4040;
+static const unsigned int s_reconnectTextColour = 0xff000000;
+static const DWORD s_reconnectFrameSleepMs = 10;
+
+// The "Player N, please reconnect the controller" screen, over a still of the scene: waits until every player's pad
+// is in and Start (or A) has been pressed on it. It is reached only when a pad is pulled out, which the PC build never
+// reports (GetGamepadChanges), so it never runs.
 static void ShowGamepadReconnectScreen(DWORD* connectedPorts) {
-    // TODO(u107): not transcribed from f0560: it builds two of u083's HUD sprites (vtable 6fd14c, 0xc0 bytes,
-    // inline constructor), which have no declaration in the tree yet.
+    RenderTexture* capture = new RenderTexture;
+    bool player1Connected = (*connectedPorts & (1 << (g_playerGamepadPorts[0] - 1))) != 0;
+    bool player2Connected =
+        g_playerGamepadPorts[1] != 0 && (*connectedPorts & (1 << (g_playerGamepadPorts[1] - 1))) != 0;
+#ifdef PIRATES_BUGFIX
+    // The original starts the player whose pad is out as answered and the one whose pad is in as missing.
+    bool player1Missing = !player1Connected;
+    bool player1Done = false;
+    bool player2Missing = !player2Connected;
+    bool player2Done = g_playerGamepadPorts[1] == 0;
+#else
+    bool player1Missing = player1Connected;
+    bool player1Done = !player1Connected;
+    bool player2Missing = player2Connected;
+    bool player2Done = !player2Connected;
+#endif
+    SceneModel* flag = new SceneModel("flag_pir.dds", 0, g_spInterfaceRoot, 0, 0, s_reconnectFlagWidth,
+                                      s_reconnectFlagHeight, 0xffffffff, 0, 0, s_reconnectFlagTexels,
+                                      s_reconnectFlagTexels);
+    SceneModel* still = new SceneModel(NULL, 0, g_spInterfaceRoot, 0, 0, g_interfaceWidth, g_interfaceHeight,
+                                       s_reconnectShade, 0, 0, 0, 0);
+    g_spBackdropRoot->Update(0.0f, true);
+    g_spBackdropRoot->UpdateEffects();
+    g_spBackdropRoot->UpdateProperties();
+    capture->Create(DrawScene, s_reconnectCaptureSize, s_reconnectCaptureSize);
+    SetQuadTexture(still, NiTexturePtr(capture->GetTexture()));
+    for (;;) {
+        capture->Render(0.0f);
+        if (player1Done && player2Done) {
+            break;
+        }
+        // PollGamepads' device pass, keeping track of the players' pads.
+        DWORD insertions;
+        DWORD removals;
+        GetGamepadChanges(&insertions, &removals);
+        for (int port = 0; port < GAMEPAD_PORT_COUNT; ++port) {
+            GamepadPort& pad = s_gamepadPorts[port];
+            if (removals & (1 << port)) {
+                CloseGamepadDevice();
+                pad.device = NULL;
+                OutputGamepadRemarksF(1, "Closing GamePad[%d]", port);
+                *connectedPorts &= ~removals;
+                if (g_playerGamepadPorts[0] == port + 1) {
+                    player1Missing = true;
+                    player1Done = false;
+                }
+                if (g_playerGamepadPorts[1] == port + 1) {
+                    player2Missing = true;
+                    player2Done = false;
+                }
+            }
+            if (insertions & (1 << port)) {
+                pad.device = OpenGamepadDevice();
+                OutputGamepadRemarksF(1, "Opening GamePad[%d] (0x%X)", port, pad.device);
+                *connectedPorts |= insertions;
+                if (g_playerGamepadPorts[0] == port + 1) {
+                    player1Missing = false;
+                }
+                if (g_playerGamepadPorts[1] == port + 1) {
+                    player2Missing = false;
+                }
+            }
+            if (pad.device != NULL) {
+                ReadGamepadState(&pad.state);
+            }
+        }
+        int player1X = g_playerGamepadPorts[1] != 0 ? s_reconnectPlayer1X : s_reconnectCentreX;
+        if (still != NULL) {
+            DrawHudModel(still, (int)(still->m_width * 0.5f), (int)(still->m_height * 0.5f), s_reconnectModelScale,
+                         0.0f);
+        }
+        if (!player1Done) {
+            if (player1Missing) {
+                if (flag != NULL) {
+                    DrawHudModel(flag, (int)(flag->m_width * 0.5f + (player1X - s_reconnectPlayer1X)),
+                                 (int)(flag->m_height * 0.5f + s_reconnectFlagOffsetY), s_reconnectModelScale, 0.0f);
+                }
+                g_textFormatter.SetText("Player 1,\nPlease reconnect the\ncontroller to port @NUM.",
+                                        g_playerGamepadPorts[0]);
+                DrawHudText(NULL, g_strBuffer, player1X, s_reconnectTextY, s_reconnectTextSize,
+                            s_reconnectWarningColour, HUD_ALIGN_CENTRED, -1, 0);
+            } else {
+                g_textFormatter.SetText("Player 1,\nPress Start to continue");
+                DrawHudText(NULL, g_strBuffer, player1X, s_reconnectStartTextY, s_reconnectTextSize,
+                            s_reconnectTextColour, HUD_ALIGN_CENTRED, -1, 0);
+                UpdateGamepadChannels();
+                GetRawInput(NULL);
+                const GamepadInput& pressed = g_gamepads.pads[g_activeGamepadPort];
+                if (WasPressed(pressed.channels[GPAD_START]) || WasPressed(pressed.channels[GPAD_A])) {
+                    player1Done = true;
+                }
+            }
+        }
+        if (g_playerGamepadPorts[1] != 0 && !player2Done) {
+            if (player2Missing) {
+                if (flag != NULL) {
+                    DrawHudModel(flag, (int)(flag->m_width * 0.5f + s_reconnectCentreX),
+                                 (int)(flag->m_height * 0.5f + s_reconnectFlagOffsetY), s_reconnectModelScale, 0.0f);
+                }
+#ifdef PIRATES_BUGFIX
+                // The original shows player 1's port in player 2's message.
+                g_textFormatter.SetText("Player 2,\nPlease reconnect the\ncontroller to port @NUM.",
+                                        g_playerGamepadPorts[1]);
+#else
+                g_textFormatter.SetText("Player 2,\nPlease reconnect the\ncontroller to port @NUM.",
+                                        g_playerGamepadPorts[0]);
+#endif
+                DrawHudText(NULL, g_strBuffer, s_reconnectPlayer2X, s_reconnectTextY, s_reconnectTextSize,
+                            s_reconnectWarningColour, HUD_ALIGN_CENTRED, -1, 0);
+            } else {
+                g_textFormatter.SetText("Player 2,\nPress Start to continue");
+                DrawHudText(NULL, g_strBuffer, s_reconnectPlayer2X, s_reconnectStartTextY, s_reconnectTextSize,
+                            s_reconnectTextColour, HUD_ALIGN_CENTRED, -1, 0);
+                UpdateGamepadChannels();
+                GetRawInput(NULL);
+                const GamepadInput& pressed = g_gamepads.pads[g_activeGamepadPort];
+                if (WasPressed(pressed.channels[GPAD_START]) || WasPressed(pressed.channels[GPAD_A])) {
+                    player2Done = true;
+                }
+            }
+        }
+        RenderFrame(false, 0.0f, NULL);
+        Sleep(s_reconnectFrameSleepMs);
+    }
+    delete capture;
+    still->Unload();
+    delete still;
+    flag->Unload();
+    delete flag;
+    g_bGamepadReconnectActive = false;
 }
 
 bool SetGamepadRumble(int port, float left, float right) {

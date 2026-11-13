@@ -4,10 +4,14 @@
 #include <string.h>
 
 #include "audio/AudioControl.h"
-#include "battle/BattleReset.h"
+#include "audio/AudioManager.h"
+#include "audio/AudioScripts.h"
+#include "audio/GameAudio.h"
 #include "battle/BattleSetup.h"
+#include "core/Angles.h"
 #include "core/String.h"
 #include "core/TextFormat.h"
+#include "core/TextWrap.h"
 #include "game/CrewAllocation.h"
 #include "game/EventLog.h"
 #include "game/GameGlobals.h"
@@ -15,62 +19,33 @@
 #include "game/SaveGame.h"
 #include "game/ShipSpawn.h"
 #include "quest/Missions.h"
+#include "render/FrameRender.h"
 #include "render/HudDraw.h"
 #include "render/SceneLighting.h"
 #include "render/Water.h"
+#include "sailing/LandingParty.h"
+#include "sailing/MapShips.h"
 #include "sailing/MoveShip.h"
-#include "sailing/OverworldHud.h"
+#include "sailing/SailingLoop.h"
 #include "scene/MaroonAndPrison.h"
 #include "scene/PirateCaptainEncounter.h"
 #include "scene/PlunderScene.h"
 #include "town/TownGossip.h"
-#include "town/TownScene.h"
 #include "ui/MessageBox.h"
 
-enum {
-    CITY_FLAGS_UNREACHABLE = CF_Invisible | CF_UnkIgnored | CF_UnkWithoutPort,
-    HUNTER_SPAWN_CITY_FLAGS = CF_Invisible | CF_UnkWithoutPort
-};
-
-static const stringp& CityName(int cityIndex)
-{
-    return g_cityNames[cityIndex];
-}
+// Ship::hullDamage marking the ship the player has just taken.
+static const int HULL_DAMAGE_CAPTURED = 999;
 
 static void ShowCenteredMessage()
 {
-    UnkShowMsgOrAskPlayer(g_windowWidth2 / 16, g_windowHeight2 / 16, aEmpty2, 0, (unsigned long)-1,
-                          (void*)FUN_004862a0, 0, -1, 0, 0);
-}
-
-// Sinking or damaging a nation's ship: that nation and its friends are offended, its enemies pleased.
-static void ApplyAttackDiplomacy(int nation)
-{
-    logEntry& entry = g_eventLog[g_logEventCount - 1];
-    if (g_difficulty != DIF_Apprentice) {
-        g_player.favorWithNations[nation]--;
-        if (g_player.favorWithNations[nation] > 0) {
-            g_player.favorWithNations[nation]--;
-        }
-        entry.offended |= 1 << nation;
-    }
-    for (int other = 0; other < NAT_Pirate; other++) {
-        eWarPeace relation = g_warPeace[other * 8 + nation];
-        if (relation == WP_War) {
-            g_player.favorWithNations[other]++;
-            entry.pleased |= 1 << other;
-        }
-        if (relation == WP_PeaceTreaty && g_difficulty != DIF_Apprentice) {
-            g_player.favorWithNations[other]--;
-            entry.offended |= 1 << other;
-        }
-    }
+    ShowMessageBox(g_hudWidth / 16, g_hudHeight / 16, g_emptyText, 0, (unsigned long)-1,
+                          DrawPlunderScene, 0, -1, 0, 0);
 }
 
 static void PleaseNearestPirateHaven()
 {
-    int haven = GetClosestCityEx(g_playerXPosLo, g_playerYPosLo, NM_Pirate, 9999, ANY_CITY_TYPE,
-                                 HUNTER_SPAWN_CITY_FLAGS);
+    int haven = GetClosestCityEx(g_playerXPosLo, g_playerYPosLo, NM_Pirate, ANY_DISTANCE, ANY_CITY_TYPE,
+                                 CF_HiddenOrInland);
     if (haven != -1) {
         AddCityFavorAndUpdateLog(haven, 1);
     }
@@ -78,24 +53,24 @@ static void PleaseNearestPirateHaven()
 
 static void RecordTopPirateDefeated(int topPirateIndex)
 {
-    topPirate& pirate = g_topPirates[topPirateIndex];
+    TopPirate& pirate = g_topPirates[topPirateIndex];
     pirate.goldPlundered = 0;
     AddLogEvent(LE_PlayerDefeatedTopPirate, topPirateIndex, 0, 0);
     g_mostRecentTopPirateDefeatedOrdinal = pirate.ordinal;
     g_mostRecentTopPirateDefeatedCountdown = 2;
     g_mostRecentTopPirateDefeated = topPirateIndex;
     if (pirate.flags & TPF_HasVillainQuest) {
-        g_villainQuests[pirate.villainQuestIndex].type = 0;
+        g_villainQuests[pirate.villainQuestIndex].type = VQ_None;
     }
 }
 
 static void PassTimeAtSea(int shipIndex)
 {
-    g_gameFlags |= GF_UnkTimePassingRapidly;
+    g_gameFlags |= GF_PassingTime;
     for (int i = 500; i != 0; i--) {
         MoveShip(shipIndex);
     }
-    g_gameFlags &= ~GF_UnkTimePassingRapidly;
+    g_gameFlags &= ~GF_PassingTime;
 }
 
 int GetOverallCityAnger(int cityIndex)
@@ -106,22 +81,22 @@ int GetOverallCityAnger(int cityIndex)
 
 void DoShipBattle(int shipIndex)
 {
-    FUN_004a2c20();
-    if (g_ships[shipIndex].type == -1) {
+    StopSeaAmbience();
+    if (g_ships[shipIndex].type == ST_None) {
         return;
     }
-    g_struct1.SetText("battle");
+    g_textFormatter.SetText("battle");
     SaveGame(g_strBuffer, 0, false);
-    bool wasFlag6 = (g_gameFlags >> 6 & 1) != 0;
-    g_bUnkShipBattleStarted = 1;
-    int savedZoomLevel = g_unkZoomLevel;
-    g_unkZoomLevel = 0;
-    UnkResetDataBeforeShipBattle();
-    int savedCameraHeight = (int)g_pWater->m_height;
-    int nearestCity = GetClosestCity(g_playerXPosLo, g_playerYPosLo, ALL_NATIONS, 9999, CITY_FLAGS_UNREACHABLE);
+    bool wasCloseView = (g_gameFlags >> 6 & 1) != 0;
+    g_lastAutoSave = AUTOSAVE_Battle;
+    int savedZoomLevel = g_zoomLevel;
+    g_zoomLevel = 0;
+    ReleaseShipModels();
+    int savedWaterHeight = (int)g_pWater->m_height;
+    int nearestCity = GetClosestCity(g_playerXPosLo, g_playerYPosLo, ALL_NATIONS, ANY_DISTANCE, CF_Unreachable);
     g_ships[0].speed /= 2;
     short escorted = g_ships[shipIndex].escortEscorting;
-    if (escorted < 0 && g_ships[-escorted].type != -1 && g_ships[-escorted].hullDamage < 100) {
+    if (escorted < 0 && g_ships[-escorted].type != ST_None && g_ships[-escorted].hullDamage < 100) {
         shipIndex = -escorted;
     }
     bool bRichPrize;
@@ -130,28 +105,20 @@ void DoShipBattle(int shipIndex)
     } else {
         bRichPrize = g_ships[shipIndex].stock.normal.gold / 500 >= 2;
     }
-    g_gameFlags &= ~GF_Unknown15;
-    FUN_004a29c0();
-    PopScreenState();
+    LeaveSailingScreen(false);
     int outcome = CreateBattleShipsAndDoBattle(shipIndex);
-    if (g_gameFlags & GF_InLandingParty) {
-        PushScreenState(g_screenId | 0x20);
-    } else {
-        PushScreenState(g_screenId & ~0x20);
-    }
-    FUN_004a24b0();
-    FUN_004af990(1);
-    ship& enemy = g_ships[shipIndex];
+    ReturnToSailingScreen(false);
+    Ship& enemy = g_ships[shipIndex];
     short missionIndex = enemy.missionIndex;
     int missionType = -1;
     if (missionIndex > 0) {
         missionType = g_missions[missionIndex].detailedType;
     }
-    if (wasFlag6) {
-        g_gameFlags |= GF_Unknown6;
+    if (wasCloseView) {
+        g_gameFlags |= GF_CloseView;
     }
-    g_unkZoomLevel = savedZoomLevel;
-    PushScreenState(g_screenId | 0x20);
+    g_zoomLevel = savedZoomLevel;
+    PushScreenState(g_screenId | SCREEN_DRAW_SHADOWS);
 
     switch (outcome) {
     case SBO_PlayerShipSunk:
@@ -161,29 +128,29 @@ void DoShipBattle(int shipIndex)
         break;
     case SBO_MaroonedOrImprisoned:
         if (enemy.nation < NAT_Pirate) {
-            int prison = GetClosestCity(g_playerXPosLo, g_playerYPosLo, 1 << enemy.nation, 9999,
-                                        CITY_FLAGS_UNREACHABLE);
+            int prison = GetClosestCity(g_playerXPosLo, g_playerYPosLo, 1 << enemy.nation, ANY_DISTANCE,
+                                        CF_Unreachable);
             if (prison == -1) {
-                prison = GetClosestCity(g_playerXPosLo, g_playerYPosLo, ALL_NATIONS, 9999, CITY_FLAGS_UNREACHABLE);
+                prison = GetClosestCity(g_playerXPosLo, g_playerYPosLo, ALL_NATIONS, ANY_DISTANCE, CF_Unreachable);
             }
-            g_struct1.SetText("You are captured and locked away in the @CITYNAME prison.\n", CityName(prison));
+            g_textFormatter.SetText("You are captured and locked away in the @CITYNAME prison.\n", g_cityNames[prison]);
             WordWrap(32, 0);
-            FUN_004757c0(false);
+            LeaveSailingScreen(false);
             SpendTimeInPrison(prison);
-            FUN_00475760(false);
+            ReturnToSailingScreen(false);
         } else {
-            g_struct1.SetText("You are captured and put ashore on a deserted island. Many months pass before you are "
+            g_textFormatter.SetText("You are captured and put ashore on a deserted island. Many months pass before you are "
                          "rescued by a passing pirate ship. ");
-            g_struct1.AppendText("The men elect you as captain.\n");
-            UnkDisplayMessage1(36);
-            FUN_004a3db0(1);
-            UnkOnDesertIsland(shipIndex);
-            g_gameFlags |= GF_UnkLostMostRecentShipBattle;
-            FUN_004a3f10(1, g_gameFlags);
+            g_textFormatter.AppendText("The men elect you as captain.\n");
+            WordWrapToThreeLines(36);
+            StartLandSounds(true);
+            MaroonOnDesertIsland(shipIndex);
+            g_gameFlags |= GF_LostShipBattle;
+            StartSeaSounds(true);
             PassTimeAtSea(shipIndex);
         }
-        FUN_004add70(1200);
-        g_unkBattleTimeOfDay = 1200;
+        SetTimeOfDay(1200);
+        g_worldTimeOfDay = 1200;
         break;
     case SBO_SunkShip: {
         int nation = enemy.nation;
@@ -195,7 +162,7 @@ void DoShipBattle(int shipIndex)
             PleaseNearestPirateHaven();
         }
         if (enemy.hullDamage > 200) {
-            EndShipGroupMission(shipIndex, 0);
+            EndShipGroupMission(shipIndex, MS_ShipDestroyed);
         }
         if (enemy.flags & SF_HasTopPirate) {
             SortTopPirates();
@@ -204,30 +171,30 @@ void DoShipBattle(int shipIndex)
         goto checkPirateHunter;
     }
     case SBO_PlayerCapturedShip:
-    case SBO_PlayerCapturedShip2: {
-        g_hintFlags |= HF_UnkGaveAttackHint;
+    case SBO_EnemySurrendered: {
+        g_hintFlags |= HF_CapturedShip;
         if (missionIndex > 0) {
             HandleMissionOutcome(missionIndex, MS_ShipCaptured);
-            if (g_gameFlags & GF_UnkLostMostRecentShipBattle) {
+            if (g_gameFlags & GF_LostShipBattle) {
                 break;
             }
         }
         UpdateCrewAndCargoAllocation(0, 1);
-        UnkPlaySound1(0, -1, -1, 85, -1, -1, -1.0f);
-        int specialist = shipIndex % 8;
-        FUN_00485380(bRichPrize + 8, specialist, 0);
+        QueuePlaySound2D(S2D_Sailing_Cheer,-1, -1, -1, NULL, -1.0f, -1);
+        int specialist = shipIndex % SPECIALIST_COUNT;
+        BeginPlunderScene(PS_SPECIALIST + bRichPrize, specialist, false);
         short enemyCrew = enemy.crewCount;
-        if ((rand1((g_player.specialists != 0) * 4 + 4) + 1 < enemyCrew * g_unkSpecialistChanceScale / 50
+        if ((rand1((g_player.specialists != 0) * 4 + 4) + 1 < enemyCrew * g_crewRescued / 50
                  + enemy.maneuverability
-             || (enemy.flags & SF_UnkHasSpecialist) || missionType == MT_DeliverImmigrants)
+             || (enemy.flags & SF_HasSpecialist) || missionType == MT_DeliverImmigrants)
             && enemyCrew != 0) {
             int bit = 1 << specialist;
             if (!(g_player.specialists & bit) && enemy.nation != NAT_Indian) {
-                g_struct1.SetText("One of the @NATIONALITY crewman is a skilled @SPEC who can @SPECED. ",
+                g_textFormatter.SetText("One of the @NATIONALITY crewman is a skilled @SPEC who can @SPECED. ",
                              enemy.nation, specialist, specialist);
-                g_struct1.AppendText("He is quickly persuaded to join our crew.\n");
+                g_textFormatter.AppendText("He is quickly persuaded to join our crew.\n");
                 WordWrap(40, 0);
-                g_unkMessageBoxAnchor = -0.5f;
+                g_pendingScreenFlash = -0.5f;
                 ShowCenteredMessage();
                 g_player.specialists |= bit;
                 AddLogEvent(LE_PlayerGotSpecialist, specialist, 0, 0);
@@ -257,48 +224,48 @@ void DoShipBattle(int shipIndex)
             volunteers = space;
         }
         if (volunteers != 0 && volunteers >= g_player.crew / 10) {
-            FUN_004867b0();
-            FUN_00485380(bRichPrize + 10, -1, 0);
-            g_struct1.SetText("Your courage has impressed the enemy; an eager group of @NUM sailors volunteer to join your "
+            EndPlunderScene();
+            BeginPlunderScene(PS_CREW_JOINS + bRichPrize, -1, false);
+            g_textFormatter.SetText("Your courage has impressed the enemy; an eager group of @NUM sailors volunteer to join your "
                          "crew of @NUM.\n Welcome aboard lads.\n We've got enough men.\n",
                          volunteers, g_player.crew);
             WordWrap(40, 0);
-            g_unkMessageBoxAnchor = -0.5f;
-            if (UnkShowMsgOrAskPlayer(g_windowWidth2 / 16, g_windowHeight2 / 16, aEmpty2, 0, (unsigned long)-1,
-                                      (void*)FUN_004862a0, 0, -1, 0, 0) == 0) {
+            g_pendingScreenFlash = -0.5f;
+            if (ShowMessageBox(g_hudWidth / 16, g_hudHeight / 16, g_emptyText, 0, (unsigned long)-1,
+                                      DrawPlunderScene, 0, -1, 0, 0) == 0) {
                 g_player.crew += volunteers;
                 UpdateCrewAndCargoAllocation(0, 1);
             }
         }
-        FUN_004867b0();
+        EndPlunderScene();
         bool bKept = CaptureShip(shipIndex);
-        for (int i = 0; i < 7; i++) {
-            g_unkCapturedPrices[i] = 0;
+        for (int i = 0; i < GOOD_TYPE_COUNT; i++) {
+            g_capturedCargoPrices[i] = 0;
         }
-        enemy.hullDamage = 999;
+        enemy.hullDamage = HULL_DAMAGE_CAPTURED;
         const short* cargo = &enemy.stock.normal.gold;
-        for (int i = 0; i < 7; i++) {
-            g_unkCapturedStock[i] = cargo[i];
+        for (int i = 0; i < GOOD_TYPE_COUNT; i++) {
+            g_capturedCargo[i] = cargo[i];
         }
         if (enemy.flags & SF_HasTopPirate) {
-            g_unkCapturedStock[0] = (g_topPirates[enemy.stock.topPirate.topPirateOwner].goldPlundered / 1000 + 1) * 100;
+            g_capturedCargo[GT_Gold] = (g_topPirates[enemy.stock.topPirate.topPirateOwner].goldPlundered / 1000 + 1) * 100;
         }
-        g_unkCapturedStock[6] = enemy.cannon;
+        g_capturedCargo[GT_Cannons] = enemy.cannon;
         int fleetSize = g_player.nShips;
         if (bKept) {
             fleetSize--;
         }
-        ShowCapturedLootScreen(1, g_unkCapturedStock, g_unkCapturedPrices, g_windowHeight2 / 8, -1, fleetSize, bKept);
+        ShowCapturedLootScreen(1, g_capturedCargo, g_capturedCargoPrices, g_hudHeight / 8, -1, fleetSize, bKept);
         UpdateCrewAndCargoAllocation(0, 1);
         short nation = enemy.nation;
-        AddLogEvent(LE_PlayerCapturedShip + (enemy.hullDamage != 999), enemy.type | nation << 8, nearestCity,
+        AddLogEvent(LE_PlayerCapturedShip + (enemy.hullDamage != HULL_DAMAGE_CAPTURED), enemy.type | nation << 8, nearestCity,
                     missionType);
         int homeCity = enemy.startingCity;
         if (nation == g_cityStats[homeCity].nation) {
             g_cities[homeCity].playerFavor--;
             g_cities[homeCity].angerAtPlayer += 100;
         }
-        int city = GetClosestCity(g_playerXPosLo, g_playerYPosLo, ALL_NATIONS, 57, CITY_FLAGS_UNREACHABLE);
+        int city = GetClosestCity(g_playerXPosLo, g_playerYPosLo, ALL_NATIONS, 57, CF_Unreachable);
         if (city != -1) {
             if ((enemy.career == CAR_Smuggler && g_cityStats[city].nation != nation)
                 || missionType == MT_DefeatRaymondo) {
@@ -314,7 +281,7 @@ void DoShipBattle(int shipIndex)
         }
         if (city != -1) {
             char cityNation = g_cityStats[city].nation;
-            if ((city != homeCity && nation == cityNation) || g_warPeace[nation * 8 + cityNation] == WP_PeaceTreaty
+            if ((city != homeCity && nation == cityNation) || g_warPeace[nation * NATION_SLOTS + cityNation] == WP_PeaceTreaty
                 || (city == enemy.destinationCity && enemy.career == CAR_NothingSpecial)) {
                 g_cities[city].playerFavor--;
                 g_cities[city].angerAtPlayer += 100;
@@ -322,21 +289,21 @@ void DoShipBattle(int shipIndex)
             if (city == enemy.startingCity || city == enemy.destinationCity) {
                 g_cityStats[city].wealthLevel -= g_cityStats[city].wealthLevel / 8;
             }
-            if (nation == cityNation || g_warPeace[nation * 8 + cityNation] == WP_PeaceTreaty
+            if (nation == cityNation || g_warPeace[nation * NATION_SLOTS + cityNation] == WP_PeaceTreaty
                 || (city == enemy.destinationCity && enemy.career == CAR_NothingSpecial
-                    && g_warPeace[nation * 8 + cityNation] != WP_War)) {
+                    && g_warPeace[nation * NATION_SLOTS + cityNation] != WP_War)) {
                 int reach = GetOverallCityAnger(city) / 2;
                 if (GetRoughDistanceToCity(city, 0) <= reach && g_difficulty != DIF_Apprentice
-                    && !(g_cityStats[city].flags & CF_UnkHoldsGrudgeSpawedPirateHunter)) {
-                    short hunter = g_cities[city].unkShipIndex;
+                    && !(g_cityStats[city].flags & CF_SentPirateHunter)) {
+                    short hunter = g_cities[city].pirateHunterShip;
                     if (hunter > 0) {
-                        g_ships[hunter].flags = (eShipFlags)(g_ships[hunter].flags & ~SF_UnkReturningToStartCity);
+                        g_ships[hunter].flags = g_ships[hunter].flags & ~SF_ReturningHome;
                     } else {
                         int fleet = cityNation;
                         if (fleet < 0) {
                             fleet = 0;
-                        } else if (fleet > 4) {
-                            fleet = 4;
+                        } else if (fleet > NAT_Pirate) {
+                            fleet = NAT_Pirate;
                         }
                         int strength = (g_cities[city].angerAtPlayer + g_cityStats[city].wealthLevel) / 150;
                         int minStrength = g_player.favorWithNations[cityNation] / -10;
@@ -360,18 +327,17 @@ void DoShipBattle(int shipIndex)
                         } else if (skill > 4) {
                             skill = 4;
                         }
-                        g_cities[city].unkShipIndex = (short)hunterShip;
+                        g_cities[city].pirateHunterShip = (short)hunterShip;
                         g_ships[hunterShip].maneuverability = (short)skill;
-                        g_cityStats[city].flags =
-                            (eCityFlags)(g_cityStats[city].flags | CF_UnkHoldsGrudgeSpawedPirateHunter);
+                        g_cityStats[city].flags = g_cityStats[city].flags | CF_SentPirateHunter;
                         AddLogEvent(LE_PirateHunterFromCity, city, 0, 0);
                     }
                 }
             }
         }
-        for (int i = 8; i < 256; i++) {
-            ship& other = g_ships[i];
-            if (other.type == -1 || other.hullDamage > 50 || other.sailDamage > 50 || other.nation != enemy.nation) {
+        for (int i = FLEET_SIZE; i < SHIP_COUNT; i++) {
+            Ship& other = g_ships[i];
+            if (other.type == ST_None || other.hullDamage > 50 || other.sailDamage > 50 || other.nation != enemy.nation) {
                 continue;
             }
             short otherEscort = other.escortEscorting;
@@ -381,22 +347,22 @@ void DoShipBattle(int shipIndex)
             }
             int distance = GetRoughDistanceFromComponents(other.yPosHi - g_ships[0].yPosHi,
                                                           other.xPosHi - g_ships[0].xPosHi);
-            if (distance * 2 / 1000 / 10 / gc_unkDistDivisor >= 300) {
+            if (distance * 2 / 1000 / 10 / g_mapViewScale >= 300) {
                 continue;
             }
             other.career = CAR_PirateHunter;
             if (otherEscort < 0) {
                 g_ships[-otherEscort].escortEscorting = 0;
-                other.flags = (eShipFlags)(other.flags & ~SF_UnkIsEscort);
+                other.flags = other.flags & ~SF_Escorting;
                 other.escortEscorting = 0;
-                int home = GetClosestCity(g_playerXPosLo, g_playerYPosLo, 1 << other.nation, 9999,
-                                          CITY_FLAGS_UNREACHABLE);
+                int home = GetClosestCity(g_playerXPosLo, g_playerYPosLo, 1 << other.nation, ANY_DISTANCE,
+                                          CF_Unreachable);
                 if (home != -1) {
                     other.startingCity = (short)home;
                 }
             }
-            if (other.flags & SF_UnkTreasureFleet) {
-                g_ships[i].flags = (eShipFlags)(g_ships[i].flags & ~SF_UnkTreasureFleet);
+            if (other.flags & SF_TreasureFleet) {
+                g_ships[i].flags = g_ships[i].flags & ~SF_TreasureFleet;
                 break;
             }
         }
@@ -410,16 +376,16 @@ void DoShipBattle(int shipIndex)
             g_mostRecentTopPirateDefeatedCountdown = 2;
             g_mostRecentTopPirateDefeated = topPirateIndex;
             if (g_topPirates[topPirateIndex].flags & TPF_HasVillainQuest) {
-                g_villainQuests[g_topPirates[topPirateIndex].villainQuestIndex].type = 0;
+                g_villainQuests[g_topPirates[topPirateIndex].villainQuestIndex].type = VQ_None;
             }
         }
         g_player.morale++;
         g_topPirates[0].shipsCaptured++;
     }
     checkPirateHunter:
-        if (g_bUnkPirateHunterActive && FindActivePirateHunter() == -1) {
-            g_bUnkHunterGoneCuePending = 1;
-            g_bUnkHunterGoneCueFlag = 0;
+        if (g_bHunterBattle && FindActivePirateHunter() == -1) {
+            g_bHunterGoneCuePending = 1;
+            g_bLeavePortMusicArmed = 0;
         }
         break;
     case SBO_Draw:
@@ -428,16 +394,16 @@ void DoShipBattle(int shipIndex)
             AddLogEvent(LE_PlayerAttackedShip, enemy.type | nation << 8, nearestCity, 0);
             ApplyAttackDiplomacy(nation);
         }
-        if (!(enemy.flags & (SF_HasTopPirate | SF_UnkMission1)) && missionIndex <= 0) {
-            EndShipGroupMission(shipIndex, 1);
+        if (!(enemy.flags & (SF_HasTopPirate | SF_Persistent)) && missionIndex <= 0) {
+            EndShipGroupMission(shipIndex, MS_ShipArrived);
         } else {
             PassTimeAtSea(shipIndex);
         }
         break;
-    case SBO_UnkBadOutcome:
-        FUN_0045c270(1);
+    case SBO_PlayerWentAshore:
+        StartLandingParty(true);
         g_player.morale--;
-        g_unkBadBattleOutcomeTimer = 20;
+        g_shoreCooldown = 20;
         return;
     }
 
@@ -450,45 +416,40 @@ void DoShipBattle(int shipIndex)
         if (g_hintFlags & hint) {
             continue;
         }
-        int city = GetClosestCity(g_playerXPosLo, g_playerYPosLo, 1 << nation, 9999, CITY_FLAGS_UNREACHABLE);
+        int city = GetClosestCity(g_playerXPosLo, g_playerYPosLo, 1 << nation, ANY_DISTANCE, CF_Unreachable);
         if (city == -1
             || g_cities[city].playerFavor - g_player.promotions[g_cityStats[city].nation]
                        + g_player.favorWithNations[nation] - 2 < 0) {
             continue;
         }
         if (g_strBuffer[0] == '\0') {
-            g_struct1.AppendText("News of your victory spreads quickly...\n\n");
+            g_textFormatter.AppendText("News of your victory spreads quickly...\n\n");
         }
-        g_struct1.AppendText("The @NATIONALITY Governor of @CITYNAME may be inclined to give you a promotion the next time "
+        g_textFormatter.AppendText("The @NATIONALITY Governor of @CITYNAME may be inclined to give you a promotion the next time "
                         "you're in town. \n",
-                        nation, CityName(city));
+                        nation, g_cityNames[city]);
         g_hintFlags |= hint;
     }
     if (g_strBuffer[0] != '\0') {
         WordWrap(40, 0);
-        g_unkPendingMessageKind = 3;
-        g_unkPendingMessage = g_strBuffer;
+        g_pendingMessageDelay = 3;
+        g_pendingMessage = g_strBuffer;
     }
     PopScreenState();
-    if (g_unkBattleTimeOfDay > 1200) {
-        g_unkBattleTimeOfDay = 2400 - g_unkBattleTimeOfDay;
+    if (g_worldTimeOfDay > 1200) {
+        g_worldTimeOfDay = 2400 - g_worldTimeOfDay;
     }
-    g_gameFlags &= ~GF_UnkLostMostRecentShipBattle;
+    g_gameFlags &= ~GF_LostShipBattle;
     g_ships[0].speed = 0;
     g_bBattleActive = 0;
-    g_defaultWindFromHeading = 0x40000000;
-    g_unkBattleWindReset = -1;
-    float cameraHeight = (float)savedCameraHeight;
-    if (cameraHeight != g_pWater->m_height) {
-        g_pWater->m_height = cameraHeight;
-        // TODO(u042): not transcribed from 5f9b8: the node's local translation gets z = cameraHeight (x and y
-        // kept), then pNode->Update(0.0f, false). Needs NiAVObject, whose headers clash with game/GameTypes.h.
-    }
+    g_defaultWindFromHeading = ANGLE_QUARTER_TURN;
+    g_sailingFrameMarker = -1;
+    g_pWater->SetHeight(savedWaterHeight);
     UpdateCrewAndCargoAllocation(0, 1);
-    FUN_00488e50(41, 0x3f800000);
-    if (g_bUnkHunterGoneCuePending) {
-        UnkPlaySound1((int)g_unkHunterGoneCue, -1, -1, 104, -1, -1, -1.0f);
-        g_bUnkHunterGoneCuePending = 0;
+    QueueStopMusic(S2D_Generic_Plunder,1.0f);
+    if (g_bHunterGoneCuePending) {
+        QueuePlaySound2D(S2D_Sailing_SingSong,-1, -1, -1, &g_hunterGoneCue, -1.0f, -1);
+        g_bHunterGoneCuePending = 0;
     }
     g_framesToSkip = 1;
 }
@@ -498,9 +459,9 @@ int CalculateWindSpeed(int xPosHi, int yPosHi, int bSetGlobalWind)
     int xPosMed = xPosHi / 1000;
     int yPosMed = yPosHi / 1000;
     int nearest = 0xffff;
-    for (int storm = 0; storm < STORM_COUNT; storm++) {
-        int distance = GetRoughDistanceFromComponents(yPosMed - g_unkStormYMed[storm],
-                                                      xPosMed - g_unkStormXMed[storm]);
+    for (int storm = 0; storm < MAX_STORMS; storm++) {
+        int distance = GetRoughDistanceFromComponents(yPosMed - g_stormYMed[storm],
+                                                      xPosMed - g_stormXMed[storm]);
         // only the first storm is a real one
         if (storm != 0) {
             distance += 2000;
@@ -517,22 +478,20 @@ int CalculateWindSpeed(int xPosHi, int yPosHi, int bSetGlobalWind)
         } else if (level > 1.0f) {
             level = 1.0f;
         }
-        // TODO(u042): not transcribed from 5fb69: when the audio system at 8ecd78 reports ready (vtable slot 6),
-        // a wind sound command (0x64-byte audio event: 0x2e, 0x61, volume speed * speed * 60 - 11000, level,
-        // the cue at 8c8240, "") is posted to the queue at 8e67b4 through FUN_004985e0 / FUN_004a14b0. Needs the
-        // audio units' (u068, u071) event type.
-        g_unkWindSpeed = speed;
+        g_audioManager.SetSound2DPitchShiftAndScale(true, S2D_Sailing_SmoothWind, &g_windSound, speed * speed * 60 - 11000,
+                                                    level);
+        g_windSpeed = speed;
     }
     return speed;
 }
 
 void ResetStormPositions()
 {
-    for (int storm = 0; storm < STORM_COUNT; storm++) {
-        g_unkStormXMed[storm] = (rand() % 21 + g_playerXPosLo - 10) * 1000;
-        g_unkStormYMed[storm] = (rand() % 21 + g_playerYPosLo - 10) * 1000;
+    for (int storm = 0; storm < MAX_STORMS; storm++) {
+        g_stormXMed[storm] = (rand() % 21 + g_playerXPosLo - 10) * 1000;
+        g_stormYMed[storm] = (rand() % 21 + g_playerYPosLo - 10) * 1000;
         if (storm == 0) {
-            g_unkStormXMed[0] = (g_playerXPosLo + 10) * 1000;
+            g_stormXMed[0] = (g_playerXPosLo + 10) * 1000;
         }
     }
 }
@@ -540,7 +499,7 @@ void ResetStormPositions()
 int GetCityAtPosition(int xPosLo, int yPosLo)
 {
     for (int city = 0; city < CITY_COUNT; city++) {
-        const cityStats& stats = g_cityStats[city];
+        const CityStats& stats = g_cityStats[city];
         if (!(stats.flags & CF_Invisible) && stats.xPosLo == xPosLo && stats.yPosLo == yPosLo) {
             return city;
         }
@@ -553,7 +512,7 @@ int GetClosestCity(int xPosLo, int yPosLo, int nationMask, int maxDistance, int 
     int closest = -1;
     int count = nationMask == NM_Pirate ? CITY_COUNT : MAJOR_CITY_COUNT;
     for (int city = 0; city < count; city++) {
-        const cityStats& stats = g_cityStats[city];
+        const CityStats& stats = g_cityStats[city];
         if ((nationMask & 1 << stats.nation) && !(stats.flags & unwantedFlags)) {
             int distance = GetRoughDistanceFromComponents(stats.yPosLo - yPosLo, stats.xPosLo - xPosLo);
             if (distance < maxDistance) {
@@ -569,11 +528,11 @@ int GetClosestCityMed(int xPosMed, int yPosMed, int nationMask, int maxDistance,
 {
     int closest = -1;
     for (int city = 0; city < CITY_COUNT; city++) {
-        const cityStats& stats = g_cityStats[city];
+        const CityStats& stats = g_cityStats[city];
         if ((nationMask & 1 << stats.nation) && !(stats.flags & unwantedFlags)) {
-            const cityLocation& location = g_cityLocations[city];
-            int distance = GetRoughDistanceFromComponents(location.unkYPosMed - yPosMed,
-                                                          location.unkXPosMed - xPosMed);
+            const CityLocation& location = g_cityLocations[city];
+            int distance = GetRoughDistanceFromComponents(location.yPosMed - yPosMed,
+                                                          location.xPosMed - xPosMed);
             if (distance < maxDistance) {
                 maxDistance = distance;
                 closest = city;
@@ -587,7 +546,7 @@ int GetClosestCityEx(int xPosLo, int yPosLo, int nationMask, int maxDistance, in
 {
     int closest = -1;
     for (int city = 0; city < CITY_COUNT; city++) {
-        const cityStats& stats = g_cityStats[city];
+        const CityStats& stats = g_cityStats[city];
         if ((nationMask & 1 << stats.nation) && (typeFilter == ANY_CITY_TYPE || stats.type == typeFilter)
             && !(stats.flags & unwantedFlags)) {
             int distance = GetRoughDistanceFromComponents(stats.yPosLo - yPosLo, stats.xPosLo - xPosLo);

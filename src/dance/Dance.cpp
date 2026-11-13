@@ -6,10 +6,13 @@
 
 #include <NiMain.h>
 
-#include "audio/AudioEmitters.h"
 #include "audio/AudioManager.h"
 #include "audio/AudioQueue.h"
+#include "audio/AudioScripts.h"
+#include "audio/GameAudio.h"
+#include "audio/SceneSounds.h"
 #include "battle/BattleSetup.h"
+#include "core/Angles.h"
 #include "core/AssetIndex.h"
 #include "core/TextFormat.h"
 #include "dance/DanceSupport.h"
@@ -19,20 +22,19 @@
 #include "input/Input.h"
 #include "menu/PauseMenu.h"
 #include "render/CameraOrbit.h"
-#include "render/EffectManager.h"
+#include "render/FrameRender.h"
 #include "render/HudDraw.h"
+#include "render/ModelParts.h"
+#include "render/Reflection.h"
 #include "render/Renderer.h"
 #include "render/SceneLighting.h"
-#include "render/ShipModelParts.h"
-#include "render/ShipModelSetup.h"
-#include "render/ShipShaders.h"
+#include "render/SceneModel.h"
+#include "render/SceneModelSetup.h"
 #include "render/Sky.h"
 #include "render/TimedEffects.h"
 #include "sailing/SailingLoop.h"
 #include "scene/CrewModels.h"
-#include "scene/Promotion.h"
-#include "town/TownScene.h"
-#include "ui/Fonts.h"
+#include "scene/TownInterior.h"
 #include "ui/MessageBox.h"
 
 // The couples on the floor: the player and the daughter, then eight more. Even dancers are the gentlemen, each lady
@@ -138,24 +140,12 @@ static int s_bDanceHints;
 // The ballroom's dance_hide_01 is culled (while the camera looks along the floor from its side).
 static bool s_bDanceHideCulled;
 
-static const int SCREEN_ID_DANCE = (int)0x8ffffff2;
-// The dance music: a track of variants per time.
-static const int MUSIC_DANCE_3_4 = 0x9f;
-static const int MUSIC_DANCE_4_4 = 0xa2;
-static const int SOUND_DANCE_INTRO = 0x8f;
-static const int SOUND_DAUGHTER_DELIGHTED = 0x96;  // three of them
-// The camera animations of PlayDanceCamera.
-static const int DANCE_CAMERA_INTRO = 60;
-static const int DANCE_CAMERA_DAUGHTER = 61;  // + beauty
-static const int DANCE_CAMERA_OUTRO_FAILED = 70;
-static const int DANCE_CAMERA_OUTRO = 71;
-static const int DANCE_CAMERA_OUTRO_BEST = 72;
+static const int SCREEN_ID_DANCE =
+    SCREEN_WORLD_GLOW | (SCREEN_DRAW_ALL & ~(SCREEN_DRAW_SKY | SCREEN_DRAW_WATER | SCREEN_DRAW_CANOPY));
 // How far the dancers move: the side steps, the turns, and (stepLength) forward and back.
 static const int SIDE_STEP_LENGTH = 581;
 static const int TURN_STEP_LENGTH = 300;
 static const int COUPLE_CIRCLE_RADIUS = 968;
-static const int HEADING_EIGHTH = 0x20000000;
-static const int HEADING_QUARTER = 0x40000000;
 // The camera: its distance (zoom) starts far and closes in as the score rises.
 static const int DANCE_ZOOM_START = 6000;
 static const int CAMERA_PITCH = 0x0e38e38e;          // 20 degrees, at the starting zoom
@@ -163,9 +153,9 @@ static const int CAMERA_PITCH_PER_ZOOM = 23860;      // a 500th of a degree
 static const int CAMERA_SWING_PER_ZOOM = 39768;      // a 300th of a degree
 static const int CAMERA_FOV = 0x2aaaaaaa;            // 60 degrees
 static const int CAMERA_TURN_ACCELERATION = 0x3cae75;  // a third of a degree
-static const int CAMERA_TURN_MAX_RATE = 0x38e38e3;     // 5 degrees
+static const int CAMERA_TURN_MAX_RATE = ANGLE_DEGREES(5);
 static const int CAMERA_HEIGHT = 600;
-// kHudModel's rotation in degrees: one heading unit.
+// DrawHudModel's rotation in degrees: one heading unit.
 static const float DEGREES_PER_HEADING_UNIT = 360.0f / 4294967296.0f;
 static const int HEART_Y = 44;
 // The governor and the butler stand at the side of the floor.
@@ -180,44 +170,44 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
     }
     HCURSOR prevCursor = GetCursor();
     SetCursor(waitCursor);
-    FUN_004a7610();
+    StartDanceSounds();
     s_bDanceHideCulled = false;
-    FUN_004af990(4);
+    LoadKeypadModels(KPL_Dance);
     PushScreenState(SCREEN_ID_DANCE);
     NiColor savedBackground = g_backgroundColor;
     SetBackgroundColor(g_tavernBackgroundColor);
     PushWorldLightsOff();
-    g_bUnkSceneLightsAttached = 1;
+    g_bUpdateEffects = 1;
     int spectatorMs = 0;
     int firstBeatLength = 0;
     int nearBeat = 0;
     int presses = 0;
-    SetCameraNearFar(g_pCamera, 500.0f, 50000.0f);
+    SetCameraNearFar(g_spCamera, 500.0f, 50000.0f);
     int stepLength = 800;
     if (!bNotTrainer) {
         do {
             SetCursor(prevCursor);
-            g_struct1.SetText(
+            g_textFormatter.SetText(
                 "Dancing with the\nGovernor's daughter!\nChoose difficulty...\n Argh.\n Arghhh!\n Arghhhhh!!\n");
-            beauty = g_difficulty = UnkShowMsgOrAskPlayer(g_windowWidth2 / 2 + 28, g_windowHeight2 / 3,
+            beauty = g_difficulty = ShowMessageBox(g_hudWidth / 2 + 28, g_hudHeight / 3,
                                                           "daughter.pcx", 0, -1, NULL, NULL, -1, 0, 0);
             if (beauty == -1) {
                 PopWorldLights();
-                FUN_004a76c0();
+                StopDanceSounds();
                 PopScreenState();
                 SetCursor(prevCursor);
                 return -1;
             }
-            g_struct1.SetText("Dancing with the\nGovernor's daughter!\nChoose ballroom...\n Spanish. (4 beats)\n "
+            g_textFormatter.SetText("Dancing with the\nGovernor's daughter!\nChoose ballroom...\n Spanish. (4 beats)\n "
                               "English.\n French.\n Dutch.\n");
-            cityIndex = UnkShowMsgOrAskPlayer(g_windowWidth2 / 2 + 28, g_windowHeight2 / 3, "daughter.pcx", 0, -1,
+            cityIndex = ShowMessageBox(g_hudWidth / 2 + 28, g_hudHeight / 3, "daughter.pcx", 0, -1,
                                               NULL, NULL, -1, 0, 0);
         } while (cityIndex == -1);
         s_danceBeatsPerBar = 4 - (cityIndex != NAT_Spanish);
         g_cityStats[cityIndex].nation = (char)cityIndex;
     } else {
         int odds = g_difficulty + 3;
-        s_danceBeatsPerBar = ((odds > 0 ? rand() % odds : 0) >= 3) + 3;
+        s_danceBeatsPerBar = (rand1(odds) >= 3) + 3;
     }
     if (g_difficulty == -1) {
         SetCursor(prevCursor);
@@ -232,37 +222,37 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
     SceneModel* ballroomLights;
     switch (g_cityStats[cityIndex].nation) {
         case NAT_English:
-            ballroom = new SceneModel(g_pUnkWorldRoot, "e_gov_ballroom.NIF", 0, 0, 0, 0, -1, 0, 0, 0, 0);
-            ballroomLights = new SceneModel(g_pUnkWorldRoot, "e_gov_ballroom_lights.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            ballroom = new SceneModel(g_spSetRoot, "e_gov_ballroom.NIF", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            ballroomLights = new SceneModel(g_spSetRoot, "e_gov_ballroom_lights.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
             break;
         case NAT_Spanish:
-            ballroom = new SceneModel(g_pUnkWorldRoot, "s_gov_ballroom.NIF", 0, 0, 0, 0, -1, 0, 0, 0, 0);
-            ballroomLights = new SceneModel(g_pUnkWorldRoot, "s_gov_ballroom_lights.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            ballroom = new SceneModel(g_spSetRoot, "s_gov_ballroom.NIF", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            ballroomLights = new SceneModel(g_spSetRoot, "s_gov_ballroom_lights.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
             break;
         case NAT_Dutch:
-            ballroom = new SceneModel(g_pUnkWorldRoot, "d_gov_ballroom.NIF", 0, 0, 0, 0, -1, 0, 0, 0, 0);
-            ballroomLights = new SceneModel(g_pUnkWorldRoot, "d_gov_ballroom_lights.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            ballroom = new SceneModel(g_spSetRoot, "d_gov_ballroom.NIF", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            ballroomLights = new SceneModel(g_spSetRoot, "d_gov_ballroom_lights.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
             break;
         default:
-            ballroom = new SceneModel(g_pUnkWorldRoot, "f_gov_ballroom.NIF", 0, 0, 0, 0, -1, 0, 0, 0, 0);
-            ballroomLights = new SceneModel(g_pUnkWorldRoot, "f_gov_ballroom_lights.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            ballroom = new SceneModel(g_spSetRoot, "f_gov_ballroom.NIF", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            ballroomLights = new SceneModel(g_spSetRoot, "f_gov_ballroom_lights.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
             break;
     }
     SceneModel* candleFlame =
-        new SceneModel("fx_candle_flame_dance.nif", 0, g_pUnkSceneNode2, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("fx_candle_flame_dance.nif", 0, g_spCutsceneRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
     SceneModel* fireplaceFlames =
-        new SceneModel("fx_fireplace_flames_dance.nif", 0, g_pUnkSceneNode2, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("fx_fireplace_flames_dance.nif", 0, g_spCutsceneRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
     SceneModel* fireplaceLight =
-        new SceneModel("fx_fireplace_light.nif", 0, g_pUnkSceneNode2, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("fx_fireplace_light.nif", 0, g_spCutsceneRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
     candleFlame->m_duration = -1.0f;
     fireplaceFlames->m_duration = -1.0f;
     fireplaceLight->m_duration = -1.0f;
-    ballroom->SetUnk8000(true);
-    fireplaceFlames->SetLitNode(g_pUnkWaterArg);
-    fireplaceLight->SetLitNode(g_pUnkWaterArg);
-    ballroomLights->SetLitNode(g_pUnkWaterArg);
-    ballroom->SetLitNode(g_pUnkWaterArg);
-    ballroom->SetLitNode(g_pUnkOverlayNode);
+    ballroom->SetUpdateCulled(true);
+    fireplaceFlames->SetLitNode(g_spSceneRoot);
+    fireplaceLight->SetLitNode(g_spSceneRoot);
+    ballroomLights->SetLitNode(g_spSceneRoot);
+    ballroom->SetLitNode(g_spSceneRoot);
+    ballroom->SetLitNode(g_spInterfaceRoot);
 
     // The floor mirrors the room where the hardware has the shaders for it.
     Reflection floorReflection;
@@ -275,53 +265,54 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
         floor->GetAt(0)->SetAppCulled(true);
         NiAVObject* surface = static_cast<NiNode*>(floorShader)->GetAt(0);
         surface->SetAppCulled(false);
-        floorReflection.Init(surface, g_pCamera);
+        floorReflection.Init(surface, g_spCamera);
     }
 
-    SceneModel* player = FUN_004af680(g_pUnkSceneNode3,
+    SceneModel* player = LoadCharacterModel(g_spActorRoot,
                                       s_danceBeatsPerBar == 3 ? "Player_Character.kfm" : "Player_Character_4-4.kfm", 0,
                                       0, 0, 0, 0xffffffff, 0, 0, 0, 0, 0);
     SceneModel* daughter =
-        FUN_00482ca0(cityIndex, (cityIndex & 1) + 1, bNotTrainer ? g_cities[cityIndex].daughterBeauty & 3 : beauty,
-                     (s_danceBeatsPerBar == 3) + 1);
-    FUN_004be140(player, 0);
-    FUN_004be140(daughter, 0);
+        CreateDaughterModel(cityIndex, (cityIndex & 1) + 1,
+                            bNotTrainer ? g_cities[cityIndex].daughterBeauty & 3 : beauty,
+                            (s_danceBeatsPerBar == 3) + 1);
+    LoadAnimations(player, 0);
+    LoadAnimations(daughter, 0);
     eNation nation = (eNation)g_cityStats[cityIndex].nation;
     DressPlayerModel(player, (eRank)(unsigned char)g_player.promotions[nation], nation, g_player.aging);
     SceneModel* heartNormal =
-        new SceneModel("HeartNormal.dds", 0, g_pUnkOverlayNode, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("HeartNormal.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
     SceneModel* heartBright =
-        new SceneModel("HeartBright.dds", 0, g_pUnkOverlayNode, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("HeartBright.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
     SceneModel* smallHeart =
-        new SceneModel("smallheart.nif", 0, g_pUnkOverlayNode, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("smallheart.nif", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
     SceneModel* danceSteps =
-        new SceneModel("Dance_Steps.kfm", 0, g_pUnkSceneNode2, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("Dance_Steps.kfm", 0, g_spCutsceneRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
     // Where the room's light falls for the camera animations.
     NiPoint3 lightPoint(58.579f, -80.785f, 163.352f);
     player->m_shadowPoint = lightPoint;
     daughter->m_shadowPoint = lightPoint;
-    FUN_004c1080(ballroom, "candle", candleFlame, 100, -1);
-    FUN_004c1080(ballroom, "fireplace", fireplaceFlames, 100, -1);
-    FUN_004c1080(ballroom, "fireplace", fireplaceLight, 100, -1);
+    AttachEffectToDummies(ballroom, "candle", candleFlame, 100, -1);
+    AttachEffectToDummies(ballroom, "fireplace", fireplaceFlames, 100, -1);
+    AttachEffectToDummies(ballroom, "fireplace", fireplaceLight, 100, -1);
     SceneModel* gentlemen[DANCE_MODEL_COUPLES];
     SceneModel* ladies[DANCE_MODEL_COUPLES];
-    gentlemen[0] = new SceneModel(g_pUnkSceneNode3, s_danceBeatsPerBar == 3 ? "dance_m.kfm" : "dance_m_4-4.kfm", 0, 0,
+    gentlemen[0] = new SceneModel(g_spActorRoot, s_danceBeatsPerBar == 3 ? "dance_m.kfm" : "dance_m_4-4.kfm", 0, 0,
                                   0, 0, -1, 0, 0, 0, 0);
-    ladies[0] = new SceneModel(g_pUnkSceneNode3, s_danceBeatsPerBar == 3 ? "dancer_f.kfm" : "dancer_f_4-4.kfm", 0, 0,
+    ladies[0] = new SceneModel(g_spActorRoot, s_danceBeatsPerBar == 3 ? "dancer_f.kfm" : "dancer_f_4-4.kfm", 0, 0,
                                0, 0, -1, 0, 0, 0, 0);
-    FUN_004be140(gentlemen[0], 0);
-    FUN_004be140(ladies[0], 0);
-    SceneModel* governor = FUN_00482200(cityIndex, GetCrewModelNation(CREW_MODEL_GOVERNOR, cityIndex), 0);
-    SceneModel* butler = FUN_004826a0(GetCrewModelNation(CREW_MODEL_BUTLER, cityIndex));
+    LoadAnimations(gentlemen[0], 0);
+    LoadAnimations(ladies[0], 0);
+    SceneModel* governor = CreateGovernorModel(cityIndex, GetCrewModelNation(CREW_MODEL_GOVERNOR, cityIndex), 0);
+    SceneModel* butler = CreateButlerModel(GetCrewModelNation(CREW_MODEL_BUTLER, cityIndex));
 
     if (PlayDanceCamera(DANCE_CAMERA_INTRO, player, daughter, ballroom, &floorReflection)) {
-        UnkPlaySound1(0, -1, -1, SOUND_DANCE_INTRO, -1, -1, -1.0f);
+        QueuePlaySound2D(S2D_Dance_ConductBaton, -1, -1, -1, NULL, -1.0f, -1);
         PlayDanceCamera(DANCE_CAMERA_DAUGHTER + beauty, player, daughter, ballroom, &floorReflection);
     }
-    SetCameraNearFar(g_pCamera, 600.0f, 50000.0f);
+    SetCameraNearFar(g_spCamera, 600.0f, 50000.0f);
 
     // The music: the faster variants for the harder levels.
-    int track = s_danceBeatsPerBar != 3 ? MUSIC_DANCE_4_4 : MUSIC_DANCE_3_4;
+    int track = s_danceBeatsPerBar != 3 ? S2D_Dance44Normal : S2D_Dance34Normal;
     int variant;
     if (s_danceBeatsPerBar == 3) {
         switch (rand() % 3 - 1 + g_difficulty) {
@@ -367,18 +358,9 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
         }
     }
     g_audioManager.LoadDanceCues(track, variant);
-    int beatMs = GetMusicCueTimeMs(0);
-    int nextBeatMs = GetMusicCueTimeMs(1);
-    if (!g_audioManager.m_queueDisabled) {
-        g_audioManager.m_musicStartTime = -1;
-        AudioCommand music;
-        music.type = AC_StartMusicTrack;
-        music.args[0] = track;
-        music.args[1] = variant;
-        music.args[2] = 100;
-        music.objects[0] = &g_danceMusicSound;
-        g_audioManager.m_queue.Post(music);
-    }
+    int beatMs = g_audioManager.GetCueTimeMs(0);
+    int nextBeatMs = g_audioManager.GetCueTimeMs(1);
+    g_audioManager.StartMusicTrack(true, track, 100, &g_danceMusicSound, variant);
 
     butler->GetRoot();
     gentlemen[1] = gentlemen[0]->Clone(0);
@@ -401,27 +383,27 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
     for (int couple = 0; couple < DANCE_MODEL_COUPLES; couple++) {
         switch (rand() % 4) {
             case 0:
-                FUN_004bf760(gentlemen[couple]->GetRoot(), 0, "dance_m1.dds", "dance_m4.dds");
-                FUN_004bf760(ladies[couple]->GetRoot(), 0, "dancer1_F.dds", "dancer3_F.dds");
+                ReplaceTexture(gentlemen[couple]->GetRoot(), 0, "dance_m1.dds", "dance_m4.dds");
+                ReplaceTexture(ladies[couple]->GetRoot(), 0, "dancer1_F.dds", "dancer3_F.dds");
                 break;
             case 1:
-                FUN_004bf760(gentlemen[couple]->GetRoot(), 0, "dance_m1.dds", "dance_m2.dds");
+                ReplaceTexture(gentlemen[couple]->GetRoot(), 0, "dance_m1.dds", "dance_m2.dds");
                 break;
             case 2:
-                FUN_004bf760(ladies[couple]->GetRoot(), 0, "dancer1_F.dds", "dancer2_F.dds");
+                ReplaceTexture(ladies[couple]->GetRoot(), 0, "dancer1_F.dds", "dancer2_F.dds");
                 break;
             case 3:
-                FUN_004bf760(gentlemen[couple]->GetRoot(), 0, "dance_m1.dds", "dance_m3.dds");
-                FUN_004bf760(ladies[couple]->GetRoot(), 0, "dancer1_F.dds", "dancer4_F.dds");
+                ReplaceTexture(gentlemen[couple]->GetRoot(), 0, "dance_m1.dds", "dance_m3.dds");
+                ReplaceTexture(ladies[couple]->GetRoot(), 0, "dancer1_F.dds", "dancer4_F.dds");
                 break;
         }
     }
     RemoveTimedEffectsOfModel(&g_timedEffects, candleFlame, 0);
     RemoveTimedEffectsOfModel(&g_timedEffects, fireplaceFlames, 0);
     RemoveTimedEffectsOfModel(&g_timedEffects, fireplaceLight, 0);
-    FUN_004c1080(ballroom, "candle", candleFlame, 1000, -1);
-    FUN_004c1080(ballroom, "fireplace", fireplaceFlames, 1000, -1);
-    FUN_004c1080(ballroom, "fireplace", fireplaceLight, 1000, -1);
+    AttachEffectToDummies(ballroom, "candle", candleFlame, 1000, -1);
+    AttachEffectToDummies(ballroom, "fireplace", fireplaceFlames, 1000, -1);
+    AttachEffectToDummies(ballroom, "fireplace", fireplaceLight, 1000, -1);
 
     int heartPulseCounter = 0;
     int hearts = 0;  // the run of flourishes, shown as hearts
@@ -444,8 +426,8 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
         Dancer& dancer = s_dancers[i];
         if (i >= 2) {
             int heading = (i / 2) << 29;
-            dancer.endX += SafeGetAxisAlignedDistance(heading - HEADING_EIGHTH, COUPLE_CIRCLE_RADIUS);
-            dancer.endY += SafeGetAxisAlignedDistance(heading + HEADING_EIGHTH, COUPLE_CIRCLE_RADIUS);
+            dancer.endX += SafeGetAxisAlignedDistance(heading - ANGLE_EIGHTH_TURN, COUPLE_CIRCLE_RADIUS);
+            dancer.endY += SafeGetAxisAlignedDistance(heading + ANGLE_EIGHTH_TURN, COUPLE_CIRCLE_RADIUS);
         }
         dancer.facing = 0;
         dancer.endY += (i & 1) ? 300 : -300;
@@ -465,7 +447,7 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
     int cameraHeading = 0;
     int cameraHeadingRate = 0;
     int zoom = DANCE_ZOOM_START;
-    int pattern = patternLimit > 0 ? rand() % patternLimit : 0;
+    int pattern = rand1(patternLimit);
     int patternStep = 1;
     int cueBeat = -3;
     int score = 5;
@@ -479,7 +461,7 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
     do {
         frameStartMs = GetElapsedTimeMs();
         int frameTimeMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
-        if (cameraHeading < -HEADING_EIGHTH || cameraHeading > HEADING_EIGHTH) {
+        if (cameraHeading < -ANGLE_EIGHTH_TURN || cameraHeading > ANGLE_EIGHTH_TURN) {
             if (s_bDanceHideCulled) {
                 NiAVObject* hide = ballroom->GetRoot()->GetObjectByName("dance_hide_01");
                 if (hide != NULL) {
@@ -499,21 +481,21 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
         ballroom->Draw(-700, 1000, 0, MakeEulerRotation(0.0f, 0.0f, 0.0f), 1000, -1, 0);
         GetSupportedShaderVersions(&vertexShader, &pixelShader);
         if (pixelShader > 10) {
-            floorReflection.m_spScene->AttachChild(g_pUnkSceneNode3, true);
+            floorReflection.m_spScene->AttachChild(g_spActorRoot, true);
             floorReflection.m_spScene->Update(0.0f, true);
-            floorReflection.m_spScene->AttachChild(g_pUnkWorldRoot, true);
+            floorReflection.m_spScene->AttachChild(g_spSetRoot, true);
             floorReflection.m_spScene->Update(0.0f, true);
-            NiAVObject* floorShader = g_pUnkWorldRoot->GetObjectByName("f_br_floor_shader");
+            NiAVObject* floorShader = g_spSetRoot->GetObjectByName("f_br_floor_shader");
             floorShader->SetAppCulled(true);
             floorReflection.Render(ballroom->GetRoot());
             floorShader->SetAppCulled(false);
-            floorReflection.m_spScene->DetachChild(g_pUnkSceneNode3);
+            floorReflection.m_spScene->DetachChild(g_spActorRoot);
             floorReflection.m_spScene->Update(0.0f, true);
-            floorReflection.m_spScene->DetachChild(g_pUnkWorldRoot);
+            floorReflection.m_spScene->DetachChild(g_spSetRoot);
             floorReflection.m_spScene->Update(0.0f, true);
-            g_pUnkWaterArg->AttachChild(g_pUnkSceneNode3, true);
-            g_pUnkWaterArg->AttachChild(g_pUnkWorldRoot, true);
-            g_pUnkWaterArg->UpdateEffects();
+            g_spSceneRoot->AttachChild(g_spActorRoot, true);
+            g_spSceneRoot->AttachChild(g_spSetRoot, true);
+            g_spSceneRoot->UpdateEffects();
         }
 
         // The beats: the music's cues while they last, then on at the last beat's length.
@@ -521,15 +503,15 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
         if (danceState & DANCE_PAST_LAST_CUE) {
             musicMs = lagMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f) - startMs;
         }
-        if (musicMs >= GetMusicCueTimeMs(0)) {
+        if (musicMs >= g_audioManager.GetCueTimeMs(0)) {
             danceState |= DANCE_MUSIC_STARTED;
         }
         int newBar = 0;
         if ((danceState & DANCE_MUSIC_PLAYING) && musicMs >= nextBeatMs) {
             if (!(danceState & DANCE_PAST_LAST_CUE)) {
                 beat++;
-                beatMs = GetMusicCueTimeMs(beat);
-                nextBeatMs = GetMusicCueTimeMs(beat + 1);
+                beatMs = g_audioManager.GetCueTimeMs(beat);
+                nextBeatMs = g_audioManager.GetCueTimeMs(beat + 1);
                 if (nextBeatMs != -1) {
                     beatLength = nextBeatMs - beatMs;
                     if (firstBeatLength == 0) {
@@ -620,7 +602,7 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
                             } else if (choices > DANCE_PATTERN_COUNT) {
                                 choices = DANCE_PATTERN_COUNT;
                             }
-                            pattern = choices > 0 ? rand() % choices : 0;
+                            pattern = rand1(choices);
                         } while (pattern == previous || pattern < patternLimit / 3);
                         s_dancers[0].flags &= ~DF_MISSED_PATTERN;
                         patternStep = 0;
@@ -702,13 +684,13 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
                         reactionMs = 0;
                         switch (rand() % 3) {
                             case 0:
-                                UnkPlaySound1(0, -1, beauty, SOUND_DAUGHTER_DELIGHTED, -1, -1, -1.0f);
+                                QueuePlaySound2D(S2D_Dance_FemalePos1, -1, -1, -1, NULL, -1.0f, beauty);
                                 break;
                             case 1:
-                                UnkPlaySound1(0, -1, beauty, SOUND_DAUGHTER_DELIGHTED + 1, -1, -1, -1.0f);
+                                QueuePlaySound2D(S2D_Dance_FemalePos1 + 1, -1, -1, -1, NULL, -1.0f, beauty);
                                 break;
                             case 2:
-                                UnkPlaySound1(0, -1, beauty, SOUND_DAUGHTER_DELIGHTED + 2, -1, -1, -1.0f);
+                                QueuePlaySound2D(S2D_Dance_FemalePos1 + 2, -1, -1, -1, NULL, -1.0f, beauty);
                                 break;
                         }
                         streakGoal++;
@@ -766,7 +748,7 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
                                (reaction == DAUGHTER_ANIM_DELIGHTED && g_difficulty != 0)) {
                         dancer.pressed = dancer.step;
                     } else {
-                        FUN_004a77e0(score, beauty);
+                        PlayDaughterMissSound(score, beauty);
                         dancer.flags |= DF_MISSED | DF_MISSED_PATTERN;
                         int share = 4 - g_difficulty;
                         if (share < 2) {
@@ -844,10 +826,10 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
             }
             SceneModel* placed;
             if (i & 1) {
-                placed = FUN_004bbc10(i < 2 ? daughter : ladies[i / 4 - 1], dancer.x, dancer.y, 0, dancer.facing << 29,
+                placed = DrawModelAt(i < 2 ? daughter : ladies[i / 4 - 1], dancer.x, dancer.y, 0, dancer.facing << 29,
                                       0, 0, -1, 0, 1000);
             } else {
-                placed = FUN_004bbc10(i < 2 ? player : gentlemen[i / 4 - 1], dancer.x, dancer.y, 0,
+                placed = DrawModelAt(i < 2 ? player : gentlemen[i / 4 - 1], dancer.x, dancer.y, 0,
                                       (dancer.facing - 4) << 29, 0, 0, -1, 0, 1000);
             }
             if (dancer.step == STEP_NONE) {
@@ -930,7 +912,7 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
                     weight = 100;
                 }
                 placed->BlendAnimation(reaction, reactionMs, weight);
-                if (!(g_gameFlags & GF_UnkPaused)) {
+                if (!(g_gameFlags & GF_Paused)) {
                     reactionMs += 25;
                 }
                 if (reactionMs >= placed->GetAnimationKeyTimeMs(reaction, NULL)) {
@@ -945,23 +927,23 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
         }
         if (spectatorMs != 0) {
             int length = governor->GetAnimationKeyTimeMs(SPECTATOR_ANIM_DISAPPROVE, NULL);
-            FUN_004bbc10(governor, SPECTATOR_X, SPECTATOR_Y, 0, -HEADING_EIGHTH, 0, 0, SPECTATOR_ANIM_DISAPPROVE,
+            DrawModelAt(governor, SPECTATOR_X, SPECTATOR_Y, 0, -ANGLE_EIGHTH_TURN, 0, 0, SPECTATOR_ANIM_DISAPPROVE,
                          spectatorMs < length ? spectatorMs : length * 2 - spectatorMs, 1000);
-            FUN_004bbc10(butler, SPECTATOR_X, SPECTATOR_Y, 0, -HEADING_EIGHTH, 0, 0, SPECTATOR_ANIM_DISAPPROVE,
+            DrawModelAt(butler, SPECTATOR_X, SPECTATOR_Y, 0, -ANGLE_EIGHTH_TURN, 0, 0, SPECTATOR_ANIM_DISAPPROVE,
                          spectatorMs, 1000);
             spectatorMs += (int)(g_elapsedScaledInputLogTimeSecs * 1000.0f);
             if (spectatorMs >= length * 2) {
                 spectatorMs = 0;
             }
         } else {
-            FUN_004bbc10(governor, SPECTATOR_X, SPECTATOR_Y, 0, -HEADING_EIGHTH, 0, 0, SPECTATOR_ANIM_IDLE,
+            DrawModelAt(governor, SPECTATOR_X, SPECTATOR_Y, 0, -ANGLE_EIGHTH_TURN, 0, 0, SPECTATOR_ANIM_IDLE,
                          g_currentScaledInputLogTimeMs, 1000);
-            FUN_004bbc10(butler, SPECTATOR_X, SPECTATOR_Y, 0, -HEADING_EIGHTH, 0, 0, SPECTATOR_ANIM_IDLE,
+            DrawModelAt(butler, SPECTATOR_X, SPECTATOR_Y, 0, -ANGLE_EIGHTH_TURN, 0, 0, SPECTATOR_ANIM_IDLE,
                          g_currentScaledInputLogTimeMs, 1000);
         }
 
         // The camera follows the couple and the cued step, and turns with the player.
-        if (!(g_gameFlags & GF_UnkPaused)) {
+        if (!(g_gameFlags & GF_Paused)) {
             int maxRate = 60000 / zoom;
             int acceleration = 8000 / zoom;
             cameraXRate = StepTurnRate(cameraX, (s_dancers[0].endX + cueX * 2 + s_dancers[1].endX) / 4, cameraXRate,
@@ -980,8 +962,8 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
         }
         OrbitCamera(cameraX, cameraY, CAMERA_HEIGHT, cameraHeading + (zoom - 7000) * CAMERA_SWING_PER_ZOOM,
                     CAMERA_PITCH + (DANCE_ZOOM_START - zoom) * CAMERA_PITCH_PER_ZOOM, zoom / 2, 0, CAMERA_FOV);
-        FUN_004bbc10(ballroomLights, s_dancers[0].endX, s_dancers[0].endY, 0, cameraHeading, 0, 0, -1, 0, 1200);
-        if (!(g_gameFlags & GF_UnkPaused)) {
+        DrawModelAt(ballroomLights, s_dancers[0].endX, s_dancers[0].endY, 0, cameraHeading, 0, 0, -1, 0, 1200);
+        if (!(g_gameFlags & GF_Paused)) {
             int closeness = (g_difficulty + 2) * score;
             int farthest = (1200 - closeness) * 5;
             if (farthest < 2150) {
@@ -1007,7 +989,7 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
         if (score < 5 && g_difficulty < 2) {
             s_bDanceHints = 1;
             if (g_difficulty == 0) {
-                g_gameFlags |= GF_Unknown16;
+                g_gameFlags |= GF_Practice;
             }
         }
         if (score > 500 / (g_difficulty + 1)) {
@@ -1032,8 +1014,8 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
             }
             showHints = 1;
         }
-        kRegionN = 0;
-        kKeypad(highlight, showHints, 4);
+        g_clickRegionCount = 0;
+        DrawKeypad(highlight, showHints, 4);
         int clampedScore = score;
         if (clampedScore < 10) {
             clampedScore = 10;
@@ -1047,10 +1029,10 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
         if (musicMs > beatMs) {
             int angle = 0;
             for (int i = 0; i < hearts; i++) {
-                kHudModel(heartNormal, SafeGetAxisAlignedDistance(angle, 40) + i / 8 * 8 + g_windowWidth2 / 2,
-                          HEART_Y - SafeGetAxisAlignedDistance(angle + HEADING_QUARTER, 32), 10.0f,
+                DrawHudModel(heartNormal, SafeGetAxisAlignedDistance(angle, 40) + i / 8 * 8 + g_hudWidth / 2,
+                          HEART_Y - SafeGetAxisAlignedDistance(angle + ANGLE_QUARTER_TURN, 32), 10.0f,
                           DEGREES_PER_HEADING_UNIT);
-                angle += HEADING_EIGHTH;
+                angle += ANGLE_EIGHTH_TURN;
             }
             // The big heart beats with the music, harder as the score rises.
             int pulse = score / 3;
@@ -1070,7 +1052,7 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
                 size = 10;
             }
             int scale = size / 2;
-            kHudModel(heartNormal, g_windowWidth2 / 2, HEART_Y, (float)scale, DEGREES_PER_HEADING_UNIT);
+            DrawHudModel(heartNormal, g_hudWidth / 2, HEART_Y, (float)scale, DEGREES_PER_HEADING_UNIT);
         }
         lagMs = -frameTimeMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
 
@@ -1108,48 +1090,48 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
                         key = INPUT_KEY_VIRTUAL + VK_NEXT;
                         break;
                 }
-                MOUSE_MODE = 0;
+                g_clickButton = 0;
             }
             switch (key) {
                 case 0:
                     break;
                 case VK_ESCAPE:
-                    g_gameFlags ^= GF_UnkPaused;
+                    g_gameFlags ^= GF_Paused;
                     g_audioManager.Pause(true, false);
-                    fireplaceFlames->ClearLitNode(g_pUnkWaterArg);
-                    fireplaceLight->ClearLitNode(g_pUnkWaterArg);
-                    ballroomLights->ClearLitNode(g_pUnkWaterArg);
-                    ballroom->ClearLitNode(g_pUnkWaterArg);
-                    ballroom->ClearLitNode(g_pUnkOverlayNode);
+                    fireplaceFlames->ClearLitNode(g_spSceneRoot);
+                    fireplaceLight->ClearLitNode(g_spSceneRoot);
+                    ballroomLights->ClearLitNode(g_spSceneRoot);
+                    ballroom->ClearLitNode(g_spSceneRoot);
+                    ballroom->ClearLitNode(g_spInterfaceRoot);
                     PushWorldLightsOn();
-                    g_bUnkSceneLightsAttached = 1;
-                    FUN_004b21a0(g_pPauseMenu, 9, 0, 0, 1);
+                    g_bUpdateEffects = 1;
+                    g_pPauseMenu->Run(PMP_Options, false, false, true);
                     PopWorldLights();
-                    fireplaceFlames->SetLitNode(g_pUnkWaterArg);
-                    fireplaceLight->SetLitNode(g_pUnkWaterArg);
-                    ballroomLights->SetLitNode(g_pUnkWaterArg);
-                    ballroom->SetLitNode(g_pUnkWaterArg);
-                    ballroom->SetLitNode(g_pUnkOverlayNode);
+                    fireplaceFlames->SetLitNode(g_spSceneRoot);
+                    fireplaceLight->SetLitNode(g_spSceneRoot);
+                    ballroomLights->SetLitNode(g_spSceneRoot);
+                    ballroom->SetLitNode(g_spSceneRoot);
+                    ballroom->SetLitNode(g_spInterfaceRoot);
                     g_audioManager.Resume(true);
-                    g_gameFlags ^= GF_UnkPaused;
+                    g_gameFlags ^= GF_Paused;
                     break;
                 case 'P':
                 case INPUT_KEY_VIRTUAL + VK_PAUSE:
-                    g_gameFlags ^= GF_UnkPaused;
-                    if (g_gameFlags & GF_UnkPaused) {
+                    g_gameFlags ^= GF_Paused;
+                    if (g_gameFlags & GF_Paused) {
                         g_audioManager.Pause(true, false);
                     } else {
                         g_audioManager.Resume(true);
                     }
                     break;
                 case 'h':
-                    g_bKeypadSomething = !g_bKeypadSomething;
+                    g_bKeypadExpanded = !g_bKeypadExpanded;
                     break;
                 case INPUT_KEY_REGION + 0xd2:
-                    g_bKeypadSomething = 0;
+                    g_bKeypadExpanded = 0;
                     break;
                 case INPUT_KEY_REGION + 0xd3:
-                    g_bKeypadSomething = 1;
+                    g_bKeypadExpanded = 1;
                     break;
                 case INPUT_KEY_VIRTUAL + VK_HOME:
                 case INPUT_KEY_VIRTUAL + VK_NEXT:
@@ -1175,7 +1157,7 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
                     key = -1;
                     break;
             }
-            if (g_gameFlags & GF_UnkPaused) {
+            if (g_gameFlags & GF_Paused) {
                 s_dancers[0].pressed = STEP_NONE;
                 break;
             }
@@ -1189,26 +1171,22 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
                 presses++;
             }
         } while (key != 0);
-        if (g_gameFlags & GF_Unknown5) {
-            g_struct1.SetText("@NUM @NUM", beat, s_dancers[0].timeMs);
-            DrawHudText(NULL, g_strBuffer, 4, 4, g_unkDisplayedMessage, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
+        if (g_gameFlags & GF_DebugMode) {
+            g_textFormatter.SetText("@NUM @NUM", beat, s_dancers[0].timeMs);
+            DrawHudText(NULL, g_strBuffer, 4, 4, g_hudTextSize, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
         }
         while ((int)GetElapsedTimeMs() - frameStartMs < 10) {
         }
-        if (g_gameFlags & GF_UnkPaused) {
-            FUN_004afdb0(0xff000000);
+        if (g_gameFlags & GF_Paused) {
+            DrawPausedText(0xff000000);
         }
-        FUN_004d0cd0(0, 0.0f, 0);
+        RenderFrame(false, 0.0f, NULL);
         if (!(danceState & DANCE_FIRST_FRAME)) {
             danceState |= DANCE_FIRST_FRAME;
         } else if (!(danceState & DANCE_MUSIC_PLAYING)) {
             // After the first frame the music starts; the beats count from when it is heard (3 s at most).
             Sleep(100);
-            AudioCommand start;
-            start.type = AC_ResumeSoundB;
-            start.args[0] = 1;
-            start.objects[0] = &g_danceMusicSound;
-            g_audioManager.m_queue.Post(start);
+            g_audioManager.QueueResumeSound(&g_danceMusicSound, true);
             while (g_audioManager.m_queue.Pending() != 0) {
                 Sleep(1);
             }
@@ -1220,13 +1198,13 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
         }
     } while (!g_bQuitting && !(danceState & DANCE_OVER));
 
-    kRegionN = 0;
+    g_clickRegionCount = 0;
     RemoveTimedEffectsOfModel(&g_timedEffects, candleFlame, 0);
     RemoveTimedEffectsOfModel(&g_timedEffects, fireplaceFlames, 0);
     RemoveTimedEffectsOfModel(&g_timedEffects, fireplaceLight, 0);
-    FUN_004c1080(ballroom, "candle", candleFlame, 100, -1);
-    FUN_004c1080(ballroom, "fireplace", fireplaceFlames, 100, -1);
-    FUN_004c1080(ballroom, "fireplace", fireplaceLight, 100, -1);
+    AttachEffectToDummies(ballroom, "candle", candleFlame, 100, -1);
+    AttachEffectToDummies(ballroom, "fireplace", fireplaceFlames, 100, -1);
+    AttachEffectToDummies(ballroom, "fireplace", fireplaceLight, 100, -1);
     lightPoint = NiPoint3(58.579f, -80.785f, 163.352f);
     player->m_shadowPoint = lightPoint;
     ladies[0]->m_shadowPoint = lightPoint;
@@ -1258,17 +1236,17 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
     }
     PopWorldLights();
     SetBackgroundColor(savedBackground);
-    FUN_004c1150(ballroom, "candle", candleFlame);
-    FUN_004c1150(ballroom, "fireplace", fireplaceFlames);
-    FUN_004c1150(ballroom, "fireplace", fireplaceLight);
+    RemoveEffectFromDummies(ballroom, "candle", candleFlame);
+    RemoveEffectFromDummies(ballroom, "fireplace", fireplaceFlames);
+    RemoveEffectFromDummies(ballroom, "fireplace", fireplaceLight);
     RemoveTimedEffectsOfModel(&g_timedEffects, candleFlame, 0);
     RemoveTimedEffectsOfModel(&g_timedEffects, fireplaceFlames, 0);
     RemoveTimedEffectsOfModel(&g_timedEffects, fireplaceLight, 0);
-    fireplaceFlames->ClearLitNode(g_pUnkWaterArg);
-    fireplaceLight->ClearLitNode(g_pUnkWaterArg);
-    ballroomLights->ClearLitNode(g_pUnkWaterArg);
-    ballroom->ClearLitNode(g_pUnkWaterArg);
-    ballroom->ClearLitNode(g_pUnkOverlayNode);
+    fireplaceFlames->ClearLitNode(g_spSceneRoot);
+    fireplaceLight->ClearLitNode(g_spSceneRoot);
+    ballroomLights->ClearLitNode(g_spSceneRoot);
+    ballroom->ClearLitNode(g_spSceneRoot);
+    ballroom->ClearLitNode(g_spInterfaceRoot);
     delete heartNormal;
     delete heartBright;
     delete smallHeart;
@@ -1293,14 +1271,14 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
     delete governor;
     delete butler;
 #endif
-    g_player.gameFlags = (eGameFlags2)(g_player.gameFlags | PGF_PlayerHasDancedBefore);
-    FUN_004a76c0();
+    g_player.gameFlags = (ePlayerGameFlags)(g_player.gameFlags | PGF_PlayerHasDancedBefore);
+    StopDanceSounds();
     PopScreenState();
-    // GF_Unknown16: the player struggled on the easiest level; such a dance never counts as failed.
-    if (!(g_gameFlags & GF_Unknown16) && score < DS_PassThreshold) {
-        g_gameFlags |= GF_UnkFailedDance;
+    // GF_Practice: the player struggled on the easiest level; such a dance never counts as failed.
+    if (!(g_gameFlags & GF_Practice) && score < DANCE_PASS_SCORE) {
+        g_gameFlags |= GF_FailedDance;
     }
-    g_gameFlags &= ~GF_Unknown16;
+    g_gameFlags &= ~GF_Practice;
     SetCursor(prevCursor);
     return score;
 }

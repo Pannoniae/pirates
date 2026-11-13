@@ -39,27 +39,42 @@ struct TerrainConfig {
     float lpTextureScale;
 };
 
-// What the manager's first list holds (filled in u105's range, ed490); deleted with operator delete.
-struct UnkLandscapeListItemA {
-};
-
-// A feature of the world map (g_featureMap) with a radius around it, from LandscapeManager::UseLPTextures.
-struct UnkLandscapeFeature {
-    float x;  // world units
+// A place the terrains are levelled at for good (Terrain::FlattenSpots): the heightmap within radius of it is set
+// to its height, and between radius and twice that blends back into the terrain. Positions are landscape
+// positions; a height below 0 stands for the ground height there.
+struct LandscapeFlatSpot {
+    float x;
     float y;
-    float height;  // the cell's g_heightMap value
+    float height;
     float radius;
-    float unk10[5];
 };
 
-class UnkLandscapeCanopy;
+// A place the terrains are levelled at while the land textures are in use (Terrain::FlattenFeatures), as a flat
+// spot, with what the levelling covered so that Terrain::RestoreFeatures can put it back.
+struct LandscapeFeature {
+    float x;
+    float y;
+    float height;
+    float radius;
+    // The heightmap rectangle it covered, in samples, and its heights and normals (three bytes each) before.
+    unsigned short column;
+    unsigned short columns;
+    unsigned short row;
+    unsigned short rows;
+    bool bApplied;
+    unsigned char* savedHeights;
+    unsigned char* savedNormals;
+};
+
+class CanopyPool;
 
 // The world's terrains: every [Terrain%d] of Landscape.ini, made into a Terrain under one root node, with the
 // textures, colours and settings they share. Positions passed in are world positions; divided by
 // m_worldDivisorX / Y they are landscape positions.
 class LandscapeManager {
 public:
-    LandscapeManager(float unk10, float scalePercent, float unitsX, float unitsY, float unitsZ,
+    // unused10Default: m_unused10Default (the game passes 32000).
+    LandscapeManager(float unused10Default, float scalePercent, float unitsX, float unitsY, float unitsZ,
                      float worldDivisorX, float worldDivisorY);
     ~LandscapeManager();
 
@@ -85,28 +100,44 @@ public:
     void LoadLBTextureNames(IniFile* ini);
     void LoadLPTextureNames(IniFile* ini);
     void LoadLandscapeGlobals(IniFile* ini);
-    void DeleteUnkListA();
+    void DeleteFlatSpots();
     void DeleteFeatures();
     // The distance from a world position to the nearest surf line of the terrains whose surf model's bound comes
     // within range of it; range * range + 1 when there is none.
     float GetSurfDistance(float x, float y, float range);
     // The index of the first terrain from first on that holds the world position, or -1.
     int FindTerrainAt(int first, float x, float y);
+    int FindTerrainAt(int first, int x, int y) {
+        return FindTerrainAt(first, (float)x, (float)y);
+    }
     // Switch every terrain to the land battle textures and scale ([LBTexture%d], LBTextureScale), the [LPTexture%d]
     // ones (and list the map's features), or back to the navigation ones, and have them streamed in again.
     void UseLBTextures();
     void UseNavTextures();
     void UseLPTextures();
-    void RestoreNavTextures();  // UseNavTextures without setting m_bUnk7F
+    void RestoreNavTextures();  // UseNavTextures without setting m_bDrawTrees
+    // Adds a flat spot (flatSpot) or a feature (the land battle adds its town, radius 2000, and the native village,
+    // 1000).
+    void AddFeature(bool flatSpot, float x, float y, float height, float radius);
+    // Before sailing: unless in a landing party, the navigation textures back (with atFlagship) and the canopy
+    // shown; flat spots at the cities past the major ones and at the treasure temples, levelled into every
+    // terrain; then the terrains streamed in around the flagship (atFlagship) or the landing party.
+    void PrepareTerrains(bool atFlagship);
+    // Draw the terrain nodes that have children, each with its own shader constants (only with the terrain
+    // shader), and the terrains' models.
+    void DrawShaderTerrains(NiCamera* camera);
+    void DrawTerrainModels(NiCamera* camera);
 
     NiNodePtr m_spRoot;
     Terrain* m_terrains;
     TerrainConfig* m_configs;
     int m_worldDetail;
-    float m_unk10;
-    float m_unk14;
-    float m_unk18;
-    float m_unk1C;
+    // The sailing frame sets m_unused10 to m_unused10Default times half the map view scale and the battles put it
+    // back; nothing reads it.
+    float m_unused10;
+    float m_unused10Default;
+    float m_unused18;  // -1000000 from the constructor; nothing else writes or reads it
+    float m_unused1C;  // the same
     // World units per landscape unit, already multiplied by m_scale.
     float m_unitsX;
     float m_unitsY;
@@ -124,24 +155,24 @@ public:
     bool m_bLoaded;
     int m_terrainCount;
     unsigned int m_framesSinceStreaming;
-    NiPoint3 m_unk60;
+    NiPoint3 m_unused60;  // (-1000000, -1000000, 0) from the constructor; nothing else writes or reads it
     NiPoint3 m_groundNormal;
     bool m_bActive;
-    bool m_bUnk79;
+    bool m_bUnused79;  // cleared while a landing party is ashore, set otherwise; nothing reads it
     bool m_bFadingEnabled;
     bool m_bSurfEnabled;
     bool m_bTerrainsDirty;
     bool m_bOwnsRenderModes;
     bool m_bTerrainShader;
-    bool m_bUnk7F;
+    bool m_bDrawTrees;  // the terrains' tree models are drawn; off while the land battle textures are in use
     bool m_bForceStreaming;
     bool m_bHighDetail;
-    UnkLandscapeCanopy* m_pCanopy;
+    CanopyPool* m_pCanopy;
     FLandscapeStreamController* m_pStreamController;
     NiTMap<unsigned char, String*> m_lbTextureNames;  // TextureID -> TextureMap of each [LBTexture%d]
     NiTMap<unsigned char, String*> m_lpTextureNames;  // TextureID -> TextureMap of each [LPTexture%d]
-    NiTPointerList<UnkLandscapeListItemA*> m_unkListA;
-    NiTPointerList<UnkLandscapeFeature*> m_features;
+    NiTPointerList<LandscapeFlatSpot*> m_flatSpots;
+    NiTPointerList<LandscapeFeature*> m_features;
 };
 
 #endif

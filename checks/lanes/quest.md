@@ -150,3 +150,119 @@ For the lead: nothing for off-limits files. GetDirectionFromVector takes x in ES
 is right (sneak/SneakSupport.cpp calls it (dy, dx), unchecked).
 
 Names: PickNationAtWarWith, PlaceShipAtSea (checks/names/u034.tsv); constants named in the file.
+PickNationAtWarWith's loop has no bound, but it ends: every colonial nation, the pirates and the Indians are set at
+war with each other at the start (GameState.cpp), so a pirate draw (after ten) always ends it. Not a bug.
+
+After the core consolidation finished (same day), the lane's "after consolidation" blocks were moved:
+- quest/VillainQuests.h: g_screenId / Depth / Stack, WorldLabelManager, g_pCurrentFont, g_menuHighlightSound,
+  g_bUnkSceneLightsAttached were already in game/GameGlobals.h; g_menuSelectSound is in input/Input.h (and
+  audio/AudioManager.h); g_nationCodes, g_topPiratePortraitNames, g_f4DepthsDefault / Overlay added to GameGlobals.h
+  (g_nationCodes removed from battle/BattleShipMotion.h); g_shipTypeModels / g_upgradeIconModels (SceneModel by
+  value) went to render/EffectManager.h; GetShipHudModelPose (e0390, u100) to render/Wake.h (the duplicate in
+  town/TradeScreen.h removed). VillainQuests.cpp now includes render/Wake.h.
+- quest/Missions.h: cityStats::populationLevel is unsigned char; mission::field_10 is `startTime`
+  (checks/names/u034.tsv row); ApplyAttackDiplomacy is one inline in game/GameState.h, used by CityQueries.cpp (its
+  file-static copy removed) and HandleMissionOutcome (now `+ApplyAttackDiplomacy` there: cl does not inline it);
+  duel/Duel.h's DuelOptions::villain comment says eMissionType. **Not done**: DuelOptions' constructor still stores
+  unk18 = 0 (the original's HandleMissionOutcome does not); Duel.cpp (duel lane, in progress) reads unk18, so
+  dropping the store would read garbage in our build: for the duel lane to settle.
+- MonthlyUpdate.cpp calls PickNationAtWarWith; the FUN_0044ea50 forwarder is gone (TownLeaders was updated too).
+buildcheck of every header changed: the only failures are other lanes' renames in flight (Duel.cpp
+g_pUnkOverlayNode, CityEconomy.cpp FUN_004ad790, MoveShip.cpp FUN_00475850 / ChooseSailingDirection).
+
+## u065 quest/MapFeatures, 2026-11-13 (wave 3)
+
+State: 5 claimed (0 identical, 3 match, 0 inlined, 2 open); 3 functions of the range not written.
+
+Open:
+- `RefreshMapQuestFeatures` (917a0, was FUN_004917a0): open only on inlining: the original inlines
+  GetCityAtPosition (`+GetCityAtPosition`, `-g_cityStats`; `-0x520` is the quest loop's end offset).
+- `ChooseMapQuestSite` (91940): `+0xf00` is the flags store, counted on our side only because the original
+  addresses g_mapQuests absolutely; calls in the original's order (--diff). One thing not transcribed, on purpose:
+  91d23..91d4e is a 9 x 9 loop around the middle of the X and the landmark whose body is empty (TODO comment in the
+  source; no effect).
+Match: IsMapQuestFeature (91f80), RemoveMapQuestAt (91fd0), DescribeMapFeature (920a0).
+
+Not written:
+- 914e0 / 915a0 (FUN_004914e0 / FUN_004915a0): the sneak scene's set-up and tear-down (operator new 0x2f4 ->
+  g_pSneakShadows via db5d0, screen push / pop, camera near/far saved and set to 500, the fog property's bit 0
+  cleared / set). Only caller SneakAroundTown: the sneak lane's (in progress), left declared in quest/MapFeatures.h.
+- 923b0 (FUN_004923b0, 4045 bytes): loads the treasure map's art once (flag 4cab2c; treasureMapBG.dds and the
+  rest into smart-pointer globals from 4e671c). Quest-lane code (callers GiveMapPiece and 94e80, u066); not
+  started for lack of room: `TODO(u065)` in quest/MapFeatures.h, no claim. The next worker should write it first.
+
+Edges: 917a0..920a0 + 923b0 are the treasure-map quest sites; 914e0..915a0 are sneak code at the range's start.
+g_mapQuests' `field_8[56]` / `field_48[56]` are really the tails of two int[16] arrays (xPosLo, landmarkXPosLo, ...
+and yPosLo, landmarkYPosLo, ...): ChooseMapQuestSite stores its landmarks as element 1 + n. Only one landmark is
+ever chosen, so the code uses landmarkXPosLo / landmarkYPosLo; the struct is unchanged.
+Header changes: quest/MapFeatures.h only. Forwarder: `FUN_004917a0` -> RefreshMapQuestFeatures, `TODO(handoff):
+remove when sailing/SailingLoop.cpp is updated` (sailing lane in progress).
+Bugs fixed: none. Oddities left alone: RemoveMapQuestAt falls back to quest 0 (the buried treasure) when no quest's
+X is at the cell, and then ends that quest; DescribeMapFeature's rock names switch on the cell by an older
+numbering (only "Arch rock" is reachable); the scenery never uses palm trees or the second cabin kind.
+Names: checks/names/u065.tsv. The icon numbers DescribeMapFeature returns are named in the file (eMapFeatureIcon).
+
+Next in this lane: 923b0 (above), then u066 quest/TreasureMaps (GiveMapPiece calls ChooseMapQuestSite,
+RefreshMapQuestFeatures, DescribeMapFeature and 923b0).
+
+## u066 quest/TreasureMaps (+ 923b0 from u065), 2026-11-13 (wave 3)
+
+State: 4 claimed (1 identical, 1 match, 0 inlined, 2 open); the range's tail (95390..96170+) not written: not quest
+code (below).
+
+- `ReleaseTreasureMapArt` (93380, was FUN_00493380): identical. `LoadTreasureMapArt` (923b0, was FUN_004923b0,
+  u065's range; written here beside its release and its two users, claimed in checks/claims/TreasureMaps.tsv, names
+  row in u065.tsv): match.
+- `GiveMapPiece` (93440): open only on inlining and constant forms, calls in the original's order otherwise (checked
+  call by call from --diff). The original inlines FreeMenuFonts (`-FUN_00508190 -operator_delete +FUN_004b2170`),
+  SafeGetAxisAlignedDistance twice (`-GetAxisAlignedDistance -0x7d00`), and the closing SetCameraNearFar with
+  FUN_004ff590 (`-SetViewFrustum -FUN_004ad820`); `+GiveMapPiece` is the recursive call, which the gate names on our
+  side only. Constants: 0xd00 / 0xfffffe00 vs 0xb00 is the first-pieces choice as SETG/AND (ours branches), -30 the
+  label size choice the same, -9 / -8 the map's minX / minY computed from maxX / maxY.
+- `ShowTreasureMapsPage` (94e80, was FUN_00494e80): open only on inlining: the original inlines
+  RemovePauseMenuButton twice (`-FUN_00504070 +FUN_004b1940`).
+
+**TreasureMaps.cpp does not compile at the moment** (it did at the gate runs above): ui/FxWidgetBase.h's FxWidget
+constructor now takes `FxWidget* parent` as its 7th parameter, and ui/FxWidgets.h's inline FxCheckBox constructor
+still passes `int unk7` (FxWidgets.h:36). Someone else's change in flight; every file including ui/FxWidgets.h fails
+the same way (SneakAroundTown too). Not touched.
+
+Edges: 923b0..94e80 + 93380 is the treasure-map screen (art, GiveMapPiece, the pause menu page). The rest of u066's
+range is not quest code, left declared in quest/TreasureMaps.h under a "not this unit's" line: CreateSinTable
+(95390) and GetAxisAlignedDistance (953d0: the sine table and the heading-times-distance helper whose safe form is
+render/Sky.h's SafeGetAxisAlignedDistance; the math belongs beside it), AdvancedLighting (954c0 destructor, 95510,
+955d0, 957c0 the .ini reader, 95850, 959b0, 95a10, 95dc0, 96170: Data\AdvancedLighting.ini, render code). A future
+render-lane unit should take both.
+
+Header changes outside quest/TreasureMaps.h: quest/MapFeatures.h gets `eMapFeatureIcon` (moved from MapFeatures.cpp
+and completed from 923b0's file names: water, hill, ship, the twelve coast pieces, 30 slots; MFI_None renamed
+MFI_Tree: icon 2 is treasure_map_icon_tree.dds, which every feature without a picture gets) and loses FUN_004923b0.
+GiveMapPiece's fifth parameter is `bool bPlayMusic` (was char a5); callers pass 0 / 1 unchanged. buildcheck
+quest/TreasureMaps.h and quest/MapFeatures.h: every failure is other lanes' changes in flight (the FxWidget
+constructor above, SceneModel::SetUnk8000 gone for MaroonAndPrison, NiKFMTool incomplete in NiSmartPointer users,
+FUN_004841b0 declared twice with different returns, WinMain's FUN_004bb2d0), none from these headers.
+
+Forwarder: `FUN_00494e80` -> ShowTreasureMapsPage in quest/TreasureMaps.h, `TODO(handoff): remove when
+menu/PauseMenu.cpp is updated` (menu lane in progress). The FUN_004917a0 one in MapFeatures.h stays (sailing).
+
+Bugs fixed under PIRATES_BUGFIX (NOTES.md 2026-11-13, u066): SpawnDeliveryMission's random upgrades `|=` instead of
+`+=` (u034's candidate; both the carrier and the hunters).
+Settled, not bugs: RemoveMapQuestAt's quest-0 fallback is unreachable (its one caller, 5cab0, passes each found
+quest's own position). Left alone (NOTES): GiveMapPiece's hint flags (7, + 8 above difficulty 1) are stored and
+overwritten at once, so bits 0..4 of mapQuest::flags are never set and their hiding never happens; the feature
+loop's 3D path is dead (last position only -1 / 0); the g_oldEventLog search's result is unused; four unused arrays
+of 17 smart pointers per round; a quest started with mode 1 / -1 has its site chosen twice.
+For the sneak lane: sneak/SneakSupport.cpp passes GetDirectionFromVector (dy, dx) at all five calls; the original
+passes dx first (ESI) and dy second (EAX) (NOTES, with the addresses). Not edited (lane in progress).
+Duplicated helper: the queued AC_PlayMusicIfIdle post with "audio manager not initialised" remark is written out in
+GiveMapPiece, FleetAndLandmarks, scene/MaroonAndPrison (PostSceneSound, file-static) and SneakAroundTown: one inline
+in audio/AudioManager.h should replace them once those lanes are free.
+
+Names: checks/names/u066.tsv (ReleaseTreasureMapArt, ShowTreasureMapsPage, the art's statics, the map's area
+4 x int at 3260a0 as file statics), u065.tsv (LoadTreasureMapArt). Unsure: mapQuest::flags bits 0..4 keep their
+Unknown names (now known as hint-hiding bits: 1 the city nearest the landmark, 2 the odd features, 4 the "Search"
+line, 8 the even features, 16 all features; not renamed since they are never set). The music script 0x29 and
+s_treasureMapUnkModel are unnamed.
+
+Next in this lane: nothing under quest/ is left in checks/units.tsv. Open ends: the FUN_00494e80 forwarder (menu
+lane), the sneak GetDirectionFromVector order, the shared music-cue inline.

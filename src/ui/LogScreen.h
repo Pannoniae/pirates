@@ -1,10 +1,12 @@
-// Provisional: seeded from the prototypes on record (tools/plan/headers.py), not yet written by its
-// unit's worker. Prototypes are earlier readings; FUN_ names are placeholders for functions nobody has named.
 #ifndef UI_LOGSCREEN_H
 #define UI_LOGSCREEN_H
 
-#include "game/GameTypes.h"
-
-unsigned int FUN_0043cde0(unsigned int a1, unsigned int a2, unsigned int a3, unsigned int a4, unsigned int a5);
+// The pause menu's log page: the entries of g_eventLog whose type has a bit in showTypes (the types with a bit in
+// unhideTypes are shown from now on), newest last, scrolled with a scrollbar when they do not fit, the nations each
+// entry pleased beside it; and the international relations (the treaties and wars between the four nations) down
+// the left. Runs until the page is left. With backdrop 0 it is the logbook page (game/EventLog's ShowLogbookPage)
+// instead, which ShowMap uses to format one entry. colour is passed by both callers and read by neither function
+// (no stack argument past x is read in either body).
+void ShowLogScreen(int backdrop, const char* image, int showTypes, int unhideTypes, int x, unsigned int colour);
 
 #endif

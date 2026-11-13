@@ -26,8 +26,8 @@
 4ca97c	data	g_landPlacingTroops	body: suppresses the goal hint; u019 sets 1 / 0 around the troop placement screen (renamed by u019 from g_landUnk97C)	INT_008ca97c
 4ca981	data	g_landReachedGate	body: set when a player unit stands within one cell of (13, 9)	CHAR_00h_008ca981
 4c7190	data	g_landEnemySighted	body: set the first time a player unit sees a hidden enemy, with PlayLandEnemySightedSound	DAT_008c7190
-45a128	data	g_cameraTargetX	body: the point the camera moves to (the fight, a newly seen enemy); u020 sets it to the selected unit	INT_0085a128
-45a124	data	g_cameraTargetY	body: as g_cameraTargetX	INT_0085a124
+45a128	data	g_cameraAimX	body: the point the camera moves to (the fight, a newly seen enemy); u020 sets it to the selected unit	INT_0085a128
+45a124	data	g_cameraAimY	body: as g_cameraTargetX	INT_0085a124
 31930	func	LandGridX	body (u019): x in EAX, (x - g_landGridOriginX * 1000 + 8500) / 1000 % 16; inlined in 36c30	FUN_00431930
 31970	func	LandGridY	body (u019): as LandGridX with g_landGridOriginY	FUN_00431970
 319b0	func	GetLandTerrain	body (u019): x EAX, y ECX; g_landTerrain[LandGridX(x)][LandGridY(y)]	FUN_004319b0
@@ -48,6 +48,6 @@ a93b0	func	PlayLandEnemySightedSound	caller: once, when the player first sees a 
 	field	LandUnit::figureGone	body: set when the figure is killed; a fleeing defender's figures drop out at random
 	field	LandUnit::stepCounter	u020: decremented per step; -99 ends the unit's turn (u023 tests it)
 	field	LandUnit::savedMoves	body: a defender with nothing to shoot keeps its moves here; adds to firing strength
-	field	LandUnit::unk08	u021 counts it 0..12; non-zero keeps a hidden defender at normal speed
+	field	LandUnit::paused	u021 counts it 0..12; non-zero keeps a hidden defender at normal speed
 	enum	LUT_Cavalry	body: type 3 attacks at /3 and defends at /2 in forest ("Forest: /3"); u019 gives it two thirds of the figures and a wider formation
 	enum	LAND_GATE_GRID_X	body: a player unit within one cell of (13, 9) has reached the gate ("reach the city gates")

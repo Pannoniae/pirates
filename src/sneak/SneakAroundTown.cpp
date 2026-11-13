@@ -1,5 +1,7 @@
 #include "sneak/SneakAroundTown.h"
 
+#include <NiCamera.h>
+#include <NiFogProperty.h>
 #include <NiLight.h>
 #include <NiMatrix3.h>
 #include <NiPoint3.h>
@@ -10,28 +12,33 @@
 #include "audio/AudioControl.h"
 #include "audio/AudioManager.h"
 #include "audio/AudioQueue.h"
+#include "audio/AudioScripts.h"
 #include "audio/AudioSystem.h"
+#include "audio/GameAudio.h"
+#include "core/Angles.h"
 #include "core/IniFile.h"
 #include "core/Remarks.h"
 #include "core/TextFormat.h"
+#include "core/TextWrap.h"
 #include "game/GameGlobals.h"
+#include "game/GameState.h"
 #include "game/ShipSpawn.h"
 #include "input/Input.h"
 #include "menu/PauseMenu.h"
 #include "quest/MapFeatures.h"
-#include "render/EffectManager.h"
 #include "render/FShadowManager.h"
+#include "render/FrameRender.h"
 #include "render/HudDraw.h"
+#include "render/ModelParts.h"
 #include "render/SceneLighting.h"
-#include "render/ShipModelParts.h"
-#include "render/ShipModelSetup.h"
+#include "render/SceneModel.h"
+#include "render/SceneModelSetup.h"
 #include "render/Sky.h"
 #include "render/SneakLighting.h"
 #include "render/Water.h"
 #include "scene/CrewModels.h"
 #include "sneak/SneakDraw.h"
 #include "sneak/SneakSupport.h"
-#include "town/TownScene.h"
 #include "ui/MessageBox.h"
 
 SceneModel* g_sneakTownModels[SNEAK_TOWN_MODEL_COUNT];
@@ -47,9 +54,9 @@ SceneModel* g_sneakColumnFireModel;
 int g_sneakCameraDistanceRate;
 int g_sneakCameraHeading;
 
-int g_sneakUnkAudioState;
-Sound3D* g_sneakTownSound;
-Sound3D* g_sneakEscapeSound;
+int g_sneakMusicPlaying;
+Sound3D* g_sneakMansionSound;
+Sound3D* g_sneakJailSound;
 Sound3D* g_sneakTavernSound;
 
 // The lights SneakAroundTown changes, as they were.
@@ -84,7 +91,7 @@ static const int s_sneakGuardsBase = 5;  // + g_difficulty, the player among the
 static const int s_sneakPatrolCostBase = 10;
 static const int s_sneakPatrolCostSpread = 10;
 
-static const int s_sneakCameraStartHeading = 0xe38e38e;  // 20 degrees
+static const int s_sneakCameraStartHeading = ANGLE_DEGREES(20);
 static const int s_sneakCameraStartDistance = 4000;
 static const int s_sneakFirstFrame = 10;
 static const int s_sneakIdleStartTime = -2000;
@@ -95,11 +102,8 @@ static const int s_sneakLookAhead = 1000;
 static const float s_sneakSunPitch = 0.87266463f;  // 50 degrees
 static const float s_sneakSunYaw = -0.7853982f;    // -45 degrees
 
-// The looping sounds and where they play.
-static const int s_sneakSoundTown = 0xc6;
-static const int s_sneakSoundEscape = 0xc8;
-static const int s_sneakSoundTavern = 0xc0;
-static const float s_sneakTownSoundPosition = 21500.0f;
+// The mansion's (or the jail's) looping sound plays at the middle of its cells.
+static const float s_sneakMansionSoundPosition = 21500.0f;
 
 // The hints, shown on the easiest level: one every 192 frames, for 64 of them, from frame 128.
 static const int s_sneakHintsFrom = 128;
@@ -108,16 +112,12 @@ static const int s_sneakHintShown = 64;
 static const int s_sneakHintSize = 75;
 static const int s_sneakHintCount = 6;
 
-static const int s_sneakKeyEscape = 27;
 static const int s_sneakKeyPause = 'P';
 static const int s_sneakKeyPauseKey = INPUT_KEY_VIRTUAL + VK_PAUSE;
 // Shows the guards' patrol costs round the player as if they were near.
 static const int s_sneakKeyDebugPatrol = 'd';
 static const int s_sneakDebugPatrolRadius = 6;
-static const int s_sneakPauseMenuPage = 9;
 
-// A game flag that lets the frames run as fast as they can.
-static const unsigned int s_sneakUnlimitedFrames = 8;
 static const int s_sneakFrameMs = 30;
 static const int s_sneakFrameSleepMs = 2;
 
@@ -129,8 +129,8 @@ static const int s_sneakTavernDoorY = 500;
 static const int s_sneakMansionNear = 249;
 static const int s_sneakMansionDoorCellX = 22;
 static const int s_sneakMansionDoorCellY = 19;
-static const int s_sneakMansionDoorX = 22000;
-static const int s_sneakMansionDoorY = 19500;
+static const int s_sneakMansionDoorX = s_sneakMansionDoorCellX * SNEAK_CELL_SIZE;
+static const int s_sneakMansionDoorY = s_sneakMansionDoorCellY * SNEAK_CELL_SIZE + SNEAK_CELL_SIZE / 2;
 // The guards give up looking for the player this far into an alert.
 static const int s_sneakAlertGiveUp = 7000;
 static const int s_sneakAlertPrison = 1000;
@@ -147,13 +147,13 @@ static __forceinline void DrawSneakFrame(int mode)
 {
     SneakActor& player = g_sneakActors[SNEAK_PLAYER];
     DrawSneakTown(player.x + SafeGetAxisAlignedDistance(player.heading, s_sneakLookAhead),
-                  player.y + SafeGetAxisAlignedDistance(player.heading + SNEAK_QUARTER_TURN, s_sneakLookAhead), mode);
+                  player.y + SafeGetAxisAlignedDistance(player.heading + ANGLE_QUARTER_TURN, s_sneakLookAhead), mode);
 }
 
 static __forceinline void ShowSneakResult()
 {
     WordWrap(s_sneakMessageLineLength, 0);
-    UnkShowMsgOrAskPlayer(g_windowWidth2 / 5, g_windowHeight2 / 4, "snapall", 0, (unsigned long)-1, NULL, NULL, -1, 0,
+    ShowMessageBox(g_hudWidth / 5, g_hudHeight / 4, "snapall", 0, (unsigned long)-1, NULL, NULL, -1, 0,
                           0);
 }
 
@@ -174,125 +174,125 @@ static __forceinline void LoadSneakTownModels(int nation, int wealth, int bEscap
     switch (nation) {
     case NAT_Spanish:
         if (wealth < s_sneakPoorTallHouses) {
-            g_sneakTownModels[STM_TALL_HOUSE] = NewSneakModel(g_pUnkWorldRoot, "ts_s_2sha_d.nif");
+            g_sneakTownModels[STM_TALL_HOUSE] = NewSneakModel(g_spSetRoot, "ts_s_2sha_d.nif");
         } else {
-            g_sneakTownModels[STM_TALL_HOUSE] = NewSneakModel(g_pUnkWorldRoot, "ts_s_2sha.nif");
+            g_sneakTownModels[STM_TALL_HOUSE] = NewSneakModel(g_spSetRoot, "ts_s_2sha.nif");
         }
         if (wealth < s_sneakPoorHouses) {
-            g_sneakTownModels[STM_HOUSE] = NewSneakModel(g_pUnkWorldRoot, "ts_s_1sha_d.nif");
+            g_sneakTownModels[STM_HOUSE] = NewSneakModel(g_spSetRoot, "ts_s_1sha_d.nif");
         } else {
-            g_sneakTownModels[STM_HOUSE] = NewSneakModel(g_pUnkWorldRoot, "ts_s_1sha.nif");
+            g_sneakTownModels[STM_HOUSE] = NewSneakModel(g_spSetRoot, "ts_s_1sha.nif");
         }
         if (wealth < s_sneakPoorTallHouses) {
-            g_sneakTownModels[STM_TALL_HOUSE_B] = NewSneakModel(g_pUnkWorldRoot, "ts_s_2shb_d.nif");
+            g_sneakTownModels[STM_TALL_HOUSE_B] = NewSneakModel(g_spSetRoot, "ts_s_2shb_d.nif");
         } else {
-            g_sneakTownModels[STM_TALL_HOUSE_B] = NewSneakModel(g_pUnkWorldRoot, "ts_s_2shb.nif");
+            g_sneakTownModels[STM_TALL_HOUSE_B] = NewSneakModel(g_spSetRoot, "ts_s_2shb.nif");
         }
         if (wealth < s_sneakPoorHouses) {
-            g_sneakTownModels[STM_HOUSE_B] = NewSneakModel(g_pUnkWorldRoot, "ts_s_1shb_d.nif");
+            g_sneakTownModels[STM_HOUSE_B] = NewSneakModel(g_spSetRoot, "ts_s_1shb_d.nif");
         } else {
-            g_sneakTownModels[STM_HOUSE_B] = NewSneakModel(g_pUnkWorldRoot, "ts_s_1shb.nif");
+            g_sneakTownModels[STM_HOUSE_B] = NewSneakModel(g_spSetRoot, "ts_s_1shb.nif");
         }
-        g_sneakTownModels[STM_WALL] = NewSneakModel(g_pUnkWorldRoot, "ts_s_wall.nif");
-        g_sneakTownModels[STM_BLOCK] = NewSneakModel(g_pUnkWorldRoot, "ts_s_block.nif");
-        g_sneakTownModels[STM_MANSION] = NewSneakModel(g_pUnkWorldRoot, bEscapingPrison ? "jail.nif" : "ts_s_gov.nif");
-        g_sneakTownModels[STM_TAVERN] = NewSneakModel(g_pUnkWorldRoot, "ts_s_tav.nif");
-        g_sneakTownModels[STM_PROPS] = NewSneakModel(g_pUnkWorldRoot, "ts_s_obj_1.nif");
-        g_sneakChurchModel = NewSneakModel(g_pUnkWorldRoot, "ts_s_church.nif");
-        g_sneakCourtyardModel = NewSneakModel(g_pUnkWorldRoot, "ts_s_courtyard.nif");
+        g_sneakTownModels[STM_WALL] = NewSneakModel(g_spSetRoot, "ts_s_wall.nif");
+        g_sneakTownModels[STM_BLOCK] = NewSneakModel(g_spSetRoot, "ts_s_block.nif");
+        g_sneakTownModels[STM_MANSION] = NewSneakModel(g_spSetRoot, bEscapingPrison ? "jail.nif" : "ts_s_gov.nif");
+        g_sneakTownModels[STM_TAVERN] = NewSneakModel(g_spSetRoot, "ts_s_tav.nif");
+        g_sneakTownModels[STM_PROPS] = NewSneakModel(g_spSetRoot, "ts_s_obj_1.nif");
+        g_sneakChurchModel = NewSneakModel(g_spSetRoot, "ts_s_church.nif");
+        g_sneakCourtyardModel = NewSneakModel(g_spSetRoot, "ts_s_courtyard.nif");
         break;
     case NAT_French:
         if (wealth < s_sneakPoorTallHouses) {
-            g_sneakTownModels[STM_TALL_HOUSE] = NewSneakModel(g_pUnkWorldRoot, "ts_f_2sha_d.nif");
+            g_sneakTownModels[STM_TALL_HOUSE] = NewSneakModel(g_spSetRoot, "ts_f_2sha_d.nif");
         } else {
-            g_sneakTownModels[STM_TALL_HOUSE] = NewSneakModel(g_pUnkWorldRoot, "ts_f_2sha.nif");
+            g_sneakTownModels[STM_TALL_HOUSE] = NewSneakModel(g_spSetRoot, "ts_f_2sha.nif");
         }
         if (wealth < s_sneakPoorHouses) {
-            g_sneakTownModels[STM_HOUSE] = NewSneakModel(g_pUnkWorldRoot, "ts_f_1sha_d.nif");
+            g_sneakTownModels[STM_HOUSE] = NewSneakModel(g_spSetRoot, "ts_f_1sha_d.nif");
         } else {
-            g_sneakTownModels[STM_HOUSE] = NewSneakModel(g_pUnkWorldRoot, "ts_f_1sha.nif");
+            g_sneakTownModels[STM_HOUSE] = NewSneakModel(g_spSetRoot, "ts_f_1sha.nif");
         }
         if (wealth < s_sneakPoorTallHouses) {
-            g_sneakTownModels[STM_TALL_HOUSE_B] = NewSneakModel(g_pUnkWorldRoot, "ts_f_2shb_d.nif");
+            g_sneakTownModels[STM_TALL_HOUSE_B] = NewSneakModel(g_spSetRoot, "ts_f_2shb_d.nif");
         } else {
-            g_sneakTownModels[STM_TALL_HOUSE_B] = NewSneakModel(g_pUnkWorldRoot, "ts_f_2shb.nif");
+            g_sneakTownModels[STM_TALL_HOUSE_B] = NewSneakModel(g_spSetRoot, "ts_f_2shb.nif");
         }
         if (wealth < s_sneakPoorHouses) {
-            g_sneakTownModels[STM_HOUSE_B] = NewSneakModel(g_pUnkWorldRoot, "ts_f_1shb_d.nif");
+            g_sneakTownModels[STM_HOUSE_B] = NewSneakModel(g_spSetRoot, "ts_f_1shb_d.nif");
         } else {
-            g_sneakTownModels[STM_HOUSE_B] = NewSneakModel(g_pUnkWorldRoot, "ts_f_1shb.nif");
+            g_sneakTownModels[STM_HOUSE_B] = NewSneakModel(g_spSetRoot, "ts_f_1shb.nif");
         }
-        g_sneakTownModels[STM_WALL] = NewSneakModel(g_pUnkWorldRoot, "ts_f_wall.nif");
-        g_sneakTownModels[STM_BLOCK] = NewSneakModel(g_pUnkWorldRoot, "ts_f_block.nif");
-        g_sneakTownModels[STM_MANSION] = NewSneakModel(g_pUnkWorldRoot, bEscapingPrison ? "jail.nif" : "ts_f_gov.nif");
-        g_sneakTownModels[STM_TAVERN] = NewSneakModel(g_pUnkWorldRoot, "ts_f_tav.nif");
-        g_sneakTownModels[STM_PROPS] = NewSneakModel(g_pUnkWorldRoot, "ts_f_obj_1.nif");
-        g_sneakChurchModel = NewSneakModel(g_pUnkWorldRoot, "ts_church.nif");
-        g_sneakCourtyardModel = NewSneakModel(g_pUnkWorldRoot, "ts_f_courtyard.nif");
+        g_sneakTownModels[STM_WALL] = NewSneakModel(g_spSetRoot, "ts_f_wall.nif");
+        g_sneakTownModels[STM_BLOCK] = NewSneakModel(g_spSetRoot, "ts_f_block.nif");
+        g_sneakTownModels[STM_MANSION] = NewSneakModel(g_spSetRoot, bEscapingPrison ? "jail.nif" : "ts_f_gov.nif");
+        g_sneakTownModels[STM_TAVERN] = NewSneakModel(g_spSetRoot, "ts_f_tav.nif");
+        g_sneakTownModels[STM_PROPS] = NewSneakModel(g_spSetRoot, "ts_f_obj_1.nif");
+        g_sneakChurchModel = NewSneakModel(g_spSetRoot, "ts_church.nif");
+        g_sneakCourtyardModel = NewSneakModel(g_spSetRoot, "ts_f_courtyard.nif");
         break;
     case NAT_Dutch:
         if (wealth < s_sneakPoorTallHouses) {
-            g_sneakTownModels[STM_TALL_HOUSE] = NewSneakModel(g_pUnkWorldRoot, "ts_d_2sh_a_d.nif");
+            g_sneakTownModels[STM_TALL_HOUSE] = NewSneakModel(g_spSetRoot, "ts_d_2sh_a_d.nif");
         } else {
-            g_sneakTownModels[STM_TALL_HOUSE] = NewSneakModel(g_pUnkWorldRoot, "ts_d_2sh_a.nif");
+            g_sneakTownModels[STM_TALL_HOUSE] = NewSneakModel(g_spSetRoot, "ts_d_2sh_a.nif");
         }
         if (wealth < s_sneakPoorHouses) {
-            g_sneakTownModels[STM_HOUSE] = NewSneakModel(g_pUnkWorldRoot, "ts_d_1sh_d.nif");
+            g_sneakTownModels[STM_HOUSE] = NewSneakModel(g_spSetRoot, "ts_d_1sh_d.nif");
         } else {
-            g_sneakTownModels[STM_HOUSE] = NewSneakModel(g_pUnkWorldRoot, "ts_d_1sh.nif");
+            g_sneakTownModels[STM_HOUSE] = NewSneakModel(g_spSetRoot, "ts_d_1sh.nif");
         }
         if (wealth < s_sneakPoorTallHouses) {
-            g_sneakTownModels[STM_TALL_HOUSE_B] = NewSneakModel(g_pUnkWorldRoot, "ts_d_2sh_b_d.nif");
+            g_sneakTownModels[STM_TALL_HOUSE_B] = NewSneakModel(g_spSetRoot, "ts_d_2sh_b_d.nif");
         } else {
-            g_sneakTownModels[STM_TALL_HOUSE_B] = NewSneakModel(g_pUnkWorldRoot, "ts_d_2sh_b.nif");
+            g_sneakTownModels[STM_TALL_HOUSE_B] = NewSneakModel(g_spSetRoot, "ts_d_2sh_b.nif");
         }
         if (wealth < s_sneakPoorHouses) {
-            g_sneakTownModels[STM_HOUSE_B] = NewSneakModel(g_pUnkWorldRoot, "ts_d_1shb_d.nif");
+            g_sneakTownModels[STM_HOUSE_B] = NewSneakModel(g_spSetRoot, "ts_d_1shb_d.nif");
         } else {
-            g_sneakTownModels[STM_HOUSE_B] = NewSneakModel(g_pUnkWorldRoot, "ts_d_1shb.nif");
+            g_sneakTownModels[STM_HOUSE_B] = NewSneakModel(g_spSetRoot, "ts_d_1shb.nif");
         }
-        g_sneakTownModels[STM_WALL] = NewSneakModel(g_pUnkWorldRoot, "ts_d_wall.nif");
-        g_sneakTownModels[STM_BLOCK] = NewSneakModel(g_pUnkWorldRoot, "ts_d_blck.nif");
-        g_sneakTownModels[STM_MANSION] = NewSneakModel(g_pUnkWorldRoot, bEscapingPrison ? "jail.nif" : "ts_d_gov.nif");
-        g_sneakTownModels[STM_TAVERN] = NewSneakModel(g_pUnkWorldRoot, "ts_d_tav.nif");
-        g_sneakTownModels[STM_PROPS] = NewSneakModel(g_pUnkWorldRoot, "ts_d_obj_01.nif");
-        g_sneakChurchModel = NewSneakModel(g_pUnkWorldRoot, "ts_church.nif");
-        g_sneakCourtyardModel = NewSneakModel(g_pUnkWorldRoot, "ts_d_courtyard.nif");
+        g_sneakTownModels[STM_WALL] = NewSneakModel(g_spSetRoot, "ts_d_wall.nif");
+        g_sneakTownModels[STM_BLOCK] = NewSneakModel(g_spSetRoot, "ts_d_blck.nif");
+        g_sneakTownModels[STM_MANSION] = NewSneakModel(g_spSetRoot, bEscapingPrison ? "jail.nif" : "ts_d_gov.nif");
+        g_sneakTownModels[STM_TAVERN] = NewSneakModel(g_spSetRoot, "ts_d_tav.nif");
+        g_sneakTownModels[STM_PROPS] = NewSneakModel(g_spSetRoot, "ts_d_obj_01.nif");
+        g_sneakChurchModel = NewSneakModel(g_spSetRoot, "ts_church.nif");
+        g_sneakCourtyardModel = NewSneakModel(g_spSetRoot, "ts_d_courtyard.nif");
         break;
     default:
         if (wealth < s_sneakPoorTallHouses) {
-            g_sneakTownModels[STM_TALL_HOUSE] = NewSneakModel(g_pUnkWorldRoot, "ts_e_2h_d.nif");
+            g_sneakTownModels[STM_TALL_HOUSE] = NewSneakModel(g_spSetRoot, "ts_e_2h_d.nif");
         } else {
-            g_sneakTownModels[STM_TALL_HOUSE] = NewSneakModel(g_pUnkWorldRoot, "ts_e_2h.nif");
+            g_sneakTownModels[STM_TALL_HOUSE] = NewSneakModel(g_spSetRoot, "ts_e_2h.nif");
         }
         if (wealth < s_sneakPoorHouses) {
-            g_sneakTownModels[STM_HOUSE] = NewSneakModel(g_pUnkWorldRoot, "ts_e_1h_d.nif");
+            g_sneakTownModels[STM_HOUSE] = NewSneakModel(g_spSetRoot, "ts_e_1h_d.nif");
         } else {
-            g_sneakTownModels[STM_HOUSE] = NewSneakModel(g_pUnkWorldRoot, "ts_e_1h.nif");
+            g_sneakTownModels[STM_HOUSE] = NewSneakModel(g_spSetRoot, "ts_e_1h.nif");
         }
         if (wealth < s_sneakPoorTallHouses) {
-            g_sneakTownModels[STM_TALL_HOUSE_B] = NewSneakModel(g_pUnkWorldRoot, "ts_e_2hb_d.nif");
+            g_sneakTownModels[STM_TALL_HOUSE_B] = NewSneakModel(g_spSetRoot, "ts_e_2hb_d.nif");
         } else {
-            g_sneakTownModels[STM_TALL_HOUSE_B] = NewSneakModel(g_pUnkWorldRoot, "ts_e_2hb.nif");
+            g_sneakTownModels[STM_TALL_HOUSE_B] = NewSneakModel(g_spSetRoot, "ts_e_2hb.nif");
         }
         if (wealth < s_sneakPoorHouses) {
-            g_sneakTownModels[STM_HOUSE_B] = NewSneakModel(g_pUnkWorldRoot, "ts_e_1hb_d.nif");
+            g_sneakTownModels[STM_HOUSE_B] = NewSneakModel(g_spSetRoot, "ts_e_1hb_d.nif");
         } else {
-            g_sneakTownModels[STM_HOUSE_B] = NewSneakModel(g_pUnkWorldRoot, "ts_e_1hb.nif");
+            g_sneakTownModels[STM_HOUSE_B] = NewSneakModel(g_spSetRoot, "ts_e_1hb.nif");
         }
-        g_sneakTownModels[STM_WALL] = NewSneakModel(g_pUnkWorldRoot, "ts_e_wall.nif");
-        g_sneakTownModels[STM_BLOCK] = NewSneakModel(g_pUnkWorldRoot, "ts_e_block.nif");
-        g_sneakTownModels[STM_MANSION] = NewSneakModel(g_pUnkWorldRoot, bEscapingPrison ? "jail.nif" : "ts_e_gov.nif");
-        g_sneakTownModels[STM_TAVERN] = NewSneakModel(g_pUnkWorldRoot, "ts_e_tav.nif");
-        g_sneakTownModels[STM_PROPS] = NewSneakModel(g_pUnkWorldRoot, "ts_e_obj_1.nif");
-        g_sneakChurchModel = NewSneakModel(g_pUnkWorldRoot, "ts_church.nif");
-        g_sneakCourtyardModel = NewSneakModel(g_pUnkWorldRoot, "ts_e_courtyard.nif");
+        g_sneakTownModels[STM_WALL] = NewSneakModel(g_spSetRoot, "ts_e_wall.nif");
+        g_sneakTownModels[STM_BLOCK] = NewSneakModel(g_spSetRoot, "ts_e_block.nif");
+        g_sneakTownModels[STM_MANSION] = NewSneakModel(g_spSetRoot, bEscapingPrison ? "jail.nif" : "ts_e_gov.nif");
+        g_sneakTownModels[STM_TAVERN] = NewSneakModel(g_spSetRoot, "ts_e_tav.nif");
+        g_sneakTownModels[STM_PROPS] = NewSneakModel(g_spSetRoot, "ts_e_obj_1.nif");
+        g_sneakChurchModel = NewSneakModel(g_spSetRoot, "ts_church.nif");
+        g_sneakCourtyardModel = NewSneakModel(g_spSetRoot, "ts_e_courtyard.nif");
         break;
     }
-    g_sneakTownModels[STM_DECORATION] = NewSneakModel(g_pUnkWorldRoot, "ts_e_obj_2.nif");
-    g_sneakTownModels[STM_GROUND] = NewSneakModel(g_pUnkWorldRoot, "ts_e_grnd.dds");
-    g_sneakTownModels[STM_HIDING_PLACE] = NewSneakModel(g_pUnkWorldRoot, "ts_e_hide_1.nif");
-    g_sneakTownModels[STM_PALM] = NewSneakModel(g_pUnkWorldRoot, "ts_palm.nif");
+    g_sneakTownModels[STM_DECORATION] = NewSneakModel(g_spSetRoot, "ts_e_obj_2.nif");
+    g_sneakTownModels[STM_GROUND] = NewSneakModel(g_spSetRoot, "ts_e_grnd.dds");
+    g_sneakTownModels[STM_HIDING_PLACE] = NewSneakModel(g_spSetRoot, "ts_e_hide_1.nif");
+    g_sneakTownModels[STM_PALM] = NewSneakModel(g_spSetRoot, "ts_palm.nif");
 }
 
 // A new town until the player has somewhere to start: the jail's door when escaping from prison, else the first
@@ -310,7 +310,7 @@ static __forceinline void PlaceSneakPlayer(HCURSOR waitCursor)
         if (g_bEscapingPrison) {
             player.cellX = g_sneakMansionCellX;
             player.cellY = g_sneakMansionCellY;
-            player.heading = SNEAK_HALF_TURN;
+            player.heading = ANGLE_HALF_TURN;
             if (g_sneakMansionCellX != 0) {
                 return;
             }
@@ -345,8 +345,8 @@ static __forceinline void PlaceSneakGuards()
             } while (g_sneakReached[guard.cellX][guard.cellY] == 0);
         } while (GetRoughDistanceFromComponents(player.cellX - guard.cellX, player.cellY - guard.cellY) <
                  s_sneakGuardMinDistance);
-        guard.homeX = guard.x = guard.cellX * 1000;
-        guard.homeY = guard.y = guard.cellY * 1000;
+        guard.homeX = guard.x = guard.cellX * SNEAK_CELL_SIZE;
+        guard.homeY = guard.y = guard.cellY * SNEAK_CELL_SIZE;
         guard.active = 1;
         guard.animationTime = rand() % 1000;
         guard.animation = g_sneakAnimGuardWalk;
@@ -356,13 +356,13 @@ static __forceinline void PlaceSneakGuards()
 // The sun and the ambient light of the town, as sneak.ini has them, brighter with shadows; the shadows' colour.
 static __forceinline void SetSneakLights(const NiColor& sunColor, const NiColor& ambientColor)
 {
-    NiLight* sun = g_pUnkSceneLight0;
-    NiLight* ambient = g_pUnkSceneLight1;
+    NiLight* sun = g_pSceneLight;
+    NiLight* ambient = g_pAmbientLight;
     s_sneakSavedSunColor = sun->GetDiffuseColor();
     s_sneakSavedAmbientColor = ambient->GetAmbientColor();
     s_sneakSavedSunRotation = sun->GetRotate();
-    g_sneakAlertMusic = 0;
-    g_sneakUnkAudioState = 0;
+    g_sneakAlertMusic = SNM_Calm;
+    g_sneakMusicPlaying = SNM_Calm;
     NiColorA shadowColor;
     NiMatrix3 rotation;
     if (g_pSneakShadows->m_bEnabled) {
@@ -396,7 +396,7 @@ static __forceinline void SetSneakAnimations()
     g_sneakAnimGuardKnockedOut = 401;
     g_sneakAnimPlayerRun = 5;
     g_sneakAnimPlayerTurnRight = 8;
-    if (g_unkSneak1 != 0) {
+    if (g_sneakVariant != 0) {
         g_sneakAnimPlayerStand = 17;
         g_sneakAnimPlayerWalk = 1;
         g_sneakAnimPlayerKnockOut = 15;
@@ -410,7 +410,7 @@ static __forceinline void SetSneakAnimations()
         g_sneakAnimPlayerStand = 6;
         g_sneakAnimPlayerWalk = 7;
         g_sneakAnimPlayerKnockOut = 27;
-        g_sneakAnimPlayerUnkC = 25;
+        g_sneakAnimPlayerStalk = 25;
         g_sneakAnimPlayerCaught = 11;
         g_sneakAnimPlayerCaughtLoop = 12;
         g_sneakAnimPlayerBack = 10;
@@ -422,8 +422,8 @@ static __forceinline void SetSneakAnimations()
         g_sneakAnimGuardSpot = 8;
         g_sneakAnimGuardRun = 20;
         g_sneakAnimGuardArrest = 10;
-        g_sneakAnimGuardUnkB = 6;
-        g_sneakAnimGuardUnkA = 7;
+        g_sneakAnimGuardTurnRightAlert = 6;
+        g_sneakAnimGuardTurnLeftAlert = 7;
     }
 }
 
@@ -457,31 +457,67 @@ static __forceinline void ShowSneakHint()
         break;
     }
     if (hint != NULL) {
-        g_struct1.SetText(hint);
+        g_textFormatter.SetText(hint);
         if (g_strBuffer[0] != 0 && g_sneakFrame % s_sneakHintPeriod < s_sneakHintShown) {
-            g_unkDisplayedMessage = s_sneakHintSize;
-            DrawHudText(NULL, g_strBuffer, g_windowWidth2 / 2, g_windowHeight2 - 24, s_sneakHintSize, s_sneakWhite, 4,
+            g_hudTextSize = s_sneakHintSize;
+            DrawHudText(NULL, g_strBuffer, g_hudWidth / 2, g_hudHeight - 24, s_sneakHintSize, s_sneakWhite, 4,
                         -1, 0);
         }
     }
 }
 
-int SneakAroundTown(int cityIndex, eNation nation, int unkVariant, int bEscapingPrison)
+// The world camera's clip planes while the town is up, and as they were before.
+static const float s_sneakSceneNearPlane = 500.0f;
+static const float s_sneakSceneFarPlane = 100000.0f;
+static float s_sneakSavedFarPlane;
+static float s_sneakSavedNearPlane;
+static const int s_sneakScreenId = SCREEN_DRAW_ALL & ~SCREEN_DRAW_SKY;
+
+// Sets the sneaking scene up: the town's sounds, the lighting (g_pSneakShadows), the keypad, the sneaking screen, the
+// camera's clip planes and no fog.
+void SetUpSneakScene()
+{
+    StartSneakSounds();
+    g_pSneakShadows = new SneakShadows;
+    LoadKeypadModels(KPL_Sneak);
+    PushScreenState(s_sneakScreenId);
+    NiFrustum frustum = g_spCamera->GetViewFrustum();
+    s_sneakSavedFarPlane = frustum.m_fFar;
+    s_sneakSavedNearPlane = frustum.m_fNear;
+    SetCameraNearFar(g_spCamera, s_sneakSceneNearPlane, s_sneakSceneFarPlane);
+    ((NiFogProperty*)g_spSceneRoot->GetProperty(NiProperty::FOG))->SetFog(false);
+    g_sneakCameraYaw = 0;
+}
+
+// Undoes SetUpSneakScene.
+void TearDownSneakScene()
+{
+    StopSneakSounds();
+    if (g_pSneakShadows != NULL) {
+        delete g_pSneakShadows;
+        g_pSneakShadows = NULL;
+    }
+    PopScreenState();
+    SetCameraNearFar(g_spCamera, s_sneakSavedNearPlane, s_sneakSavedFarPlane);
+    ((NiFogProperty*)g_spSceneRoot->GetProperty(NiProperty::FOG))->SetFog(true);
+}
+
+int SneakAroundTown(int cityIndex, eNation nation, int variant, int bEscapingPrison)
 {
     g_lastCityVisited = cityIndex;
     bool waterShown = g_pWater->m_bShown;
     g_pWater->Hide();
-    if (cityIndex == -1) {
+    if (cityIndex == SNEAK_TEST_TOWN) {
         cityIndex = 0;
-        g_struct1.SetText("Choose Town!\n Spanish.\n English.\n French.\n Dutch.\n");
-        g_cityStats[0].nation = (char)UnkShowMsgOrAskPlayer(0, 0, NULL, 0, (unsigned long)-1, NULL, NULL, -1, 0, 0);
+        g_textFormatter.SetText("Choose Town!\n Spanish.\n English.\n French.\n Dutch.\n");
+        g_cityStats[0].nation = (char)ShowMessageBox(0, 0, NULL, 0, (unsigned long)-1, NULL, NULL, -1, 0, 0);
         if (g_cityStats[0].nation == -1) {
             return -1;
         }
         g_lastCityVisited = 0;
-        g_struct1.SetText("Choose Prosperity!\n Poor\n Rich\n");
+        g_textFormatter.SetText("Choose Prosperity!\n Poor\n Rich\n");
         g_cityStats[0].wealthLevel =
-            UnkShowMsgOrAskPlayer(0, g_windowHeight2 / 3, NULL, 0, (unsigned long)-1, NULL, NULL, -1, 0, 0) == 1
+            ShowMessageBox(0, g_hudHeight / 3, NULL, 0, (unsigned long)-1, NULL, NULL, -1, 0, 0) == 1
                 ? s_sneakRichTown
                 : 0;
         if (g_cityStats[0].wealthLevel == -1) {
@@ -496,43 +532,43 @@ int SneakAroundTown(int cityIndex, eNation nation, int unkVariant, int bEscaping
     SetCursor(waitCursor);
     int result;
     {
-        FUN_004914e0();
+        SetUpSneakScene();
         NiColorA savedShadowColor = g_pShadowManager->m_shadowColor;
         IniFile ini;
-        IniFile_Load(&ini, "data\\sneak.ini");
-        IniFile_SetGroup(&ini, "SNEAK");
-        g_unkSneak1 = unkVariant;
+        ini.Load("data\\sneak.ini");
+        ini.SetGroup("SNEAK");
+        g_sneakVariant = variant;
         g_bEscapingPrison = bEscapingPrison;
         NiColor ambientColor(0.0f, 0.0f, 0.0f);
         NiColor sunColor(0.0f, 0.0f, 0.0f);
         float intensityMod;
         float redGreenMod;
         float ambientMod;
-        IniFile_GetFloat(&ini, "AmbientRed", &ambientColor.r);
-        IniFile_GetFloat(&ini, "AmbientGreen", &ambientColor.g);
-        IniFile_GetFloat(&ini, "AmbientBlue", &ambientColor.b);
-        IniFile_GetFloat(&ini, "DirRed", &sunColor.r);
-        IniFile_GetFloat(&ini, "DirGreen", &sunColor.g);
-        IniFile_GetFloat(&ini, "DirBlue", &sunColor.b);
-        IniFile_GetFloat(&ini, "IntesityMod", &intensityMod);
-        IniFile_GetFloat(&ini, "RedGreenMod", &redGreenMod);
-        IniFile_GetFloat(&ini, "Ambient", &ambientMod);
+        ini.GetFloat("AmbientRed", &ambientColor.r);
+        ini.GetFloat("AmbientGreen", &ambientColor.g);
+        ini.GetFloat("AmbientBlue", &ambientColor.b);
+        ini.GetFloat("DirRed", &sunColor.r);
+        ini.GetFloat("DirGreen", &sunColor.g);
+        ini.GetFloat("DirBlue", &sunColor.b);
+        ini.GetFloat("IntesityMod", &intensityMod);
+        ini.GetFloat("RedGreenMod", &redGreenMod);
+        ini.GetFloat("Ambient", &ambientMod);
         g_pSneakShadows->SetLightLevels(intensityMod, redGreenMod, ambientMod);
         NiColor background(0.05f, 0.05f, 0.35f);
         NiRenderer::GetRenderer()->SetBackgroundColor(background);
         memset(g_sneakTownModels, 0, sizeof(g_sneakTownModels));
         SceneModelPtr spTorch =
-            new SceneModel("fx_torch_fire.nif", 0, g_pUnkSceneNode3, 0, 0, 0, 0, s_sneakWhite, 0, 0, 0, 0);
+            new SceneModel("fx_torch_fire.nif", 0, g_spActorRoot, 0, 0, 0, 0, s_sneakWhite, 0, 0, 0, 0);
         g_pSneakShadows->Enable(true);
-        g_sneakDockModel = NewSneakModel(g_pUnkWorldRoot, "ts_dock.nif");
-        g_sneakSignModel = NewSneakModel(g_pUnkWorldRoot, "ts_sign.nif");
+        g_sneakDockModel = NewSneakModel(g_spSetRoot, "ts_dock.nif");
+        g_sneakSignModel = NewSneakModel(g_spSetRoot, "ts_sign.nif");
         for (int i = 0; i < SNEAK_EXIT_CREW_COUNT; i++) {
             g_sneakExitCrewModels[i] =
-                FUN_00481560(s_sneakExitCrewKind, i, (unsigned int)-1, 0, 0, 0, -1, g_pUnkSceneNode2);
+                CreateCrewmanModel(s_sneakExitCrewKind, i, (unsigned int)-1, 0, 0, 0, -1, g_spCutsceneRoot);
         }
-        cityStats& city = g_cityStats[cityIndex];
+        CityStats& city = g_cityStats[cityIndex];
         LoadSneakTownModels(city.nation, city.wealthLevel, bEscapingPrison);
-        g_sneakPlayerModel = FUN_004af680(g_pUnkSceneNode2, bEscapingPrison ? "pc_sneak_rags.kfm" : "pc_sneak_base.kfm",
+        g_sneakPlayerModel = LoadCharacterModel(g_spCutsceneRoot, bEscapingPrison ? "pc_sneak_rags.kfm" : "pc_sneak_base.kfm",
                                           0, 0, 0, 0, s_sneakWhite, 0, 0, 0, 0, 0);
         // The characters' lights come from the sun's side of the sky only with the shadows on.
         float lightX = g_pSneakShadows->m_bEnabled ? 1.0f : -1.0f;
@@ -542,24 +578,24 @@ int SneakAroundTown(int cityIndex, eNation nation, int unkVariant, int bEscaping
         SetModelLightDirection(g_sneakExitCrewModels[2], NiPoint3(lightX, 1.0f, -1.0f));
         switch (city.nation) {
         case NAT_English:
-            g_sneakGuardModels[0] = NewSneakModel(g_pUnkSceneNode2, "twn_grd_e.kfm");
+            g_sneakGuardModels[0] = NewSneakModel(g_spCutsceneRoot, "twn_grd_e.kfm");
             break;
         case NAT_French:
-            g_sneakGuardModels[0] = NewSneakModel(g_pUnkSceneNode2, "twn_grd_f.kfm");
+            g_sneakGuardModels[0] = NewSneakModel(g_spCutsceneRoot, "twn_grd_f.kfm");
             break;
         case NAT_Dutch:
-            g_sneakGuardModels[0] = NewSneakModel(g_pUnkSceneNode2, "twn_grd_d.kfm");
+            g_sneakGuardModels[0] = NewSneakModel(g_spCutsceneRoot, "twn_grd_d.kfm");
             break;
         default:
-            g_sneakGuardModels[0] = NewSneakModel(g_pUnkSceneNode2, "twn_grd_s.kfm");
+            g_sneakGuardModels[0] = NewSneakModel(g_spCutsceneRoot, "twn_grd_s.kfm");
             break;
         }
         for (int i = 1; i < SNEAK_ACTOR_COUNT; i++) {
             g_sneakGuardModels[i] = g_sneakGuardModels[0]->Clone(0);
         }
         g_sneakColumnFireModel =
-            new SceneModel("columnfire.nif", 0, g_pUnkWorldRoot, 0, 0, 0, 0, s_sneakWhite, 0, 0, 0, 0);
-        g_sneakGroundModel = new SceneModel("Ground.nif", 0, g_pUnkWorldRoot, 0, 0, 0, 0, s_sneakWhite, 0, 0, 0, 0);
+            new SceneModel("columnfire.nif", 0, g_spSetRoot, 0, 0, 0, 0, s_sneakWhite, 0, 0, 0, 0);
+        g_sneakGroundModel = new SceneModel("Ground.nif", 0, g_spSetRoot, 0, 0, 0, 0, s_sneakWhite, 0, 0, 0, 0);
         g_pSneakShadows->AddStaticModel(g_sneakGroundModel);
         g_pSneakShadows->AddStaticModel(g_sneakDockModel);
         g_pSneakShadows->AddStaticModel(g_sneakChurchModel);
@@ -570,23 +606,24 @@ int SneakAroundTown(int cityIndex, eNation nation, int unkVariant, int bEscaping
             }
         }
         g_sneakLightRig =
-            new SceneModel("SneakDEMO_light_rig.nif", 0, g_pUnkWorldRoot, 0, 0, 0, 0, s_sneakWhite, 0, 0, 0, 0);
+            new SceneModel("SneakDEMO_light_rig.nif", 0, g_spSetRoot, 0, 0, 0, 0, s_sneakWhite, 0, 0, 0, 0);
         if (bEscapingPrison) {
-            FUN_004c1080(g_sneakTownModels[STM_MANSION], "fx_torchfire", spTorch, s_sneakTorchFadeMs, s_sneakNoTime);
+            AttachEffectToDummies(g_sneakTownModels[STM_MANSION], "fx_torchfire", spTorch, s_sneakTorchFadeMs, s_sneakNoTime);
         }
 
         PlaceSneakPlayer(waitCursor);
         SneakActor& player = g_sneakActors[SNEAK_PLAYER];
         if (g_bEscapingPrison) {
-            StartSneakSound(s_sneakSoundEscape, s_sneakTownSoundPosition, s_sneakTownSoundPosition,
-                            &g_sneakEscapeSound);
+            StartSneakSound(S3D_Town_JailSneakAmb, s_sneakMansionSoundPosition, s_sneakMansionSoundPosition,
+                            &g_sneakJailSound);
         } else {
-            StartSneakSound(s_sneakSoundTown, s_sneakTownSoundPosition, s_sneakTownSoundPosition, &g_sneakTownSound);
+            StartSneakSound(S3D_Town_MansionSneakAmb, s_sneakMansionSoundPosition, s_sneakMansionSoundPosition,
+                            &g_sneakMansionSound);
         }
-        StartSneakSound(s_sneakSoundTavern, (float)(g_sneakTavernCellX * 1000 - 500),
-                        (float)(g_sneakTavernCellY * 1000 - 500), &g_sneakTavernSound);
-        g_cameraTargetY = player.cellY * 1000;
-        g_cameraTargetX = player.cellX * 1000;
+        StartSneakSound(S3D_Town_TavernSneakAmb, (float)(g_sneakTavernCellX * SNEAK_CELL_SIZE - SNEAK_CELL_SIZE / 2),
+                        (float)(g_sneakTavernCellY * SNEAK_CELL_SIZE - SNEAK_CELL_SIZE / 2), &g_sneakTavernSound);
+        g_cameraTargetY = player.cellY * SNEAK_CELL_SIZE;
+        g_cameraTargetX = player.cellX * SNEAK_CELL_SIZE;
         player.animation = g_sneakAnimPlayerStand;
         g_sneakPlayerCellY = player.cellY;
         g_sneakCameraDistanceRate = 0;
@@ -614,7 +651,7 @@ int SneakAroundTown(int cityIndex, eNation nation, int unkVariant, int bEscaping
         g_sneakIdleStartLength = (int)(g_sneakPlayerModel->GetAnimationDuration(SPA_IDLE_START) * 1000.0f);
         g_sneakIdleLoopLength = (int)(g_sneakPlayerModel->GetAnimationDuration(SPA_IDLE) * 1000.0f);
         g_sneakIdleEndLength = (int)(g_sneakPlayerModel->GetAnimationDuration(SPA_IDLE_END) * 1000.0f);
-        int drawMode = 1;
+        int drawMode = SDM_NEAR_CELLS;
         g_sneakLastNearestGuardDistance = 0;
         bool done = false;
         SetCursor(previousCursor);
@@ -622,13 +659,13 @@ int SneakAroundTown(int cityIndex, eNation nation, int unkVariant, int bEscaping
         for (;;) {
             g_pSneakShadows->ClearFrameLists();
             int frameStart = GetElapsedTimeMs();
-            FUN_004a44e0(g_sneakPlayerModel, g_sneakPlayerCellX, g_sneakPlayerCellY);
-            if (!(g_gameFlags & GF_UnkPaused)) {
+            UpdateSneakSounds(g_sneakPlayerModel, g_sneakPlayerCellX, g_sneakPlayerCellY);
+            if (!(g_gameFlags & GF_Paused)) {
                 UpdateSneakPlayerAndGuards();
                 UpdateSneakTownspeople();
             }
             DrawSneakFrame(drawMode);
-            if (drawMode > 1) {
+            if (drawMode > SDM_NEAR_CELLS) {
                 drawMode--;
             }
             g_sneakFrame++;
@@ -636,13 +673,13 @@ int SneakAroundTown(int cityIndex, eNation nation, int unkVariant, int bEscaping
                 ShowSneakHint();
             }
             switch (GetInput("Sneak")) {
-            case s_sneakKeyEscape:
-                FUN_004b21a0(g_pPauseMenu, s_sneakPauseMenuPage, 0, 0, 1);
+            case VK_ESCAPE:
+                g_pPauseMenu->Run(PMP_Options, false, false, true);
                 break;
             case s_sneakKeyPause:
             case s_sneakKeyPauseKey:
-                g_gameFlags ^= GF_UnkPaused;
-                if (g_gameFlags & GF_UnkPaused) {
+                g_gameFlags ^= GF_Paused;
+                if (g_gameFlags & GF_Paused) {
                     g_audioManager.Pause(true, false);
                 } else {
                     g_audioManager.Resume(true);
@@ -662,7 +699,7 @@ int SneakAroundTown(int cityIndex, eNation nation, int unkVariant, int bEscaping
                 }
                 break;
             }
-            while (!(g_gameFlags & s_sneakUnlimitedFrames)) {
+            while (!(g_gameFlags & GF_NoFrameLimit)) {
                 if ((int)(GetElapsedTimeMs() - frameStart) > s_sneakFrameMs) {
                     break;
                 }
@@ -670,14 +707,15 @@ int SneakAroundTown(int cityIndex, eNation nation, int unkVariant, int bEscaping
             }
 
             if (GetRoughDistanceFromComponents(g_sneakPlayerCellX - g_sneakExitX, g_sneakPlayerCellY - g_sneakExitY) <= 1
-                && abs(player.x - g_sneakExitX * 1000) + abs(player.y - g_sneakExitY * 1000) < s_sneakExitNear) {
+                && abs(player.x - g_sneakExitX * SNEAK_CELL_SIZE) + abs(player.y - g_sneakExitY * SNEAK_CELL_SIZE)
+                       < s_sneakExitNear) {
                 DrawSneakFrame(drawMode);
                 if (g_bEscapingPrison) {
-                    g_struct1.SetText(
+                    g_textFormatter.SetText(
                         "You escape the clutches of your captors to enjoy a happy reunion with your crew.\n");
                 } else {
-                    g_struct1.SetText("You leave town.\n");
-                    g_unkSneakDestination = -1;
+                    g_textFormatter.SetText("You leave town.\n");
+                    g_sneakDestination = SD_LeftTown;
                 }
                 ShowSneakResult();
                 done = true;
@@ -685,13 +723,13 @@ int SneakAroundTown(int cityIndex, eNation nation, int unkVariant, int bEscaping
             if (!g_bEscapingPrison &&
                 GetRoughDistanceFromComponents(g_sneakPlayerCellX - g_sneakTavernCellX + 1,
                                                g_sneakPlayerCellY - g_sneakTavernCellY) <= 1 &&
-                abs(player.x - g_sneakTavernCellX * 1000 + s_sneakTavernDoorX) +
-                        abs(player.y - g_sneakTavernCellY * 1000 + s_sneakTavernDoorY) <
+                abs(player.x - g_sneakTavernCellX * SNEAK_CELL_SIZE + s_sneakTavernDoorX) +
+                        abs(player.y - g_sneakTavernCellY * SNEAK_CELL_SIZE + s_sneakTavernDoorY) <
                     s_sneakTavernNear) {
                 DrawSneakFrame(drawMode);
-                g_struct1.SetText("You avoid the guards and arrive at the tavern.\n");
+                g_textFormatter.SetText("You avoid the guards and arrive at the tavern.\n");
                 ShowSneakResult();
-                g_unkSneakDestination = 1;
+                g_sneakDestination = SD_Tavern;
                 done = true;
             }
             if (!g_bEscapingPrison &&
@@ -699,9 +737,9 @@ int SneakAroundTown(int cityIndex, eNation nation, int unkVariant, int bEscaping
                                                g_sneakPlayerCellY - s_sneakMansionDoorCellY) < 1 &&
                 abs(player.x - s_sneakMansionDoorX) + abs(player.y - s_sneakMansionDoorY) < s_sneakMansionNear) {
                 DrawSneakFrame(drawMode);
-                g_struct1.SetText("You avoid the guards and arrive at the Governor's mansion.\n");
+                g_textFormatter.SetText("You avoid the guards and arrive at the Governor's mansion.\n");
                 ShowSneakResult();
-                g_unkSneakDestination = 0;
+                g_sneakDestination = SD_GovernorsMansion;
                 break;
             }
             if (done || g_sneakAlert > s_sneakAlertGiveUp || g_bQuitting) {
@@ -710,23 +748,23 @@ int SneakAroundTown(int cityIndex, eNation nation, int unkVariant, int bEscaping
         }
 
         if (g_sneakAlert > s_sneakAlertPrison) {
-            g_struct1.SetText("The guards have been alerted! You are dragged off to prison.\n");
+            g_textFormatter.SetText("The guards have been alerted! You are dragged off to prison.\n");
             WordWrap(s_sneakMessageLineLength, 0);
             // Never true: the test town's -1 is 0 by now.
-            if (cityIndex == -1) {
+            if (cityIndex == SNEAK_TEST_TOWN) {
                 DrawSneakFrame(drawMode);
-                UnkShowMsgOrAskPlayer(g_windowWidth2 / 5, g_windowHeight2 / 4, "snapall", 0, (unsigned long)-1, NULL,
+                ShowMessageBox(g_hudWidth / 5, g_hudHeight / 4, "snapall", 0, (unsigned long)-1, NULL,
                                       NULL, -1, 0, 0);
             }
         }
         g_pSneakShadows->ClearFrameLists();
         if (bEscapingPrison) {
-            FUN_004c1150(g_sneakTownModels[STM_MANSION], "fx_torchfire", spTorch);
+            RemoveEffectFromDummies(g_sneakTownModels[STM_MANSION], "fx_torchfire", spTorch);
         }
         g_pShadowManager->SetShadowColor(savedShadowColor);
-        FUN_004add70(s_sneakNoonTime);
-        g_bUnkSceneLightsAttached = 1;
-        if (g_unkSneak1 != 0) {
+        SetTimeOfDay(s_sneakNoonTime);
+        g_bUpdateEffects = 1;
+        if (g_sneakVariant != 0) {
             delete g_sneakTownspersonModels[1];
             delete g_sneakTownspersonModels[2];
             delete g_sneakTownspersonModels[3];
@@ -758,10 +796,10 @@ int SneakAroundTown(int cityIndex, eNation nation, int unkVariant, int bEscaping
         for (int i = 0; i < SNEAK_ACTOR_COUNT; i++) {
             delete g_sneakGuardModels[i];
         }
-        FUN_004915a0();
-        g_pUnkSceneLight0->SetDiffuseColor(s_sneakSavedSunColor);
-        g_pUnkSceneLight1->SetAmbientColor(s_sneakSavedAmbientColor);
-        g_pUnkSceneLight0->SetRotate(s_sneakSavedSunRotation);
+        TearDownSneakScene();
+        g_pSceneLight->SetDiffuseColor(s_sneakSavedSunColor);
+        g_pAmbientLight->SetAmbientColor(s_sneakSavedAmbientColor);
+        g_pSceneLight->SetRotate(s_sneakSavedSunRotation);
         if (waterShown) {
             g_pWater->Show();
         }

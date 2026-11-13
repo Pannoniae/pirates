@@ -1,45 +1,89 @@
-// Provisional: seeded from the prototypes on record (tools/plan/headers.py), not yet written by its
-// unit's worker. Prototypes are earlier readings; FUN_ names are placeholders for functions nobody has named.
 #ifndef UI_FXWIDGETS_H
 #define UI_FXWIDGETS_H
 
+#include <NiAlphaAccumulator.h>
+#include <NiCamera.h>
+#include <NiTArray.h>
+#include <NiTPointerList.h>
+#include <NiTStringMap.h>
+#include <windows.h>
+
+#include "core/PathFinder.h"
 #include "game/GameTypes.h"
+#include "render/FAnimation.h"
+#include "render/GameCamera.h"
+#include "ui/FxCheckBox.h"
 #include "ui/FxDragAndDrop.h"
 #include "ui/FxWidgetBase.h"
 
-// A push button (the image names the class "FxButton"); nothing beyond FxWidget's layout.
-class FxButton : public FxWidget {
+class FEntity;
+
+// A push button (the image names the class "FxButton").
+// The sequences of a button's .kfm (FAnimation::Play's event codes; provisional names from the pause menu's use).
+enum eFxButtonSequence {
+    FXB_Normal = 0,
+    FXB_Down = 1,       // the current tab, a button held down
+    FXB_Clicked = 3,    // the sign-up sheet's Continue when chosen
+    FXB_Highlight = 7,  // under the mouse
+    FXB_Disabled = 9,
 };
 
-// A scrollbar (the image names the class "FxScrollbar"): a track, a thumb to drag and a button at each end. The
-// position is a step of the thumb along the bar's axis.
-class FxScrollbar : public FxWidget {
+class FxButton : public FxWidget {
+    NiDeclareRTTI;
+
 public:
-    // The four files are the track's texture and the thumb's and the two buttons' models. length and thickness are
-    // the bar's size along and across its axis; unk11 is not read yet, unk12 goes to FxWidget.
+    FxButton(const char* name, const char* modelPath, float x, float y, float z, FxWidget* parent = NULL)
+        : FxWidget(name, modelPath, x, y, z, 1.0f, parent) {
+    }
+    // At a size (the shipwright's buttons).
+    FxButton(const char* name, const char* modelPath, float x, float y, float z, float scale, FxWidget* parent)
+        : FxWidget(name, modelPath, x, y, z, scale, parent) {
+    }
+    virtual ~FxButton() {
+    }
+
+    static NiObject* CreateObject();
+    // FxWidget's data and a version (1.0), which is not read back.
+    virtual void LoadBinary(NiStream& stream);
+    virtual void SaveBinary(NiStream& stream);
+
+protected:
+    FxButton() : FxWidget((const char*)-1, NULL, 0.0f, 0.0f, 0.0f, 1.0f, NULL) {
+    }
+};
+
+// A scrollbar (the image names the class "FxScrollbar"): a track of tiled panes, a thumb to drag and a button at each
+// end. The position is a step of the thumb along the bar's axis.
+class FxScrollbar : public FxWidget {
+    NiDeclareRTTI;
+
+public:
+    // The files are the track's tile texture and the thumb's and the two buttons' models. height and width are the
+    // bar's size in interface units; tileLength the length of one track tile along the bar, < 0 for the texture's
+    // own size.
     FxScrollbar(const char* name, const char* trackTexture, const char* thumbModel, const char* upModel,
-                const char* downModel, float x, float y, float z, float length, float thickness, float unk11,
-                int unk12, bool vertical);
+                const char* downModel, float x, float y, float z, float height, float width, float tileLength,
+                FxWidget* parent, bool vertical);
+    virtual ~FxScrollbar() {
+    }
+
+    static NiObject* CreateObject();
+    virtual void LoadBinary(NiStream& stream);
+    virtual void LinkObject(NiStream& stream);
+    virtual void SaveBinary(NiStream& stream);
+    // The buttons step it, the thumb's steps and a click on the track move it; each step goes to the listener as
+    // FXE_WheelUp / FXE_WheelDown.
+    virtual bool OnEvent(FxWidget* widget, int event, int arg1, int arg2);
+    // Up, Page Up and Home step back, Down, Page Down and End forward.
+    virtual bool OnKey(int key, bool shift);
 
     // count + 1 positions, 0 .. count; the other axis has one step.
-    __forceinline void SetStepCount(int count) {
-        if (m_vertical) {
-            m_thumb->m_stepCountY = count;
-            m_thumb->m_stepCountX = 1;
-        } else {
-            m_thumb->m_stepCountX = count;
-            m_thumb->m_stepCountY = 0;
-        }
-        if (m_thumb->m_stepCountX == 0) {
-            m_thumb->m_stepCountX = 1;
-        }
-        if (m_thumb->m_stepCountY == 0) {
-            m_thumb->m_stepCountY = 1;
-        }
-    }
-    int GetStep() const {
-        return m_vertical ? m_thumb->GetStepY() : m_thumb->GetStepX();
-    }
+    void SetStepCount(int count);
+    // The thumb's step.
+    int GetStep() const;
+    // One step forward / back (the thumb's step + 1 / - 1).
+    void StepForward();
+    void StepBack();
     void SetStep(int step) {
         if (m_vertical) {
             m_thumb->SetStepY(step);
@@ -53,162 +97,101 @@ public:
     FxButton* m_downButton;
     FxDragWidget* m_thumb;
     bool m_vertical;
+
+protected:
+    FxScrollbar() : FxWidget((const char*)-1, NULL, 0.0f, 0.0f, 0.0f, 1.0f, NULL) {
+    }
+
+private:
+    // Lays the track's tiles over the rectangle (interface units, around the bar's centre).
+    void AddTrack(const char* texturePath, const NiRect<float>& rect, float tileLength);
+    // Moves the thumb to where the track was clicked (window pixels).
+    void OnTrackClick(int x, int y);
 };
 
-// Keeps the widgets of a screen by name; a widget is added once built, attached under m_root by the caller, and
-// removed before it is detached. Adding and removing take the widget's child widgets along.
+// The interface's sorter (the image names it "FInterfaceAccumulator"): an NiAlphaAccumulator that also keeps the
+// interface's clip rectangle (g_interfaceClipRect) as it was when each object was collected, and draws each object
+// with that rectangle as the device's scissor rectangle (none when its right edge is 0). Members in
+// render/FInterfaceAccumulator.cpp.
+class FInterfaceAccumulator : public NiAlphaAccumulator {
+    NiDeclareRTTI;
+
+public:
+    FInterfaceAccumulator() : m_pClipRects(0) {
+    }
+    virtual ~FInterfaceAccumulator();
+
+    virtual void FinishAccumulating();
+    virtual bool RegisterObject(NiGeometry* object);
+    virtual void Sort();
+
+    // NiBackToFrontAccumulator's, moving the clip rectangles with the objects.
+    void SortObjectsByDepth(int l, int r);
+
+    NiTArray<RECT*> m_clipRects;  // per object collected, in m_kItems' order
+    RECT* m_pClipRects;           // per sorted object (m_ppkItems' order)
+};
+
+// Keeps the widgets of a screen by name, gives them the mouse and draws them (a provisional name: the image names
+// only FInterface, which holds one). A widget is added once built, attached under m_root by the caller, and removed
+// before it is detached. Adding and removing take the widget's child widgets along. The root's camera shows the
+// 1024 x 768 interface (FxWidgetBase.h).
 class FxWidgetManager {
 public:
+    // A 45 degree camera at (0, -1024, 0) looking along +y, its frustum (-0.5 .. 0.5) x (-0.375 .. 0.375) at distance 1
+    // (so 1024 x 768 units at the root's distance), near 921.6 and far 1536; the root "FullScreen" at (-512, -384).
+    FxWidgetManager();
+    ~FxWidgetManager();
+
     void AddWidget(FxWidget* widget);
     void RemoveWidget(FxWidget* widget);
     // RemoveWidget, then detaches the widget from its parent.
     void DetachWidget(FxWidget* widget);
+    // Gives the widget the focus (its name must be registered; not for a disabled widget).
+    void SetFocus(FxWidget* widget);
+    // A left button press moves the focus to the widget under the mouse.
+    void UpdateFocus(FxWidget* widget, unsigned int flags);
+    // The widget under the window pixel (x, y), or NULL.
+    FxWidget* HitTest(unsigned int x, unsigned int y);
+    // The mouse at the window pixel (x, y); flags: eFxMouseFlags. True when it is over a widget.
+    bool OnMouse(unsigned int x, unsigned int y, unsigned int flags);
+    // Draws the root's widgets with the camera, the interface's sorter in place of the renderer's; clearMode (the
+    // camera's Clear flags) 0 clears nothing.
+    void Render(unsigned int clearMode);
+    void Update(float deltaTime);
 
-    int m_unk0;
-    NiNode* m_root;
+    GameCameraPtr m_spCamera;
+    FxWidgetPtr m_root;  // "FullScreen", at (-512, -384); the pause menu gives it its listener
+    FxWidget* m_focus;
+    FxWidget* m_hover;       // the widget under the mouse
+    FxWidget* m_leftDown;    // where each button went down: it gets the button's release
+    FxWidget* m_middleDown;
+    FxWidget* m_rightDown;
+    NiTStringPointerMap<FxWidget*>* m_widgetsByName;
+    NiTPointerList<FxWidgetListener*> m_listeners;  // of the registered widgets that have one
+    NiTPointerList<void*> m_unused30;
+    float m_time;  // the sum of Update's deltas
+    // A model drawn with its own camera before the widgets, its animation looped; nothing in the image sets either.
+    FEntity* m_pBackdropEntity;
+    NiCamera* m_pBackdropCamera;  // its scene is the entity's
+    NiPointer<NiAccumulator> m_spAccumulator;  // an FInterfaceAccumulator, swapped into the renderer while drawing
 };
 
-int FUN_005022c0(void* Src);  // __stdcall
-char FUN_00502320();
-char FUN_005023e0();
-// Constructing it registers the Fx widget classes' loaders with NiStream. One instance, g_pFxWidgetLibrary;
-// the pedia makes it when it is missing and gives it the pause menu's widget manager.
-class FxWidgetLibrary {
+// The interface (the image names it in "FInterface::Render" / "FInterface::Update"): constructing it registers the
+// Fx widget classes' loaders with NiStream. One instance, g_pInterface; the pedia makes it when it is missing and
+// gives it the pause menu's widget manager.
+class FInterface {
 public:
-    FxWidgetLibrary();
+    FInterface();
+
+    // The mouse message (lParam the client position; for the wheel the screen position) to the widgets.
+    bool OnMouse(UINT msg, WPARAM wParam, LPARAM lParam);
+    void Render(unsigned int clearMode);
+    void Update(float deltaTime);
 
     FxWidgetManager* m_widgets;
 };
 
-extern FxWidgetLibrary* g_pFxWidgetLibrary;  // 4cac40
-unsigned int FUN_00502510(unsigned int a1, unsigned int a2);  // __stdcall
-// A mouse message (lParam the client position; for the wheel the screen position) to the library's widgets.
-bool FUN_005025d0(FxWidgetLibrary* library, UINT msg, WPARAM wParam, LPARAM lParam);
-int FUN_00502660(int a1, float a2);  // __stdcall
-char FUN_00502720();
-int FUN_00502760(void* a1, char a2);  // __thiscall
-char FUN_00502790();
-char FUN_005027a0();
-int FUN_005027e0(void* a1, char a2);  // __thiscall
-char FUN_00502810();
-char FUN_00502820();
-char FUN_00502840();
-int FUN_005028e0(void* a1, char a2);  // __thiscall
-char FUN_00502930();
-int FUN_00502940(void* a1, char a2);  // __thiscall
-char FUN_00502970();
-char FUN_00502990();
-char FUN_005029b0();
-int FUN_00502a00(void* a1, char a2);  // __thiscall
-char FUN_00502a40();
-int FUN_00502a50(void* a1, char a2);  // __thiscall
-char FUN_00502a70();
-char FUN_00502a90();
-char FUN_00502ad0();
-char FUN_00502b10();
-char FUN_00502b50();
-int FUN_00502b90(void* a1, char a2);  // __thiscall
-char FUN_00502bc0();
-char FUN_00502bd0();
-char FUN_00502c00();
-int FUN_00502c50(void* a1, char a2);  // __thiscall
-char FUN_00502c70();
-// Not a widget: an A* search over a grid, in u114's range (Free .. its last helper); the map's routes (ui/MapScreen)
-// and u023 use it. It wants a file of its own when u114 is written.
-class PathFinder;
-
-// One cell of the grid.
-struct PathNode {
-    int x;
-    int y;
-    int total;     // cost + estimate
-    int cost;      // from the start
-    int estimate;  // to the goal
-    int unk14;
-    int unk18;
-    int state;  // -1 not reached, 0 open, 1 closed
-    PathNode* parent;  // toward the start
-    PathNode* next;    // in the open or the closed list
-};
-
-// The callbacks get the finder's user data and the finder itself.
-typedef int (*PathCellFn)(int x, int y, void* userData, PathFinder* finder);
-typedef int (*PathEstimateFn)(int x0, int y0, int x1, int y1);
-typedef int (*PathStepFn)(PathNode* from, PathNode* to, int unk, void* userData, PathFinder* finder);
-
-class PathFinder {
-public:
-    PathFinder()
-        : m_isCellValid(NULL), m_estimate(NULL), m_stepCost(NULL), m_canStep(NULL), m_onStep(NULL), m_onListed(NULL),
-          m_userData(NULL), m_open(NULL), m_closed(NULL), m_found(NULL), m_columns(NULL) {
-    }
-    ~PathFinder() {
-        Free();
-    }
-
-    void Free();
-    void Init(int width, int height, bool wrapX, bool wrapY, PathCellFn isCellValid, PathEstimateFn estimate,
-              PathStepFn stepCost, PathStepFn canStep, PathStepFn onStep, PathStepFn onListed, void* userData);
-    // Searches from the start to the goal; the found goal node's parents lead back to the start. fourWay: no
-    // diagonal steps.
-    bool FindPath(int startX, int startY, int goalX, int goalY, bool fourWay, int unk34, bool reuse);
-
-    PathCellFn m_isCellValid;
-    PathEstimateFn m_estimate;
-    PathStepFn m_stepCost;
-    PathStepFn m_canStep;
-    PathStepFn m_onStep;
-    PathStepFn m_onListed;
-    void* m_userData;
-    int m_width;
-    int m_height;
-    int m_startX;
-    int m_startY;
-    int m_goalX;
-    int m_goalY;
-    int m_unk34;
-    bool m_wrapX;
-    bool m_wrapY;
-    bool m_fourWay;
-    bool m_unk3b;
-    PathNode* m_open;
-    PathNode* m_closed;
-    PathNode* m_found;  // the goal, once found
-    PathNode** m_columns;  // [width][height]
-};
-typedef char _check_size_PathFinder[sizeof(PathFinder) == 0x4c ? 1 : -1];
-
-char FUN_00503040();
-char FUN_00503120();
-char FUN_005031e0();
-char FUN_00503560();
-char FUN_005036e0();
-char FUN_00503730();
-int FUN_00503780();
-int FUN_005037e0();
-char FUN_00503840();
-int FUN_00503890(float a1, int a2);  // __stdcall
-int FUN_005039e0(int a1, int a2, float a3);  // __stdcall
-char FUN_00503bc0();
-char FUN_00503c00();
-char FUN_00503c60();
-int FUN_00503ca0(int a1);
-int FUN_00503ef0(int a1);
-char FUN_005041a0();
-int FUN_005042a0(float a1);  // __stdcall
-char FUN_00504310();
-unsigned int FUN_005044d0(unsigned int pValue);  // __stdcall
-char FUN_00504530();
-unsigned int FUN_005045a0(unsigned int a1, unsigned int a2, unsigned int a3);  // __stdcall
-char FUN_00504770();
-int FUN_005047f0(void* a1, char a2);  // __thiscall
-int FUN_00504830(void* a1, char a2);  // __thiscall
-int FUN_00504870(void* a1, char a2);  // __thiscall
-int FUN_00504890(void* a1, char a2);  // __thiscall
-int FUN_005048b0(void* a1, char a2);  // __thiscall
-int FUN_005048d0(void* a1, char a2);  // __thiscall
-int FUN_005048f0(void* a1, char a2);  // __thiscall
-int FUN_00504910(unsigned int a1);  // __thiscall
-int FUN_00504950(unsigned int a1);  // __thiscall
+extern FInterface* g_pInterface;
 
 #endif

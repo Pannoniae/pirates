@@ -1,4 +1,4 @@
-#include "pedia/PediaIndex.h"
+#include "pedia/Pedia.h"
 
 #include <string.h>
 
@@ -29,8 +29,8 @@ Pedia::~Pedia() {
     m_bOpen = false;
     m_bArticleShown = false;
     m_linkCount = 0;
-    m_unkD28.Clear();
-    m_unkD2C = -1;
+    m_selectedLink.text.Clear();
+    m_selectedLink.value = -1;
     m_letters.Clear();
     m_spacedLetters.Clear();
     if (m_topics != NULL) {
@@ -49,32 +49,32 @@ void Pedia::Init() {
     m_bOpen = false;
     m_bArticleShown = false;
     m_linkCount = 0;
-    m_unkD28.Clear();
-    m_unkD2C = -1;
+    m_selectedLink.text.Clear();
+    m_selectedLink.value = -1;
     m_lastCursorX = -1;
     m_lastCursorY = -1;
     LoadTitles();
-    g_struct1.SetText("ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+    g_textFormatter.SetText("ABCDEFGHIJKLMNOPQRSTUVWXYZ");
     m_letters = g_strBuffer;
-    string_setFromChar(&m_currentTopic, m_letters.m_chars[0]);
+    m_currentTopic.AssignChar(m_letters.m_chars[0]);
     m_letterCount = m_letters.Length();
-    g_struct1.SetText("A B C D E F G H I J K L M N O P Q R S T U V W X Y Z");
+    g_textFormatter.SetText("A B C D E F G H I J K L M N O P Q R S T U V W X Y Z");
     m_spacedLetters = g_strBuffer;
 }
 
 void Pedia::Open() {
     String path;
     GetPediaFileName(&path);
-    if (m_file.OpenText(path.m_chars, FM_Read, (eFileFlags)0, 0) == FR_Ok) {
-        if (g_pFxWidgetLibrary == NULL) {
+    if (m_file.OpenText(path.m_chars, FM_Read, FF_None, 0) == FR_Ok) {
+        if (g_pInterface == NULL) {
             m_bOwnsWidgetLibrary = true;
-            g_pFxWidgetLibrary = new FxWidgetLibrary;
-            g_pFxWidgetLibrary->m_widgets = g_pPauseMenu->m_widgets;
+            g_pInterface = new FInterface;
+            g_pInterface->m_widgets = g_pPauseMenu->m_widgets;
         } else {
             m_bOwnsWidgetLibrary = false;
         }
-        FUN_004c56d0(this);
-        string_setFromChar(&m_currentTopic, m_letters.m_chars[0]);
+        ClearHistory();
+        m_currentTopic.AssignChar(m_letters.m_chars[0]);
         m_bOpen = true;
         m_nextPage = PEDIA_PAGE_INDEX;
         SortTopics();
@@ -82,12 +82,12 @@ void Pedia::Open() {
 }
 
 void Pedia::Close() {
-    if (m_bOwnsWidgetLibrary && g_pPauseMenu != NULL && g_pFxWidgetLibrary != NULL) {
-        delete g_pFxWidgetLibrary;
-        g_pFxWidgetLibrary = NULL;
+    if (m_bOwnsWidgetLibrary && g_pPauseMenu != NULL && g_pInterface != NULL) {
+        delete g_pInterface;
+        g_pInterface = NULL;
     }
     m_bOpen = false;
-    FUN_004c56d0(this);
+    ClearHistory();
     FlushInput();
     m_file.Close();
     if (m_sortedTopics != NULL) {
@@ -97,11 +97,11 @@ void Pedia::Close() {
 }
 
 void GetPediaFileName(String* path) {
-    *path = "opedia" + g_struct1.GetLanguageFileSuffix() + ".txt";
+    *path = "opedia" + g_textFormatter.GetLanguageCode() + ".txt";
 }
 
 bool Pedia::HasCursorMoved() {
-    if (m_lastCursorX == kCursorX && m_lastCursorY == kCursorY) {
+    if (m_lastCursorX == g_cursorX && m_lastCursorY == g_cursorY) {
         return false;
     }
     return true;
@@ -113,7 +113,7 @@ void Pedia::LoadTitles() {
     String title;
     GetPediaFileName(&path);
     TextFileStream* file = &m_file;
-    if (file->OpenText(path.m_chars, FM_Read, (eFileFlags)0, 0) == FR_Ok) {
+    if (file->OpenText(path.m_chars, FM_Read, FF_None, 0) == FR_Ok) {
         m_titles.RemoveAll();
         m_titlePositions.RemoveAll();
         if (m_topics != NULL) {
@@ -123,7 +123,7 @@ void Pedia::LoadTitles() {
         m_topics = new PediaTopic;
         PediaTopic* last = m_topics;
         do {
-            if (TextFile_ReadLineNarrow(file, &line) != 0 && line.Length() != 0 &&
+            if (file->ReadLineNarrow(&line) != 0 && line.Length() != 0 &&
                 line.m_chars[0] == PEDIA_TITLE_MARK) {
                 title = line.Mid(1, line.Length() - 1);
                 m_titles.Add(title);
@@ -151,14 +151,21 @@ String Pedia::ReadArticle(String title) {
     hiddenKey = key + PEDIA_TITLE_MARK;
     int position;
     if (!m_titlePositions.GetAt(&hiddenKey, position)) {
+#ifdef PIRATES_BUGFIX
+        // A title the file does not have has no article; the original read from an uninitialised position.
+        if (!m_titlePositions.GetAt(&key, position)) {
+            return text;
+        }
+#else
         m_titlePositions.GetAt(&key, position);
+#endif
     }
     TextFileStream* file = &m_file;
     file->Seek(0, FILE_BEGIN);
     file->Seek(position, FILE_BEGIN);
     text.Clear();
     do {
-        TextFile_ReadLineNarrow(file, &line);
+        file->ReadLineNarrow(&line);
         if (line.Length() != 0 && line.m_chars[0] == PEDIA_TITLE_MARK) {
             break;
         }
@@ -169,7 +176,7 @@ String Pedia::ReadArticle(String title) {
         }
     } while (!file->AtEnd());
     if (text.Length() != 0) {
-        string_trimEndSet(&text, "\n");
+        text.TrimEnd("\n");
         text += "\n";
     }
     return text;

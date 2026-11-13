@@ -4,12 +4,13 @@
 #include "game/GameTypes.h"
 
 enum {
-    STORM_COUNT = 3
+    MAX_STORMS = 3  // g_stormXMed / g_stormYMed
 };
 
 // Wildcards for the city searches.
 const int ALL_NATIONS = -1;
 const int ANY_CITY_TYPE = -1;
+const int ANY_DISTANCE = 9999;  // farther than any two places on the map
 
 int GetOverallCityAnger(int cityIndex);
 void DoShipBattle(int shipIndex);

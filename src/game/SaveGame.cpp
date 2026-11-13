@@ -6,13 +6,13 @@
 #include "core/FileStream.h"
 #include "core/String.h"
 #include "core/TextFormat.h"
+#include "core/TextWrap.h"
 #include "game/CityQueries.h"
 #include "game/GameGlobals.h"
 #include "game/GameState.h"
 #include "game/ShipSpawn.h"
 #include "platform/MovieAndGamepad.h"
 #include "quest/Missions.h"
-#include "town/TownScene.h"
 #include "ui/MapScreen.h"
 #include "ui/MessageBox.h"
 #include "ui/StatusScreen.h"
@@ -23,6 +23,8 @@ enum {
     SAVE_OLD_EVENT_LOG_ENTRIES = 256,
     SAVE_CHAMPION_RECORD_SIZE = 44,
     SAVE_DEFAULT_ERA_START_YEAR = 1660,
+    // A map cell (200, 200) whose distance from land is never 0 once that map is built; 0 there means it is not.
+    SAVE_COAST_MAP_PROBE_CELL = 200 * MAP_HEIGHT + 200,
 };
 
 static bool LoadOrSaveData(void* data, unsigned long size) {
@@ -44,7 +46,7 @@ void ResetPlayer(bool bResetMissions, eResetPlayer resetType) {
         }
         memset(g_missions, 0xff, sizeof(g_missions));
         memset(g_deliveryMissions, 0xff, sizeof(g_deliveryMissions));
-        if (resetType == RP_PlayerLostEverything) {
+        if (resetType == RST_LoseEverything) {
             memset(g_villainQuests, 0, sizeof(g_villainQuests));
         }
     }
@@ -60,10 +62,10 @@ void ResetPlayer(bool bResetMissions, eResetPlayer resetType) {
     g_player.stock[GT_Luxuries] = 0;
     g_ships[0].hullDamage = 0;
     g_ships[0].sailDamage = 0;
-    if (resetType == RP_PlayerLostEverything) {
+    if (resetType == RST_LoseEverything) {
         memset(g_player.specialItems, 0, sizeof(g_player.specialItems));
         g_ships[0].type = ST_Sloop;
-        g_ships[0].flags = (eShipFlags)(SF_UnkMission1 | SF_UnkMission2);
+        g_ships[0].flags = SF_Persistent | SF_InView;
         g_ships[0].upgrades = SU_ChainShot | SU_GrapeShot;
         g_ships[0].crewCount = (short)g_player.crew;
         g_ships[0].cannon = (short)g_player.stock[GT_Cannons];
@@ -74,12 +76,12 @@ void ResetPlayer(bool bResetMissions, eResetPlayer resetType) {
     } else {
         g_player.stock[GT_Cannons] = g_shipTypes[g_ships[0].type].maxCannons;
     }
-    if (resetType != RP_KeepAllShips) {
+    if (resetType != RST_KeepAllShips) {
         for (int i = 1; i < FLEET_SIZE; ++i) {
-            g_ships[i].type = -1;
+            g_ships[i].type = ST_None;
         }
     }
-    if (resetType == RP_KeepFlagship) {
+    if (resetType == RST_KeepFlagship) {
         g_player.nShips = 1;
     }
     for (int nation = NAT_Spanish; nation <= NAT_Pirate; ++nation) {
@@ -90,13 +92,13 @@ void ResetPlayer(bool bResetMissions, eResetPlayer resetType) {
     for (int i = 0; i < MAJOR_CITY_COUNT; ++i) {
         g_cities[i].angerAtPlayer = 0;
         g_cities[i].playerFavor /= 2;
-        g_cityStats[i].flags = (eCityFlags)(g_cityStats[i].flags & ~CF_Unknown19);
+        g_cityStats[i].flags = g_cityStats[i].flags & ~CF_PlayerInstalledGovernor;
     }
-    g_gameFlags &= ~GF_Unknown9;
+    g_gameFlags &= ~GF_CrewComplained;
 }
 
 // Each string as its length and characters, then the record's gender and plural words.
-bool LoadOrSaveStrings(stringp* strings, int count) {
+bool LoadOrSaveStrings(NameRecord* strings, int count) {
     String buffer;
     bool ok = true;
     if (!g_bLoadingSave) {
@@ -141,7 +143,7 @@ bool LoadOrSaveGameCore(int mode) {
     bool ok = LoadOrSaveData(&g_difficulty, sizeof(g_difficulty));
     ok &= LoadOrSaveData(&g_lastCityVisited, sizeof(g_lastCityVisited));
     ok &= LoadOrSaveStrings(g_cityNames, CITY_COUNT);
-    ok &= LoadOrSaveData(&kTick, sizeof(kTick));
+    ok &= LoadOrSaveData(&g_sailingFrameCount, sizeof(g_sailingFrameCount));
     ok &= LoadOrSaveData(&g_elapsedGameTicks, sizeof(g_elapsedGameTicks));
     ok &= LoadOrSaveData(&g_gameFlags, sizeof(g_gameFlags));
     if (mode == SV_LoadOld) {
@@ -157,7 +159,7 @@ bool LoadOrSaveGameCore(int mode) {
     } else {
         ok &= LoadOrSaveData(g_eventLog, sizeof(g_eventLog));
     }
-    ok &= LoadOrSaveData(g_unkCityTimes, sizeof(g_unkCityTimes));
+    ok &= LoadOrSaveData(g_cityLastShipTicks, sizeof(g_cityLastShipTicks));
     ok &= LoadOrSaveData(g_warPeace, sizeof(g_warPeace));
     ok &= LoadOrSaveData(&g_elapsedGameTicks, sizeof(g_elapsedGameTicks));
     ok &= LoadOrSaveData(g_missions, sizeof(g_missions));
@@ -173,7 +175,7 @@ bool LoadOrSaveGameCore(int mode) {
     ok &= LoadOrSaveData(g_topPirates, sizeof(g_topPirates));
     ok &= LoadOrSaveData(g_villainQuests, sizeof(g_villainQuests));
     ok &= LoadOrSaveData(&g_hintFlags, sizeof(g_hintFlags));
-    ok &= LoadOrSaveData(&g_unkPersistedValue, sizeof(g_unkPersistedValue));
+    ok &= LoadOrSaveData(&g_unusedSavedValue, sizeof(g_unusedSavedValue));
     ok &= LoadOrSaveData(&g_eraStartYear, sizeof(g_eraStartYear));
     ok &= LoadOrSaveData(g_cityLocations, sizeof(g_cityLocations));
     ok &= LoadOrSaveData(g_landCountMap, sizeof(g_landCountMap));
@@ -217,7 +219,7 @@ bool CopySavedGame(char* srcSaveName, char* destSaveName, bool bShowFeedbackMess
     destPath = GetSaveFilePath(destSaveName);
     bool ok = CopyAssetFile(srcPath.m_chars, destPath.m_chars, true) == 0;
     if (bShowFeedbackMessage) {
-        g_struct1.SetText(ok ? "Game saved." : "ERROR saving game.");
+        g_textFormatter.SetText(ok ? "Game saved." : "ERROR saving game.");
         ShowTransientPopupMessage();
     }
     return ok;
@@ -225,32 +227,32 @@ bool CopySavedGame(char* srcSaveName, char* destSaveName, bool bShowFeedbackMess
 
 // The file: a header (description, the player's position, SAVE_FORMAT_MARKER) that the load menu reads alone, then
 // the game state (LoadOrSaveGameCore).
-bool SaveGame(char* saveName, char* confirmOverwriteGraphic, bool bShowFeedbackMessage) {
+bool SaveGame(char* saveName, const char* confirmOverwriteGraphic, bool bShowFeedbackMessage) {
     WaitCursor waitCursor;
     String description;
     String path;
     path = GetSaveFilePath(saveName);
     if (confirmOverwriteGraphic != NULL && DoesPathExist(path.m_chars)) {
-        g_struct1.SetText("Are you sure you want to overwrite this game?\n Yes\n No\n");
+        g_textFormatter.SetText("Are you sure you want to overwrite this game?\n Yes\n No\n");
         WordWrap(32, 0);
-        kRegionN = 0;
-        if (UnkShowMsgOrAskPlayer(g_windowWidth2 / 4, g_windowHeight2 / 4 + 1, confirmOverwriteGraphic, 0, -1, NULL,
+        g_clickRegionCount = 0;
+        if (ShowMessageBox(g_hudWidth / 4, g_hudHeight / 4 + 1, confirmOverwriteGraphic, 0, -1, NULL,
                                   NULL, -1, 0, 0) != 0) {
             return false;
         }
     }
-    bool ok = g_stream.Open(path.m_chars, FM_Write, (eFileFlags)0, SAVE_STREAM_BUFFER_SIZE) == 0;
-    g_struct1.SetText("@PCNAME|", g_playerName);
-    int city = GetClosestCity(g_playerXPosLo, g_playerYPosLo, ALL_NATIONS, 9999, CF_Invisible);
-    g_struct1.AppendText("(@DIFFICULTY)|", g_difficulty);
+    bool ok = g_stream.Open(path.m_chars, FM_Write, FF_None, SAVE_STREAM_BUFFER_SIZE) == 0;
+    g_textFormatter.SetText("@PCNAME|", g_playerName);
+    int city = GetClosestCity(g_playerXPosLo, g_playerYPosLo, ALL_NATIONS, ANY_DISTANCE, CF_Invisible);
+    g_textFormatter.AppendText("(@DIFFICULTY)|", g_difficulty);
     if (g_cityStats[city].xPosLo == g_playerXPosLo && g_cityStats[city].yPosLo == g_playerYPosLo) {
-        g_struct1.AppendText("in @CITYNAME|", g_cityNames[city]);
+        g_textFormatter.AppendText("in @CITYNAME|", g_cityNames[city]);
     } else {
-        g_struct1.AppendText("near @CITYNAME|", g_cityNames[city]);
+        g_textFormatter.AppendText("near @CITYNAME|", g_cityNames[city]);
     }
-    g_struct1.AppendText("@NUM @MONTH, @NUM", GetDayOfMonth(g_elapsedGameTicks),
-                    g_elapsedGameTicks / TC_TicksPerMonth % 12,
-                    g_elapsedGameTicks / 12 / TC_TicksPerMonth + g_eraStartYear);
+    g_textFormatter.AppendText("@NUM @MONTH, @NUM", GetDayOfMonth(g_elapsedGameTicks),
+                    g_elapsedGameTicks / TICKS_PER_MONTH % 12,
+                    g_elapsedGameTicks / 12 / TICKS_PER_MONTH + g_eraStartYear);
     description = g_strBuffer;
     int length = description.Length();
     if (length < 0) {
@@ -270,7 +272,7 @@ bool SaveGame(char* saveName, char* confirmOverwriteGraphic, bool bShowFeedbackM
     ok &= LoadOrSaveGameCore(SV_Save);
     ok &= g_stream.Close() == 0;
     if (bShowFeedbackMessage) {
-        g_struct1.SetText(ok ? "Game saved." : "ERROR saving game.");
+        g_textFormatter.SetText(ok ? "Game saved." : "ERROR saving game.");
         ShowTransientPopupMessage();
     }
     return ok;
@@ -282,7 +284,7 @@ bool LoadSavedGame(int* pXPosLo, char* saveName, int bHeaderOnly, bool bShowFeed
     WaitCursor waitCursor;
     strcpy(g_strBuffer, GetSaveFilePath(saveName).m_chars);
     if (DoesPathExist(g_strBuffer)
-        && g_stream.Open(g_strBuffer, FM_Read, (eFileFlags)0, SAVE_STREAM_BUFFER_SIZE) == 0) {
+        && g_stream.Open(g_strBuffer, FM_Read, FF_None, SAVE_STREAM_BUFFER_SIZE) == 0) {
         int length;
         bool ok = g_stream.Read(&length, 4) == 4;
         if (length < 0) {
@@ -312,7 +314,7 @@ bool LoadSavedGame(int* pXPosLo, char* saveName, int bHeaderOnly, bool bShowFeed
         String description;
         description = g_strBuffer;
         int index = 0;
-        g_playerName.text = string_tokenize(&description, &index, '|').m_chars;
+        g_playerName.text = description.Tokenize(&index, '|').m_chars;
         g_bLoadingSave = 1;
         ok &= g_stream.Read(&g_difficulty, 4) == 4;
         int mode = SV_Load;
@@ -324,21 +326,21 @@ bool LoadSavedGame(int* pXPosLo, char* saveName, int bHeaderOnly, bool bShowFeed
         if (g_eraStartYear == 0) {
             g_eraStartYear = SAVE_DEFAULT_ERA_START_YEAR;
         }
-        if (g_distFromLandMap[58800] == 0) {
+        if (g_distFromLandMap[SAVE_COAST_MAP_PROBE_CELL] == 0) {
             InitializeMinDistFromCoastMap();
         }
         if (bShowFeedbackMessage) {
-            g_struct1.SetText(ok ? "Game loaded." : "ERROR loading game.");
+            g_textFormatter.SetText(ok ? "Game loaded." : "ERROR loading game.");
             ShowTransientPopupMessage();
         }
         return true;
     }
-    g_struct1.SetText("Empty");
+    g_textFormatter.SetText("Empty");
     return false;
 }
 
 // A format word (written 0, ignored on load), the newest entry's index, the records, then the names.
-void LoadOrSaveChampions(int* pNewestIndex, void* records, stringp* names, int count) {
+void LoadOrSaveChampions(int* pNewestIndex, void* records, NameRecord* names, int count) {
     int format = 0;
     LoadOrSaveData(&format, sizeof(format));
     LoadOrSaveData(pNewestIndex, sizeof(*pNewestIndex));
@@ -353,12 +355,12 @@ void LoadOrSaveChampions(int* pNewestIndex, void* records, stringp* names, int c
 }
 
 // A missing file is not an error: the table stays as it is.
-bool LoadChampions(char* fileName, int* pNewestIndex, void* records, stringp* names, int count) {
+bool LoadChampions(const char* fileName, int* pNewestIndex, void* records, NameRecord* names, int count) {
     String path;
     path = GetUserGameDirectory();
     path += fileName;
     if (DoesPathExist(path.m_chars)) {
-        if (g_stream.Open(path.m_chars, FM_Read, (eFileFlags)0, SAVE_STREAM_BUFFER_SIZE) != 0) {
+        if (g_stream.Open(path.m_chars, FM_Read, FF_None, SAVE_STREAM_BUFFER_SIZE) != 0) {
             return false;
         }
         g_bLoadingSave = 1;
@@ -368,11 +370,11 @@ bool LoadChampions(char* fileName, int* pNewestIndex, void* records, stringp* na
     return true;
 }
 
-bool SaveChampions(char* fileName, int newestIndex, void* records, stringp* names, int count) {
+bool SaveChampions(const char* fileName, int newestIndex, void* records, NameRecord* names, int count) {
     String path;
     path = GetUserGameDirectory();
     path += fileName;
-    if (g_stream.Open(path.m_chars, FM_Write, (eFileFlags)0, SAVE_STREAM_BUFFER_SIZE) != 0) {
+    if (g_stream.Open(path.m_chars, FM_Write, FF_None, SAVE_STREAM_BUFFER_SIZE) != 0) {
         return false;
     }
     g_bLoadingSave = 0;

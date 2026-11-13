@@ -43,3 +43,6 @@ desktop.ini
 
 # Personal Claude overrides (project-scoped, never commit)
 .claude/settings.local.json
+
+# Release staging and archives (python build.py --package)
+/release/

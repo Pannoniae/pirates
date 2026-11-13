@@ -3,7 +3,7 @@ f0280	func	OutputGamepadRemarksF	body: remark group "GamePad"; file static	Outpu
 f02c0	func	OpenGamepads	string "Opening GamePad[%d] (0x%X)"; clears the four 100-byte pad records	FUN_004f02c0
 f0320	func	PollGamepads	body: per port, reads the joystick into the pad record and sets the connected flag; dead hot-plug branches with "Closing GamePad[%d]"	FUN_004f0320
 f0420	func	UpdateGamepadChannels	body: SetGamepadChannelState for 8 buttons, 8 analog buttons, 4 thumb axes with a 0.375 dead zone, pads 1-4	FUN_004f0420
-f0560	func	ShowGamepadReconnectScreen	strings "Player 1,\nPlease reconnect the\ncontroller to port @NUM.", "Press Start to continue"; not transcribed	FUN_004f0560
+f0560	func	?ShowGamepadReconnectScreen@@YAXPAK@Z	strings "Player 1,\nPlease reconnect the\ncontroller to port @NUM.", "Press Start to continue"; written by the gap sweep (platform/Gamepad.cpp)	FUN_004f0560
 f0af0	func	SetGamepadRumble	body: clamps two floats to 1, scales by 65535 into the pad's rumble words, returns result == ERROR_IO_PENDING (0x3e5)	FUN_004f0af0
 f0ba0	func	ReadGamepadState	body: joyGetPosEx(0) into the Xbox XINPUT_STATE layout (thumbs, analog buttons, dpad from POV)	FUN_004f0ba0
 f0d80	func	OutputFileIoRemarksF	body: remark group "FileIO"; file static	OutputRemarksF
@@ -54,3 +54,4 @@ f1840	proto	?Mid@?$BasicString@D@@QBE?AV1@HH@Z	u108's String::Mid(first, count):
 3264cc	data	s_fileIoRemarksGroup	data: pointer to "FileIO"; file static	PTR_s_FileIO_007264cc
 326c0c	data	s_userGameDirectory	body: the cached result of GetUserGameDirectory; file static	LPSTR_00726c0c
 4cace8	data	g_remarkLevels	u110 (core/Remarks.h) name; two bits per remark group, tested != 0 by every OutputXRemarksF	LONGLONG_008cace8
+3137b4	data	?s_reconnectFlagOffsetY@@3MB	the float 120 ShowGamepadReconnectScreen adds to the flag's y (a pool constant other code shares)	DAT_007137b4

@@ -10,11 +10,14 @@
 #include "audio/AudioManager.h"
 #include "audio/AudioQueue.h"
 #include "audio/AudioSystem.h"
-#include "battle/BattleReset.h"
+#include "audio/GameAudio.h"
 #include "battle/BattleSetup.h"
+#include "battle/BattleShipMotion.h"
+#include "core/Angles.h"
 #include "core/Remarks.h"
 #include "core/String.h"
 #include "core/TextFormat.h"
+#include "core/TextWrap.h"
 #include "game/CrewAllocation.h"
 #include "game/EventLog.h"
 #include "game/GameGlobals.h"
@@ -26,84 +29,121 @@
 #include "quest/Missions.h"
 #include "quest/TreasureMaps.h"
 #include "quest/VillainQuests.h"
-#include "render/EffectManager.h"
+#include "render/FrameRender.h"
 #include "render/HudDraw.h"
+#include "render/ModelParts.h"
 #include "render/Renderer.h"
 #include "render/SceneLighting.h"
-#include "render/ShipModelParts.h"
-#include "render/ShipModelSetup.h"
+#include "render/SceneModel.h"
+#include "render/SceneModelSetup.h"
 #include "render/Sky.h"
 #include "render/Water.h"
+#include "sailing/LandingParty.h"
+#include "sailing/MapShips.h"
 #include "sailing/WorldLocations.h"
 #include "scene/CrewModels.h"
-#include "scene/Promotion.h"
+#include "scene/TownInterior.h"
 #include "sneak/SneakAroundTown.h"
 #include "town/Tavern.h"
-#include "town/TownScene.h"
-#include "ui/Fonts.h"
 #include "ui/MessageBox.h"
 
 static const int MONTHS_PER_YEAR = 12;
 // A ship model is g_shipTypeModels[type % this].
 static const int SHIP_MODEL_COUNT = sizeof(g_shipTypeModels) / sizeof(g_shipTypeModels[0]);
-// The audio command the maroon and prison scenes post each frame for their sound, and the sound.
-static const int AUDIO_COMMAND_UNK13 = 0x13;
-static const int SOUND_SCENE_AMBIENT = 0x3e;
-static const int SOUND_MONTH_PASSES = 0x39;
-static const int SOUND_PRISON = 0x40;
-// The music of the reunion: the first for the sister and the aunt, the next for the grandfather and the uncle.
-static const int MUSIC_FOUND_WOMAN = 0x3b;
-static const int MUSIC_TREASURE_DIG = 0x62;
+// The screen ids of the scenes; the prison keeps the bits above the low ones (SCREEN_ID_LOW_MASK), the island clears
+// two bits.
+static const int SCREEN_ID_PRISON = SCREEN_WORLD_GLOW | SCREEN_DRAW_SHADOWS;
+static const int SCREEN_ID_MAROON_CLEARED = SCREEN_DRAW_TERRAIN | SCREEN_DRAW_CANOPY;
+static const int SCREEN_ID_FOUND_RELATIVE =
+    SCREEN_DRAW_ALL & ~(SCREEN_DRAW_TERRAIN | SCREEN_DRAW_WATER | SCREEN_DRAW_CANOPY | SCREEN_DRAW_WIDGETS);
+static const int SCREEN_ID_TREASURE_DIG = SCREEN_DRAW_ALL & ~SCREEN_DRAW_WIDGETS;
 
-// The screen ids of the scenes; the prison keeps the bits above the low ones, the island clears two bits.
-static const int SCREEN_ID_LOW_MASK = 0xf;
-static const int SCREEN_ID_PRISON = 0x80000020;
-static const int SCREEN_ID_MAROON_CLEARED = 0xa;
-static const int SCREEN_ID_FOUND_RELATIVE = 0x0ff7fff1;
-static const int SCREEN_ID_TREASURE_DIG = 0x0ff7ffff;
-
-static const unsigned int MODEL_WHITE = 0xffffffff;
 // The scene models' load flags.
 static const unsigned int SCENE_MODEL_FLAGS = 1;
 static const unsigned int DIG_MODEL_FLAGS = 0;
 
-// The message boxes' width argument (UnkDisplayMessage1).
+// The message boxes' width arguments (WordWrapToThreeLines, WordWrap), and where the prison's boxes stand.
 static const int MESSAGE_WIDTH = 36;
+static const int PRISON_MESSAGE_WIDTH = 32;
+static const int PRISON_RELEASE_MESSAGE_WIDTH = 44;
+static const int PRISON_MESSAGE_X = 32;
+static const int PRISON_MESSAGE_Y = 32;
+// The camera range of the island, the prison and the reunion; of the treasure dig.
+static const float SCENE_NEAR_PLANE = 0.1f;
+static const float SCENE_FAR_PLANE = 100000.0f;
+static const float DIG_NEAR_PLANE = 1.0f;
+static const float DIG_FAR_PLANE = 50000.0f;
 // Before a scene's text is shown in the letterbox, and the island's prompt, in ms.
 static const int SCENE_CAPTION_DELAY_MS = 4000;
 static const int MAROON_PROMPT_DELAY_MS = 5000;
 // 8:00 on the island.
 static const int MAROON_TIME_OF_DAY = 800;
-// The time passing after the scene (FUN_0046b790), as maroon and prison pass it.
-static const int MAROON_TIME_UNK = 1500;
+// The world's time that passes (PassTime) when the player is marooned or caught, before the months away.
+static const int CAPTIVITY_PASSED_TICKS = TICKS_PER_MONTH / 4;
+// The months away: marooned, 6 to 11 (divided by the ship signal's level + 1); in prison 3 to 5 before the window,
+// then 6 to 11 more.
+static const int MAROON_MONTHS_MIN = 6;
+static const int MAROON_MONTHS_SPREAD = 6;
+static const int PRISON_FIRST_MONTHS_MIN = 3;
+static const int PRISON_FIRST_MONTHS_SPREAD = 3;
+static const int PRISON_SENTENCE_MONTHS_MIN = 6;
+static const int PRISON_SENTENCE_MONTHS_SPREAD = 6;
+// The months' boxes close by themselves after so long.
+static const unsigned int PRISON_MONTH_BOX_MS = 1000;
+// The lost cities whose map pieces a rescued relative can hand over.
+static const int LOST_CITY_COUNT = 4;
 
-// The island camera's animations: 1 while the player looks around, 2 after it; the player's are the same.
+// The island camera's and the player's animations ("maroon_s1", then "maroon_loop").
 static const int MAROON_ANIM_FIRST = 1;
 static const int MAROON_ANIM_SECOND = 2;
 // Headings and angles, 2^32 to a full turn.
 static const int MAROON_SHIP_HEADING = 0xee38e391;
 static const int MAROON_SHIP_ANGLE_X = 0x6e38e391;
-static const int QUARTER_TURN = 0x40000000;
 // The ship rocks 5 degrees either way, a step of 1.25 degrees every 1/80 s.
 static const int MAROON_ROCK_STEP = 0xe38e38;
 static const int MAROON_ROCK_AMPLITUDE = 0x38e38e3;
-// The ship's animations while it sails off.
-static const int SHIP_ANIM_UNK0 = 0;
-static const int SHIP_ANIM_UNK9 = 9;
-static const int SHIP_ANIM_UNK11 = 11;
+// The ship model's animations while it sails off: its sails ("base_fs", held at 1 s) and its two flags.
+static const int SHIP_ANIM_SAILS = 0;
+static const int SHIP_ANIM_MAIN_FLAG = 9;
+static const int SHIP_ANIM_AFT_FLAG = 11;
+// The ship sails away from (-2882, 5265) at 50 and 100 units a second until y is 41265, fading out over its last
+// 10000 units.
+static const float MAROON_SHIP_START_X = -2882.0f;
+static const float MAROON_SHIP_START_Y = 5265.0f;
+static const float MAROON_SHIP_SPEED_X = 50.0f;
+static const float MAROON_SHIP_SPEED_Y = 100.0f;
+static const float MAROON_SHIP_END_Y = 41265.0f;
+static const float MAROON_SHIP_FADE_Y = 31265.0f;
 
-// The prison camera's opening move and the animation it holds after.
-static const int PRISON_CAMERA_INTRO = 0;
-static const int PRISON_CAMERA_HOLD = 1;
-// The rat: hidden (-1) for 15 to 30 seconds, then out (0), then 1..3 at random; 3 sends it back.
+// The prison camera's opening move ("jailed_fidgets", which the player plays throughout) and the one it holds after
+// ("still_camera").
+static const int PRISON_ANIM_FIDGETS = 0;
+static const int PRISON_CAMERA_STILL = 1;
+// The rat ("jail_rat.kfm"): hidden (-1) for 15 to 30 seconds, then it runs in, then idles or fidgets at random until
+// it runs out.
 static const int PRISON_RAT_HIDDEN = -1;
-static const int PRISON_RAT_OUT = 0;
-static const int PRISON_RAT_GONE = 3;
+static const int PRISON_RAT_RUN_IN = 0;
+static const int PRISON_RAT_IDLE = 1;
+static const int PRISON_RAT_FIDGET = 2;
+static const int PRISON_RAT_RUN_OUT = 3;
+static const int PRISON_RAT_HIDE_MIN_S = 15;
+static const int PRISON_RAT_HIDE_SPREAD_S = 15;
 // The bribe is 1000 gold for each point of disfavour with the city's nation, at least 500; on the easiest level the
 // guard takes what the player has, in hundreds.
 static const int PRISON_BRIBE_PER_DISFAVOR = -1000;
 static const int PRISON_BRIBE_MIN = 500;
+static const int PRISON_BRIBE_STEP = 100;
 static const int PRISON_MIN_CREW = 40;
+// The prison's questions: the bribe (" I'll pay." / " I'll stay.") and the window (" Sounds dangerous." / " I'll try
+// it.").
+enum {
+    BRIBE_CHOICE_PAY = 0,
+    BRIBE_CHOICE_STAY = 1,
+};
+enum {
+    WINDOW_CHOICE_STAY = 0,
+    WINDOW_CHOICE_ESCAPE = 1,
+};
 
 // The reunion's camera animations, 1 to 6.
 static const int FOUND_ANIM_FIRST = 1;
@@ -113,7 +153,6 @@ static const int DIG_ANIM_FIRST = 201;
 static const int DIG_ANIM_END = 203;
 static const int DIG_ANIM_TEXTURE_SET_BASE = 200;
 static const int DIG_CREW_COUNT = 5;
-static const int DIG_CREW_KIND = 7;
 
 static bool s_bPrisonSceneUp;
 static int s_prisonSceneMs;         // the cell's, the player's and the camera's animation time
@@ -142,36 +181,6 @@ static const LostRelativeModels s_lostRelativeModels[LR_COUNT] = {
 // By g_player.aging.
 static const char* s_agingCodes[3] = { "yng", "mid", "old" };
 
-// Posts audio command 0x13 for the sound.
-static __forceinline void PostSceneSound(int sound)
-{
-    if (!GetAudioSystem().IsInitialised()) {
-        OutputSoundRemarksF(RL_Info, "The audio manager has not been properly initialized yet", 0);
-    } else if (!g_bUnkAudioDisabled) {
-        AudioCommand command;
-        command.type = AUDIO_COMMAND_UNK13;
-        command.args[0] = sound;
-        command.args[1] = 0;
-        command.args[2] = -1;
-        command.args[3] = -1;
-        command.args[4] = -1;
-        command.args[5] = 0;
-        command.args[6] = -1;
-        command.values[0] = 1.0f;
-        command.objects[0] = NULL;
-        g_audioManager.m_queue.Post(command);
-    }
-}
-
-// Poses the scene's camera at the animation's time.
-static void PoseSceneCamera(SceneModel* camera, int animation, int timeMs)
-{
-    camera->Draw(0, 0, 0, MakeEulerRotation(0.0f, 0.0f, 0.0f), 100, -1, 0);
-    camera->SetAnimationTime(animation, timeMs);
-    camera->Animate();
-    camera->m_bDrawn = false;
-}
-
 // The mission of that kind (1..63), -1 when there is none.
 static int FindMission(int basicType, int detailedType)
 {
@@ -190,40 +199,37 @@ void MaroonOnDesertIsland(int shipIndex)
     }
     WaitCursor waitCursor;
     if (g_player.specialItems[IT_ShipSignal]) {
-        g_struct1.SetText("You are marooned on a deserted island. ");
+        g_textFormatter.SetText("You are marooned on a deserted island. ");
         if (g_player.specialItems[IT_ShipSignal] == 1) {
-            g_struct1.AppendText(
+            g_textFormatter.AppendText(
                 "With the help of your handy @PROP1, you quickly signal a passing vessel and are rescued!\n",
                 IT_ShipSignal);
         }
         if (g_player.specialItems[IT_ShipSignal] == 2) {
-            g_struct1.AppendText(
+            g_textFormatter.AppendText(
                 "With the help of your handy @PROP2, you quickly signal a passing vessel and are rescued!\n",
                 IT_ShipSignal);
         }
-        UnkDisplayMessage1(MESSAGE_WIDTH);
+        WordWrapToThreeLines(MESSAGE_WIDTH);
     }
-    SceneModelPtr spIsland = new SceneModel("marrooned.nif", SCENE_MODEL_FLAGS, g_battleModelParent, 0, 0, 0, 0,
+    SceneModelPtr spIsland = new SceneModel("marrooned.nif", SCENE_MODEL_FLAGS, g_spBattleModelParent, 0, 0, 0, 0,
                                             MODEL_WHITE, 0, 0, 0, 0);
-    SceneModelPtr spPlayer = FUN_004af680(g_pUnkSceneNode2, "maroon_pc.kfm", 0, 0, 0, 0, MODEL_WHITE, 1, 0, 0, 0, 0);
-    SceneModelPtr spCamera = new SceneModel("maroon_cam.kfm", SCENE_MODEL_FLAGS, g_pUnkSceneNode2, 0, 0, 0, 0,
+    SceneModelPtr spPlayer = LoadCharacterModel(g_spCutsceneRoot, "maroon_pc.kfm", 0, 0, 0, 0, MODEL_WHITE, 1, 0, 0, 0,
+                                                0);
+    SceneModelPtr spCamera = new SceneModel("maroon_cam.kfm", SCENE_MODEL_FLAGS, g_spCutsceneRoot, 0, 0, 0, 0,
                                             MODEL_WHITE, 0, 0, 0, 0);
     SceneModelPtr spLetterbox = CreateLetterbox();
-    spIsland->SetUnk8000(true);
-    spPlayer->SetUnk8000(true);
+    spIsland->SetUpdateCulled(true);
+    spPlayer->SetUpdateCulled(true);
     int lastMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
     int sceneMs = 0;
     int savedTimeOfDay = g_timeOfDay;
-    FUN_004add70(MAROON_TIME_OF_DAY);
+    SetTimeOfDay(MAROON_TIME_OF_DAY);
     PushScreenState(g_screenId & ~SCREEN_ID_MAROON_CLEARED);
-    if (spCamera == NULL) {
-        PopCamera();
-    } else {
-        FUN_004ae5b0(spCamera, "Camera All");
-    }
+    PushSceneCamera(spCamera, "Camera All");
     int firstAnimationMs = (int)(spCamera->GetAnimationDuration(MAROON_ANIM_FIRST) * 1000.0f);
-    SetCameraNearFar(g_pCamera, 0.1f, 100000.0f);
-    NiCameraPtr spWaterCamera = g_pWater->SetCamera(g_pCamera);
+    SetCameraNearFar(g_spCamera, SCENE_NEAR_PLANE, SCENE_FAR_PLANE);
+    NiCameraPtr spWaterCamera = g_pWater->SetCamera(g_spCamera);
     int captionMs = 0;
     String caption;
     if (g_strBuffer[0] != '\0') {
@@ -232,7 +238,7 @@ void MaroonOnDesertIsland(int shipIndex)
     }
     spIsland->GetRoot()->Update(0.0f, true);
     NiPoint3 shadowPoint;
-    FUN_004c1000(spIsland, "shadow_01", &shadowPoint);
+    shadowPoint = GetNodePosition(spIsland, "shadow_01");
     spIsland->m_shadowPoint = shadowPoint;
     spPlayer->m_shadowPoint = shadowPoint;
     int promptMs = MAROON_PROMPT_DELAY_MS - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
@@ -242,12 +248,12 @@ void MaroonOnDesertIsland(int shipIndex)
     float shipX;
     float shipY;
     if (shipIndex != -1) {
-        ship& marooner = g_ships[shipIndex];
+        Ship& marooner = g_ships[shipIndex];
         spShip = g_shipTypeModels[marooner.type % SHIP_MODEL_COUNT].Clone(0);
         spShip->SetSailDamage(marooner.sailDamage);
-        spShip->SetUnk4c(marooner.type % SHIP_MODEL_COUNT != 0);
+        spShip->SetHullShader(marooner.type % SHIP_MODEL_COUNT != 0);
         spShip->SetHullDamage(marooner.hullDamage);
-        FUN_004bc7e0(spShip, g_nationCodes[marooner.nation], (char)FUN_0045a120(shipIndex), shipIndex < FLEET_SIZE);
+        spShip->SetShipNation(g_nationCodes[marooner.nation], FliesCaptainsFlag(shipIndex), shipIndex < FLEET_SIZE);
         if (marooner.upgrades & SU_CopperPlating) {
             spShip->SetCopperPlating(1);
         }
@@ -284,22 +290,20 @@ void MaroonOnDesertIsland(int shipIndex)
                 break;
             }
         }
-        if (marooner.flags & SF_UnkHasVillain) {
+        if (marooner.flags & SF_HasVillain) {
             captain = "ubervillain";
         }
         if (captain.Length() != 0) {
-            spShip->FUN_004bc950(captain.m_chars, -1);
+            spShip->SetFlagTexture(captain.m_chars, -1);
         }
         savedHeading = marooner.heading;
-        // The ship sails away from (-2882, 5265) at 50 and 100 units a second until y is 41265, fading out over its
-        // last 10000 units.
-        shipX = -2882.0f;
-        shipY = 5265.0f;
+        shipX = MAROON_SHIP_START_X;
+        shipY = MAROON_SHIP_START_Y;
     }
 
     int key;
     do {
-        PostSceneSound(SOUND_SCENE_AMBIENT);
+        QueuePlayMusicIfIdle(S2D_Generic_Marooned, false, 1.0f, false, -1, -1, -1, NULL, -1);
         int elapsedMs = -lastMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
         lastMs += elapsedMs;
         sceneMs += elapsedMs;
@@ -313,23 +317,23 @@ void MaroonOnDesertIsland(int shipIndex)
             playerAnimation = MAROON_ANIM_SECOND;
         }
         spPlayer->Draw(0, 0, 0, MakeEulerRotation(0.0f, 0.0f, 0.0f), 100, playerAnimation, sceneMs);
-        if (shipIndex != -1 && spShip != NULL && shipY < 41265.0f) {
-            shipY += g_elapsedScaledInputLogTimeSecs * 100.0f;
+        if (shipIndex != -1 && spShip != NULL && shipY < MAROON_SHIP_END_Y) {
+            shipY += g_elapsedScaledInputLogTimeSecs * MAROON_SHIP_SPEED_Y;
             g_ships[shipIndex].heading = MAROON_SHIP_HEADING;
-            shipX -= g_elapsedScaledInputLogTimeSecs * 50.0f;
+            shipX -= g_elapsedScaledInputLogTimeSecs * MAROON_SHIP_SPEED_X;
             int rock = SafeGetAxisAlignedDistance((int)(g_currentScaledInputLogTimeSecs * 80.0f) * MAROON_ROCK_STEP,
                                                   MAROON_ROCK_AMPLITUDE);
-            int angleZ = SafeGetAxisAlignedDistance(QUARTER_TURN, rock);
+            int angleZ = SafeGetAxisAlignedDistance(ANGLE_QUARTER_TURN, rock);
             int angleY = SafeGetAxisAlignedDistance(0, rock * 4 / g_shipTypes[g_ships[shipIndex].type].size);
-            SceneModel* placed = FUN_004bbc10(spShip, (int)shipX, (int)shipY, 0, MAROON_SHIP_ANGLE_X, angleY, angleZ,
+            SceneModel* placed = DrawModelAt(spShip, (int)shipX, (int)shipY, 0, MAROON_SHIP_ANGLE_X, angleY, angleZ,
                                               -1, g_currentScaledInputLogTimeMs,
                                               g_ships[shipIndex].type / SHIP_MODEL_COUNT * 7 + 75);
-            placed->SetAnimationTime(SHIP_ANIM_UNK0, 1000);
-            placed->SetAnimationTime(SHIP_ANIM_UNK9, (unsigned int)g_currentScaledInputLogTimeMs / 2);
-            placed->SetAnimationTime(SHIP_ANIM_UNK11, (unsigned int)g_currentScaledInputLogTimeMs / 3);
-            placed->SetZRotation(QUARTER_TURN);
-            if (shipY >= 31265.0f) {
-                int opacity = (int)((41265.0f - shipY) * 0.0001f * 100.0f);
+            placed->SetAnimationTime(SHIP_ANIM_SAILS, 1000);
+            placed->SetAnimationTime(SHIP_ANIM_MAIN_FLAG, (unsigned int)g_currentScaledInputLogTimeMs / 2);
+            placed->SetAnimationTime(SHIP_ANIM_AFT_FLAG, (unsigned int)g_currentScaledInputLogTimeMs / 3);
+            placed->SetZRotation(ANGLE_QUARTER_TURN);
+            if (shipY >= MAROON_SHIP_FADE_Y) {
+                int opacity = (int)((MAROON_SHIP_END_Y - shipY) * 0.0001f * 100.0f);
                 if (opacity < 0) {
                     opacity = 0;
                 } else if (opacity > 100) {
@@ -337,46 +341,48 @@ void MaroonOnDesertIsland(int shipIndex)
                 }
                 placed->SetOpacity(opacity, 1);
             }
-            FUN_0045a7c0(placed, shipIndex);
+            DrawMapBowFroth(placed, shipIndex);
         }
         DrawLetterbox(spLetterbox);
         if (captionMs != 0 && captionMs <= (int)(g_currentScaledInputLogTimeSecs * 1000.0f)) {
-            g_unkDisplayedMessage = 100;
+            g_hudTextSize = 100;
             DrawLetterboxCaption(caption.m_chars);
         }
         if (promptMs <= (int)(g_currentScaledInputLogTimeSecs * 1000.0f)) {
-            FUN_0042fee0(g_windowHeight2 - 78, 0, g_windowWidth2 - 48, -1);
+            DrawContinueButton(g_hudHeight - 78, 0, g_hudWidth - 48, -1);
         }
-        FUN_004d0cd0(0, 0.0f, 0);
+        RenderFrame(false, 0.0f, NULL);
         Sleep(5);
         key = GetRawInput(NULL);
-    } while (key != VK_ESCAPE && key != VK_SPACE && key != VK_RETURN && MOUSE_MODE == 0 && !g_bQuitting);
+    } while (key != VK_ESCAPE && key != VK_SPACE && key != VK_RETURN && g_clickButton == 0 && !g_bQuitting);
 
     if (shipIndex != -1) {
         g_ships[shipIndex].heading = savedHeading;
     }
     AddLogEvent(LE_PlayerMaroonedOrImprisoned, -1, 0, 0);
-    FUN_0046b790(MAROON_TIME_UNK);
-    g_gameFlags |= GF_UnkTimePassingRapidly;
-    for (int month = 0; month < (rand() % 6 + 6) / (g_player.specialItems[IT_ShipSignal] + 1); month++) {
+    PassTime(CAPTIVITY_PASSED_TICKS);
+    g_gameFlags |= GF_PassingTime;
+    for (int month = 0;
+         month < (rand() % MAROON_MONTHS_SPREAD + MAROON_MONTHS_MIN) / (g_player.specialItems[IT_ShipSignal] + 1);
+         month++) {
         g_elapsedGameTicks += TICKS_PER_MONTH;
         OnNewMonth();
-        g_struct1.SetText("@MONTH @NUM\n", g_elapsedGameTicks / TICKS_PER_MONTH % MONTHS_PER_YEAR,
+        g_textFormatter.SetText("@MONTH @NUM\n", g_elapsedGameTicks / TICKS_PER_MONTH % MONTHS_PER_YEAR,
                           g_elapsedYears + g_eraStartYear);
     }
-    g_gameFlags &= ~GF_UnkTimePassingRapidly;
-    UnkPlaySound1(NULL, -1, -1, SOUND_MONTH_PASSES, -1, -1, -1.0f);
+    g_gameFlags &= ~GF_PassingTime;
+    QueuePlaySound2D(S2D_Generic_ShipBell, -1, -1, -1, NULL, -1.0f, -1);
     // The player starts over where he was marooned.
     int playerX = g_ships[0].xPosHi;
     int playerY = g_ships[0].yPosHi;
-    ResetPlayer(false, RP_PlayerLostEverything);
+    ResetPlayer(false, RST_LoseEverything);
     g_pWater->SetCamera(spWaterCamera);
     PopCamera();
     PopScreenState();
-    FUN_004add70(savedTimeOfDay);
+    SetTimeOfDay(savedTimeOfDay);
     g_ships[0].yPosHi = playerY;
     g_ships[0].xPosHi = playerX;
-    FUN_00488e50(SOUND_SCENE_AMBIENT, 1.0f);
+    QueueStopMusic(S2D_Generic_Marooned, 1.0f);
 }
 
 void BeginPrisonScene()
@@ -385,38 +391,35 @@ void BeginPrisonScene()
         return;
     }
     PushWorldLightsOff();
-    g_bUnkSceneLightsAttached = 1;
+    g_bUpdateEffects = 1;
     s_prisonSavedBackground = g_backgroundColor;
     SetBackgroundColor(g_tavernBackgroundColor);
     PushScreenState((g_screenId & ~SCREEN_ID_LOW_MASK) | SCREEN_ID_PRISON);
     s_bPrisonSceneUp = true;
-    s_spPrisonCamera = new SceneModel("jailed_cam.kfm", SCENE_MODEL_FLAGS, g_pUnkSceneNode2, 0, 0, 0, 0, MODEL_WHITE,
+    s_spPrisonCamera = new SceneModel("jailed_cam.kfm", SCENE_MODEL_FLAGS, g_spCutsceneRoot, 0, 0, 0, 0, MODEL_WHITE,
                                       0, 0, 0, 0);
-    s_spPrisonPlayer = FUN_004af680(g_pUnkSceneNode2, "jailed_pc.kfm", 0, 0, 0, 0, MODEL_WHITE, 1, 0, 0, 0, 0);
-    s_spPrisonRoom = new SceneModel("jail_scene.nif", SCENE_MODEL_FLAGS, g_battleModelParent, 0, 0, 0, 0, MODEL_WHITE,
+    s_spPrisonPlayer = LoadCharacterModel(g_spCutsceneRoot, "jailed_pc.kfm", 0, 0, 0, 0, MODEL_WHITE, 1, 0, 0, 0, 0);
+    s_spPrisonRoom = new SceneModel("jail_scene.nif", SCENE_MODEL_FLAGS, g_spBattleModelParent, 0, 0, 0, 0, MODEL_WHITE,
                                     0, 0, 0, 0);
-    s_spPrisonRat = new SceneModel("jail_rat.kfm", SCENE_MODEL_FLAGS, g_pUnkSceneNode2, 0, 0, 0, 0, MODEL_WHITE, 0, 0,
+    s_spPrisonRat = new SceneModel("jail_rat.kfm", SCENE_MODEL_FLAGS, g_spCutsceneRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0,
                                    0, 0);
     s_spPrisonLetterbox = CreateLetterbox();
-    s_prisonRatIdleUntilMs = (rand() % 15 + 15) * 1000 - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
+    s_prisonRatIdleUntilMs = (rand() % PRISON_RAT_HIDE_SPREAD_S + PRISON_RAT_HIDE_MIN_S) * 1000
+                             - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
     // GetRoot waits for the background load.
     s_spPrisonCamera->GetRoot();
-    if (s_spPrisonCamera == NULL) {
-        PopCamera();
-    } else {
-        FUN_004ae5b0(s_spPrisonCamera, "Camera All");
-    }
+    PushSceneCamera(s_spPrisonCamera, "Camera All");
     s_spPrisonRoom->GetRoot();
-    s_spPrisonRoom->SetLitNode(g_pUnkSceneNode2);
+    s_spPrisonRoom->SetLitNode(g_spCutsceneRoot);
     s_spPrisonRoom->GetRoot()->Update(0.0f, true);
     NiPoint3 shadowPoint;
-    FUN_004c1000(s_spPrisonRoom, "shadow_01", &shadowPoint);
+    shadowPoint = GetNodePosition(s_spPrisonRoom, "shadow_01");
     s_spPrisonRoom->m_shadowPoint = shadowPoint;
     s_spPrisonPlayer->m_shadowPoint = shadowPoint;
-    SetCameraNearFar(g_pCamera, 0.1f, 100000.0f);
+    SetCameraNearFar(g_spCamera, SCENE_NEAR_PLANE, SCENE_FAR_PLANE);
     s_spPrisonRat->GetRoot();
-    FUN_004890c0(&g_musicSound);
-    UnkPlaySound1(&g_musicSound, -1, -1, SOUND_PRISON, -1, -1, -1.0f);
+    ForgetSound2D(&g_musicSound);
+    QueuePlaySound2D(S2D_Generic_JailAmb, -1, -1, -1, &g_musicSound, -1.0f, -1);
 }
 
 void EndPrisonScene()
@@ -425,7 +428,7 @@ void EndPrisonScene()
         return;
     }
     s_bPrisonSceneUp = false;
-    s_spPrisonRoom->ClearLitNode(g_pUnkSceneNode2);
+    s_spPrisonRoom->ClearLitNode(g_spCutsceneRoot);
     PopScreenState();
     SetBackgroundColor(s_prisonSavedBackground);
     PopCamera();
@@ -436,27 +439,27 @@ void EndPrisonScene()
     s_spPrisonLetterbox = NULL;
     s_spPrisonRat = NULL;
     RestoreWorldLights();
-    FUN_00488e50(SOUND_SCENE_AMBIENT, 1.0f);
-    FUN_00489130(&g_musicSound);
+    QueueStopMusic(S2D_Generic_Marooned, 1.0f);
+    ReleaseSound2D(&g_musicSound);
 }
 
 void PlayPrisonIntro()
 {
     int timeMs = 0;
-    int durationMs = (int)(s_spPrisonCamera->GetAnimationDuration(PRISON_CAMERA_INTRO) * 1000.0f);
+    int durationMs = (int)(s_spPrisonCamera->GetAnimationDuration(PRISON_ANIM_FIDGETS) * 1000.0f);
     int startMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
     if (durationMs > 0) {
         do {
-            PostSceneSound(SOUND_SCENE_AMBIENT);
+            QueuePlayMusicIfIdle(S2D_Generic_Marooned, false, 1.0f, false, -1, -1, -1, NULL, -1);
             int key = GetRawInput(NULL);
-            if (key == VK_ESCAPE || key == VK_SPACE || key == VK_RETURN || MOUSE_MODE != 0 || g_bQuitting) {
+            if (key == VK_ESCAPE || key == VK_SPACE || key == VK_RETURN || g_clickButton != 0 || g_bQuitting) {
                 return;
             }
             s_spPrisonRoom->Draw(0, 0, 0, MakeEulerRotation(0.0f, 0.0f, 0.0f), 100, 0, timeMs);
             s_spPrisonPlayer->Draw(0, 0, 0, MakeEulerRotation(0.0f, 0.0f, 0.0f), 100, 0, s_prisonSceneMs);
-            PoseSceneCamera(s_spPrisonCamera, PRISON_CAMERA_INTRO, timeMs);
+            PoseSceneCamera(s_spPrisonCamera, PRISON_ANIM_FIDGETS, timeMs);
             DrawLetterbox(s_spPrisonLetterbox);
-            FUN_004d0cd0(0, 0.0f, 0);
+            RenderFrame(false, 0.0f, NULL);
             Sleep(5);
             int nowMs = -startMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
             s_prisonSceneMs += nowMs - timeMs;
@@ -467,7 +470,7 @@ void PlayPrisonIntro()
 
 void DrawPrisonScene()
 {
-    PostSceneSound(SOUND_SCENE_AMBIENT);
+    QueuePlayMusicIfIdle(S2D_Generic_Marooned, false, 1.0f, false, -1, -1, -1, NULL, -1);
     int elapsedMs = -s_prisonLastFrameMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
     s_prisonRatMs += elapsedMs;
     if (s_prisonLastFrameMs != 0) {
@@ -477,63 +480,64 @@ void DrawPrisonScene()
     switch (s_prisonRatAnimation) {
     case PRISON_RAT_HIDDEN:
         if (s_prisonLastFrameMs >= s_prisonRatIdleUntilMs) {
-            s_prisonRatAnimation = PRISON_RAT_OUT;
+            s_prisonRatAnimation = PRISON_RAT_RUN_IN;
             s_prisonRatMs = 0;
         }
         break;
-    case PRISON_RAT_OUT:
+    case PRISON_RAT_RUN_IN:
         if (s_prisonRatMs >= s_spPrisonRat->GetAnimationKeyTimeMs(s_prisonRatAnimation, NULL)) {
-            s_prisonRatAnimation = rand() % 2 + 1;
+            s_prisonRatAnimation = rand() % 2 + PRISON_RAT_IDLE;
             s_prisonRatMs = 0;
         }
         break;
-    case 1:
-    case 2:
+    case PRISON_RAT_IDLE:
+    case PRISON_RAT_FIDGET:
         if (s_prisonRatMs >= s_spPrisonRat->GetAnimationKeyTimeMs(s_prisonRatAnimation, NULL)) {
-            s_prisonRatAnimation = rand() % 3 + 1;
+            s_prisonRatAnimation = rand() % 3 + PRISON_RAT_IDLE;
             s_prisonRatMs = 0;
         }
         break;
-    case PRISON_RAT_GONE:
+    case PRISON_RAT_RUN_OUT:
         if (s_prisonRatMs >= s_spPrisonRat->GetAnimationKeyTimeMs(s_prisonRatAnimation, NULL)) {
             s_prisonRatAnimation = PRISON_RAT_HIDDEN;
-            s_prisonRatIdleUntilMs = (rand() % 15 + 15) * 1000 - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
+            s_prisonRatIdleUntilMs = (rand() % PRISON_RAT_HIDE_SPREAD_S + PRISON_RAT_HIDE_MIN_S) * 1000
+                                     - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
         }
         break;
     }
     s_spPrisonRoom->Draw(0, 0, 0, MakeEulerRotation(0.0f, 0.0f, 0.0f), 100, 0, s_prisonSceneMs);
     s_spPrisonPlayer->Draw(0, 0, 0, MakeEulerRotation(0.0f, 0.0f, 0.0f), 100, 0, s_prisonSceneMs);
     if (s_prisonRatAnimation != PRISON_RAT_HIDDEN) {
-        FUN_004bbc10(s_spPrisonRat, 0, 0, 0, 0, 0, 0, s_prisonRatAnimation, s_prisonRatMs, 100);
+        DrawModelAt(s_spPrisonRat, 0, 0, 0, 0, 0, 0, s_prisonRatAnimation, s_prisonRatMs, 100);
     }
-    if (g_gameFlags & GF_UnkTimePassingRapidly) {
+    if (g_gameFlags & GF_PassingTime) {
         DrawLetterbox(s_spPrisonLetterbox);
     }
-    PoseSceneCamera(s_spPrisonCamera, PRISON_CAMERA_HOLD, s_prisonSceneMs);
+    PoseSceneCamera(s_spPrisonCamera, PRISON_CAMERA_STILL, s_prisonSceneMs);
 }
 
 static __forceinline int ShowPrisonMessage()
 {
-    return UnkShowMsgOrAskPlayer(32, 32, "", 0, (unsigned long)-1, (void*)DrawPrisonScene, NULL, -1, 0, 0);
+    return ShowMessageBox(PRISON_MESSAGE_X, PRISON_MESSAGE_Y, "", 0, MESSAGE_BOX_NO_TIMEOUT, DrawPrisonScene, NULL, -1,
+                          0, 0);
 }
 
 static __forceinline void PassPrisonMonth()
 {
     g_elapsedGameTicks += TICKS_PER_MONTH;
     OnNewMonth();
-    UnkPlaySound1(NULL, -1, -1, SOUND_MONTH_PASSES, -1, -1, -1.0f);
-    g_struct1.SetText("@MONTH @NUM\n", g_elapsedGameTicks / TICKS_PER_MONTH % MONTHS_PER_YEAR,
+    QueuePlaySound2D(S2D_Generic_ShipBell, -1, -1, -1, NULL, -1.0f, -1);
+    g_textFormatter.SetText("@MONTH @NUM\n", g_elapsedGameTicks / TICKS_PER_MONTH % MONTHS_PER_YEAR,
                       g_elapsedYears + g_eraStartYear);
-    UnkShowMsgOrAskPlayer(g_windowWidth2 / 16, g_windowHeight2 / 16, "", 0, 1000, (void*)DrawPrisonScene, NULL, -1, 0,
-                          0);
+    ShowMessageBox(g_hudWidth / 16, g_hudHeight / 16, "", 0, PRISON_MONTH_BOX_MS, DrawPrisonScene, NULL, -1, 0, 0);
 }
 
 // The player's head in rags, for his age.
 static __forceinline void DressPrisonerInRags()
 {
     String head;
-    string_format(&head, "Player_head_%s_rags.dds", s_agingCodes[g_player.aging]);
-    FUN_004bf760(s_spPrisonPlayer->GetRoot(), 0, "player_head_yng.dds", head.m_chars);
+    head.Format("Player_head_%s_rags.dds", s_agingCodes[g_player.aging]);
+    ReplaceTexture(s_spPrisonPlayer->GetRoot(), NULL, "player_head_yng.dds", head.m_chars);
 }
 
 void SpendTimeInPrison(int cityIndex)
@@ -550,8 +554,8 @@ void SpendTimeInPrison(int cityIndex)
         ShowPrisonMessage();
     }
     AddLogEvent(LE_PlayerMaroonedOrImprisoned, cityIndex, 0, 0);
-    FUN_0046b790(MAROON_TIME_UNK);
-    FUN_0045c070(cityIndex);
+    PassTime(CAPTIVITY_PASSED_TICKS);
+    ReturnToMapAtCity(cityIndex);
     if (g_gameFlags & GF_InLandingParty) {
         PopScreenState();
     }
@@ -560,15 +564,16 @@ void SpendTimeInPrison(int cityIndex)
     if (bribe < PRISON_BRIBE_MIN) {
         bribe = PRISON_BRIBE_MIN;
     }
-    if (g_difficulty == 0 && bribe > g_player.stock[GT_Gold] && g_player.stock[GT_Gold] >= 100) {
-        bribe = g_player.stock[GT_Gold] / 100 * 100;
+    if (g_difficulty == DIF_Apprentice && bribe > g_player.stock[GT_Gold]
+        && g_player.stock[GT_Gold] >= PRISON_BRIBE_STEP) {
+        bribe = g_player.stock[GT_Gold] / PRISON_BRIBE_STEP * PRISON_BRIBE_STEP;
     }
     if (g_player.stock[GT_Gold] >= bribe) {
-        g_struct1.SetText("A greedy guard offers to let you escape in exchange for a bribe of @NUM gold pieces.\n"
+        g_textFormatter.SetText("A greedy guard offers to let you escape in exchange for a bribe of @NUM gold pieces.\n"
                           " I'll pay.\n I'll stay.\n",
                           bribe);
-        WordWrap(32, 0);
-        if (ShowPrisonMessage() == 0) {
+        WordWrap(PRISON_MESSAGE_WIDTH, 0);
+        if (ShowPrisonMessage() == BRIBE_CHOICE_PAY) {
             EndPrisonScene();
             g_player.stock[GT_Gold] -= bribe;
             return;
@@ -576,17 +581,17 @@ void SpendTimeInPrison(int cityIndex)
     }
     if (rand() % 2 < g_player.specialItems[IT_Lockpicks]) {
         if (g_player.specialItems[IT_Lockpicks] == 1) {
-            g_struct1.SetText(
+            g_textFormatter.SetText(
                 "As soon as the guard falls asleep you pick the lock of your cell with your handy @PROP1. ",
                 IT_Lockpicks);
         }
         if (g_player.specialItems[IT_Lockpicks] == 2) {
-            g_struct1.SetText(
+            g_textFormatter.SetText(
                 "As soon as the guard falls asleep you pick the lock of your cell with your handy @PROP2. ",
                 IT_Lockpicks);
         }
-        g_struct1.AppendText("Quietly avoiding the town guards, you attempt to sneak out of town!\n");
-        WordWrap(32, 0);
+        g_textFormatter.AppendText("Quietly avoiding the town guards, you attempt to sneak out of town!\n");
+        WordWrap(PRISON_MESSAGE_WIDTH, 0);
         ShowPrisonMessage();
         EndPrisonScene();
         if (SneakAroundTown(cityIndex, (eNation)g_cityStats[cityIndex].nation, 0, 1)) {
@@ -597,19 +602,19 @@ void SpendTimeInPrison(int cityIndex)
         ShowPrisonMessage();
     }
 
-    g_gameFlags |= GF_UnkTimePassingRapidly;
-    for (int month = 0; month < rand() % 3 + 3; month++) {
+    g_gameFlags |= GF_PassingTime;
+    for (int month = 0; month < rand() % PRISON_FIRST_MONTHS_SPREAD + PRISON_FIRST_MONTHS_MIN; month++) {
         PassPrisonMonth();
     }
-    g_gameFlags &= ~GF_UnkTimePassingRapidly;
-    g_struct1.SetText("The months pass slowly in @CITYNAME prison. ", g_cityNames[cityIndex]);
-    g_struct1.AppendText("Late one night you manage to pry loose the bars of your prison window. ");
-    g_struct1.AppendText(
+    g_gameFlags &= ~GF_PassingTime;
+    g_textFormatter.SetText("The months pass slowly in @CITYNAME prison. ", g_cityNames[cityIndex]);
+    g_textFormatter.AppendText("Late one night you manage to pry loose the bars of your prison window. ");
+    g_textFormatter.AppendText(
         "By avoiding the town guards, you may be able to sneak out of town!\n Sounds dangerous.\n I'll try it.\n");
-    WordWrap(32, 0);
+    WordWrap(PRISON_MESSAGE_WIDTH, 0);
     int deserting = g_player.crew / 2;
     g_player.crew -= deserting > 0 ? rand() % deserting : 0;
-    if (ShowPrisonMessage() == 1) {
+    if (ShowPrisonMessage() == WINDOW_CHOICE_ESCAPE) {
         EndPrisonScene();
         if (SneakAroundTown(cityIndex, (eNation)g_cityStats[cityIndex].nation, 0, 1)) {
             g_bOutOfPrison = 1;
@@ -622,16 +627,16 @@ void SpendTimeInPrison(int cityIndex)
         DressPrisonerInRags();
     }
 
-    g_gameFlags |= GF_UnkTimePassingRapidly;
-    for (int month = 0; month < rand() % 6 + 6; month++) {
+    g_gameFlags |= GF_PassingTime;
+    for (int month = 0; month < rand() % PRISON_SENTENCE_MONTHS_SPREAD + PRISON_SENTENCE_MONTHS_MIN; month++) {
         PassPrisonMonth();
     }
-    g_gameFlags &= ~GF_UnkTimePassingRapidly;
-    g_struct1.SetText(
+    g_gameFlags &= ~GF_PassingTime;
+    g_textFormatter.SetText(
         "The months pass even more slowly in @CITYNAME prison, but finally your sentence is completed. ",
         g_cityNames[cityIndex]);
-    g_struct1.AppendText("Many of your old crew are still in town and you head off for further adventures!\n");
-    WordWrap(44, 0);
+    g_textFormatter.AppendText("Many of your old crew are still in town and you head off for further adventures!\n");
+    WordWrap(PRISON_RELEASE_MESSAGE_WIDTH, 0);
     ShowPrisonMessage();
     deserting = g_player.crew / 2;
     g_player.crew -= deserting > 0 ? rand() % deserting : 0;
@@ -647,67 +652,65 @@ out:
 void PlayFoundPersonAnimationAndUpdateState(int relative, int daughterCity, bool bOfferLostCityMap)
 {
     bool man = relative == LR_Grandfather || relative == LR_Uncle;
-    FUN_00488ed0(1.0f);
-    FUN_004a2080(man + MUSIC_FOUND_WOMAN, -1, -1, -1);
+    QueueStopAllMusic(1.0f);
+    // Generic_LostRelativeFM for the sister and the aunt, the next row (Generic_LostRelativeM) for the men.
+    PrepareMusic(man + S2D_Generic_LostRelativeFM, -1, -1, -1);
     WaitCursor waitCursor;
     SceneModelPtr spLetterbox = CreateLetterbox();
     PushWorldLightsOff();
-    g_bUnkSceneLightsAttached = 1;
-    SceneModelPtr spRoom = new SceneModel("lost_rel_room.nif", SCENE_MODEL_FLAGS, g_battleModelParent, 0, 0, 0, 0,
+    g_bUpdateEffects = 1;
+    SceneModelPtr spRoom = new SceneModel("lost_rel_room.nif", SCENE_MODEL_FLAGS, g_spBattleModelParent, 0, 0, 0, 0,
                                           MODEL_WHITE, 0, 0, 0, 0);
-    SceneModelPtr spDoor = new SceneModel("lost_rel_door.kfm", SCENE_MODEL_FLAGS, g_battleModelParent, 0, 0, 0, 0,
+    SceneModelPtr spDoor = new SceneModel("lost_rel_door.kfm", SCENE_MODEL_FLAGS, g_spBattleModelParent, 0, 0, 0, 0,
                                           MODEL_WHITE, 0, 0, 0, 0);
     SceneModelPtr spPlayer;
     SceneModelPtr spRelative;
     SceneModelPtr spCamera;
     if (man) {
-        spCamera = new SceneModel("lost_rel_cam_men.kfm", SCENE_MODEL_FLAGS, g_pUnkSceneNode2, 0, 0, 0, 0, MODEL_WHITE,
+        spCamera = new SceneModel("lost_rel_cam_men.kfm", SCENE_MODEL_FLAGS, g_spCutsceneRoot, 0, 0, 0, 0, MODEL_WHITE,
                                   0, 0, 0, 0);
     } else {
-        spCamera = new SceneModel("lost_rel_cam_sis.kfm", SCENE_MODEL_FLAGS, g_pUnkSceneNode2, 0, 0, 0, 0, MODEL_WHITE,
+        spCamera = new SceneModel("lost_rel_cam_sis.kfm", SCENE_MODEL_FLAGS, g_spCutsceneRoot, 0, 0, 0, 0, MODEL_WHITE,
                                   0, 0, 0, 0);
     }
     if (relative < LR_COUNT) {
-        spPlayer = FUN_004af680(g_pUnkSceneNode2, s_lostRelativeModels[relative].player, 0, 0, 0, 0, MODEL_WHITE, 1, 0,
-                                0, 0, 0);
-        spRelative = new SceneModel(s_lostRelativeModels[relative].relative, SCENE_MODEL_FLAGS, g_pUnkSceneNode2, 0, 0,
+        spPlayer = LoadCharacterModel(g_spCutsceneRoot, s_lostRelativeModels[relative].player, 0, 0, 0, 0, MODEL_WHITE,
+                                      1, 0, 0, 0, 0);
+        spRelative = new SceneModel(s_lostRelativeModels[relative].relative, SCENE_MODEL_FLAGS, g_spCutsceneRoot, 0, 0,
                                     0, 0, MODEL_WHITE, 0, 0, 0, 0);
     } else {
         const char* looks[3] = { "plain", "attractive", "beautiful" };
         String path;
-        string_format(&path, "pc_lost_daughter_%s_%d.kfm", looks[g_cities[daughterCity].daughterBeauty & 3],
-                      (daughterCity & 1) + 1);
-        spPlayer = FUN_004af680(g_pUnkSceneNode2, path.m_chars, 0, 0, 0, 0, MODEL_WHITE, 1, 0, 0, 0, 0);
-        spRelative = FUN_00482ca0(daughterCity, (daughterCity & 1) + 1, g_cities[daughterCity].daughterBeauty & 3, 3);
+        path.Format("pc_lost_daughter_%s_%d.kfm", looks[g_cities[daughterCity].daughterBeauty & 3],
+                    (daughterCity & 1) + 1);
+        spPlayer = LoadCharacterModel(g_spCutsceneRoot, path.m_chars, 0, 0, 0, 0, MODEL_WHITE, 1, 0, 0, 0, 0);
+        spRelative = CreateDaughterModel(daughterCity, (daughterCity & 1) + 1,
+                                         g_cities[daughterCity].daughterBeauty & 3, DAUGHTER_POSE_LOST);
     }
-    spRoom->SetUnk8000(true);
-    spDoor->SetUnk8000(true);
-    spPlayer->SetUnk8000(true);
-    spRelative->SetUnk8000(true);
+    spRoom->SetUpdateCulled(true);
+    spDoor->SetUpdateCulled(true);
+    spPlayer->SetUpdateCulled(true);
+    spRelative->SetUpdateCulled(true);
     int captionMs = 0;
     if (g_strBuffer[0] != '\0') {
         captionMs = SCENE_CAPTION_DELAY_MS - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
     }
     PushScreenState(SCREEN_ID_FOUND_RELATIVE);
-    if (spCamera == NULL) {
-        PopCamera();
-    } else {
-        FUN_004ae5b0(spCamera, "Camera All");
-    }
-    SetCameraNearFar(g_pCamera, 0.1f, 100000.0f);
+    PushSceneCamera(spCamera, "Camera All");
+    SetCameraNearFar(g_spCamera, SCENE_NEAR_PLANE, SCENE_FAR_PLANE);
     spRoom->GetRoot();
-    spRoom->SetLitNode(g_pUnkSceneNode2);
-    spRoom->SetLitNode(g_pUnkSceneNode3);
-    spRoom->SetLitNode(g_battleModelParent);
+    spRoom->SetLitNode(g_spCutsceneRoot);
+    spRoom->SetLitNode(g_spActorRoot);
+    spRoom->SetLitNode(g_spBattleModelParent);
     spRelative->GetRoot();
     spRoom->GetRoot()->Update(0.0f, true);
     NiPoint3 shadowPoint;
-    FUN_004c1000(spRoom, "shadow_01", &shadowPoint);
+    shadowPoint = GetNodePosition(spRoom, "shadow_01");
     spRoom->m_shadowPoint = shadowPoint;
     spDoor->m_shadowPoint = shadowPoint;
     spRelative->m_shadowPoint = shadowPoint;
     spPlayer->m_shadowPoint = shadowPoint;
-    FUN_004a21c0();
+    StartPreparedMusic();
     for (int animation = FOUND_ANIM_FIRST; animation < FOUND_ANIM_END; animation++) {
         int timeMs = 0;
         int durationMs = (int)(spCamera->GetAnimationDuration(animation) * 1000.0f);
@@ -715,9 +718,9 @@ void PlayFoundPersonAnimationAndUpdateState(int relative, int daughterCity, bool
         if (durationMs > 0) {
             do {
                 int key = GetRawInput(NULL);
-                if (key == VK_ESCAPE || key == VK_SPACE || key == VK_RETURN || MOUSE_MODE != 0 || g_bQuitting) {
+                if (key == VK_ESCAPE || key == VK_SPACE || key == VK_RETURN || g_clickButton != 0 || g_bQuitting) {
                     if (g_bMusicPlaying) {
-                        FUN_00489130(&g_musicSound);
+                        ReleaseSound2D(&g_musicSound);
                         g_bMusicPlaying = false;
                     }
                     animation = FOUND_ANIM_END;
@@ -732,7 +735,7 @@ void PlayFoundPersonAnimationAndUpdateState(int relative, int daughterCity, bool
                 if (captionMs != 0 && captionMs <= (int)(g_currentScaledInputLogTimeSecs * 1000.0f)) {
                     DrawLetterboxCaption(g_strBuffer);
                 }
-                FUN_004d0cd0(0, 0.0f, 0);
+                RenderFrame(false, 0.0f, NULL);
                 Sleep(5);
                 timeMs = -startMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
             } while (timeMs < durationMs);
@@ -740,41 +743,40 @@ void PlayFoundPersonAnimationAndUpdateState(int relative, int daughterCity, bool
     }
 
     if (bOfferLostCityMap) {
-        g_struct1.AppendText((g_player.nRelativesFound & 1) ? "'I have an amazing story to tell you.' he says. "
+        g_textFormatter.AppendText((g_player.nRelativesFound & 1) ? "'I have an amazing story to tell you.' he says. "
                                                            : "'I have an amazing story to tell you.' she says. ");
         bool giveMapPiece = false;
         if (FindMission(BMT_VillainRoaming, MT_DefeatMontalban) > 0 || (g_gameFlags & GF_DefeatedMontalban)) {
-            if (g_player.nLostCitiesFound < 4) {
-                g_struct1.AppendText("'While held captive I managed to obtain this piece of a map to the legendary lost "
+            if (g_player.nLostCitiesFound < LOST_CITY_COUNT) {
+                g_textFormatter.AppendText("'While held captive I managed to obtain this piece of a map to the legendary lost "
                                      "city of the @LOSTCITY! ",
                                      g_player.nLostCitiesFound);
-                g_struct1.AppendText("I will trust this map to you for safekeeping.'\n");
-                UnkDisplayMessage1(MESSAGE_WIDTH);
+                g_textFormatter.AppendText("I will trust this map to you for safekeeping.'\n");
+                WordWrapToThreeLines(MESSAGE_WIDTH);
                 giveMapPiece = true;
             } else {
-                g_struct1.AppendText("'Well, maybe some other time.'\n");
+                g_textFormatter.AppendText("'Well, maybe some other time.'\n");
             }
         } else {
             GiveMontalbanMission(1);
-            UnkDisplayMessage1(MESSAGE_WIDTH);
+            WordWrapToThreeLines(MESSAGE_WIDTH);
         }
         int raymondo = FindMission(BMT_VillainRoaming, MT_DefeatRaymondo);
         if (raymondo > 0) {
             HandleMissionOutcome(raymondo, MS_Canceled);
         }
-        UnkShowMsgOrAskPlayer(g_windowWidth2 / 16, g_windowHeight2 / 8, "SNAP", 0, (unsigned long)-1, NULL, NULL, -1, 0,
-                              0);
+        ShowMessageBox(g_hudWidth / 16, g_hudHeight / 8, "SNAP", 0, MESSAGE_BOX_NO_TIMEOUT, NULL, NULL, -1, 0, 0);
         AddLogEvent(LE_PlayerRescuedRelative, g_player.nRelativesFound, 0, 0);
         g_player.nRelativesFound++;
         if (giveMapPiece) {
             GiveMapPiece(MQ_LostCity, g_mapQuests[MQ_LostRelative].xPosLo, g_mapQuests[MQ_LostRelative].yPosLo, 1, 0);
         }
     }
-    spRoom->ClearLitNode(g_pUnkSceneNode3);
-    spRoom->ClearLitNode(g_pUnkSceneNode2);
-    spRoom->ClearLitNode(g_battleModelParent);
+    spRoom->ClearLitNode(g_spActorRoot);
+    spRoom->ClearLitNode(g_spCutsceneRoot);
+    spRoom->ClearLitNode(g_spBattleModelParent);
     PopWorldLights();
-    g_bUnkSceneLightsAttached = 1;
+    g_bUpdateEffects = 1;
     PopCamera();
     PopScreenState();
 }
@@ -784,42 +786,38 @@ void PlayTreasureDigScene()
     if (g_bQuitting) {
         return;
     }
-    FUN_00488ed0(1.0f);
-    FUN_004a2080(MUSIC_TREASURE_DIG, -1, -1, -1);
+    QueueStopAllMusic(1.0f);
+    PrepareMusic(S2D_Sailing_FindTreasure, -1, -1, -1);
     WaitCursor waitCursor;
     SceneModelPtr spCamera;
     SceneModelPtr spPlayer;
     SceneModelPtr spCrew[DIG_CREW_COUNT];
     SceneModelPtr spChest;
     SceneModelPtr spBackground;
-    spCamera = new SceneModel("hid_treas_cam.kfm", DIG_MODEL_FLAGS, g_pUnkSceneNode2, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0,
+    spCamera = new SceneModel("hid_treas_cam.kfm", DIG_MODEL_FLAGS, g_spCutsceneRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0,
                               0);
-    spPlayer = FUN_004af680(g_pUnkSceneNode2, "pc_hid_treas.kfm", 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0, 0);
-    spChest = new SceneModel("hid_treas_chest.kfm", DIG_MODEL_FLAGS, g_pUnkSceneNode2, 0, 0, 0, 0, MODEL_WHITE, 0, 0,
+    spPlayer = LoadCharacterModel(g_spCutsceneRoot, "pc_hid_treas.kfm", 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0, 0);
+    spChest = new SceneModel("hid_treas_chest.kfm", DIG_MODEL_FLAGS, g_spCutsceneRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0,
                              0, 0);
-    spCrew[0] = FUN_00481560(DIG_CREW_KIND, 0, (unsigned int)-1, NULL, NULL, NULL, -1, g_pUnkSceneNode2);
-    spCrew[1] = FUN_00481560(DIG_CREW_KIND, 1, (unsigned int)-1, NULL, NULL, NULL, -1, g_pUnkSceneNode2);
-    spCrew[2] = FUN_00481560(DIG_CREW_KIND, 2, (unsigned int)-1, NULL, NULL, NULL, -1, g_pUnkSceneNode2);
-    spCrew[3] = FUN_00481560(DIG_CREW_KIND, 3, (unsigned int)-1, NULL, NULL, NULL, -1, g_pUnkSceneNode2);
-    spCrew[4] = FUN_00481560(DIG_CREW_KIND, 4, (unsigned int)-1, NULL, NULL, NULL, -1, g_pUnkSceneNode2);
-    spBackground = new SceneModel("reward_dig_background.nif", DIG_MODEL_FLAGS, g_battleModelParent, 0, 0, 0, 0,
+    spCrew[0] = CreateCrewmanModel(CREWMAN_TREASURE_DIG, 0, CREWMAN_NO_SEED, NULL, NULL, NULL, -1, g_spCutsceneRoot);
+    spCrew[1] = CreateCrewmanModel(CREWMAN_TREASURE_DIG, 1, CREWMAN_NO_SEED, NULL, NULL, NULL, -1, g_spCutsceneRoot);
+    spCrew[2] = CreateCrewmanModel(CREWMAN_TREASURE_DIG, 2, CREWMAN_NO_SEED, NULL, NULL, NULL, -1, g_spCutsceneRoot);
+    spCrew[3] = CreateCrewmanModel(CREWMAN_TREASURE_DIG, 3, CREWMAN_NO_SEED, NULL, NULL, NULL, -1, g_spCutsceneRoot);
+    spCrew[4] = CreateCrewmanModel(CREWMAN_TREASURE_DIG, 4, CREWMAN_NO_SEED, NULL, NULL, NULL, -1, g_spCutsceneRoot);
+    spBackground = new SceneModel("reward_dig_background.nif", DIG_MODEL_FLAGS, g_spBattleModelParent, 0, 0, 0, 0,
                                   MODEL_WHITE, 0, 0, 0, 0);
-    if (spCamera == NULL) {
-        PopCamera();
-    } else {
-        FUN_004ae5b0(spCamera, "Camera All");
-    }
-    SetCameraNearFar(g_pCamera, 1.0f, 50000.0f);
+    PushSceneCamera(spCamera, "Camera All");
+    SetCameraNearFar(g_spCamera, DIG_NEAR_PLANE, DIG_FAR_PLANE);
     SceneModelPtr spLetterbox = CreateLetterbox();
-    spBackground->SetLitNode(g_pUnkSceneNode2);
+    spBackground->SetLitNode(g_spCutsceneRoot);
     PushWorldLightsOff();
-    g_bUnkSceneLightsAttached = 1;
+    g_bUpdateEffects = 1;
     PushScreenState(SCREEN_ID_TREASURE_DIG);
     int captionMs = 0;
     if (g_strBuffer[0] != '\0') {
         captionMs = SCENE_CAPTION_DELAY_MS - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
     }
-    FUN_004a21c0();
+    StartPreparedMusic();
     for (int animation = DIG_ANIM_FIRST; animation < DIG_ANIM_END; animation++) {
         int timeMs = 0;
         int durationMs = (int)(spCamera->GetAnimationDuration(animation) * 1000.0f);
@@ -827,15 +825,15 @@ void PlayTreasureDigScene()
         if (durationMs > 0) {
             do {
                 int key = GetRawInput(NULL);
-                if (key == VK_ESCAPE || key == VK_SPACE || key == VK_RETURN || MOUSE_MODE != 0 || g_bQuitting) {
+                if (key == VK_ESCAPE || key == VK_SPACE || key == VK_RETURN || g_clickButton != 0 || g_bQuitting) {
                     if (g_bMusicPlaying) {
-                        FUN_00489130(&g_musicSound);
+                        ReleaseSound2D(&g_musicSound);
                         g_bMusicPlaying = false;
                     }
                     animation = DIG_ANIM_END;
                     break;
                 }
-                FUN_004bed70(spBackground, animation - DIG_ANIM_TEXTURE_SET_BASE);
+                spBackground->SetLightSet(animation - DIG_ANIM_TEXTURE_SET_BASE);
                 spBackground->Draw(0, 0, 0, MakeEulerRotation(0.0f, 0.0f, 0.0f), 100, animation, timeMs);
                 if (spPlayer->GetAnimation(animation) != NULL) {
                     spPlayer->Draw(0, 0, 0, MakeEulerRotation(0.0f, 0.0f, 0.0f), 100, animation, timeMs);
@@ -851,15 +849,15 @@ void PlayTreasureDigScene()
                 if (captionMs != 0 && captionMs <= (int)(g_currentScaledInputLogTimeSecs * 1000.0f)) {
                     DrawLetterboxCaption(g_strBuffer);
                 }
-                FUN_004d0cd0(0, 0.0f, 0);
+                RenderFrame(false, 0.0f, NULL);
                 Sleep(5);
                 timeMs = -startMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
             } while (timeMs < durationMs);
         }
     }
     PopScreenState();
-    spBackground->ClearLitNode(g_pUnkSceneNode2);
+    spBackground->ClearLitNode(g_spCutsceneRoot);
     PopWorldLights();
-    g_bUnkSceneLightsAttached = 1;
+    g_bUpdateEffects = 1;
     PopCamera();
 }

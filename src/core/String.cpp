@@ -9,7 +9,8 @@
 #include <string.h>
 #include <wchar.h>
 
-#include "pedia/PediaScreen.h"
+// Never written: an empty string's length stays 0 and its characters stay a terminator.
+EmptyStringBlock g_emptyStringBlock = {};
 
 // Format flags of the length estimate, as the CRT's printf family reads them: 'h', 'l' and "I64" before the type.
 enum {
@@ -31,10 +32,6 @@ static bool StringIsPunct(int c) {
     return c >= -128 && c < 256 && ispunct((unsigned char)c) != 0;
 }
 
-static bool StringIsAlnum(int c) {
-    return c >= -128 && c < 256 && isalnum((unsigned char)c) != 0;
-}
-
 static size_t StringTextLength(const char* text) {
     return strlen(text);
 }
@@ -51,22 +48,24 @@ static int StringTextCompare(const wchar_t* a, const wchar_t* b) {
     return wcscmp(a, b);
 }
 
-String* string_initFormat(String* s, const char* format, ...) {
+template <>
+String& String::InitFormat(const char* format, ...) {
     va_list args;
     va_start(args, format);
-    s->m_chars = String::EmptyChars();
-    string_vsformat(s, format, args);
+    m_chars = String::EmptyChars();
+    FormatV(format, args);
     va_end(args);
-    return s;
+    return *this;
 }
 
-String* string_assignWide(String* dest, const wchar_t* src) {
+template <>
+String& String::AssignWide(const wchar_t* src) {
     if (src != NULL) {
-        string_setWide(dest, src, 0, (int)wcslen(src));
-        return dest;
+        AssignWide(src, 0, (int)wcslen(src));
+        return *this;
     }
-    string_setWide(dest, src, 0, 0);
-    return dest;
+    AssignWide(src, 0, 0);
+    return *this;
 }
 
 template <class T>
@@ -93,48 +92,52 @@ BasicString<T> BasicString<T>::Mid(int first, int count) const {
 }
 
 // The text from *pos up to the next separator; *pos moves past it, or to -1 at the last piece.
-String string_tokenize(const String* src, int* pos, char separator) {
+template <>
+String String::Tokenize(int* pos, char separator) const {
     int start = *pos;
-    int found = src->Find(separator, start);
+    int found = Find(separator, start);
     *pos = found;
     if (found >= 0) {
         *pos = found + 1;
-        return src->Mid(start, found - start);
+        return Mid(start, found - start);
     }
-    return src->Mid(start, src->Length() - start);
+    return Mid(start, Length() - start);
 }
 
 // The text between the next `open` from *pos and the `close` after it; *pos moves past the close, or to -1.
-String string_between(const String* src, int* pos, char open, char close) {
+template <>
+String String::Between(int* pos, char open, char close) const {
     String result;
-    int first = src->Find(open, *pos);
+    int first = Find(open, *pos);
     *pos = first;
     if (first >= 0) {
         first++;
-        int last = src->Find(close, first);
+        int last = Find(close, first);
         *pos = last;
         if (last >= 0) {
             *pos = last + 1;
-            result = src->Mid(first, last - first);
+            result = Mid(first, last - first);
         }
     }
     return result;
 }
 
 // The extension with its dot, empty when the last dot is not in the file name.
-String string_getExtension(const String* path) {
+template <>
+String String::Extension() const {
     String extension;
-    int dot = path->ReverseFind('.');
-    if (dot != -1 && path->ReverseFind('\\') < dot) {
-        extension = path->Mid(dot, path->Length() - dot);
+    int dot = ReverseFind('.');
+    if (dot != -1 && ReverseFind('\\') < dot) {
+        extension = Mid(dot, Length() - dot);
     }
     return extension;
 }
 
-void string_trimEnd(String* s) {
-    if (s->Length() != 0) {
+template <>
+void String::TrimEnd() {
+    if (Length() != 0) {
         char* cut = NULL;
-        for (char* p = s->m_chars + s->Length() - 1; p >= s->m_chars; p--) {
+        for (char* p = m_chars + Length() - 1; p >= m_chars; p--) {
             if (!StringIsSpace(*p)) {
                 break;
             }
@@ -142,16 +145,17 @@ void string_trimEnd(String* s) {
         }
         if (cut != NULL) {
             *cut = '\0';
-            s->Header()->length = (int)(cut - s->m_chars);
+            Header()->length = (int)(cut - m_chars);
         }
     }
 }
 
-void string_trimEndChar(String* s, char c) {
-    char* chars = s->m_chars;
-    if (s->Length() != 0) {
+template <>
+void String::TrimEnd(char c) {
+    char* chars = m_chars;
+    if (Length() != 0) {
         char* cut = NULL;
-        for (char* p = chars + s->Length() - 1; p >= chars; p--) {
+        for (char* p = chars + Length() - 1; p >= chars; p--) {
             if (*p != c) {
                 break;
             }
@@ -159,16 +163,17 @@ void string_trimEndChar(String* s, char c) {
         }
         if (cut != NULL) {
             *cut = '\0';
-            s->Header()->length = (int)(cut - s->m_chars);
+            Header()->length = (int)(cut - m_chars);
         }
     }
 }
 
-void string_trimEndSet(String* s, const char* set) {
-    char* chars = s->m_chars;
-    if (s->Length() != 0 && set != NULL && (int)strlen(set) > 0) {
+template <>
+void String::TrimEnd(const char* set) {
+    char* chars = m_chars;
+    if (Length() != 0 && set != NULL && (int)strlen(set) > 0) {
         char* cut = NULL;
-        for (char* p = chars + s->Length() - 1; p >= s->m_chars; p--) {
+        for (char* p = chars + Length() - 1; p >= m_chars; p--) {
             if (strchr(set, *p) == NULL) {
                 break;
             }
@@ -176,47 +181,56 @@ void string_trimEndSet(String* s, const char* set) {
         }
         if (cut != NULL) {
             *cut = '\0';
-            s->Header()->length = (int)(cut - s->m_chars);
+            Header()->length = (int)(cut - m_chars);
         }
     }
 }
 
-void string_trimStart(String* s) {
-    char* p = s->m_chars;
-    if (s->Length() != 0) {
+template <>
+void String::TrimStart() {
+    char* p = m_chars;
+    if (Length() != 0) {
         while (StringIsSpace(*p)) {
             p++;
         }
-        if (p != s->m_chars) {
-            s->Header()->length += (int)(s->m_chars - p);
-            memmove(s->m_chars, p, s->Length() + 1);
+        if (p != m_chars) {
+            Header()->length += (int)(m_chars - p);
+            memmove(m_chars, p, Length() + 1);
         }
     }
 }
 
-void string_trimStartChar(String* s, char c) {
-    char* chars = s->m_chars;
-    if (s->Length() != 0) {
+template <>
+void String::TrimStart(char c) {
+    char* chars = m_chars;
+    if (Length() != 0) {
         char* p = chars;
         while (*p == c) {
             p++;
         }
         if (p != chars) {
-            s->Header()->length += (int)(chars - p);
-            memmove(s->m_chars, p, s->Length() + 1);
+            Header()->length += (int)(chars - p);
+            memmove(m_chars, p, Length() + 1);
         }
     }
 }
 
-void string_trimStartSet(String* s, const char* set) {
-    char* p = s->m_chars;
-    if (s->Length() != 0 && set != NULL && (int)strlen(set) > 0) {
+template <>
+__declspec(noinline) void String::Trim(char c) {
+    TrimStart(c);
+    TrimEnd(c);
+}
+
+template <>
+void String::TrimStart(const char* set) {
+    char* p = m_chars;
+    if (Length() != 0 && set != NULL && (int)strlen(set) > 0) {
         while (*p != '\0' && strchr(set, *p) != NULL) {
             p++;
         }
-        if (p != s->m_chars) {
-            s->Header()->length += (int)(s->m_chars - p);
-            memmove(s->m_chars, p, s->Length() + 1);
+        if (p != m_chars) {
+            Header()->length += (int)(m_chars - p);
+            memmove(m_chars, p, Length() + 1);
         }
     }
 }
@@ -242,73 +256,78 @@ int BasicString<T>::Delete(int index, int count) {
     return Length();
 }
 
-int string_removeAll(String* s, const char* text) {
+template <>
+int String::EraseAll(const char* text) {
     if (text != NULL && *text != '\0') {
-        for (int pos = s->Find(text); pos != -1; pos = s->Find(text)) {
-            s->Delete(pos, (int)strlen(text));
+        for (int pos = Find(text); pos != -1; pos = Find(text)) {
+            Delete(pos, (int)strlen(text));
         }
     }
-    return s->Length();
+    return Length();
 }
 
-int string_insertChar(String* s, int index, char c) {
+template <>
+int String::Insert(int index, char c) {
     if (index < 0) {
         index = 0;
-    } else if (index > s->Length()) {
-        index = s->Length();
+    } else if (index > Length()) {
+        index = Length();
     }
-    s->SetLength(s->Length() + 1);
-    memmove(s->m_chars + index + 1, s->m_chars + index, s->Length() - index);
-    s->m_chars[index] = c;
-    return s->Length();
+    SetLength(Length() + 1);
+    memmove(m_chars + index + 1, m_chars + index, Length() - index);
+    m_chars[index] = c;
+    return Length();
 }
 
-int string_insert(String* s, int index, const char* text) {
+template <>
+int String::Insert(int index, const char* text) {
     if (index < 0) {
         index = 0;
-    } else if (index > s->Length()) {
-        index = s->Length();
+    } else if (index > Length()) {
+        index = Length();
     }
     if (text != NULL) {
         int count = (int)strlen(text);
         if (count > 0) {
-            s->SetLength(s->Length() + count);
-            memmove(s->m_chars + index + count, s->m_chars + index, s->Length() - count - index + 1);
-            memmove(s->m_chars + index, text, count);
+            SetLength(Length() + count);
+            memmove(m_chars + index + count, m_chars + index, Length() - count - index + 1);
+            memmove(m_chars + index, text, count);
         }
-        return s->Length();
+        return Length();
     }
-    return s->Length();
+    return Length();
 }
 
 // Shortens every run of c to one c; returns how many characters went.
-int string_collapseRuns(String* s, char c) {
-    int oldLength = s->Length();
-    int pos = s->ReverseFind(c);
+template <>
+int String::CollapseRuns(char c) {
+    int oldLength = Length();
+    int pos = ReverseFind(c);
     while (pos >= 0) {
         int before = pos - 1;
-        while (before >= 0 && s->m_chars[before] == c) {
+        while (before >= 0 && m_chars[before] == c) {
             before--;
         }
-        s->Delete(before + 1, pos - before - 1);
+        Delete(before + 1, pos - before - 1);
         if (before <= 0) {
             break;
         }
 #ifdef PIRATES_BUGFIX
         // ReverseFind looks before its limit only: before - 1 skips a run that ends just before the character kept.
-        pos = s->ReverseFind(c, before);
+        pos = ReverseFind(c, before);
 #else
-        pos = s->ReverseFind(c, before - 1);
+        pos = ReverseFind(c, before - 1);
 #endif
     }
-    return oldLength - s->Length();
+    return oldLength - Length();
 }
 
-int string_replaceChar(String* s, char from, char to) {
+template <>
+int String::Replace(char from, char to) {
     int count = 0;
     if (from != to) {
-        char* end = s->m_chars + s->Length();
-        for (char* p = s->m_chars; p < end; p++) {
+        char* end = m_chars + Length();
+        for (char* p = m_chars; p < end; p++) {
             if (*p == from) {
                 *p = to;
                 count++;
@@ -319,15 +338,16 @@ int string_replaceChar(String* s, char from, char to) {
 }
 
 // Replaces every `from` with `to`; returns how many.
-int string_replace(String* s, const char* from, const char* to) {
+template <>
+int String::Replace(const char* from, const char* to) {
     int count = 0;
     int fromLength = from != NULL ? (int)strlen(from) : 0;
     int toLength = to != NULL ? (int)strlen(to) : 0;
     if (fromLength <= 0) {
         return 0;
     }
-    char* start = s->m_chars;
-    char* end = start + s->Length();
+    char* start = m_chars;
+    char* end = start + Length();
     while (start < end) {
         char* target;
         while ((target = strstr(start, from)) != NULL) {
@@ -337,14 +357,14 @@ int string_replace(String* s, const char* from, const char* to) {
         start += strlen(start) + 1;
     }
     if (count > 0) {
-        int oldLength = s->Length();
-        s->SetLength(oldLength + (toLength - fromLength) * count);
-        start = s->m_chars;
+        int oldLength = Length();
+        SetLength(oldLength + (toLength - fromLength) * count);
+        start = m_chars;
         end = start + oldLength;
         while (start < end) {
             char* target;
             while ((target = strstr(start, from)) != NULL) {
-                int balance = oldLength - (int)(target - s->m_chars + fromLength);
+                int balance = oldLength - (int)(target - m_chars + fromLength);
                 memmove(target + toLength, target + fromLength, balance);
                 memmove(target, to, toLength);
                 start = target + toLength;
@@ -359,27 +379,28 @@ int string_replace(String* s, const char* from, const char* to) {
 
 // Breaks the text into lines of at most `width` characters at spaces; returns the number of lines. A space
 // before a punctuation mark that ends a word is not a break unless no other space fits.
-int string_wordWrap(String* s, int width) {
-    char* end = s->m_chars + s->Length();
-    for (char* p = s->m_chars; p < end; p++) {
+template <>
+int String::WordWrap(int width) {
+    char* end = m_chars + Length();
+    for (char* p = m_chars; p < end; p++) {
         if (*p == '\t') {
             *p = ' ';
         }
     }
-    FUN_004ccf60(s, ' ');
-    string_collapseRuns(s, ' ');
+    Trim(' ');
+    CollapseRuns(' ');
     if (width > 0) {
         int lineStart = 0;
-        while (lineStart < s->Length()) {
-            int newline = s->Find('\n', lineStart);
+        while (lineStart < Length()) {
+            int newline = Find('\n', lineStart);
             if (newline >= 0 && newline < lineStart + width) {
                 lineStart = newline + 1;
                 continue;
             }
             int limit = lineStart + width;
             int pos = limit;
-            if (pos >= s->Length()) {
-                pos = s->Length() - 1;
+            if (pos >= Length()) {
+                pos = Length() - 1;
             }
             if (pos < limit) {
                 lineStart = pos + 1;
@@ -388,13 +409,13 @@ int string_wordWrap(String* s, int width) {
             bool firstTry = true;
             int brk;
             do {
-                brk = s->ReverseFind(' ', pos);
+                brk = ReverseFind(' ', pos);
                 if (brk >= 0) {
                     if (brk > lineStart) {
-                        char next = brk + 1 < s->Length() ? s->m_chars[brk + 1] : '\0';
-                        char afterNext = brk + 2 < s->Length() ? s->m_chars[brk + 2] : '\0';
+                        char next = brk + 1 < Length() ? m_chars[brk + 1] : '\0';
+                        char afterNext = brk + 2 < Length() ? m_chars[brk + 2] : '\0';
                         if (!StringIsPunct(next) || (afterNext != '\0' && !StringIsSpace(afterNext))) {
-                            s->m_chars[brk] = '\n';
+                            m_chars[brk] = '\n';
                             continue;
                         }
                         if (firstTry) {
@@ -409,29 +430,30 @@ int string_wordWrap(String* s, int width) {
                         pos++;
                     }
                 }
-                brk = s->FindOneOf(" \n", pos + 1);
+                brk = FindOneOf(" \n", pos + 1);
                 pos = brk;
                 if (brk < 0) {
                     break;
                 }
-            } while (s->m_chars[brk] != '\n');
+            } while (m_chars[brk] != '\n');
             if (brk < 0) {
-                lineStart = s->Length();
+                lineStart = Length();
             } else {
                 lineStart = brk + 1;
             }
         }
     }
-    if (s->Length() == 0) {
+    if (Length() == 0) {
         return 0;
     }
-    return string_countChar(s, '\n', 0) + 1;
+    return Count('\n', 0) + 1;
 }
 
-int string_countChar(const String* s, char c, int start) {
+template <>
+int String::Count(char c, int start) const {
     int count = 0;
     for (;;) {
-        int found = s->Find(c, start);
+        int found = Find(c, start);
         if (found < 0) {
             break;
         }
@@ -445,31 +467,34 @@ int string_countChar(const String* s, char c, int start) {
 }
 
 // The next `word` from `start` that is not part of a longer word (no letter or digit on either side).
-int string_findWord(const String* s, const char* word, int start) {
+template <>
+int String::FindWord(const char* word, int start) const {
     int wordLength = word != NULL ? (int)strlen(word) : 0;
     for (;;) {
-        int pos = s->Find(word, start);
+        int pos = Find(word, start);
         if (pos < 0) {
             return pos;
         }
-        char after = pos + wordLength < s->Length() ? s->m_chars[pos + wordLength] : '\0';
-        char before = pos - 1 >= 0 ? s->m_chars[pos - 1] : '\0';
-        if (!StringIsAlnum(before) && !StringIsAlnum(after)) {
+        char after = pos + wordLength < Length() ? m_chars[pos + wordLength] : '\0';
+        char before = pos - 1 >= 0 ? m_chars[pos - 1] : '\0';
+        if (!IsAlnumChar(before) && !IsAlnumChar(after)) {
             return pos;
         }
         start = pos + 1;
     }
 }
 
-void string_format(String* s, const char* format, ...) {
+template <>
+void String::Format(const char* format, ...) {
     va_list args;
     va_start(args, format);
-    string_vsformat(s, format, args);
+    FormatV(format, args);
     va_end(args);
 }
 
 // Sizes the buffer from an upper bound of the formatted length, then prints into it.
-void string_vsformat(String* s, const char* format, va_list args) {
+template <>
+void String::FormatV(const char* format, va_list args) {
     va_list argsSave = args;
     int maxLength = 0;
     for (const char* p = format; *p != '\0'; p++) {
@@ -622,26 +647,27 @@ void string_vsformat(String* s, const char* format, va_list args) {
         }
         maxLength += itemLength;
     }
-    s->GetBuffer(maxLength);
-    vsprintf(s->m_chars, format, argsSave);
-    s->ReleaseBuffer();
+    GetBuffer(maxLength);
+    vsprintf(m_chars, format, argsSave);
+    ReleaseBuffer();
 }
 
 // Replaces C escape sequences (\n, \", \x41, \101 ...) by the characters they stand for; a backslash before any
 // other character stays.
-void string_unescape(String* s) {
+template <>
+void String::Unescape() {
     String digits;
     String out;
     int start = 0;
-    int pos = s->Find('\\');
+    int pos = Find('\\');
     while (pos != -1) {
-        out += s->Mid(start, pos - start);
+        out += Mid(start, pos - start);
         start = pos + 1;
-        if (start < s->Length()) {
+        if (start < Length()) {
             digits.Clear();
             char c;
             bool hex;
-            switch (s->m_chars[start]) {
+            switch (m_chars[start]) {
             case '"':
                 c = '"';
                 break;
@@ -684,8 +710,8 @@ void string_unescape(String* s) {
             case '6':
             case '7':
                 hex = false;
-                for (; start < s->Length(); start++) {
-                    c = s->m_chars[start];
+                for (; start < Length(); start++) {
+                    c = m_chars[start];
                     if (c < '0' || c > '7') {
                         break;
                     }
@@ -694,8 +720,8 @@ void string_unescape(String* s) {
                 goto escapeRead;
             case 'x':
                 hex = true;
-                for (start++; start < s->Length(); start++) {
-                    c = s->m_chars[start];
+                for (start++; start < Length(); start++) {
+                    c = m_chars[start];
                     if ((c < '0' || c > '9') && (c < 'A' || c > 'F') && (c < 'a' || c > 'f')) {
                         break;
                     }
@@ -704,7 +730,7 @@ void string_unescape(String* s) {
                 goto escapeRead;
             default:
                 out.AppendChar('\\');
-                out.AppendChar(s->m_chars[start]);
+                out.AppendChar(m_chars[start]);
                 goto escapeRead;
             }
             out.Append(&c, 1);
@@ -712,35 +738,13 @@ void string_unescape(String* s) {
             if (digits.Length() == 0) {
                 start++;
             } else {
-                out.AppendChar((char)string_parseInt(&digits, hex ? 16 : 8));
+                out.AppendChar((char)digits.ParseInt(hex ? 16 : 8));
             }
         }
-        pos = s->Find('\\', start);
+        pos = Find('\\', start);
     }
-    out += s->Mid(start, s->Length() - start);
-    s->Assign(out.m_chars, out.Length());
-}
-
-template <class T>
-T* BasicString<T>::GetBuffer(int minLength) {
-    if (minLength > Capacity()) {
-        int length = Length();
-        SetLength(minLength);
-        Header()->length = length;
-    }
-    return m_chars;
-}
-
-template <class T>
-void BasicString<T>::ReleaseBuffer(int length) {
-    if (length == -1) {
-        Header()->length = (int)StringTextLength(m_chars);
-        return;
-    }
-    Header()->length = length;
-    if (length > 0) {
-        m_chars[length] = 0;
-    }
+    out += Mid(start, Length() - start);
+    Assign(out.m_chars, out.Length());
 }
 
 template <class T>
@@ -751,32 +755,34 @@ __declspec(noinline) void BasicString<T>::AssignSub(const T* src, int start, int
             memmove(m_chars, src + start, count * sizeof(T));
             m_chars[Length()] = 0;
         } else {
-            Clear();
+            ClearOutOfLine();
         }
     }
 }
 
-void string_setWide(String* dest, const wchar_t* src, int start, int count) {
+template <>
+void String::AssignWide(const wchar_t* src, int start, int count) {
     if (count >= 0 && start >= 0 && src != NULL) {
         WideString wide(src + start, count);
         String narrow;
-        string_format(&narrow, "%S", wide.m_chars);
-        dest->AssignSub(narrow.m_chars, 0, narrow.Length());
+        narrow.Format("%S", wide.m_chars);
+        AssignSub(narrow.m_chars, 0, narrow.Length());
     }
 }
 
 // The number written in the string in the given radix (2 to 36), with an optional sign; any other character
 // counts as a digit of the value its upper case has.
-int string_parseInt(const String* s, int radix) {
+template <>
+int String::ParseInt(int radix) const {
     int value = 0;
     if (radix < 2 || radix > 36) {
         return 0;
     }
     int place = 1;
-    for (const char* p = s->m_chars + s->Length() - 1; p >= s->m_chars; p--) {
-        if (p == s->m_chars && *p == '-') {
+    for (const char* p = m_chars + Length() - 1; p >= m_chars; p--) {
+        if (p == m_chars && *p == '-') {
             value = -value;
-        } else if (p != s->m_chars || *p != '+') {
+        } else if (p != m_chars || *p != '+') {
             int c = *p;
             int digit;
             if (StringIsDigit(c)) {
@@ -793,27 +799,29 @@ int string_parseInt(const String* s, int radix) {
 }
 
 // A reversible scramble of the characters (each moves one up, wrapping past 0).
-void string_shiftUp(String* s) {
-    for (int i = 0; i < s->Length(); i++) {
+template <>
+void String::Encrypt() {
+    for (int i = 0; i < Length(); i++) {
 #ifdef PIRATES_BUGFIX
         // char is signed: compared with 0xff the test never held, so 0xff became 0 and ended the text.
-        if ((unsigned char)s->m_chars[i] == 0xff) {
+        if ((unsigned char)m_chars[i] == 0xff) {
 #else
-        if (s->m_chars[i] == 0xff) {
+        if (m_chars[i] == 0xff) {
 #endif
-            s->m_chars[i] = 1;
+            m_chars[i] = 1;
         } else {
-            s->m_chars[i]++;
+            m_chars[i]++;
         }
     }
 }
 
-void string_shiftDown(String* s) {
-    for (int i = 0; i < s->Length(); i++) {
-        if (s->m_chars[i] == 1) {
-            s->m_chars[i] = (char)0xff;
+template <>
+void String::Decrypt() {
+    for (int i = 0; i < Length(); i++) {
+        if (m_chars[i] == 1) {
+            m_chars[i] = (char)0xff;
         } else {
-            s->m_chars[i]--;
+            m_chars[i]--;
         }
     }
 }
@@ -832,7 +840,7 @@ __declspec(noinline) void BasicString<T>::Reallocate(int capacity) {
             } else {
                 m_chars[0] = 0;
             }
-            if (old != &g_emptysStr) {
+            if (old != &g_emptyStringBlock.header) {
                 delete[] reinterpret_cast<char*>(old);
             }
         }
@@ -841,32 +849,24 @@ __declspec(noinline) void BasicString<T>::Reallocate(int capacity) {
 
 template <class T>
 void BasicString<T>::SetLength(int length) {
-    if (length == 0) {
-        if (Length() != 0) {
-            m_chars[0] = 0;
-            Header()->length = 0;
-        }
-    } else if (length > 0) {
-        if (length > Capacity()) {
-            Reallocate(CapacityFor(length));
-        }
-        Header()->length = length;
-    }
+    SetLengthInline(length);
 }
 
-WideString* wstring_assignNarrow(WideString* dest, const char* src) {
+template <>
+WideString& WideString::AssignNarrow(const char* src) {
     if (src != NULL) {
-        wstring_setNarrow(dest, src, 0, (int)strlen(src));
-        return dest;
+        AssignNarrow(src, 0, (int)strlen(src));
+        return *this;
     }
-    wstring_setNarrow(dest, src, 0, 0);
-    return dest;
+    AssignNarrow(src, 0, 0);
+    return *this;
 }
 
-void wstring_trimEndSet(WideString* s, const wchar_t* set) {
-    if (s->Length() != 0 && set != NULL && (int)wcslen(set) > 0) {
+template <>
+void WideString::TrimEnd(const wchar_t* set) {
+    if (Length() != 0 && set != NULL && (int)wcslen(set) > 0) {
         wchar_t* cut = NULL;
-        for (wchar_t* p = s->m_chars + s->Length() - 1; p >= s->m_chars; p--) {
+        for (wchar_t* p = m_chars + Length() - 1; p >= m_chars; p--) {
             if (wcschr(set, *p) == NULL) {
                 break;
             }
@@ -874,33 +874,36 @@ void wstring_trimEndSet(WideString* s, const wchar_t* set) {
         }
         if (cut != NULL) {
             *cut = L'\0';
-            s->Header()->length = (int)(cut - s->m_chars);
+            Header()->length = (int)(cut - m_chars);
         }
     }
 }
 
-void wstring_trimStartSet(WideString* s, const wchar_t* set) {
-    if (s->Length() != 0 && set != NULL && (int)wcslen(set) > 0) {
-        wchar_t* p = s->m_chars;
+template <>
+void WideString::TrimStart(const wchar_t* set) {
+    if (Length() != 0 && set != NULL && (int)wcslen(set) > 0) {
+        wchar_t* p = m_chars;
         while (*p != L'\0' && wcschr(set, *p) != NULL) {
             p++;
         }
-        if (p != s->m_chars) {
-            s->Header()->length -= (int)(p - s->m_chars);
-            memmove(s->m_chars, p, (s->Length() + 1) * sizeof(wchar_t));
+        if (p != m_chars) {
+            Header()->length -= (int)(p - m_chars);
+            memmove(m_chars, p, (Length() + 1) * sizeof(wchar_t));
         }
     }
 }
 
-void wstring_format(WideString* s, const wchar_t* format, ...) {
+template <>
+void WideString::Format(const wchar_t* format, ...) {
     va_list args;
     va_start(args, format);
-    wstring_vsformat(s, format, args);
+    FormatV(format, args);
     va_end(args);
 }
 
-// As string_vsformat. Narrow characters and strings in the arguments are converted in the "C" locale.
-void wstring_vsformat(WideString* s, const wchar_t* format, va_list args) {
+// As String::FormatV. Narrow characters and strings in the arguments are converted in the "C" locale.
+template <>
+void WideString::FormatV(const wchar_t* format, va_list args) {
     va_list argsSave = args;
     bool narrowArgs = false;
     int maxLength = 0;
@@ -1060,35 +1063,23 @@ void wstring_vsformat(WideString* s, const wchar_t* format, va_list args) {
     }
     if (narrowArgs) {
         LocaleSwitch locale(LC_CTYPE, "C");
-        s->GetBuffer(maxLength);
-        vswprintf(s->m_chars, format, argsSave);
+        GetBuffer(maxLength);
+        vswprintf(m_chars, format, argsSave);
     } else {
-        s->GetBuffer(maxLength);
-        vswprintf(s->m_chars, format, argsSave);
+        GetBuffer(maxLength);
+        vswprintf(m_chars, format, argsSave);
     }
-    s->ReleaseBuffer();
+    ReleaseBuffer();
 }
 
-void wstring_setNarrow(WideString* dest, const char* src, int start, int count) {
+template <>
+void WideString::AssignNarrow(const char* src, int start, int count) {
     if (count >= 0 && start >= 0 && src != NULL) {
         String narrow(src + start, count);
         WideString wide;
-        wstring_format(&wide, L"%S", narrow.m_chars);
-        dest->AssignSub(wide.m_chars, 0, wide.Length());
+        wide.Format(L"%S", narrow.m_chars);
+        AssignSub(wide.m_chars, 0, wide.Length());
     }
-}
-
-template <class T>
-__declspec(noinline) void BasicString<T>::Clear() {
-    if (Length() != 0) {
-        m_chars[0] = 0;
-        Header()->length = 0;
-    }
-}
-
-template <class T>
-__declspec(noinline) BasicString<T>::BasicString(const BasicString& other) : m_chars(EmptyChars()) {
-    Assign(other.m_chars, other.Length());
 }
 
 template <class T>
@@ -1100,6 +1091,17 @@ template <>
 String::BasicString(const char* src, int count) : m_chars(EmptyChars()) {
     SetLength(count);
     Assign(src, count);
+}
+
+template <>
+String::BasicString(char c, int count) : m_chars(EmptyChars()) {
+    SetLengthInline(count);
+    if (count > 0) {
+        // _strnset stops at a terminator: the block is filled with something else first.
+        memset(m_chars, 1, count);
+        _strnset(m_chars, c, count);
+        m_chars[count] = '\0';
+    }
 }
 
 LocaleSwitch::LocaleSwitch(int category, const char* locale) {
@@ -1148,7 +1150,7 @@ bool BasicString<T>::operator!=(const BasicString& other) const {
 template <class T>
 __declspec(noinline) void BasicString<T>::Free() {
     string* header = Header();
-    if (header != NULL && header != &g_emptysStr) {
+    if (header != NULL && header != &g_emptyStringBlock.header) {
         delete[] reinterpret_cast<char*>(header);
     }
     m_chars = EmptyChars();
@@ -1186,6 +1188,33 @@ String operator+(const String& lhs, const char* rhs) {
     joined.Assign(lhs.m_chars, lhs.Length());
     joined.Append(rhs, rhs != NULL ? (int)strlen(rhs) : 0);
     return joined;
+}
+
+String operator+(const String& lhs, const String& rhs) {
+    String joined;
+    joined.Assign(lhs.m_chars, lhs.Length());
+    joined.Append(rhs.m_chars, rhs.Length());
+    return joined;
+}
+
+String operator+(const String& lhs, char rhs) {
+    String joined;
+    joined.Assign(lhs.m_chars, lhs.Length());
+    joined.AppendChar(rhs);
+    return joined;
+}
+
+String operator+(char lhs, const String& rhs) {
+    String joined;
+    joined.AssignChar(lhs);
+    joined.Append(rhs.m_chars, rhs.Length());
+    return joined;
+}
+
+template <>
+String& String::AssignChar(char c) {
+    Assign(&c, c != '\0');
+    return *this;
 }
 
 template String::BasicString(const char* text);

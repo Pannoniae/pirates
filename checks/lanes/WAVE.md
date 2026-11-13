@@ -24,6 +24,23 @@ battle u055 `battle/ShipBattleCore`; ui u030 / u031 (`ui/MapScreen`, `ui/MapLabe
 (`render/Water`, `render/WaterSparkle`); quest u033 `quest/Missions`; terrain u104 `terrain/LandscapeTextures`;
 sneak u063 (+ the sneak lane's files). u012 / u013 were not units (inside `Duel`).
 
+**The goal is code that behaves the same, not code that matches (user, 2026-11-13).** The gate is a mistake
+detector, not a score. Use its diff to find what is WRONG in your transcription: a call the original makes that
+yours lacks, a different constant, a different global, a missing branch. Once the differences left are inlining,
+loop shape, instruction encoding or which helper the compiler chose to expand, the function is finished: say
+"open: inlining only" in one line and move on. Do not restructure code, add `noinline` / `forceinline`, keep two
+forms of one constructor, or move bodies between files and headers to change a verdict; do not write per-function
+explanations of open verdicts. Spend that time on the next function, and on what the gate cannot see: argument
+order (especially register arguments), field meanings, the logic between calls.
+
+**No placeholder names in what you write (user, 2026-11-13: "without the unmapped / provisional shit").** The tree
+is to end with no `FUN_xxxxxxxx`, `Unk...`, `g_unk...`, `m_unk...`, `unkNN`, `field_NN` and no forwarders. So: do
+not add any. A function you call gets a name for what it does, from its own code (read it: a minute in the
+listing), not `FUN_`; a field or global gets a name from how it is used. Where you touch a line that has a
+placeholder name and the code in front of you shows what the thing is, rename it across the tree. Something that
+is provably never read (set by a constructor and nothing else) is named as that (`m_unused28`), which is a fact,
+not a placeholder. A name you are not sure of still goes in `checks/provisional_names.tsv`, but as a real name.
+
 **Standing points for every worker of this wave:**
 
 - Bugs in the original are fixed under `#ifdef PIRATES_BUGFIX` with the original's behaviour in the `#else` and a

@@ -1,46 +1,46 @@
-?string_initFormat@@YAPAV?$BasicString@D@@PAV1@PBDZZ	f17f0
-?string_assignWide@@YAPAV?$BasicString@D@@PAV1@PBG@Z	f1810
+?InitFormat@?$BasicString@D@@QAAAAV1@PBDZZ	f17f0
+?AssignWide@?$BasicString@D@@QAEAAV1@PBG@Z	f1810
 ?Mid@?$BasicString@D@@QBE?AV1@HH@Z	f1840
-?string_tokenize@@YA?AV?$BasicString@D@@PBV1@PAHD@Z	f18c0
-?string_between@@YA?AV?$BasicString@D@@PBV1@PAHDD@Z	f1930
-?string_getExtension@@YA?AV?$BasicString@D@@PBV1@@Z	f1a10
-?string_trimEnd@@YAXPAV?$BasicString@D@@@Z	f1b10
-?string_trimEndChar@@YAXPAV?$BasicString@D@@D@Z	f1b70
-?string_trimEndSet@@YAXPAV?$BasicString@D@@PBD@Z	f1ba0
-?string_trimStart@@YAXPAV?$BasicString@D@@@Z	f1c20
-?string_trimStartChar@@YAXPAV?$BasicString@D@@D@Z	f1c80
-?string_trimStartSet@@YAXPAV?$BasicString@D@@PBD@Z	f1cc0
+?Tokenize@?$BasicString@D@@QBE?AV1@PAHD@Z	f18c0
+?Between@?$BasicString@D@@QBE?AV1@PAHDD@Z	f1930
+?Extension@?$BasicString@D@@QBE?AV1@XZ	f1a10
+?TrimEnd@?$BasicString@D@@QAEXXZ	f1b10
+?TrimEnd@?$BasicString@D@@QAEXD@Z	f1b70
+?TrimEnd@?$BasicString@D@@QAEXPBD@Z	f1ba0
+?TrimStart@?$BasicString@D@@QAEXXZ	f1c20
+?TrimStart@?$BasicString@D@@QAEXD@Z	f1c80
+?TrimStart@?$BasicString@D@@QAEXPBD@Z	f1cc0
 ?Delete@?$BasicString@D@@QAEHHH@Z	f1d50
-?string_removeAll@@YAHPAV?$BasicString@D@@PBD@Z	f1dc0
-?string_insertChar@@YAHPAV?$BasicString@D@@HD@Z	f1e40
-?string_insert@@YAHPAV?$BasicString@D@@HPBD@Z	f1ec0
-?string_collapseRuns@@YAHPAV?$BasicString@D@@D@Z	f1f80
-?string_replaceChar@@YAHPAV?$BasicString@D@@DD@Z	f20a0
-?string_replace@@YAHPAV?$BasicString@D@@PBD1@Z	f20d0
-?string_wordWrap@@YAHPAV?$BasicString@D@@H@Z	f22c0
-?string_countChar@@YAHPBV?$BasicString@D@@DH@Z	f24f0
-?string_findWord@@YAHPBV?$BasicString@D@@PBDH@Z	f2530
-?string_format@@YAXPAV?$BasicString@D@@PBDZZ	f2600
-?string_vsformat@@YAXPAV?$BasicString@D@@PBDPAD@Z	f2620
-?string_unescape@@YAXPAV?$BasicString@D@@@Z	f2aa0
+?EraseAll@?$BasicString@D@@QAEHPBD@Z	f1dc0
+?Insert@?$BasicString@D@@QAEHHD@Z	f1e40
+?Insert@?$BasicString@D@@QAEHHPBD@Z	f1ec0
+?CollapseRuns@?$BasicString@D@@QAEHD@Z	f1f80
+?Replace@?$BasicString@D@@QAEHDD@Z	f20a0
+?Replace@?$BasicString@D@@QAEHPBD0@Z	f20d0
+?WordWrap@?$BasicString@D@@QAEHH@Z	f22c0
+?Count@?$BasicString@D@@QBEHDH@Z	f24f0
+?FindWord@?$BasicString@D@@QBEHPBDH@Z	f2530
+?Format@?$BasicString@D@@QAAXPBDZZ	f2600
+?FormatV@?$BasicString@D@@QAEXPBDPAD@Z	f2620
+?Unescape@?$BasicString@D@@QAEXXZ	f2aa0
 ?GetBuffer@?$BasicString@D@@QAEPADH@Z	f3050
 ?ReleaseBuffer@?$BasicString@D@@QAEXH@Z	f30a0
 ?AssignSub@?$BasicString@D@@QAEXPBDHH@Z	f30d0
-?string_setWide@@YAXPAV?$BasicString@D@@PBGHH@Z	f3130
-?string_parseInt@@YAHPBV?$BasicString@D@@H@Z	f31c0
-?string_shiftUp@@YAXPAV?$BasicString@D@@@Z	f3270
-?string_shiftDown@@YAXPAV?$BasicString@D@@@Z	f32b0
+?AssignWide@?$BasicString@D@@QAEXPBGHH@Z	f3130
+?ParseInt@?$BasicString@D@@QBEHH@Z	f31c0
+?Encrypt@?$BasicString@D@@QAEXXZ	f3270
+?Decrypt@?$BasicString@D@@QAEXXZ	f32b0
 ?Reallocate@?$BasicString@D@@QAEXH@Z	f32e0
 ?SetLength@?$BasicString@D@@QAEXH@Z	f3350
-?wstring_assignNarrow@@YAPAV?$BasicString@G@@PAV1@PBD@Z	f3390
+?AssignNarrow@?$BasicString@G@@QAEAAV1@PBD@Z	f3390
 ?Mid@?$BasicString@G@@QBE?AV1@HH@Z	f33d0
-?wstring_trimEndSet@@YAXPAV?$BasicString@G@@PBG@Z	f3450
-?wstring_trimStartSet@@YAXPAV?$BasicString@G@@PBG@Z	f34c0
-?wstring_format@@YAXPAV?$BasicString@G@@PBGZZ	f3540
-?wstring_vsformat@@YAXPAV?$BasicString@G@@PBGPAD@Z	f3560
+?TrimEnd@?$BasicString@G@@QAEXPBG@Z	f3450
+?TrimStart@?$BasicString@G@@QAEXPBG@Z	f34c0
+?Format@?$BasicString@G@@QAAXPBGZZ	f3540
+?FormatV@?$BasicString@G@@QAEXPBGPAD@Z	f3560
 ?GetBuffer@?$BasicString@G@@QAEPAGH@Z	f3a80
 ?ReleaseBuffer@?$BasicString@G@@QAEXH@Z	f3ad0
-?wstring_setNarrow@@YAXPAV?$BasicString@G@@PBDHH@Z	f3b00
+?AssignNarrow@?$BasicString@G@@QAEXPBDHH@Z	f3b00
 ?AssignSub@?$BasicString@G@@QAEXPBGHH@Z	f3b90
 ?Reallocate@?$BasicString@G@@QAEXH@Z	f3bf0
 ?SetLength@?$BasicString@G@@QAEXH@Z	f3c60
@@ -67,3 +67,9 @@
 ??Y?$BasicString@D@@QAEAAV0@ABV0@@Z	89300	was string_appendS (u060, town/TownScene)
 ??8?$BasicString@D@@QBE_NABV0@@Z	b0fa0	String operator==; in render/HudDraw's range (u078)
 ??9?$BasicString@D@@QBE_NABV0@@Z	b0f10	String operator!=; in render/HudDraw's range (u078)
+?Trim@?$BasicString@D@@QAEXD@Z	ccf60	was FUN_004ccf60 (u091, pedia/PediaScreen's range)
+??H@YA?AV?$BasicString@D@@ABV0@D@Z	ccfd0	String operator+(const String&, char); in u091's range
+??H@YA?AV?$BasicString@D@@DABV0@@Z	ccda0	String operator+(char, const String&); in u091's range
+?AssignChar@?$BasicString@D@@QAEAAV1@D@Z	cd0a0	in u091's range
+??H@YA?AV?$BasicString@D@@ABV0@0@Z	b1130	was FUN_004b1130; String operator+(const String&, const String&); in render/HudDraw's range (u078); lhs in EAX
+??0?$BasicString@D@@QAE@DH@Z	89280	was FUN_00489280 (u060, town/TownScene); count copies of a char

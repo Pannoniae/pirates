@@ -6,44 +6,41 @@
 #include <NiMain.h>
 #include <NiTStringMap.h>
 
-#include "audio/AudioEmitters.h"
-#include "core/TextFormat.h"
-#include "game/GameGlobals.h"
+#include "audio/SceneSounds.h"
+#include "core/Angles.h"
 #include "core/AssetIndex.h"
-#include "terrain/LandscapeTypes.h"
-#include "terrain/LandscapeConfig.h"
-#include "render/Wake.h"
-#include "pedia/Pedia.h"
+#include "core/IniFile.h"
+#include "core/TextFormat.h"
+#include "duel/Duel.h"
+#include "game/GameGlobals.h"
 #include "game/GameState.h"
+#include "game/NameKeyboard.h"
 #include "game/ShipSpawn.h"
 #include "input/Input.h"
 #include "menu/IntroScene.h"
 #include "menu/PauseMenu.h"
-#include "pedia/PediaIndex.h"
+#include "pedia/Pedia.h"
 #include "platform/MovieAndGamepad.h"
 #include "platform/WinMain.h"
-#include "render/EffectManager.h"
-#include "render/EngineTail.h"
+#include "render/GameCamera.h"
 #include "render/HudDraw.h"
+#include "render/ModelParts.h"
 #include "render/Renderer.h"
+#include "render/SceneGraph.h"
 #include "render/SceneLighting.h"
-#include "render/ShipModelParts.h"
-#include "render/ShipShaders.h"
+#include "render/SceneModel.h"
+#include "render/ScreenShot.h"
 #include "render/Sky.h"
+#include "render/TimedEffects.h"
+#include "render/Wake.h"
 #include "render/Water.h"
 #include "render/WaterSparkle.h"
 #include "sailing/SeaLife.h"
+#include "terrain/LandscapeConfig.h"
 #include "terrain/LandscapeStreaming.h"
+#include "terrain/LandscapeTypes.h"
 #include "terrain/TerrainShader.h"
-#include "ui/Fonts.h"
-
-// The g_duelLocation values whose scenes get the scene lights (and "standing_water" on slow machines).
-enum {
-    DUEL_LOCATION_UNK_WATER0 = 0,
-    DUEL_LOCATION_UNK_WATER1 = 1,
-    DUEL_LOCATION_UNK_WATER2 = 2,
-    DUEL_LOCATION_UNK_WATER6 = 6,
-};
+#include "ui/FFont.h"
 
 // Pirate havens grow their pool of recruits towards this, exclusive.
 static const int PIRATE_HAVEN_RECRUIT_LIMIT = 26;
@@ -55,128 +52,111 @@ static const int PRICE_CURVE_MAX_LEVEL = 60;
 // Every update pulls the major cities' wealth towards this average.
 static const int TARGET_AVERAGE_WEALTH = 100;
 static const int MAX_WEALTH_LEVEL = 199;
+static const int MAX_SHOP_STOCK = 99;
 
 static const float QUARTER_PI = 0.7853982f;
 
+// The duel stages over open water: they get the scene lights (and lose "standing_water" on slow machines).
 static bool IsLitDuelLocation() {
-    return g_duelLocation == DUEL_LOCATION_UNK_WATER0 || g_duelLocation == DUEL_LOCATION_UNK_WATER1
-        || g_duelLocation == DUEL_LOCATION_UNK_WATER2 || g_duelLocation == DUEL_LOCATION_UNK_WATER6;
+    return g_duelLocation == DST_ShipDeck1 || g_duelLocation == DST_ShipDeck2
+        || g_duelLocation == DST_ShipDeck3 || g_duelLocation == DST_Ramparts;
 }
 
-void UnkAddNodesToEffects(int firstEffect, int endEffect, const int* nodePair, int node, const int* extraNodes) {
-    for (int effect = firstEffect; effect < endEffect; ++effect) {
-        FUN_004bc0d0((char)effect, nodePair[0]);
-        FUN_004bc0d0((char)effect, nodePair[1]);
-        FUN_004bc0d0((char)effect, node);
-        if (extraNodes != 0) {
-            if (extraNodes[0] != 0) {
-                FUN_004bc0d0((char)effect, extraNodes[0]);
-            }
-            if (extraNodes[1] != 0) {
-                FUN_004bc0d0((char)effect, extraNodes[1]);
-            }
-            if (extraNodes[2] != 0) {
-                FUN_004bc0d0((char)effect, extraNodes[2]);
-            }
-        }
-    }
-}
-
-void UnkHideWorldScene() {
-    LandscapeManager* controller = g_pUnkCameraController;
+void UnloadLandscapeForDuel() {
+    LandscapeManager* controller = g_pLandscapeManager;
     NiPoint3 farAway(-200000.0f, -200000.0f, 0.0f);
-    FUN_00517050(controller->m_pStreamController);
-    FUN_004ee310(0);
+    controller->m_pStreamController->UnloadAllCells();
+    controller->m_pStreamController->SetControlMode(0);
     controller->m_pStreamController->Update(&farAway);
     controller->m_bActive = false;
-    FUN_004af990(3);
+    LoadKeypadModels(KPL_Duel);
 }
 
-void UnkShowWorldScene() {
-    LandscapeManager* controller = g_pUnkCameraController;
+void ReloadLandscapeAfterDuel() {
+    LandscapeManager* controller = g_pLandscapeManager;
     controller->m_framesSinceStreaming = 10;
     controller->m_pStreamController->Update(NULL);
-    FUN_00517010(controller->m_pStreamController);
+    controller->m_pStreamController->RefreshAllLandscapes();
     controller->m_bActive = true;
-    FUN_004a68d0(g_duelLocation);
+    StopDuelSounds(g_duelLocation);
 }
 
-void UnkAttachSceneLights(int sceneId) {
+void AttachStageLights(SceneModel* stage) {
     if (IsLitDuelLocation()) {
         if (g_bIsSlowMachine) {
-            FUN_00501cc0(FUN_004baaa0(sceneId), "standing_water", 14);
-            FUN_00501e50(FUN_004baaa0(sceneId));
-            NiAVObject* object = reinterpret_cast<NiAVObject*>(FUN_004baaa0(sceneId));
+            DetachObjectsNamed(stage->GetRoot(), "standing_water", 14);
+            DetachEnvironmentMaps(stage->GetRoot());
+            NiAVObject* object = stage->GetRoot();
             if (object != 0 && NiIsKindOf(NiNode, object)) {
                 NiNode* node = NiDynamicCast(NiNode, object);
                 for (int i = node->GetArrayCount() - 1; i >= 0; --i) {
                     NiAVObject* child = node->GetAt(i);
                     if (child != 0) {
-                        FUN_00501f40(child, 3);
+                        RemoveTextureMap(child, TM_GLOSS);
                     }
                 }
             }
             NiTexturingProperty* texturing =
                 static_cast<NiTexturingProperty*>(object->GetProperty(NiProperty::TEXTURING));
             if (texturing != 0) {
-                FUN_00502220(texturing, 0);
+                texturing->SetGlossMap(NULL);
             }
-            reinterpret_cast<NiAVObject*>(FUN_004baaa0(sceneId))->Update(0.0f, true);
-            FUN_00534350(reinterpret_cast<NiAVObject*>(FUN_004baaa0(sceneId)));
+            stage->GetRoot()->Update(0.0f, true);
+            stage->GetRoot()->UpdateEffects();
         }
-        g_pUnkSceneLight0->SetSwitch(true);
-        g_pUnkSceneLight1->SetSwitch(true);
-        g_pUnkSceneLight0->AttachAffectedNode(g_pUnkLitNode);
-        g_pUnkSceneLight1->AttachAffectedNode(g_pUnkLitNode);
+        g_pSceneLight->SetSwitch(true);
+        g_pAmbientLight->SetSwitch(true);
+        g_pSceneLight->AttachAffectedNode(g_spWaterRoot);
+        g_pAmbientLight->AttachAffectedNode(g_spWaterRoot);
         {
-            NiNodePtr water = g_pWater->m_spLitNode;
-            g_pUnkSceneLight0->AttachAffectedNode(water);
+            NiNodePtr water = g_pWater->m_spBasin;
+            g_pSceneLight->AttachAffectedNode(water);
         }
         {
-            NiNodePtr water = g_pWater->m_spLitNode;
-            g_pUnkSceneLight1->AttachAffectedNode(water);
+            NiNodePtr water = g_pWater->m_spBasin;
+            g_pAmbientLight->AttachAffectedNode(water);
         }
     }
-    FUN_004baaa0(sceneId);
-    FUN_004beee0(g_pUnkSceneNode3, sceneId);
-    FUN_004beee0(g_pUnkSceneNode2, sceneId);
-    FUN_004beee0(g_pUnkWorldRoot, sceneId);
-    g_bUnkSceneLightsAttached = 1;
+    stage->GetRoot();
+    stage->SetLitNode(g_spActorRoot);
+    stage->SetLitNode(g_spCutsceneRoot);
+    stage->SetLitNode(g_spSetRoot);
+    g_bUpdateEffects = 1;
 }
 
-void UnkDetachSceneLights(int sceneId) {
-    FUN_004bef50(g_pUnkWorldRoot, sceneId);
-    FUN_004bef50(g_pUnkSceneNode2, sceneId);
-    FUN_004bef50(g_pUnkSceneNode3, sceneId);
+void DetachStageLights(SceneModel* stage) {
+    stage->ClearLitNode(g_spSetRoot);
+    stage->ClearLitNode(g_spCutsceneRoot);
+    stage->ClearLitNode(g_spActorRoot);
     if (IsLitDuelLocation()) {
-        g_pUnkSceneLight0->DetachAffectedNode(g_pUnkLitNode);
-        g_pUnkSceneLight1->DetachAffectedNode(g_pUnkLitNode);
+        g_pSceneLight->DetachAffectedNode(g_spWaterRoot);
+        g_pAmbientLight->DetachAffectedNode(g_spWaterRoot);
         {
-            NiNodePtr water = g_pWater->m_spLitNode;
-            g_pUnkSceneLight0->DetachAffectedNode(water);
+            NiNodePtr water = g_pWater->m_spBasin;
+            g_pSceneLight->DetachAffectedNode(water);
         }
         {
-            NiNodePtr water = g_pWater->m_spLitNode;
-            g_pUnkSceneLight1->DetachAffectedNode(water);
+            NiNodePtr water = g_pWater->m_spBasin;
+            g_pAmbientLight->DetachAffectedNode(water);
         }
     }
 }
 
-void DrawHudTextCentred(const char* text, int x, int y, int colour, void* font) {
-    DrawHudText(font, text, x, y, g_unkDisplayedMessage, colour, HUD_ALIGN_CENTRED, -1, 0);
+void DrawHudTextCentred(const char* text, int x, int y, int colour, FFont* font) {
+    DrawHudText(font, text, x, y, g_hudTextSize, colour, HUD_ALIGN_CENTRED, -1, 0);
 }
 
-UnkSceneTriple SwapUnkSceneTriple(const UnkSceneTriple& value) {
-    UnkSceneTriple previous = g_unkSceneTriple;
-    g_unkSceneTriple = value;
+NiPoint3 SwapLightDirection(const NiPoint3& direction) {
+    NiPoint3 previous = g_lightDirection;
+    g_lightDirection = direction;
     return previous;
 }
 
 // Prices of the seven goods (gold is always 1) from the town's size and wealth against the averages of the major
 // cities; some ports have specialties.
 void SetGoodPrices(int cityIndex) {
-    city& c = g_cities[cityIndex];
-    const cityStats& stats = g_cityStats[cityIndex];
+    City& c = g_cities[cityIndex];
+    const CityStats& stats = g_cityStats[cityIndex];
     int population = (unsigned char)stats.populationLevel;
     c.goodPrices[GT_Gold] = 1;
     int level = population;
@@ -279,7 +259,7 @@ void SetGoodPrices(int cityIndex) {
 }
 
 eCityRank GetCityRank(int cityIndex) {
-    const cityStats& stats = g_cityStats[cityIndex];
+    const CityStats& stats = g_cityStats[cityIndex];
     if (cityIndex > MAJOR_CITY_COUNT) {
         return (eCityRank)(stats.type + CL_TradingPost);
     }
@@ -297,8 +277,8 @@ eCityRank GetCityRank(int cityIndex) {
 
 // 1 to 100, from the town's wealth and size.
 int GetCityProsperity(int cityIndex) {
-    const cityStats& stats = g_cityStats[cityIndex];
-    int sizeWeight = (stats.flags & CF_UnkGratefulCapturedHideFlavor) ? 0 : 25;
+    const CityStats& stats = g_cityStats[cityIndex];
+    int sizeWeight = (stats.flags & CF_ChangedHands) ? 0 : 25;
     int prosperity = sizeWeight * (unsigned char)stats.populationLevel / g_avgMajorCityPopulationLevel
         + stats.wealthLevel / 4;
     if (prosperity < 1) {
@@ -316,21 +296,21 @@ void UpdateAllCityAveragesAndGoodStatsAndReduceAnger(int mode) {
     g_avgMajorCityGarrisonLevel = 0;
     int wealthSum = 0;
     for (int i = 0; i < MAJOR_CITY_COUNT; ++i) {
-        const cityStats& stats = g_cityStats[i];
-        city& c = g_cities[i];
+        const CityStats& stats = g_cityStats[i];
+        City& c = g_cities[i];
         if (!(stats.flags & CF_Invisible)) {
             populationSum += (unsigned char)stats.populationLevel;
             wealthSum += stats.wealthLevel;
             g_avgMajorCitySophistication += c.sophistication;
             g_avgMajorCityGarrisonLevel += stats.garrisonLevel;
-            for (int good = 0; good < 7; ++good) {
+            for (int good = 0; good < GOOD_TYPE_COUNT; ++good) {
                 c.shopGoods[good] = 0;
             }
             ++cityCount;
         }
     }
-    int totalStock[7];
-    for (int good = 0; good < 7; ++good) {
+    int totalStock[GOOD_TYPE_COUNT];
+    for (int good = 0; good < GOOD_TYPE_COUNT; ++good) {
         totalStock[good] = 0;
     }
     g_avgMajorCityPopulationLevel = populationSum / cityCount;
@@ -339,8 +319,8 @@ void UpdateAllCityAveragesAndGoodStatsAndReduceAnger(int mode) {
     g_avgMajorCityGarrisonLevel /= cityCount;
 
     for (int i = 0; i < MAJOR_CITY_COUNT; ++i) {
-        cityStats& stats = g_cityStats[i];
-        city& c = g_cities[i];
+        CityStats& stats = g_cityStats[i];
+        City& c = g_cities[i];
         if (stats.flags & CF_Invisible) {
             continue;
         }
@@ -377,11 +357,11 @@ void UpdateAllCityAveragesAndGoodStatsAndReduceAnger(int mode) {
                 stock = (stock - c.shopGoods[good]) / 3 + c.shopGoods[good];
             }
             c.shopGoods[good] = stock;
-            if (stock > 99) {
-                c.shopGoods[good] = 99;
+            if (stock > MAX_SHOP_STOCK) {
+                c.shopGoods[good] = MAX_SHOP_STOCK;
             }
         }
-        for (int good = 0; good < 7; ++good) {
+        for (int good = 0; good < GOOD_TYPE_COUNT; ++good) {
             totalStock[good] += c.shopGoods[good];
         }
         int garrisonGap = GetCityProsperity(i) - stats.garrisonLevel * 4;
@@ -409,7 +389,7 @@ void UpdateAllCityAveragesAndGoodStatsAndReduceAnger(int mode) {
         totalWealth += g_cityStats[i].wealthLevel;
     }
     for (int i = 0; i < MAJOR_CITY_COUNT; ++i) {
-        cityStats& stats = g_cityStats[i];
+        CityStats& stats = g_cityStats[i];
         if (stats.flags & CF_Invisible) {
             continue;
         }
@@ -421,7 +401,7 @@ void UpdateAllCityAveragesAndGoodStatsAndReduceAnger(int mode) {
         }
         stats.wealthLevel = wealth;
         SetGoodPrices(i);
-        city& c = g_cities[i];
+        City& c = g_cities[i];
         c.angerAtPlayer -= (short)rand1(c.angerAtPlayer / 3);
         switch (i) {
         case C_Antigua:
@@ -480,99 +460,99 @@ void UpdateAllCityAveragesAndGoodStatsAndReduceAnger(int mode) {
 bool CreateWorldScene() {
     WaitCursor waitCursor;
 
-    g_pUnkCameraController = new LandscapeManager(32000.0f, 25.0f, 1000.0f, 1000.0f, 10.0f, 1.0f, 1.0f);
-    g_pUnkWorldRoot->AttachChild(g_pUnkCameraController->m_spRoot, true);
-    g_pUnkCameraController->m_bUnk79 = true;
+    g_pLandscapeManager = new LandscapeManager(32000.0f, 25.0f, 1000.0f, 1000.0f, 10.0f, 1.0f, 1.0f);
+    g_spSetRoot->AttachChild(g_pLandscapeManager->m_spRoot, true);
+    g_pLandscapeManager->m_bUnused79 = true;
     g_pWater = new Water;
-    g_pWater->Init(g_pCamera, g_pUnkLitNode, g_spSceneRoot);
+    g_pWater->Init(g_spCamera, g_spWaterRoot, g_spSceneRoot);
     g_pWater->SetDetail(g_waterDetail);
-    g_pUnkCameraController->m_worldDetail = g_worldDetail;
-    g_pUnkCameraController->m_bHighDetail = g_worldDetail > 2;
-    FUN_004e4660(String("WaterSparkle.ini"));
-    FUN_004d0340("Landscape.ini");
+    g_pLandscapeManager->m_worldDetail = g_worldDetail;
+    g_pLandscapeManager->m_bHighDetail = g_worldDetail > 2;
+    LoadWaterSparkleSettings(String("WaterSparkle.ini"));
+    LoadNavLights("Landscape.ini");
 
-    SetCameraNearFar(g_pCamera, 1000.0f, 30000.0f);
-    g_pCamera->SetTranslate(NiPoint3(10000.0f, 10000.0f, 3000.0f));
+    SetCameraNearFar(g_spCamera, 1000.0f, 30000.0f);
+    g_spCamera->SetTranslate(NiPoint3(10000.0f, 10000.0f, 3000.0f));
     NiMatrix3 turn;
     turn.MakeYRotation(QUARTER_PI);
-    g_pCamera->SetRotate(g_pCamera->GetRotate() * turn);
+    g_spCamera->SetRotate(g_spCamera->GetRotate() * turn);
     turn.MakeZRotation(QUARTER_PI);
-    g_pCamera->SetRotate(g_pCamera->GetRotate() * turn);
-    FUN_004ff810(g_pCamera, NiPoint3(1550.0f, 1550.0f, 0.0f));
-    FUN_004ff6b0(g_pCamera, 0.0f);
+    g_spCamera->SetRotate(g_spCamera->GetRotate() * turn);
+    CenterCameraOn(g_spCamera, NiPoint3(1550.0f, 1550.0f, 0.0f));
+    AnimateCamera(g_spCamera, 0.0f);
 
-    g_pUnkSkyDome = new UnkSkyDome(g_pCamera, "assets\\terrain\\skydome006.nif", 0.65f, 0, 0);
-    g_spUnkTimeOfDay = FUN_00500600("TimeOfDay.nif");
+    g_pSkyDome = new SkyDome(g_spCamera, "assets\\terrain\\skydome006.nif", 0.65f, false, 0.0f);
+    g_spTimeOfDay = LoadNif("TimeOfDay.nif");
     NiColor skyColour(93.0f / 255, 163.0f / 255, 225.0f / 255);
     NiColor horizonColour(49.0f / 255, 60.0f / 255, 181.0f / 255);
-    FUN_004ae0d0(&horizonColour, &skyColour);
-    FUN_004add70(1200);
-    FUN_004ad790(40);
-    g_pUnkSkyObject = new UnkSkyObject(g_pCamera);
+    SetSkyColors(&horizonColour, &skyColour);
+    SetTimeOfDay(1200);
+    SetFogDepthPercent(40);
+    g_pSpyGlass = new SpyGlass(g_spCamera);
     g_pScreenShot = new PiratesScreenShot;
 
     if (g_playerName.text.Length() == 0) {
-        g_playerName.text = g_struct1.SetText("Incognito");
+        g_playerName.text = g_textFormatter.SetText("Incognito");
     }
     String playerName(g_playerName.text);
-    FUN_00470a80(&playerName);
+    TrimNameToFit(&playerName);
     g_playerName.text = playerName.m_chars;
 
-    if (CustomSailName.Length() != 0) {
-        if (AssetExists(CustomSailName.m_chars)) {
-            PlayerSailLrgTex = LoadTexture(CustomSailName.m_chars, 0);
+    if (g_customSailName.Length() != 0) {
+        if (AssetExists(g_customSailName.m_chars)) {
+            g_spPlayerSailLargeTexture = LoadTexture(g_customSailName.m_chars, 0);
         } else {
-            CustomSailName.Clear();
+            g_customSailName.Clear();
             WriteConfigFile("Config.ini");
         }
     }
-    if (CustomFlagName.Length() != 0) {
-        if (AssetExists(CustomFlagName.m_chars)) {
-            PlayerFlagTex = LoadTexture(CustomFlagName.m_chars, 0);
+    if (g_customFlagName.Length() != 0) {
+        if (AssetExists(g_customFlagName.m_chars)) {
+            g_spPlayerFlagTexture = LoadTexture(g_customFlagName.m_chars, 0);
         } else {
-            CustomFlagName.Clear();
+            g_customFlagName.Clear();
             WriteConfigFile("Config.ini");
         }
     }
 
     g_pedia.Init();
-    FUN_0042dd40();
-    FUN_004c31e0();
+    LoadKeyMaps();
+    SetUpNameKeyboard();
     g_pPauseMenu = new PauseMenu;
     return true;
 }
 
 void DestroyWorldScene() {
-    g_spUnkTimeOfDay = 0;
-    FUN_004afaa0();
-    FUN_00496370();
-    FUN_004e4d30();
-    FUN_004ab230(&g_pUnkInputDevice);
+    g_spTimeOfDay = 0;
+    UnloadKeypadModels();
+    ReleaseSeaLife();
+    ShutdownWaterSparkles();
+    ClearTimedEffects(&g_timedEffects);
     if (g_pPauseMenu != 0) {
         delete g_pPauseMenu;
         g_pPauseMenu = 0;
     }
-    if (g_pUnkCameraController != 0) {
-        delete g_pUnkCameraController;
-        g_pUnkCameraController = 0;
+    if (g_pLandscapeManager != 0) {
+        delete g_pLandscapeManager;
+        g_pLandscapeManager = 0;
     }
     if (g_pWater != 0) {
         delete g_pWater;
         g_pWater = 0;
     }
-    if (g_pUnkSkyDome != 0) {
-        delete g_pUnkSkyDome;
-        g_pUnkSkyDome = 0;
+    if (g_pSkyDome != 0) {
+        delete g_pSkyDome;
+        g_pSkyDome = 0;
     }
-    if (g_pUnkSkyObject != 0) {
-        delete g_pUnkSkyObject;
-        g_pUnkSkyObject = 0;
+    if (g_pSpyGlass != 0) {
+        delete g_pSpyGlass;
+        g_pSpyGlass = 0;
     }
     if (g_pScreenShot != 0) {
         delete g_pScreenShot;
         g_pScreenShot = 0;
     }
-    delete g_inputMap1;
-    delete g_inputMap2;
-    FUN_004af8c0();
+    delete g_boundKeyToGameKey;
+    delete g_gameKeyToBoundKey;
+    ReleasePlayerSkin();
 }

@@ -32,3 +32,4 @@
 ?DrawDebugStats@@YAXXZ	2e4f0
 ?PlayMenuSound@@YAXH@Z	2e730
 ?GamepadButtonFired@@YA_NHH@Z	314b0
+?IsDigitCharOutOfLine@@YAHH@Z	31400	u018 (ui/MessageBox range), was isdigit2

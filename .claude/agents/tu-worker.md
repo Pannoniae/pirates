@@ -70,6 +70,16 @@ registers the optimiser chose and callees are inlined freely. Write ordinary sig
 - **Read register-passed arguments from the disassembly.** The decompiler is wrong about calls that take an argument
   in a register: it drops, reorders or misattributes them. The text formatter takes its object in ESI and then a
   format and varargs on the stack; name tokens such as `@CITYNAME` take a 12-byte record (three pushes).
+- **The target is the same behaviour, not a matching verdict.** The gate finds mistakes (a missing call, a wrong
+  constant or global); a function whose only remaining differences are inlining, loop shape or encoding is done.
+  Do not shape code to move a verdict. The next point explains why inlining differs; it is background, not a task.
+- **What the compiler can see decides inlining.** The gate compiles one file without whole-program optimisation, so
+  a call the original inlined can only inline in ours if the callee's body is in a header, and a call the original
+  made out of line stays out of line only if the body is not visible (or is `__declspec(noinline)`). Before
+  recording a function as open "because the original inlines X": if X is small and inlined at most of its call
+  sites, its body belongs in its header (the out-of-line copy keeps its claim in the owner's file). The reverse
+  too: moving the String copy constructor's body into the class (still noinline) let the compiler see that a copy
+  leaves its source alone, and 31 open functions became matches.
 - **The game's engine is not exactly the SDK's**: Firaxis added one virtual function to the scene-object classes
   (`NiAVObject` and everything derived: nodes, geometry) and one to the shader classes, so in the original a virtual
   call on those past the added slot is 4 bytes further into the vtable than the SDK headers give. Identify the callee

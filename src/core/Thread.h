@@ -9,6 +9,7 @@
 // A thread-local storage index, freed with the object.
 class TlsSlot {
 public:
+    TlsSlot() : m_index(TlsAlloc()) {}
     virtual ~TlsSlot();
 
     void* GetValue() const {
@@ -37,6 +38,8 @@ public:
 
     // Waits for the mutex; on a game thread the wait also ends when the thread is told to stop.
     DWORD Lock();
+    // The same with a time limit: WAIT_OBJECT_0 when it is taken (a limit of 0 tries once).
+    DWORD Lock(DWORD milliseconds);
 
     HANDLE m_handle;
 };
@@ -73,7 +76,8 @@ public:
     virtual void Run() {}
     virtual void OnExit() {}
     virtual void OnStart() {}
-    virtual bool Unk4() {
+    // Called by nothing in src/; no thread class overrides it.
+    virtual bool UnusedSlot4() {
         return false;
     }
     virtual void OnChildExit(Thread* child) {}
@@ -93,10 +97,28 @@ public:
     }
 
     void StopAndWait();
+    // Asks the thread to stop at its next wait (exiting now when called on it).
+    void RequestStop() {
+        m_stopRequested = true;
+        if (IsCurrent()) {
+            ExitIfCurrent();
+        }
+    }
     void ExitIfCurrent();
     void Exit();
     // Gives up the time slice; a game thread that has been told to stop exits here.
     static void Idle();
+    // The same for a given time (inline where the game waits longer than Idle).
+    static void Pause(DWORD milliseconds) {
+        Thread* current = Current();
+        if (current != NULL && current->m_state != TS_Created && current->m_state != TS_Exiting) {
+            if (WaitForSingleObject(current->m_stopEvent, milliseconds) == WAIT_OBJECT_0) {
+                current->ExitIfCurrent();
+            }
+            return;
+        }
+        SleepEx(milliseconds, FALSE);
+    }
     void SetPriority(int priority);
     DWORD Wait(HANDLE handle, DWORD milliseconds);
     static unsigned int __stdcall Entry(void* thread);
@@ -109,13 +131,12 @@ public:
     bool m_stopRequested;
     HANDLE m_stopEvent;  // manual reset: set to make the thread exit at its next wait
     unsigned char m_resumed : 1;
-    unsigned char m_unk24Bit1 : 1;
-    int m_unk28;
+    unsigned char m_unusedBit1 : 1;
+    int m_unused28;
     HANDLE m_handle;
     unsigned int m_id;
 };
 
-// Inline at its callers in the original.
 inline DWORD Mutex::Lock() {
     HANDLE handle = m_handle;
     Thread* current = Thread::Current();
@@ -123,6 +144,15 @@ inline DWORD Mutex::Lock() {
         return current->Wait(handle, INFINITE);
     }
     return WaitForSingleObject(handle, INFINITE);
+}
+
+inline DWORD Mutex::Lock(DWORD milliseconds) {
+    HANDLE handle = m_handle;
+    Thread* current = Thread::Current();
+    if (current != NULL) {
+        return current->Wait(handle, milliseconds);
+    }
+    return WaitForSingleObject(handle, milliseconds);
 }
 
 #endif

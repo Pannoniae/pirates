@@ -3,28 +3,27 @@
 #include <limits.h>
 #include <stdlib.h>
 
+#include "core/Angles.h"
 #include "game/ShipSpawn.h"
 #include "render/SceneLighting.h"
 #include "render/Sky.h"
 
-static const int s_cameraQuarterTurn = 0x40000000;
-
 void OrbitCamera(int targetX, int targetY, int targetZ, int heading, int pitch, int distance, int roll, int fov)
 {
-    int reach = SafeGetAxisAlignedDistance(pitch + s_cameraQuarterTurn, distance);
+    int reach = SafeGetAxisAlignedDistance(pitch + ANGLE_QUARTER_TURN, distance);
     int z = SafeGetAxisAlignedDistance(pitch, distance) + targetZ;
-    int y = targetY - SafeGetAxisAlignedDistance(heading + s_cameraQuarterTurn, reach);
+    int y = targetY - SafeGetAxisAlignedDistance(heading + ANGLE_QUARTER_TURN, reach);
     int x = targetX - SafeGetAxisAlignedDistance(heading, reach);
-    FUN_004ad0c0(x, y, z, heading, pitch, roll, fov);
+    PlaceCamera(x, y, z, heading, pitch, roll, fov);
 }
 
 void OrbitCameraAlt(int targetX, int targetY, int targetZ, int heading, int pitch, int distance, int roll, int fov)
 {
-    int reach = SafeGetAxisAlignedDistance(pitch + s_cameraQuarterTurn, distance);
+    int reach = SafeGetAxisAlignedDistance(pitch + ANGLE_QUARTER_TURN, distance);
     int z = SafeGetAxisAlignedDistance(pitch, distance) + targetZ;
-    int y = targetY - SafeGetAxisAlignedDistance(heading + s_cameraQuarterTurn, reach);
+    int y = targetY - SafeGetAxisAlignedDistance(heading + ANGLE_QUARTER_TURN, reach);
     int x = targetX - SafeGetAxisAlignedDistance(heading, reach);
-    FUN_004ad3d0(x, y, z, heading, pitch, roll, fov);
+    PlaceCameraTenths(x, y, z, heading, pitch, roll, fov);
 }
 
 int StepTurnRate(int current, int target, int rate, int acceleration, int maxRate, int deadZone)

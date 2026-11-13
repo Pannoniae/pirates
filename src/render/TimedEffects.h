@@ -1,48 +1,111 @@
-// Provisional: the timed scene effects and the screen flash (rva ab0b0..ab9df), found inside u076's range and not
-// written yet. Layouts and prototypes are u076's reading of the instructions (checks/lanes/platform.md); nothing here
-// has been through the gate.
 #ifndef RENDER_TIMEDEFFECTS_H
 #define RENDER_TIMEDEFFECTS_H
 
+#include <NiAVObject.h>
 #include <NiTPointerList.h>
 
+#include "game/GameGlobals.h"
 #include "game/GameTypes.h"
-#include "render/EffectManager.h"
 #include "render/FShadowManager.h"
+#include "render/SceneModel.h"
 
+class Sound3D;
 
 enum {
     TIMED_EFFECT_STATE_CAPACITY = 3,
 };
 
-// A scene model played at a place for a time (0x5c bytes, operator new). The model is placed and animated each
-// frame by UpdateTimedEffects; its sound, if any, follows it.
+enum eTimedEffectFlags {
+    TEF_FrameTime = 0x1,  // ages with the frame's time even when the list's time is overridden
+};
+
+// A scene model played at a place for a time (0x5c bytes). Its animation states are a queue: the first plays until
+// its duration ends, then the next. The model is placed and drawn each frame by UpdateTimedEffects; its sound, if it
+// has one, follows it.
 struct TimedEffect {
     SceneModel* model;
-    SceneModel* placed;    // what placing the model returned this frame
-    int unk08;
+    SceneModel* placed;      // what drawing the model returned this frame
+    NiAVObject* attachedTo;  // NULL, or the node the effect moves with (AnimateTimedEffects)
     int x;
     int y;
     int z;
     int angleX;
     int angleY;
     int angleZ;
-    int unk24;
-    float ageMs;
-    float rate;            // 1 = real time (given in percent)
-    unsigned int flags;    // bit 0: ages with the frame time even when the list's time is overridden
-    int sound;             // the sound's handle
-    int soundId;           // -1 for none
+    int size;                // percent
+    float ageMs;             // into the first state
+    float rate;              // 1 = real time
+    unsigned int flags;      // eTimedEffectFlags
+    Sound3D* sound;
+    int soundId;             // -1 for none
     bool bSoundStarted;
     int stateCount;
-    int states[TIMED_EFFECT_STATE_CAPACITY];              // the animation played, a queue; -1 the model's own
+    int states[TIMED_EFFECT_STATE_CAPACITY];              // the animation played; -1 the model's own
     float stateDurationsMs[TIMED_EFFECT_STATE_CAPACITY];  // -1 for no end
 };
 
-// The full-screen transition (ab800 starts it, ab9e0 ends it): a capture of the scene into a texture, shown on two
-// interface quads. One object, made by InitEngine (g_pScreenFlash) and deleted by ShutdownEngine.
+// The scene's timed effects, plus a time in ms the next update uses instead of the frame's (-1 for none).
+struct TimedEffectList {
+    TimedEffectList() : overrideMs(-1) {
+    }
+
+    NiTPointerList<TimedEffect*> effects;
+    int overrideMs;
+};
+
+extern TimedEffectList g_timedEffects;
+
+// Queues an animation state to play for durationMs (-1: until another is queued, starting at a random age). A state
+// without an end that was queued last is replaced.
+void QueueTimedEffectState(TimedEffect* effect, int state, int durationMs);
+// Removes the effects of the model (only those attached to the node, unless it is NULL).
+void RemoveTimedEffectsOfModel(TimedEffectList* list, SceneModel* model, NiAVObject* attachedTo);
+// Removes the effects attached to the node (none for NULL).
+void RemoveTimedEffectsAttachedTo(TimedEffectList* list, NiAVObject* attachedTo);
+// The first effect of the model (attached to the node, unless it is NULL), or NULL.
+TimedEffect* FindTimedEffect(TimedEffectList* list, SceneModel* model, NiAVObject* attachedTo);
+// Removes every effect.
+void ClearTimedEffects(TimedEffectList* list);
+// A new effect playing the model's own animation for durationMs (-1: no end, from a random age), at ratePercent
+// of real time, with the sound soundId (-1 for none). The list owns it.
+TimedEffect* AddTimedEffect(TimedEffectList* list, SceneModel* model, NiAVObject* attachedTo, int x, int y, int z,
+                            int angleX, int angleY, int angleZ, int size, int durationMs, int ratePercent,
+                            int soundId);
+// The same, attached to nothing.
+TimedEffect* AddTimedEffect(TimedEffectList* list, SceneModel* model, int x, int y, int z, int angleX, int angleY,
+                            int angleZ, int size, int durationMs, int ratePercent, int soundId);
+// Releases the effect's sound (waiting until the audio thread has taken every queued command), unlinks and deletes
+// the effect.
+void RemoveTimedEffect(TimedEffectList* list, TimedEffect* effect);
+// Removes every effect of g_timedEffects that plays the model. Inline in the original (SceneModel::Unload, the end
+// of the tavern scene).
+__forceinline void RemoveTimedEffectsPlaying(SceneModel* model)
+{
+    if (!g_timedEffects.effects.IsEmpty()) {
+        NiTListIterator pos = g_timedEffects.effects.GetHeadPos();
+        while (pos != NULL) {
+            TimedEffect* effect = g_timedEffects.effects.GetNext(pos);
+            if (effect->model == model) {
+                RemoveTimedEffect(&g_timedEffects, effect);
+                g_bUpdateEffects = 1;
+            }
+        }
+    }
+}
+// Moves the attached effects with their nodes and runs the scene update on every effect's model.
+void AnimateTimedEffects(TimedEffectList* list);
+// Ages the effects by dt (seconds, or the list's override) times their rate and draws them; one past its state's
+// duration goes to its next state, or is removed when it has none. Starts and moves the effects' sounds.
+void UpdateTimedEffects(TimedEffectList* list, float dt);
+
+enum {
+    SCREEN_FLASH_CAPTURE_SIZE = 0x400,
+};
+
+// The full-screen transition: the scene captured into a texture and shown on an interface quad, under a white quad,
+// both fading out. One object, made by InitEngine (g_pScreenFlash) and deleted by ShutdownEngine.
 struct ScreenFlash {
-    ScreenFlash() : startMs(0), nowMs(0), unk08(false), capture(NULL), quad0(NULL), quad1(NULL) {
+    ScreenFlash() : duration(0), elapsed(0), paused(false), capture(NULL), quad0(NULL), quad1(NULL) {
     }
     ~ScreenFlash() {
         if (capture != NULL) {
@@ -59,42 +122,20 @@ struct ScreenFlash {
         }
     }
 
-    int startMs;
-    int nowMs;
-    bool unk08;
-    RenderTexture* capture;
-    SceneModel* quad0;
-    SceneModel* quad1;
+    // The flash's length and the time it has run, in the units UpdateScreenFlash is given. (The names are an
+    // earlier reading; menu/PauseMenu.cpp uses them: rename to duration / elapsed with it.)
+    float duration;
+    float elapsed;
+    bool paused;               // holds the flash where it is
+    RenderTexture* capture;   // NULL while no flash runs
+    SceneModel* quad0;        // shows the capture
+    SceneModel* quad1;        // plain white
 };
-extern ScreenFlash* g_pScreenFlash;  // 4cac3c
+extern ScreenFlash* g_pScreenFlash;
 
-// NiTPointerList<TimedEffect*> plus a one-frame time override in ms (-1 for none).
-class TimedEffectList : public NiTPointerList<TimedEffect*> {
-public:
-    int m_overrideMs;
-};
-
-// The scene's timed effects. GameGlobals.h has it as g_pUnkInputDevice (void*, u015's guess).
-extern TimedEffectList g_timedEffects;  // 3268dc
-
-// The list is in EDI unless noted.
-// ab0d0 (effect in ESI): queues an animation state for durationMs (-1: a random start age 0..9990 ms).
-void QueueTimedEffectState(TimedEffect* effect, int state, int durationMs);
-// ab180 (model in EBX): removes the effects of the model (and of unk08 == key unless key is 0).
-void RemoveTimedEffectsOfModel(TimedEffectList* list, SceneModel* model, int key);
-// ab1c0: removes the effects whose unk08 is key.
-void RemoveTimedEffectsWithKey(TimedEffectList* list, int key);
-// ab200 (list in EAX, model in ESI, key in EDX): the first effect of the model (and key), or NULL.
-TimedEffect* FindTimedEffect(TimedEffectList* list, SceneModel* model, int key);
-// ab230 (list in ESI): removes every effect.
-void ClearTimedEffects(TimedEffectList* list);
-// ab290: 12 arguments, callee-cleaned.
-TimedEffect* AddTimedEffect(TimedEffectList* list, SceneModel* model, int unk08, int x, int y, int z, int angleX,
-                            int angleY, int angleZ, int unk24, int durationMs, int ratePercent, int soundId);
-// ab3c0: stops the effect's sound, waits for the audio queue to drain, unlinks and deletes the effect.
-void RemoveTimedEffect(TimedEffectList* list, TimedEffect* effect);
-// ab530: ages the effects by dt (seconds) times their rate and places them; one past its state's duration goes to
-// its next state or is removed.
-void UpdateTimedEffects(TimedEffectList* list, float dt);
+// Captures the scene now and starts the flash.
+void StartScreenFlash(ScreenFlash* flash, float duration);
+// Advances and draws the flash; at its end the capture and the quads are freed.
+void UpdateScreenFlash(ScreenFlash* flash, float dt);
 
 #endif

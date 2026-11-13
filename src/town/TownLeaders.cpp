@@ -3,7 +3,9 @@
 #include <stdlib.h>
 
 #include "audio/AudioControl.h"
+#include "audio/GameAudio.h"
 #include "core/TextFormat.h"
+#include "core/TextWrap.h"
 #include "game/CityQueries.h"
 #include "game/EventLog.h"
 #include "game/GameGlobals.h"
@@ -14,29 +16,25 @@
 #include "quest/VillainQuests.h"
 #include "scene/PirateCaptainEncounter.h"
 #include "scene/PlunderScene.h"
+#include "scene/TownInterior.h"
 #include "town/Tavern.h"
 #include "town/TownGossip.h"
 #include "town/TownScene.h"
+#include "ui/MapScreen.h"
 #include "ui/MessageBox.h"
 #include "ui/StatusScreen.h"
 
-// The leader's animations in g_leaderSceneAnimation.
-enum eLeaderAnimation {
-    LEADER_ANIM_CHIEF = 51,
-    LEADER_ANIM_ABBOT_AMNESTY = 60,
-    LEADER_ANIM_ABBOT = 101,
-    LEADER_ANIM_CHIEF_RAID = 111,
-    LEADER_ANIM_MAYOR = 903,
+// The options of the leaders' and the daughter's questions, as the box returns them: the cities offered come first
+// (the colony picked; the last option declines), or these.
+enum eAmnestyChoice {
+    AMNESTY_CHOICE_ESCORT = 0,       // "I will escort Brother Paolo personally."
+};
+enum eDaughterItemChoice {
+    DAUGHTER_ITEM_CHOICE_TAKE = 0,   // "I'll take it."
+    DAUGHTER_ITEM_CHOICE_OTHERS = 1, // "What else have you got?"
 };
 
-// The music each leader's offer starts (FUN_004a2080's track).
-static const int s_leaderMusicChief = 14;
-static const int s_leaderMusicAbbot = 18;
-static const int s_leaderMusicAmnesty = 19;
-static const int s_leaderMusicPirateCaptain = 24;
-
-static const int s_leaderUnreachableCityFlags = CF_Invisible | CF_UnkIgnored | CF_UnkWithoutPort;
-static const int s_leaderAnyDistance = 9999;
+static const int s_leaderUnreachableCityFlags = CF_Unreachable;
 // A colony this close (GetRoughDistanceBetweenCities) can be raided or sent a ship.
 static const int s_leaderColonyReach = 154;
 static const int s_leaderColonyChoices = NAT_Pirate;  // one per colonial nation
@@ -52,6 +50,16 @@ static const int s_daughterTopY = 8;
 static const int s_daughterFarewellTimeout = 9999;
 static const int s_daughterMaxRelatives = 4;
 static const int s_daughterMaxLostCities = 4;
+// With a high score, a plain or attractive daughter gives as the next more beautiful one, two levels lower.
+static const int s_daughterBeautyBonusAbove = 3;
+static const int s_daughterBeautyBonusLevels = 2;
+// A beautiful daughter's news of a lost relative, below this score level; above the second its villain is named.
+static const int s_daughterRelativeNewsBelow = 4;
+static const int s_daughterRelativeVillainAbove = 2;
+// A nation's favour below this puts a price on the player's head.
+static const int s_priceOnHeadFavorBelow = -1;
+// SetMessagePicture's nation for a picture without a flag.
+static const int s_leaderPictureNoFlag = 4;
 // She offers scoreLevel + 1 items, at most this many, drawn from the first eight special items.
 static const int s_daughterMaxItemIndex = 9;
 static const int s_daughterItemKinds = 8;
@@ -65,28 +73,26 @@ static const int s_criminalMaxLevel = 5;
 static const int s_criminalFarDistance = 115;
 static const int s_criminalLetterCount = 26;
 
-static const int s_leaderNoTimeout = -1;
-
-unsigned int DrawLeaderScene()
+void DrawLeaderScene()
 {
-    return FUN_004874e0(g_leaderSceneAnimation);
+    UpdateLeaderScene(g_leaderSceneAnimation);
 }
 
 static __forceinline int ShowLeaderBox(int x, int y)
 {
-    return UnkShowMsgOrAskPlayer(x, y, "", 0, s_leaderNoTimeout, (void*)DrawLeaderScene, 0, -1, 0, 0);
+    return ShowMessageBox(x, y, "", 0, MESSAGE_BOX_NO_TIMEOUT, DrawLeaderScene, NULL, -1, false, false);
 }
 
-static __forceinline int ShowDaughterBox(int x, int y, int timeout)
+static __forceinline int ShowDaughterBox(int x, int y, unsigned int timeoutMs)
 {
-    g_unkMessageBoxAnchor = s_daughterBoxAnchor;
-    return UnkShowMsgOrAskPlayer(x, y, "", 0, timeout, (void*)FUN_00484bd0, 0, -1, 0, 0);
+    g_pendingScreenFlash = s_daughterBoxAnchor;
+    return ShowMessageBox(x, y, "", 0, timeoutMs, (MessageBoxSceneFn)DrawTownScene, NULL, -1, false, false);
 }
 
 static __forceinline void StopLeaderMusic()
 {
     if (g_bMusicPlaying) {
-        FUN_00489130(&g_musicSound);
+        ReleaseSound2D(&g_musicSound);
         g_bMusicPlaying = 0;
     }
 }
@@ -94,8 +100,8 @@ static __forceinline void StopLeaderMusic()
 static __forceinline void PlayLeaderMusic(int track)
 {
     StopLeaderMusic();
-    FUN_004a2080(track, -1, -1, -1);
-    FUN_004a21c0();
+    PrepareMusic(track, -1, -1, -1);
+    StartPreparedMusic();
 }
 
 // The nearest colony of each colonial nation within reach that has a port, each listed with the line for its nation
@@ -105,14 +111,14 @@ static __forceinline int ListNearbyColonies(int cityIndex, int* cities, const ch
     int count = 0;
     for (int nation = 0; nation < s_leaderColonyChoices; ++nation) {
         int city = GetClosestCity(g_cityStats[cityIndex].xPosLo, g_cityStats[cityIndex].yPosLo, 1 << nation,
-                                  s_leaderAnyDistance, s_leaderUnreachableCityFlags);
+                                  ANY_DISTANCE, s_leaderUnreachableCityFlags);
         if (city != -1 && GetRoughDistanceBetweenCities(city, cityIndex) < s_leaderColonyReach &&
             (g_cityStats[city].flags & CF_HasPort)) {
             cities[count++] = city;
             if (nation & 1) {
-                g_struct1.AppendText(oddLine, g_cityNames[city]);
+                g_textFormatter.AppendText(oddLine, g_cityNames[city]);
             } else {
-                g_struct1.AppendText(evenLine, g_cityNames[city]);
+                g_textFormatter.AppendText(evenLine, g_cityNames[city]);
             }
         }
     }
@@ -121,8 +127,8 @@ static __forceinline int ListNearbyColonies(int cityIndex, int* cities, const ch
 
 static __forceinline int ShowPirateCaptainBox()
 {
-    return UnkShowMsgOrAskPlayer(g_windowWidth2 / 16, g_windowHeight2 / 12, "", 0, s_leaderNoTimeout,
-                                 (void*)DrawPirateCaptainScene, 0, -1, 0, 0);
+    return ShowMessageBox(g_hudWidth / 16, g_hudHeight / 12, "", 0, MESSAGE_BOX_NO_TIMEOUT,
+                                 DrawPirateCaptainScene, 0, -1, 0, 0);
 }
 
 // The captain says the text: he starts speaking once his current animation has run, with his music.
@@ -132,7 +138,7 @@ static __forceinline int PirateCaptainSays()
     g_pirateCaptainNextAnimation = PIRATE_CAPTAIN_ANIM_SPEAK;
     g_pirateCaptainAnimationMs =
         1 - (int)(g_spPirateCaptain->GetAnimationDuration(g_pirateCaptainAnimation) * -1000.0f);
-    PlayLeaderMusic(s_leaderMusicPirateCaptain);
+    PlayLeaderMusic(S2D_Carib_HavenTalk);
     return ShowPirateCaptainBox();
 }
 
@@ -148,28 +154,28 @@ void SpeakToPirateCaptain(int cityIndex)
     }
     BeginPirateCaptainScene(cityIndex, captain - 1);
     if (captain == -1) {
-        if (g_cityStats[cityIndex].flags & CF_VisitedRecently) {
-            g_struct1.SetText("'Since you were last here the men have set out to sea seeking plunder. They should "
+        if (g_cityStats[cityIndex].flags & CF_Cooldown) {
+            g_textFormatter.SetText("'Since you were last here the men have set out to sea seeking plunder. They should "
                               "return in a few months.'\n");
             PirateCaptainSays();
         } else {
-            g_struct1.SetText("My men have gambled away their last golden doubloons. It is time to take to the seas to "
+            g_textFormatter.SetText("My men have gambled away their last golden doubloons. It is time to take to the seas to "
                               "plunder and pillage! ");
-            g_struct1.AppendText("Which city is most weakly defended?\n");
+            g_textFormatter.AppendText("Which city is most weakly defended?\n");
             int cities[s_leaderColonyChoices];
             int count = ListNearbyColonies(cityIndex, cities, " @CITYNAME has very few soldiers.\n",
                                            " @CITYNAME needs plundering.\n");
             if (count != 0) {
-                g_struct1.AppendText(" The time is not right, captain.\n");
+                g_textFormatter.AppendText(" The time is not right, captain.\n");
                 int choice = PirateCaptainSays();
-                if (choice != -1 && choice < count) {
+                if (choice != MBR_CANCELLED && choice < count) {
                     int mission = SpawnDeliveryMission(cityIndex, cities[choice], ST_Sloop,
                                                        (eNation)g_cityStats[cityIndex].nation, MT_PiratesAttackTown);
                     g_cities[cityIndex].escortOrAttackMission = mission;
-                    g_struct1.SetText("Very well, plunder awaits!\n");
+                    g_textFormatter.SetText("Very well, plunder awaits!\n");
                     ShowPirateCaptainBox();
-                    FUN_00444e10("", g_missions[mission].ship, 0);
-                    g_cityStats[cityIndex].flags = (eCityFlags)(g_cityStats[cityIndex].flags | CF_VisitedRecently);
+                    ShowShipRouteOnMap("", g_missions[mission].ship, SRK_None);
+                    g_cityStats[cityIndex].flags = (eCityFlags)(g_cityStats[cityIndex].flags | CF_Cooldown);
                 }
             }
         }
@@ -178,17 +184,17 @@ void SpeakToPirateCaptain(int cityIndex)
         return;
     }
     if (g_topPirates[captain].ordinal > g_topPirates[0].ordinal) {
-        g_struct1.SetText("I understand you are now the @ORDINAL ranked pirate in the Caribbean. Well, I am not "
+        g_textFormatter.SetText("I understand you are now the @ORDINAL ranked pirate in the Caribbean. Well, I am not "
                           "impressed.",
                           g_topPirates[0].ordinal);
     } else {
-        g_struct1.SetText("I am @TOP10, the @ORDINAL ranked pirate in the Caribbean, and you are not!",
+        g_textFormatter.SetText("I am @TOP10, the @ORDINAL ranked pirate in the Caribbean, and you are not!",
                           g_topPirateNames[captain], g_topPirates[captain].ordinal);
     }
     if (g_topPirates[captain].flags & TPF_PlayerGotTreasure) {
-        g_struct1.SetText("You'll soon regret stealing my buried treasure.");
+        g_textFormatter.SetText("You'll soon regret stealing my buried treasure.");
     }
-    g_struct1.AppendText(" Now go away you little pile of dog poop or I'll give you the Black Spot.\n");
+    g_textFormatter.AppendText(" Now go away you little pile of dog poop or I'll give you the Black Spot.\n");
     PirateCaptainSays();
     StopLeaderMusic();
     EndPirateCaptainScene();
@@ -196,16 +202,16 @@ void SpeakToPirateCaptain(int cityIndex)
 
 void SpeakToMayor(int cityIndex)
 {
-    FUN_00486990(cityIndex, 0);
-    FUN_004890c0(&g_unkDialogSound4);
-    if (g_cities[cityIndex].escortOrAttackMission == 0 && !(g_cityStats[cityIndex].flags & CF_VisitedRecently)) {
-        g_cityStats[cityIndex].flags = (eCityFlags)(g_cityStats[cityIndex].flags | CF_VisitedRecently);
+    BeginLeaderScene(cityIndex, false);
+    ForgetSound2D(&g_governorSpeech);
+    if (g_cities[cityIndex].escortOrAttackMission == 0 && !(g_cityStats[cityIndex].flags & CF_Cooldown)) {
+        g_cityStats[cityIndex].flags = (eCityFlags)(g_cityStats[cityIndex].flags | CF_Cooldown);
         DescribeNearbyDeliveryMission(cityIndex, s_mayorDeliveryNearby, MT_DeliverNewGovernor);
         char nation = g_cityStats[cityIndex].nation;
         int governorCity = -1;
         int bestScore = s_mayorGovernorScoreLimit;
         for (int city = 0; city < MAJOR_CITY_COUNT; ++city) {
-            if (g_cityStats[city].nation == nation && !(g_cityStats[city].flags & (CF_Invisible | CF_UnkIgnored))) {
+            if (g_cityStats[city].nation == nation && !(g_cityStats[city].flags & (CF_Invisible | CF_NoHarbour))) {
                 int score = (GetRoughDistanceBetweenCities(city, cityIndex) + 3) * (g_cityStats[city].wealthLevel + 30);
                 if (score < bestScore) {
                     bestScore = score;
@@ -214,14 +220,14 @@ void SpeakToMayor(int cityIndex)
             }
         }
         if (governorCity != -1 && g_cityStats[governorCity].wealthLevel < s_mayorGovernorMaxWealth) {
-            g_struct1.SetText("'I have been appointed as the new governor of @CITYNAME. ", g_cityNames[governorCity]);
-            g_struct1.AppendText("I have big plans for economic growth. ");
-            g_struct1.AppendText("@PCNAME, I assume you will protect my ship from harm as I travel to assume my new "
+            g_textFormatter.SetText("'I have been appointed as the new governor of @CITYNAME. ", g_cityNames[governorCity]);
+            g_textFormatter.AppendText("I have big plans for economic growth. ");
+            g_textFormatter.AppendText("@PCNAME, I assume you will protect my ship from harm as I travel to assume my new "
                                  "duties.'\n",
                                  g_playerName);
             WordWrap(48, 0);
-            g_leaderSceneAnimation = LEADER_ANIM_MAYOR;
-            ShowLeaderBox(g_windowWidth2 / 12, g_windowHeight2 / 24);
+            g_leaderSceneAnimation = LEADER_ANIM_MAYOR_BRAG;
+            ShowLeaderBox(g_hudWidth / 12, g_hudHeight / 24);
             int enemy;
             do {
                 enemy = rand() % (NAT_Pirate + 1);
@@ -230,170 +236,170 @@ void SpeakToMayor(int cityIndex)
                                                MT_DeliverNewGovernor);
             g_cities[cityIndex].escortOrAttackMission = mission;
             int ship = g_missions[mission].ship;
-            g_ships[ship].flags = (eShipFlags)(g_ships[ship].flags | SF_UnkFollowPlayer);
-            FUN_00444e10("", ship, 0);
-            FUN_00489130(&g_unkDialogSound4);
-            FUN_00487850();
+            g_ships[ship].flags = (eShipFlags)(g_ships[ship].flags | SF_FollowingPlayer);
+            ShowShipRouteOnMap("", ship, SRK_None);
+            ReleaseSound2D(&g_governorSpeech);
+            EndLeaderScene();
             return;
         }
-        g_struct1.SetText("Our farmers have developed a disease-resistant variety of sugar cane, which we gladly share "
+        g_textFormatter.SetText("Our farmers have developed a disease-resistant variety of sugar cane, which we gladly share "
                           "with our fellow colonists.\n");
         int cities[s_leaderColonyChoices];
         int count = ListNearbyColonies(cityIndex, cities, " @CITYNAME could use these plants.\n",
                                        " @CITYNAME could benefit from your discovery.\n");
         if (count != 0) {
-            g_struct1.AppendText(" I care little for agriculture.\n");
+            g_textFormatter.AppendText(" I care little for agriculture.\n");
             WordWrap(48, 0);
-            g_leaderSceneAnimation = LEADER_ANIM_MAYOR;
-            int choice = ShowLeaderBox(g_windowWidth2 / 12, g_windowHeight2 / 24);
-            if (choice != -1 && choice < count) {
+            g_leaderSceneAnimation = LEADER_ANIM_MAYOR_BRAG;
+            int choice = ShowLeaderBox(g_hudWidth / 12, g_hudHeight / 24);
+            if (choice != MBR_CANCELLED && choice < count) {
                 int city = cities[choice];
                 g_cities[cityIndex].escortOrAttackMission =
-                    SpawnDeliveryMission(cityIndex, city, ST_Pinnace, FUN_0044ea50(g_cityStats[city].nation),
+                    SpawnDeliveryMission(cityIndex, city, ST_Pinnace, PickNationAtWarWith(g_cityStats[city].nation),
                                          MT_DeliverSeedlings);
-                g_struct1.SetText("We will send them at once, @PCNAME.\n", g_playerName);
-                ShowLeaderBox(g_windowWidth2 / 12, g_windowHeight2 / 24);
+                g_textFormatter.SetText("We will send them at once, @PCNAME.\n", g_playerName);
+                ShowLeaderBox(g_hudWidth / 12, g_hudHeight / 24);
             }
         }
-        FUN_00489130(&g_unkDialogSound4);
-        FUN_00487850();
+        ReleaseSound2D(&g_governorSpeech);
+        EndLeaderScene();
         return;
     }
-    g_struct1.SetText("'So you have returned? Things here are much the same as last time you visited.'");
+    g_textFormatter.SetText("'So you have returned? Things here are much the same as last time you visited.'");
     WordWrap(32, 0);
-    g_leaderSceneAnimation = LEADER_ANIM_MAYOR;
-    ShowLeaderBox(g_windowWidth2 / 12, g_windowHeight2 / 12);
-    FUN_00489130(&g_unkDialogSound4);
-    FUN_00487850();
+    g_leaderSceneAnimation = LEADER_ANIM_MAYOR_BRAG;
+    ShowLeaderBox(g_hudWidth / 12, g_hudHeight / 12);
+    ReleaseSound2D(&g_governorSpeech);
+    EndLeaderScene();
 }
 
 void SpeakToAbbot(int cityIndex)
 {
-    FUN_00486990(cityIndex, 0);
+    BeginLeaderScene(cityIndex, false);
     g_bMusicPlaying = 0;
     g_bMusic2Playing = 0;
-    if (g_cityStats[cityIndex].flags & CF_VisitedRecently) {
-        g_struct1.SetText("'Back so soon? Not much has happened since your last visit.'");
+    if (g_cityStats[cityIndex].flags & CF_Cooldown) {
+        g_textFormatter.SetText("'Back so soon? Not much has happened since your last visit.'");
         WordWrap(32, 0);
-        g_leaderSceneAnimation = LEADER_ANIM_ABBOT;
-        PlayLeaderMusic(s_leaderMusicAbbot);
-        ShowLeaderBox(g_windowWidth2 / 12, g_windowHeight2 / 12);
+        g_leaderSceneAnimation = LEADER_ANIM_TRADER_GENERIC;
+        PlayLeaderMusic(S2D_Carib_Monk_GenFidget);
+        ShowLeaderBox(g_hudWidth / 12, g_hudHeight / 12);
     } else {
-        g_cityStats[cityIndex].flags = (eCityFlags)(g_cityStats[cityIndex].flags | CF_VisitedRecently);
+        g_cityStats[cityIndex].flags = (eCityFlags)(g_cityStats[cityIndex].flags | CF_Cooldown);
         if (GetClosestCityMission(-1, BMT_VillainRoaming, MT_DefeatRaymondo) <= 0 &&
             g_player.nRelativesFound < s_daughterMaxRelatives &&
             (g_mapQuests[MQ_LostRelative].xPosLo == 0 ||
              (g_mapQuests[MQ_LostRelative].flags & MAP_QUEST_MISSING_PIECES))) {
             int ship = CreateRaymondoQuest();
             WordWrap(48, 0);
-            FUN_0042f7d0(g_player.nRelativesFound + PIC_RELATIVE, 4);
-            g_leaderSceneAnimation = LEADER_ANIM_ABBOT;
-            PlayLeaderMusic(s_leaderMusicAbbot);
-            ShowLeaderBox(g_windowWidth2 / 5, g_windowHeight2 / 16);
+            SetMessagePicture(g_player.nRelativesFound + PIC_RELATIVE, s_leaderPictureNoFlag);
+            g_leaderSceneAnimation = LEADER_ANIM_TRADER_GENERIC;
+            PlayLeaderMusic(S2D_Carib_Monk_GenFidget);
+            ShowLeaderBox(g_hudWidth / 5, g_hudHeight / 16);
             int quest = g_missions[g_ships[ship].missionIndex].villainQuestIndex;
             if (quest > 0) {
                 UpdateVillainQuestInfo(quest);
                 ShowVillainQuestSummary(quest);
             } else {
-                FUN_00444e10("", ship, 1);
+                ShowShipRouteOnMap("", ship, SRK_EvilSpaniard);
             }
-            kRegionN = 0;
+            g_clickRegionCount = 0;
         } else if (g_cities[cityIndex].escortOrAttackMission == 0) {
             int city = GetClosestCity(g_cityStats[cityIndex].xPosLo, g_cityStats[cityIndex].yPosLo, -1,
-                                      s_leaderAnyDistance, s_leaderUnreachableCityFlags);
-            if (g_player.favorWithNations[g_cityStats[city].nation] >= -1) {
-                g_struct1.SetText("A ship carrying refugees from Europe has arrived at our mission. ");
-                g_struct1.AppendText("These hard-working immigrants seek a home in the New World, can you help "
+                                      ANY_DISTANCE, s_leaderUnreachableCityFlags);
+            if (g_player.favorWithNations[g_cityStats[city].nation] >= s_priceOnHeadFavorBelow) {
+                g_textFormatter.SetText("A ship carrying refugees from Europe has arrived at our mission. ");
+                g_textFormatter.AppendText("These hard-working immigrants seek a home in the New World, can you help "
                                      "them?\n");
                 int cities[s_leaderColonyChoices];
                 int count = ListNearbyColonies(cityIndex, cities, " I will deliver them to @CITYNAME.\n",
                                                " I will escort them to @CITYNAME.\n");
                 if (count != 0) {
-                    g_struct1.AppendText(" Their problems do not concern me.\n");
+                    g_textFormatter.AppendText(" Their problems do not concern me.\n");
                     WordWrap(32, 0);
-                    g_leaderSceneAnimation = LEADER_ANIM_ABBOT;
-                    PlayLeaderMusic(s_leaderMusicAbbot);
-                    int choice = ShowLeaderBox(g_windowWidth2 / 16, g_windowHeight2 / 12);
-                    if (choice != -1 && choice < count) {
+                    g_leaderSceneAnimation = LEADER_ANIM_TRADER_GENERIC;
+                    PlayLeaderMusic(S2D_Carib_Monk_GenFidget);
+                    int choice = ShowLeaderBox(g_hudWidth / 16, g_hudHeight / 12);
+                    if (choice != MBR_CANCELLED && choice < count) {
                         int target = cities[choice];
                         int mission = SpawnDeliveryMission(cityIndex, target, ST_Merchantman,
-                                                           FUN_0044ea50(g_cityStats[target].nation),
+                                                           PickNationAtWarWith(g_cityStats[target].nation),
                                                            MT_DeliverImmigrants);
                         g_cities[cityIndex].escortOrAttackMission = mission;
                         int ship = g_missions[mission].ship;
                         g_ships[ship].nation = g_cityStats[target].nation;
-                        g_ships[ship].flags = (eShipFlags)(g_ships[ship].flags | SF_UnkFollowPlayer);
-                        g_struct1.SetText("Godspeed, good captain @PCNAME.\n", g_playerName);
-                        ShowLeaderBox(g_windowWidth2 / 16, g_windowHeight2 / 8);
+                        g_ships[ship].flags = (eShipFlags)(g_ships[ship].flags | SF_FollowingPlayer);
+                        g_textFormatter.SetText("Godspeed, good captain @PCNAME.\n", g_playerName);
+                        ShowLeaderBox(g_hudWidth / 16, g_hudHeight / 8);
                     }
                 }
                 StopLeaderMusic();
-                FUN_00487850();
+                EndLeaderScene();
                 return;
             }
-            g_struct1.SetText("'I see that the @NATIONALITY have put a price on your head, yet I sense that you are a "
+            g_textFormatter.SetText("'I see that the @NATIONALITY have put a price on your head, yet I sense that you are a "
                               "basically good person. ",
                               g_cityStats[city].nation);
-            g_struct1.AppendText("If you wish I will send Brother Paolo to my friend, the Governor of @CITYNAME, and he "
+            g_textFormatter.AppendText("If you wish I will send Brother Paolo to my friend, the Governor of @CITYNAME, and he "
                                  "will grant you amnesty upon my recommendation.'\n",
                                  g_cityNames[city]);
             WordWrap(44, 0);
-            g_struct1.AppendText(" I will escort Brother Paolo personally.\n No, I despise the @NATIONALITY.\n",
+            g_textFormatter.AppendText(" I will escort Brother Paolo personally.\n No, I despise the @NATIONALITY.\n",
                                  g_cityStats[city].nation);
             g_leaderSceneAnimation = LEADER_ANIM_ABBOT_AMNESTY;
-            PlayLeaderMusic(s_leaderMusicAmnesty);
-            if (ShowLeaderBox(g_windowWidth2 / 16, g_windowHeight2 / 8) == 0) {
+            PlayLeaderMusic(S2D_Carib_Monk_Amnesty);
+            if (ShowLeaderBox(g_hudWidth / 16, g_hudHeight / 8) == AMNESTY_CHOICE_ESCORT) {
                 int mission = SpawnDeliveryMission(cityIndex, city, ST_Pinnace, NAT_Pirate, MT_DeliverAmnestyProposal);
                 g_cities[cityIndex].escortOrAttackMission = mission;
                 int ship = g_missions[mission].ship;
-                g_ships[ship].flags = (eShipFlags)(g_ships[ship].flags | SF_UnkFollowPlayer);
-                FUN_00444e10("", ship, 0);
-                g_struct1.SetText("Godspeed, good captain @PCNAME.\n", g_playerName);
-                ShowLeaderBox(g_windowWidth2 / 16, g_windowHeight2 / 8);
+                g_ships[ship].flags = (eShipFlags)(g_ships[ship].flags | SF_FollowingPlayer);
+                ShowShipRouteOnMap("", ship, SRK_None);
+                g_textFormatter.SetText("Godspeed, good captain @PCNAME.\n", g_playerName);
+                ShowLeaderBox(g_hudWidth / 16, g_hudHeight / 8);
             } else {
-                g_struct1.SetText("As you wish captain @PCNAME.\n", g_playerName);
-                ShowLeaderBox(g_windowWidth2 / 16, g_windowHeight2 / 12);
+                g_textFormatter.SetText("As you wish captain @PCNAME.\n", g_playerName);
+                ShowLeaderBox(g_hudWidth / 16, g_hudHeight / 12);
             }
         }
     }
-    FUN_00487850();
+    EndLeaderScene();
     StopLeaderMusic();
 }
 
 void SpeakToIndianChief(int cityIndex)
 {
-    FUN_00486990(cityIndex, 0);
-    g_leaderSceneAnimation = LEADER_ANIM_CHIEF;
+    BeginLeaderScene(cityIndex, false);
+    g_leaderSceneAnimation = LEADER_ANIM_TRADER_IDLE;
     g_bMusicPlaying = 0;
     g_bMusic2Playing = 0;
-    if (g_cities[cityIndex].escortOrAttackMission == 0 && !(g_cityStats[cityIndex].flags & CF_VisitedRecently)) {
-        g_cityStats[cityIndex].flags = (eCityFlags)(g_cityStats[cityIndex].flags | CF_VisitedRecently);
-        g_struct1.SetText("Our warriors grow tired of the presence of the European colonists. Our war canoe is "
+    if (g_cities[cityIndex].escortOrAttackMission == 0 && !(g_cityStats[cityIndex].flags & CF_Cooldown)) {
+        g_cityStats[cityIndex].flags = (eCityFlags)(g_cityStats[cityIndex].flags | CF_Cooldown);
+        g_textFormatter.SetText("Our warriors grow tired of the presence of the European colonists. Our war canoe is "
                           "prepared.");
-        g_struct1.AppendText("Which city is weak and ripe for destruction?\n");
+        g_textFormatter.AppendText("Which city is weak and ripe for destruction?\n");
         int cities[s_leaderColonyChoices];
         int count = ListNearbyColonies(cityIndex, cities, " @CITYNAME is corrupt and weak.\n",
                                        " @CITYNAME is weak and corrupt.\n");
         if (count != 0) {
-            g_struct1.AppendText(" The time is not yet right, chief.\n");
+            g_textFormatter.AppendText(" The time is not yet right, chief.\n");
             WordWrap(48, 0);
-            PlayLeaderMusic(s_leaderMusicChief);
-            g_leaderSceneAnimation = LEADER_ANIM_CHIEF_RAID;
-            int choice = ShowLeaderBox(g_windowWidth2 / 16, g_windowHeight2 / 16);
-            if (choice != -1 && choice < count) {
+            PlayLeaderMusic(S2D_Carib_Chief_WeRaid);
+            g_leaderSceneAnimation = LEADER_ANIM_CHIEF_MAD;
+            int choice = ShowLeaderBox(g_hudWidth / 16, g_hudHeight / 16);
+            if (choice != MBR_CANCELLED && choice < count) {
                 g_cities[cityIndex].escortOrAttackMission =
                     SpawnDeliveryMission(cityIndex, cities[choice], ST_WarCanoe, NAT_Pirate, MT_IndiansAttackTown);
-                g_struct1.SetText("We will crush the weaklings, @PCNAME.\n", g_playerName);
-                ShowLeaderBox(g_windowWidth2 / 16, g_windowHeight2 / 16);
+                g_textFormatter.SetText("We will crush the weaklings, @PCNAME.\n", g_playerName);
+                ShowLeaderBox(g_hudWidth / 16, g_hudHeight / 16);
             }
         }
     } else {
-        g_struct1.SetText("'Your face looks very familiar. Our war canoe is presently under repair.'");
+        g_textFormatter.SetText("'Your face looks very familiar. Our war canoe is presently under repair.'");
         WordWrap(32, 0);
         StopLeaderMusic();
-        ShowLeaderBox(g_windowWidth2 / 12, g_windowHeight2 / 12);
+        ShowLeaderBox(g_hudWidth / 12, g_hudHeight / 12);
     }
-    FUN_00487850();
+    EndLeaderScene();
     StopLeaderMusic();
 }
 
@@ -410,26 +416,26 @@ static __forceinline int ClampDaughterItemIndex(int scoreLevel)
 
 int ReceiveGiftFromDaughter(int cityIndex, int scoreLevel)
 {
-    FUN_004841b0(DAUGHTER_ANIM);
+    PlayTownSceneAnimation(DAUGHTER_ANIM_REWARD_INFO);
     // A plain or attractive daughter with a high score gives as the next more beautiful one would with less.
     int beauty = g_cities[cityIndex].daughterBeauty;
-    if (scoreLevel > 3 && beauty < 2) {
+    if (scoreLevel > s_daughterBeautyBonusAbove && beauty < DB_Beautiful) {
         beauty++;
-        scoreLevel -= 2;
+        scoreLevel -= s_daughterBeautyBonusLevels;
     }
     int items[s_daughterMaxItemIndex + 1];
-    switch (beauty % 3) {
-        case 2:
-            if (scoreLevel < 4 && g_player.nRelativesFound < s_daughterMaxRelatives) {
+    switch (beauty % (DB_Beautiful + 1)) {
+        case DB_Beautiful:
+            if (scoreLevel < s_daughterRelativeNewsBelow && g_player.nRelativesFound < s_daughterMaxRelatives) {
                 int ship = CreateRaymondoQuest();
                 WordWrap(56, 0);
-                g_unkMessageBoxAnchor = s_daughterBoxAnchor;
-                FUN_0042f7d0(g_player.nRelativesFound + PIC_RELATIVE, 4);
-                UnkShowMsgOrAskPlayer(g_windowWidth2 / 5, s_daughterTopY, "", 0, s_leaderNoTimeout,
-                                      (void*)FUN_00484bd0, 0, -1, 0, 0);
+                g_pendingScreenFlash = s_daughterBoxAnchor;
+                SetMessagePicture(g_player.nRelativesFound + PIC_RELATIVE, s_leaderPictureNoFlag);
+                ShowMessageBox(g_hudWidth / 5, s_daughterTopY, "", 0, MESSAGE_BOX_NO_TIMEOUT,
+                                      (MessageBoxSceneFn)DrawTownScene, 0, -1, 0, 0);
                 StopTownDialogSounds();
                 g_strBuffer[0] = '\0';
-                if (ship != -1 && scoreLevel > 2) {
+                if (ship != -1 && scoreLevel > s_daughterRelativeVillainAbove) {
                     GetVillainQuestInfo(g_missions[g_ships[ship].missionIndex].villainQuestIndex, -1);
                 }
                 return 1;
@@ -437,19 +443,19 @@ int ReceiveGiftFromDaughter(int cityIndex, int scoreLevel)
             if (GetClosestCityMission(-1, BMT_VillainRoaming, MT_DefeatMontalban) == -1 &&
                 !(g_gameFlags & GF_DefeatedMontalban)) {
                 if (GiveMontalbanMission(0) > 0) {
-                    FUN_0042f7d0(PIC_MONTALBAN, 4);
+                    SetMessagePicture(PIC_MONTALBAN, s_leaderPictureNoFlag);
                     return 1;
                 }
             } else if (g_player.nLostCitiesFound < s_daughterMaxLostCities &&
                        ((g_mapQuests[MQ_LostCity].flags & MAP_QUEST_MISSING_PIECES) ||
                         g_mapQuests[MQ_LostCity].xPosLo == 0)) {
-                g_struct1.SetText("'I almost forgot, a recent visitor told wondrous tales of the fabled Lost City of "
+                g_textFormatter.SetText("'I almost forgot, a recent visitor told wondrous tales of the fabled Lost City of "
                                   "the @LOSTCITY. ",
                                   g_player.nLostCitiesFound);
-                g_struct1.AppendText("I was able to make some quick notes - I will trust these to you for "
+                g_textFormatter.AppendText("I was able to make some quick notes - I will trust these to you for "
                                      "safekeeping.'\n");
                 WordWrap(48, 0);
-                ShowDaughterBox(g_windowWidth2 / 8, s_daughterTopY, s_leaderNoTimeout);
+                ShowDaughterBox(g_hudWidth / 8, s_daughterTopY, MESSAGE_BOX_NO_TIMEOUT);
                 StopTownDialogSounds();
                 if (g_mapQuests[MQ_LostCity].xPosLo != 0) {
                     GiveMapPiece(MQ_LostCity, g_cityStats[cityIndex].xPosLo, g_cityStats[cityIndex].yPosLo, -1, 0);
@@ -459,7 +465,7 @@ int ReceiveGiftFromDaughter(int cityIndex, int scoreLevel)
                 return 1;
             }
             // fall through
-        case 1: {
+        case DB_Attractive: {
             // scoreLevel + 1 different items she can still give; when there are not enough, the news of a criminal.
             unsigned int offered = 0;
             for (int i = 0; i <= ClampDaughterItemIndex(scoreLevel); ++i) {
@@ -480,35 +486,35 @@ int ReceiveGiftFromDaughter(int cityIndex, int scoreLevel)
             char nation = g_cityStats[cityIndex].nation;
             int item;
             for (;;) {
-                g_struct1.SetText("My, @RANK @PCNAME you are such a charming rogue. Perhaps you could use one of "
+                g_textFormatter.SetText("My, @RANK @PCNAME you are such a charming rogue. Perhaps you could use one of "
                                   "these items...\n ",
                                   (unsigned char)g_player.promotions[nation], g_playerName);
                 for (int i = 0; i <= ClampDaughterItemIndex(scoreLevel); ++i) {
                     if (g_player.specialItems[items[i]] == 0) {
-                        g_struct1.AppendText("@PROP1.\n ", items[i]);
+                        g_textFormatter.AppendText("@PROP1.\n ", items[i]);
                     } else {
-                        g_struct1.AppendText("@PROP2.\n ", items[i]);
+                        g_textFormatter.AppendText("@PROP2.\n ", items[i]);
                     }
                 }
                 WordWrap(52, 0);
-                FUN_004841b0(DAUGHTER_ANIM_ITEMS);
-                int choice = ShowDaughterBox(g_windowWidth2 / 8, g_windowHeight2 / 16, s_leaderNoTimeout);
+                PlayTownSceneAnimation(DAUGHTER_ANIM_ITEMS);
+                int choice = ShowDaughterBox(g_hudWidth / 8, g_hudHeight / 16, MESSAGE_BOX_NO_TIMEOUT);
                 g_strBuffer[0] = '\0';
                 StopTownDialogSounds();
-                if (choice == -1) {
+                if (choice == MBR_CANCELLED) {
                     return 1;
                 }
                 item = items[choice];
                 if (g_player.specialItems[item] == 0) {
-                    g_struct1.SetText("The @PROP1, apparently @PROP3.", item, item);
+                    g_textFormatter.SetText("The @PROP1, apparently @PROP3.", item, item);
                 } else {
-                    g_struct1.SetText("The @PROP2, apparently @PROP3.", item, item);
+                    g_textFormatter.SetText("The @PROP2, apparently @PROP3.", item, item);
                 }
-                g_struct1.AppendText("\n I'll take it.\n What else have you got?\n");
-                FUN_0042f7d0(item + g_player.specialItems[item] * SPECIAL_ITEM_COUNT + PIC_ITEM, 4);
+                g_textFormatter.AppendText("\n I'll take it.\n What else have you got?\n");
+                SetMessagePicture(item + g_player.specialItems[item] * SPECIAL_ITEM_COUNT + PIC_ITEM, s_leaderPictureNoFlag);
                 WordWrap(48, 0);
-                FUN_004841b0(DAUGHTER_ANIM_ITEM);
-                if (ShowDaughterBox(g_windowWidth2 / 6, s_daughterTopY, s_leaderNoTimeout) != 1) {
+                PlayTownSceneAnimation(DAUGHTER_ANIM_ITEM);
+                if (ShowDaughterBox(g_hudWidth / 6, s_daughterTopY, MESSAGE_BOX_NO_TIMEOUT) != DAUGHTER_ITEM_CHOICE_OTHERS) {
                     break;
                 }
                 StopTownDialogSounds();
@@ -518,35 +524,35 @@ int ReceiveGiftFromDaughter(int cityIndex, int scoreLevel)
             AddLogEvent(LE_PlayerGotItem, item, level, 0);
             g_topPirates[0].uniqueItems++;
             g_player.specialItems[item] = level + 1;
-            g_struct1.SetText("Please come back soon, I look forward to hearing more of your daring adventures.\n");
-            FUN_004841b0(DAUGHTER_ANIM_FAREWELL);
+            g_textFormatter.SetText("Please come back soon, I look forward to hearing more of your daring adventures.\n");
+            PlayTownSceneAnimation(DAUGHTER_ANIM_FAREWELL);
             WordWrap(48, 0);
-            g_unkMessageBoxAnchor = s_daughterBoxAnchor;
-            g_unkSceneWaitMode = 1;
-            UnkShowMsgOrAskPlayer(g_windowWidth2 / 4, s_daughterTopY, "", 0, s_daughterFarewellTimeout,
-                                  (void*)FUN_00484bd0, 0, -1, 0, 0);
+            g_pendingScreenFlash = s_daughterBoxAnchor;
+            g_sceneEndsBoxWait = 1;
+            ShowMessageBox(g_hudWidth / 4, s_daughterTopY, "", 0, s_daughterFarewellTimeout,
+                                  (MessageBoxSceneFn)DrawTownScene, 0, -1, 0, 0);
             StopTownDialogSounds();
-            g_unkSceneWaitMode = 0;
+            g_sceneEndsBoxWait = 0;
             g_strBuffer[0] = '\0';
             return 1;
         }
         criminal:
-        case 0: {
+        case DB_Plain: {
             char nation = g_cityStats[cityIndex].nation;
             int mission = g_cities[cityIndex].criminalMission;
             int reward;
             if (mission > 0) {
-                reward = g_missions[mission].unkReward;
-                g_struct1.SetText("My, @RANK @PCNAME you are such a charming rogue. ",
+                reward = g_missions[mission].reward;
+                g_textFormatter.SetText("My, @RANK @PCNAME you are such a charming rogue. ",
                                   (unsigned char)g_player.promotions[nation], g_playerName);
-                g_struct1.AppendText("I believe I mentioned this to you earlier...\n");
+                g_textFormatter.AppendText("I believe I mentioned this to you earlier...\n");
             } else {
                 int city;
                 do {
                     city = rand() % MAJOR_CITY_COUNT;
                 } while (city == cityIndex || (g_cityStats[city].flags & s_leaderUnreachableCityFlags) ||
                          GetRoughDistanceBetweenCities(city, cityIndex) > s_leaderColonyReach);
-                if (g_player.favorWithNations[g_cityStats[city].nation] < -1) {
+                if (g_player.favorWithNations[g_cityStats[city].nation] < s_priceOnHeadFavorBelow) {
                     scoreLevel += 2;
                 }
                 if (GetRoughDistanceBetweenCities(city, cityIndex) > s_criminalFarDistance) {
@@ -560,8 +566,8 @@ int ReceiveGiftFromDaughter(int cityIndex, int scoreLevel)
                 reward = scoreLevel * s_criminalRewardUnit;
                 mission = AddMission(-1, BMT_HuntPerson, city, MT_ApprehendCriminal);
                 g_cities[cityIndex].criminalMission = mission;
-                g_missions[mission].unkReward = reward;
-                g_missions[mission].unkCity = cityIndex;
+                g_missions[mission].reward = reward;
+                g_missions[mission].issuingCity = cityIndex;
                 eVillain villain;
                 switch (reward / s_criminalRewardUnit) {
                     case 1:
@@ -587,54 +593,54 @@ int ReceiveGiftFromDaughter(int cityIndex, int scoreLevel)
                 g_villainQuests[quest].lastSeenTime = g_elapsedGameTicks;
                 g_missions[mission].villainQuestIndex = quest;
                 g_villainQuests[quest].flags = VQF_LastLocationKnown;
-                g_struct1.SetText("My, @RANK @PCNAME you are such a charming rogue. ",
+                g_textFormatter.SetText("My, @RANK @PCNAME you are such a charming rogue. ",
                                   (unsigned char)g_player.promotions[nation], g_playerName);
-                g_struct1.AppendText("I have information that may interest you...\n");
+                g_textFormatter.AppendText("I have information that may interest you...\n");
             }
             WordWrap(52, 0);
-            ShowDaughterBox(g_windowWidth2 / 8, g_windowHeight2 / 16, s_leaderNoTimeout);
+            ShowDaughterBox(g_hudWidth / 8, g_hudHeight / 16, MESSAGE_BOX_NO_TIMEOUT);
             StopTownDialogSounds();
             char letter = (char)(mission % s_criminalLetterCount + 'A');
             switch (reward / s_criminalRewardUnit) {
                 case 1:
-                    g_struct1.SetText("A 1000 gold reward is offered for a certain Mr. @CHAR. Chatterley who is wanted "
+                    g_textFormatter.SetText("A 1000 gold reward is offered for a certain Mr. @CHAR. Chatterley who is wanted "
                                       "by the crown for indecency. ",
                                       letter);
                     reward = 1000;
                     break;
                 case 2:
-                    g_struct1.SetText("A 2000 gold reward is offered for a certain Mr. @CHAR. Farthingsworth who is "
+                    g_textFormatter.SetText("A 2000 gold reward is offered for a certain Mr. @CHAR. Farthingsworth who is "
                                       "wanted by the crown for embezzlement. ",
                                       letter);
                     reward = 2000;
                     break;
                 case 3:
-                    g_struct1.SetText("A 3000 gold reward is offered for a certain Mr. @CHAR. Connery who is wanted by "
+                    g_textFormatter.SetText("A 3000 gold reward is offered for a certain Mr. @CHAR. Connery who is wanted by "
                                       "the crown for espionage. ",
                                       letter);
                     reward = 3000;
                     break;
                 case 4:
-                    g_struct1.SetText("A 4000 gold reward is offered for a certain Mr. @CHAR. Shawshank who is wanted "
+                    g_textFormatter.SetText("A 4000 gold reward is offered for a certain Mr. @CHAR. Shawshank who is wanted "
                                       "by the crown for blackmail. ",
                                       letter);
                     reward = 4000;
                     break;
                 default:
-                    g_struct1.SetText("A 5000 gold reward is offered for a certain Mr. @CHAR. Faulkes who is wanted by "
+                    g_textFormatter.SetText("A 5000 gold reward is offered for a certain Mr. @CHAR. Faulkes who is wanted by "
                                       "the crown for treason. ",
                                       letter);
                     reward = 5000;
                     break;
             }
-            g_struct1.AppendText("I have reason to believe he is hiding in the city of @CITYNAME, the tavernkeeper "
+            g_textFormatter.AppendText("I have reason to believe he is hiding in the city of @CITYNAME, the tavernkeeper "
                                  "there will assist you.\n",
                                  g_cityNames[g_missions[mission].city]);
-            g_struct1.AppendText(" Excellent, I'll note that in my log.\n");
-            g_missions[mission].unkReward = reward;
-            FUN_004841b0(DAUGHTER_ANIM);
+            g_textFormatter.AppendText(" Excellent, I'll note that in my log.\n");
+            g_missions[mission].reward = reward;
+            PlayTownSceneAnimation(DAUGHTER_ANIM_REWARD_INFO);
             AddLogEvent(LE_BountyOfferedForCharacter, MT_ApprehendCriminal, g_missions[mission].city, 0);
-            FUN_0042f7d0(g_villainQuests[g_missions[mission].villainQuestIndex].villain + PIC_VILLAIN, 4);
+            SetMessagePicture(g_villainQuests[g_missions[mission].villainQuestIndex].villain + PIC_VILLAIN, s_leaderPictureNoFlag);
             return 1;
         }
     }

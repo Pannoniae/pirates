@@ -6,3 +6,9 @@
 #   source       rewritten for readability or the port after it passed
 #   unexplained  resisted every attempt; NOTES.md says what was tried
 # symbol	category	reason
+??4SaveSlotInfo@@QAEAAU0@ABU0@@Z	inlined	the original inlines String::operator=(const String&) (its Clear / SetLength / memmove calls show); cl does not inline it here, and __forceinline on it loses 13 other functions (inline pass, checks/lanes/inline.md)
+??4PediaStyle@@QAEAAU0@ABU0@@Z	inlined	the original inlines String::operator=(const String&) here; as SaveSlotInfo's (checks/lanes/inline.md)
+?GetPediaFileName@@YAXPAV?$BasicString@D@@@Z	inlined	the original inlines String::operator=(const String&) here; as SaveSlotInfo's (checks/lanes/inline.md)
+?ParseColour@@YAXV?$BasicString@D@@PAI@Z	inlined	the original inlines String::operator=(const String&) here; as SaveSlotInfo's (checks/lanes/inline.md)
+??0StringCacheSlot@@QAE@V?$BasicString@D@@K@Z	inlined	the original inlines the String copy constructor here; it stays noinline for the 31 functions it fixed (NOTES 2026-11-13, u069)
+?GetAxisAlignedDistance@@YAHIH@Z	source	the original reads one int past g_sinTable at the last step of the quarter turn (its image puts audio/AudioQueue.cpp's s_delayHistogram[0] there, 0 with no sound played); the transcription reads 0 there instead of past its own table (the +0x100 compare). Found by the land battle oracle (checks/lanes/oracle.md)

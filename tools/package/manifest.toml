@@ -1,0 +1,101 @@
+# What the release archive holds, read by tools/package/package.py (python build.py --package). The .7z is
+# self-contained (every runtime DLL and Miles plugin) and unpacked straight into the player's Pirates! folder (GOG,
+# Steam or retail), beside the original Pirates!.exe (docs/features/DECISIONS.md, Packaging; checks/lanes/packaging.md
+# has the reasons).
+#
+# Each [[file]]: dest = path in the archive (and in the game folder), src = path relative to the repo root.
+#   src may end in "/*": every file of that directory, into dest (which then ends in "/").
+#   {dxvk} is the version pinned in tools/package/dxvk.lock.toml (fetch with tools/package/fetch_dxvk.py).
+#   {config} is the build's output directory, build/msbuild/x64/Release.
+#   template = true: {DXVK_VERSION}, {FILE_LIST}, {DATE} and {COMMIT} are filled in.
+#   pdb = true: left out with --no-pdb (shipped by default: user, 2026-11-13).
+#   optional = true: skipped (with a note) when the source does not exist; anything else missing fails the build.
+# Nothing of the original game goes in: no assets, no original DLL or exe, no Gamebryo SDK, no config file (the game
+# writes a complete Config.ini on first run).
+
+[[file]]
+dest = "pirates64.exe"
+src = "{config}/pirates64.exe"
+what = "the game, x64"
+
+[[file]]
+dest = "pirates64.pdb"
+src = "{config}/pirates64.pdb"
+what = "debug symbols for crash reports"
+pdb = true
+
+[[file]]
+# DXVK's x64 d3d9.dll under the name the exe imports (third_party/d3d9x64/d3d9x64.def): a d3d9.dll in the game
+# folder would be loaded by the 32-bit original and stop it. No other name: nothing in DXVK is keyed on its file name.
+dest = "d3d9x64.dll"
+src = "artifacts/dxvk/{dxvk}/x64/d3d9.dll"
+what = "DXVK {dxvk}, x64: Direct3D 9 on Vulkan (instant alt-tab)"
+
+# dxvk.conf: DXVK reads it from the current directory (the game folder; $DXVK_CONFIG_FILE overrides). Options, if
+# any, come from the alt-tab lane (checks/lanes/alttab.md).
+[[file]]
+dest = "dxvk.conf"
+src = "dist/dxvk.conf"
+what = "DXVK options"
+optional = true
+
+[[file]]
+dest = "D3DX9_43.dll"
+src = "artifacts/extracted/dxsdk_d3dx/build/native/release/bin/x64/D3DX9_43.dll"
+what = "Microsoft D3DX 9 (June 2010), x64"
+
+# Loaded by name by D3DX (not imported) to compile HLSL: the game's .fx effects. Not part of Windows.
+[[file]]
+dest = "D3DCompiler_43.dll"
+src = "artifacts/extracted/dxsdk_d3dx/build/native/release/bin/x64/D3DCompiler_43.dll"
+what = "Microsoft HLSL compiler (June 2010), x64, used by D3DX"
+
+[[file]]
+dest = "mss64.dll"
+src = "artifacts/extracted/miles-9.3/runtime/win64/mss64.dll"
+what = "Miles Sound System 9.3, x64"
+
+# Nothing imports it and the game makes no MIDI call; shipped so the Miles 9.3 runtime is complete (user: "all").
+[[file]]
+dest = "mss64midi.dll"
+src = "artifacts/extracted/miles-9.3/runtime/win64/mss64midi.dll"
+what = "Miles Sound System 9.3 MIDI, x64"
+
+# Miles 9.3's codecs and filters. Not miles\: the game folder's Miles\ is the original's (6.6 plugins in Miles\win32),
+# and Windows names are case-insensitive. AudioDriver::Init sets the redist directory to miles9.
+[[file]]
+dest = "miles9/"
+src = "artifacts/extracted/miles-9.3/runtime/win64/miles/*"
+what = "Miles 9.3 plugins, x64"
+
+[[file]]
+dest = "binkw64.dll"
+src = "artifacts/extracted/bink-med2/runtime/x64/binkw64.dll"
+what = "Bink Video, x64"
+
+[[file]]
+dest = "KeyMap_WASD.ini"
+src = "dist/KeyMap_WASD.ini"
+what = "the WASD control scheme's default key map"
+
+[[file]]
+dest = "pirates64_readme.txt"
+src = "dist/README.txt"
+what = "the readme"
+template = true
+
+[[file]]
+dest = "pirates64_changelog.txt"
+src = "changelog.txt"
+what = "every difference from the original game"
+
+[[file]]
+dest = "pirates64_third_party.txt"
+src = "dist/THIRD_PARTY.txt"
+what = "third-party components"
+template = true
+
+[[file]]
+dest = "pirates64_license_dxvk.txt"
+src = "artifacts/dxvk/{dxvk}/LICENSE"
+what = "DXVK's licence (zlib)"

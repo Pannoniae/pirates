@@ -11,9 +11,12 @@
 #include "audio/AudioControl.h"
 #include "audio/AudioManager.h"
 #include "audio/AudioQueue.h"
+#include "audio/AudioScripts.h"
 #include "audio/AudioSystem.h"
+#include "audio/GameAudio.h"
 #include "battle/BattleCannon.h"
-#include "battle/BattleReset.h"
+#include "battle/BattleShipMotion.h"
+#include "core/Angles.h"
 #include "core/Remarks.h"
 #include "core/TextFormat.h"
 #include "game/CityQueries.h"
@@ -23,80 +26,93 @@
 #include "game/SaveGame.h"
 #include "game/ShipSpawn.h"
 #include "quest/VillainQuests.h"
-#include "render/EffectManager.h"
+#include "render/FrameRender.h"
 #include "render/HudDraw.h"
 #include "render/SceneLighting.h"
-#include "render/ShipModelSetup.h"
+#include "render/SceneModel.h"
+#include "render/SceneModelSetup.h"
 #include "render/Sky.h"
 #include "render/Water.h"
+#include "sailing/GameModels.h"
+#include "sailing/MapShips.h"
+#include "sailing/MapShots.h"
 #include "sailing/MoveShip.h"
-#include "sailing/OverworldHud.h"
+#include "sailing/WorldLocations.h"
 #include "terrain/LandscapeConfig.h"
-#include "town/MerchantAndLoot.h"
-#include "town/TownScene.h"
+#include "town/TownMenu.h"
 
 // Headings are binary angles: a full turn is 2^32, 0 is north, clockwise.
-static const int s_landmarkHeading20 = 0xe38e38e;
-static const int s_landmarkHeading30 = 0x15555555;
-static const int s_landmarkHeading45 = 0x20000000;
-static const int s_landmarkHeading60 = 0x2aaaaaaa;
-static const int s_landmarkHeading90 = 0x40000000;
-static const int s_landmarkHeading180 = (int)0x80000000;
-static const int s_landmarkHeading270 = (int)0xc0000000;
 // World text angles are in degrees; this makes them binary angles.
-#define LANDMARK_ANGLE_PER_DEGREE (4294967296.0 / 360.0)
 
-static const int s_landmarkMapHeight = 293;  // map cells are indexed x * s_landmarkMapHeight + y
-static const unsigned short s_unknownHeight = 0xffff;
+static const unsigned short s_noCellHeight = 0xffff;
 static const int s_mapLegendCount = sizeof(g_mapLegends) / sizeof(g_mapLegends[0]);
 // A map legend fades out between these distances from the flagship.
 static const int s_legendFadeStart = 9000;
 static const int s_legendFadeEnd = 10000;
 static const int s_textBoxFlags = 12;
+// The landmarks' names: translucent black.
+static const unsigned int s_landmarkLabelColour = 0xc0000000;
+static const unsigned int s_templeLabelColour = 0xffffffff;
 
-// g_landmarkModels: the features (eMapFeature) by their value, and these.
-static const int s_questSiteModels = 4;  // + the map quest (eMapQuest)
-static const int s_reefModel = 21;
-static const int s_otherReefModel = 29;
-static const int s_deadTreesBranchModel = 28;
-static const int s_breakersModel = 30;
 // A reef is put on about one in 17 cells three cells off the coast; more of them on the harder levels.
 static const int s_reefSpacing = 17;
 static const int s_reefDensity = 6;
-static const int s_reefSoundId = 0x24;
+static const int s_reefCoastDistance = 3;  // g_distFromLandMap
+// CheckShipsOnReef's ranges (world units), for the fleet and for other ships: a reef's, and a named landmark's rocks.
+static const int s_reefFleetRange = 1000;
+static const int s_reefOtherRange = 2000;
+static const int s_landmarkFleetRange = 500;
+static const int s_landmarkOtherRange = 1000;
+// On land the landing party walks through scenery on cells this far inland (g_landCountMap), the geysers further in,
+// and none within s_sceneryTreasureClearance cells of the buried treasure.
+static const int s_sceneryMinLandCount = 5;
+static const int s_geyserMinLandCount = 9;
+static const int s_sceneryTreasureClearance = 8;
+// The landing party digs when it is this near Montalban's hideout (world units); g_digProgress counts to
+// s_digDone at the treasure, and a quest site holds it just short of that.
+static const int s_hideoutDigRange = 500;
+static const int s_digDone = 500;
 
 static const int s_sinkingHull = 100;
 static const int s_daysPerMonth = 30;
 static const int s_shipRemovalDays = 200;
 // More ships than this in view and a newly sighted trader is removed instead.
 static const int s_maxShipsInView = 5;
+// A ship in view stays in view out to this beyond g_shipSightRange; a ship out of view comes into view this far
+// inside it.
+static const int s_inViewSightMargin = 50;
+static const int s_newSightMargin = 20;
 static const int s_fadeSteps = 100;
-static const int s_bobPerTick = 0x4444444;
-static const int s_bobAmplitude = 0x4fa4fa4;
+static const int s_bobPerTick = ANGLE_DEGREES(6);
+static const int s_bobAmplitude = ANGLE_DEGREES(7);
 static const int s_sinkingListPerHull = 750;
 static const int s_capturedSailSpread = 33;
 static const int s_damageSmokeHull = 50;
 static const int s_fadedForWake = 50;
 // Ships of these kinds stay on the map however long they have been out of view.
-static const int s_lastingShipFlags = SF_UnkFollowPlayer | SF_UnkToldPlayerAboutGold | SF_HasTopPirate
-                                      | SF_UnkTreasureFleet | SF_UnkMission1;
+static const int s_lastingShipFlags = (int)SF_FollowingPlayer | SF_TippedOff | SF_HasTopPirate
+                                      | SF_TreasureFleet | SF_Persistent;
 
 static const int s_portWorldRate = 150;
 static const int s_portSpeed = 1000;
-static const int s_hunterGoneSound = 0x57;
-static const int s_audioCommandPlaySound = 0x10;
+// Leaving port, the flagship backs out until it is off the land and this far from the harbour (med units / 20).
+static const int s_harbourClearance = 60;
+// The world map camera's clipping planes.
+static const float s_sailingNearPlane = 1000.0f;
+static const float s_sailingFarPlane = 100000.0f;
 
 static __forceinline int LandmarkCell(int xLo, int yLo)
 {
-    return xLo * s_landmarkMapHeight + yLo;
+    return xLo * MAP_HEIGHT + yLo;
 }
 
-// A cell's terrain height is looked up when it is unknown, then again every 32 ticks, staggered by column.
+// A cell's terrain height is looked up when it has none yet, then again every 32 ticks, staggered by column.
 static __forceinline void RefreshLandmarkCellHeight(int xLo, int yLo)
 {
-    if (g_heightMap[LandmarkCell(xLo, yLo)] == s_unknownHeight || ((xLo + kTick) & 31) == 0) {
+    if (g_heightMap[LandmarkCell(xLo, yLo)] == s_noCellHeight || ((xLo + g_sailingFrameCount) & 31) == 0) {
         g_heightMap[LandmarkCell(xLo, yLo)] =
-            (unsigned short)(int)g_pUnkCameraController->GetGroundHeight(true, (float)(xLo * 1000), (float)(yLo * 1000),
+            (unsigned short)(int)g_pLandscapeManager->GetGroundHeight(true, (float)(xLo * MED_PER_LO),
+                                                                      (float)(yLo * MED_PER_LO),
                                                                          true);
     }
 }
@@ -116,18 +132,54 @@ static __forceinline int ClampPercent(int value)
     return value;
 }
 
+// The sails' trim: the wind's angle off the bow picks a point of the trim animation; within about 34 degrees of
+// dead ahead (0x6800 .. 0x9800 of 0x10000, the bow at 0x8000) the sails flap at random instead.
+static const unsigned int s_trimLuffFrom = 0x6800;
+static const unsigned int s_trimLuffTo = 0x9800;
+
+int GetSailTrimTime(int shipIndex, int shipType, int windFromHeading, int heading, int timeMs)
+{
+    if (g_gameFlags & GF_Paused) {
+        return timeMs;
+    }
+    SceneModelAnimation* trim = g_shipTypeModels[shipType % SHIP_KINDS].GetAnimation(SHA_SailTrim);
+    int lengthMs = (int)((trim != NULL ? trim->m_duration : 0.0f) * 1000.0f);
+    if (lengthMs == 0) {
+        return timeMs;
+    }
+    int angle = (unsigned int)(windFromHeading - heading - ANGLE_HALF_TURN) >> 16;
+    int offset = (((unsigned short)angle * lengthMs >> 16) - timeMs + lengthMs) % lengthMs;
+    if (offset > lengthMs / 2) {
+        offset -= lengthMs;
+    }
+    int time = offset / 16 + timeMs;
+    if (abs(angle) > (int)s_trimLuffFrom && angle < (int)s_trimLuffTo) {
+        time = (rand() % 3000 - timeMs + 6000) / 8 + timeMs;
+        if (shipIndex == 0) {
+            g_bSailsLuffing = true;
+        }
+    } else if (shipIndex == 0) {
+        g_bSailsLuffing = false;
+    }
+    if (g_gameFlags & GF_InLandingParty) {
+        g_bSailsLuffing = false;
+    }
+    return (time + lengthMs) % lengthMs;
+}
+
 void CheckShipsOnReef(int xLo, int yLo, int fleetRange, int otherRange, bool steerAway)
 {
     for (int i = 0; i < SHIP_COUNT; i++) {
-        ship& s = g_ships[i];
-        if ((i >= FLEET_SIZE && !(s.flags & SF_UnkMission2)) || ((kTick + i) & (i >= FLEET_SIZE ? 15 : 7)) != 0) {
+        Ship& s = g_ships[i];
+        if ((i >= FLEET_SIZE && !(s.flags & SF_InView))
+            || ((g_sailingFrameCount + i) & (i >= FLEET_SIZE ? 15 : 7)) != 0) {
             continue;
         }
         int range = i < FLEET_SIZE ? fleetRange : otherRange;
-        int reefX = xLo * 1000;
-        int reefY = yLo * 1000;
-        int shipY = s.yPosHi / 1000;
-        int shipX = s.xPosHi / 1000;
+        int reefX = xLo * MED_PER_LO;
+        int reefY = yLo * MED_PER_LO;
+        int shipY = s.yPosHi / HI_PER_MED;
+        int shipX = s.xPosHi / HI_PER_MED;
         if (GetRoughDistanceFromComponents(shipX - reefX, (shipY - reefY) * (i < FLEET_SIZE ? 4 : 2)) >= range) {
             continue;
         }
@@ -136,18 +188,18 @@ void CheckShipsOnReef(int xLo, int yLo, int fleetRange, int otherRange, bool ste
             int damage = limit > 0 ? rand() % limit : 0;
             NiPoint3 position(s.xPosHi * 0.001f, s.yPosHi * 0.001f, 0.0f);
             s.hullDamage += (short)(damage / (10 - g_shipTypes[s.type].size));
-            FUN_00488b00(&g_unkReefSound, s_reefSoundId, position, -1, -1, -1, -1, -1.0f, -1);
+            QueuePlayOrResume3D(&g_reefSound, S3D_Sailing_ReefHit, position, -1, -1, -1, -1, -1.0f, -1);
             if (i == 0) {
                 g_ships[0].speed -= g_ships[0].speed / 4;
             }
-            int xMed = s.xPosHi / 1000;
-            int yMed = s.yPosHi / 1000;
-            FUN_0045ac90(0, xMed, yMed, xMed, yMed, -1, 1, -1, false);
+            int xMed = s.xPosHi / HI_PER_MED;
+            int yMed = s.yPosHi / HI_PER_MED;
+            FireMapShot(0, xMed, yMed, xMed, yMed, MAP_SHOT_ANY_HEADING, MSF_Hit, MAP_SHOT_NO_CITY, false);
         } else if (steerAway) {
             int heading = s.heading;
             int turn = GetHeadingFromVector(reefX - shipX, reefY - shipY) - heading;
-            if (abs(turn) < s_landmarkHeading60) {
-                s.targetHeading = turn > 0 ? heading - s_landmarkHeading45 : heading + s_landmarkHeading45;
+            if (abs(turn) < ANGLE_DEGREES(60)) {
+                s.targetHeading = turn > 0 ? heading - ANGLE_EIGHTH_TURN : heading + ANGLE_EIGHTH_TURN;
             }
         }
     }
@@ -161,59 +213,61 @@ void DrawMapCellFeatures(const int* xLo, const int* yLo, int* size, bool hideLab
             if (*xLo != legend.xPosLo || *yLo != legend.yPosLo) {
                 continue;
             }
-            g_struct1.SetText("@MAPLEGEND", i);
-            int distance = GetRoughDistanceFromComponents(g_ships[0].xPosHi / 1000 - *xLo * 1000,
-                                                          g_ships[0].yPosHi / 1000 - *yLo * 1000);
+            g_textFormatter.SetText("@MAPLEGEND", i);
+            int distance = GetRoughDistanceFromComponents(g_ships[0].xPosHi / HI_PER_MED - *xLo * MED_PER_LO,
+                                                          g_ships[0].yPosHi / HI_PER_MED - *yLo * MED_PER_LO);
             if (distance <= s_legendFadeEnd) {
                 float fade = (distance - s_legendFadeStart) * 0.001f;
                 if (fade < 0.0f) {
                     fade = 0.0f;
                 }
-                // TODO(u046): drop the cast when WorldLabelManager is declared a Font* (after consolidation).
-                static_cast<Font*>(WorldLabelManager)->m_scale = 2.5f;
+                g_pDefaultFont->m_spacing = 2.5f;
                 unsigned int colour = (int)(64.0f - fade * 64.0f) << 24 | 0xffffff;
-                DrawWorldText(g_strBuffer, colour, *xLo * 1000, *yLo * 1000 - 666, -10,
-                              (int)(legend.angle * LANDMARK_ANGLE_PER_DEGREE), 0, 0, legend.size, s_textBoxFlags, NULL);
-                static_cast<Font*>(WorldLabelManager)->m_scale = 1.0f;
+                DrawWorldText(g_strBuffer, colour, *xLo * MED_PER_LO, *yLo * MED_PER_LO - 666, -10,
+                              ANGLE_DEGREES(legend.angle), 0, 0, legend.size, s_textBoxFlags, NULL);
+                g_pDefaultFont->m_spacing = 1.0f;
             }
         }
     }
 
     if (g_featureMap[LandmarkCell(*xLo, *yLo)] == MFE_TreasureX && (g_gameFlags & GF_InLandingParty)) {
         RefreshLandmarkCellHeight(*xLo, *yLo);
-        for (int quest = 0; quest < 4; quest++) {
-            const mapQuest& site = g_mapQuests[quest];
+        for (int quest = 0; quest < MQ_MontalbansHideout + 1; quest++) {
+            const MapQuest& site = g_mapQuests[quest];
             if (site.xPosLo != *xLo || site.yPosLo != *yLo) {
                 continue;
             }
             int x = *xLo;
             int y = *yLo;
             if (quest == MQ_MontalbansHideout) {
-                FUN_004bbc10(&g_landmarkModels[s_questSiteModels + quest], x * 1000 - 250, y * 1000, LandmarkCellHeight(x, y),
-                             0, 0, 0, -1, 0, *size);
+                DrawModelAt(&g_landmarkModels[LANDMARK_MODEL_QUEST_SITES + quest], x * MED_PER_LO - 250, y * MED_PER_LO,
+                            LandmarkCellHeight(x, y),
+                            0, 0, 0, -1, 0, *size);
             } else {
-                SceneModel* model = FUN_004bbc10(&g_landmarkModels[s_questSiteModels + quest], x * 1000, y * 1000,
-                                                 LandmarkCellHeight(x, y), 0, 0, 0, -1, 0, *size);
+                SceneModel* model = DrawModelAt(&g_landmarkModels[LANDMARK_MODEL_QUEST_SITES + quest], x * MED_PER_LO,
+                                                y * MED_PER_LO,
+                                                LandmarkCellHeight(x, y), 0, 0, 0, -1, 0, *size);
                 if (quest == MQ_BuriedTreasure) {
                     bool dug = *xLo == g_landExpedition_xPosLo && *yLo == g_landExpedition_yPosLo
                                && g_mapQuests[MQ_BuriedTreasure].flags >= 0;
                     model->SetAnimationTime(dug, g_currentScaledInputLogTimeMs);
                 }
             }
-            if (((*xLo == g_landExpedition_xPosLo && *yLo == g_landExpedition_yPosLo && g_unkFlagshipMoveFlag != 0)
+            if (((*xLo == g_landExpedition_xPosLo && *yLo == g_landExpedition_yPosLo && g_bLandingPartyOnSite != 0)
                  || (quest == MQ_MontalbansHideout
-                     && GetRoundedDistance(
-                            g_landingParty.unkXPosHi[0] / 1000 - g_mapQuests[MQ_MontalbansHideout].xPosLo * 1000,
-                            g_landingParty.unkYPosHi[0] / 1000 - g_mapQuests[MQ_MontalbansHideout].yPosLo * 1000)
-                            < 500))
+                     && GetRoundedDistance(g_landingParty.xPosHi[0] / HI_PER_MED
+                                               - g_mapQuests[MQ_MontalbansHideout].xPosLo * MED_PER_LO,
+                                           g_landingParty.yPosHi[0] / HI_PER_MED
+                                               - g_mapQuests[MQ_MontalbansHideout].yPosLo * MED_PER_LO)
+                            < s_hideoutDigRange))
                 && site.flags >= 0) {
-                g_gameFlags |= GF_Unknown12;
-                if (quest != MQ_BuriedTreasure && g_unkQuestSiteCountdown < 500) {
-                    g_unkQuestSiteCountdown = 499;
+                g_gameFlags |= GF_Digging;
+                if (quest != MQ_BuriedTreasure && g_digProgress < s_digDone) {
+                    g_digProgress = s_digDone - 1;
                 }
             } else if ((*xLo != g_landExpedition_xPosLo || *yLo != g_landExpedition_yPosLo)
-                       && g_unkQuestSiteCountdown > 0) {
-                g_unkQuestSiteCountdown--;
+                       && g_digProgress > 0) {
+                g_digProgress--;
             }
         }
     }
@@ -221,10 +275,10 @@ void DrawMapCellFeatures(const int* xLo, const int* yLo, int* size, bool hideLab
     int x = *xLo;
     int y = *yLo;
     int nameSeed = (y * 47 + x * 33) % 1000;
-    NiPoint3 top((float)(x * 1000), (float)(y * 1000), (float)(LandmarkCellHeight(x, y) + 250));
+    NiPoint3 top((float)(x * MED_PER_LO), (float)(y * MED_PER_LO), (float)(LandmarkCellHeight(x, y) + 250));
     float screenX;
     float screenY;
-    g_pCamera->WorldPtToScreenPt(top, screenX, screenY);
+    g_spCamera->WorldPtToScreenPt(top, screenX, screenY);
     unsigned int gameFlags = g_gameFlags;
     x = *xLo;
     y = *yLo;
@@ -232,54 +286,60 @@ void DrawMapCellFeatures(const int* xLo, const int* yLo, int* size, bool hideLab
     int cell = LandmarkCell(x, y);
     // On land the landing party walks through scenery placed by the cell's position, away from the treasure.
     int feature = g_featureMap[cell];
-    if (feature == MFE_None && g_landCountMap[cell] > 5 && (gameFlags & GF_InLandingParty) && g_difficulty != 0) {
+    if (feature == MFE_None && g_landCountMap[cell] > s_sceneryMinLandCount && (gameFlags & GF_InLandingParty)
+        && g_difficulty != DIF_Apprentice) {
         if (g_mapQuests[MQ_BuriedTreasure].xPosLo > 0
             && GetRoughDistanceFromComponents(x - g_mapQuests[MQ_BuriedTreasure].xPosLo,
                                               y - g_mapQuests[MQ_BuriedTreasure].yPosLo)
-                   <= 8) {
+                   <= s_sceneryTreasureClearance) {
             goto features;
         }
         if ((y * 3 + x * 2) % 5 == 0) {
             feature = (y * 5 + x * 7) % 9 + MFE_IncaTemple;
-            if (g_landCountMap[cell] < 9 && feature == MFE_Geyser) {
+            if (g_landCountMap[cell] < s_geyserMinLandCount && feature == MFE_Geyser) {
                 feature = (x & 1) ? MFE_DeadTrees : MFE_PalmTrees;
             }
         }
     }
 features:
-    g_mapFlags[cell] &= ~MF_UnkKnownShipwreck;
+    g_mapFlags[cell] &= ~MF_Reef;
 
     x = *xLo;
     y = *yLo;
-    if (g_distFromLandMap[LandmarkCell(x, y)] == 3
+    if (g_distFromLandMap[LandmarkCell(x, y)] == s_reefCoastDistance
         && (y * 3 + (x + g_cities[0].daughterBeauty * 2) * 2) % s_reefSpacing == 0
         && (y + x * 2 + x) % s_reefDensity <= g_difficulty + 1) {
-        // A reef, its breakers, and the ships it catches.
+        // A reef, on some cells a wreck on it, and the ships it catches.
         int side = (x & 1) ? 0 : DIR_S;
-        FUN_004bbc10(&g_landmarkModels[(x & 2) ? s_otherReefModel : s_reefModel], x * 1000, y * 1000,
-                     -32 * ((gameFlags & GF_Unknown28) ? 1 : 2), (-2 - side) << 29, 0, 0, -1,
-                     g_currentScaledInputLogTimeMs, *size / (g_bUnkInShipBattle ? 3 : 2));
-        FUN_004a3c40(g_ships, *xLo, *yLo);
+        DrawModelAt(&g_landmarkModels[(x & 2) ? LANDMARK_MODEL_REEF_CURVE : LANDMARK_MODEL_REEF_STRAIGHT],
+                    x * MED_PER_LO,
+                    y * MED_PER_LO,
+                    -32 * ((gameFlags & GF_HalfScale) ? 1 : 2), DirectionToHeading(-2 - side), 0, 0, -1,
+                    g_currentScaledInputLogTimeMs, *size / (g_bDrawingBattleMap ? 3 : 2));
+        PlayLandmarkSound(g_ships, *xLo, *yLo);
         if (g_dirToXOffset[side] == 0) {
             y = *yLo;
             x = *xLo;
             if ((y + x) & 1) {
-                FUN_004bbc10(&g_landmarkModels[s_breakersModel], x * 1000 - 200, y * 1000, -30, x << 29,
-                             s_landmarkHeading30 / ((y & 1) ? 2 : -2), 0, -1, 0,
-                             (y % 3 + 2) * *size / (g_bUnkInShipBattle ? 5 : 3));
+                DrawModelAt(&g_landmarkModels[LANDMARK_MODEL_SHIPWRECK], x * MED_PER_LO - 200, y * MED_PER_LO, -30,
+                            DirectionToHeading(x), ANGLE_DEGREES(30) / ((y & 1) ? 2 : -2), 0, -1, 0,
+                            (y % 3 + 2) * *size / (g_bDrawingBattleMap ? 5 : 3));
             } else {
-                int breakersSize = (y % 3 + 2) * *size / (g_bUnkInShipBattle ? 5 : 3);
-                FUN_004bbc10(&g_landmarkModels[s_breakersModel], x * 1000 - 200, y * 1000, -40, x << 29, 0,
-                             SafeGetAxisAlignedDistance(kTick * 0x16c16c1, s_landmarkHeading30), -1, 0, breakersSize);
+                int wreckSize = (y % 3 + 2) * *size / (g_bDrawingBattleMap ? 5 : 3);
+                DrawModelAt(&g_landmarkModels[LANDMARK_MODEL_SHIPWRECK], x * MED_PER_LO - 200, y * MED_PER_LO, -40,
+                            DirectionToHeading(x), 0,
+                            SafeGetAxisAlignedDistance(g_sailingFrameCount * ANGLE_DEGREES(2),
+                                                       ANGLE_DEGREES(30)), -1, 0,
+                            wreckSize);
             }
         }
-        g_mapFlags[LandmarkCell(*xLo, *yLo)] |= MF_UnkKnownShipwreck;
+        g_mapFlags[LandmarkCell(*xLo, *yLo)] |= MF_Reef;
         gameFlags = g_gameFlags;
-        if (!(g_gameFlags & GF_UnkPaused)) {
-            if (!g_bUnkInShipBattle) {
-                CheckShipsOnReef(*xLo, *yLo, 1000, 2000, true);
+        if (!(g_gameFlags & GF_Paused)) {
+            if (!g_bDrawingBattleMap) {
+                CheckShipsOnReef(*xLo, *yLo, s_reefFleetRange, s_reefOtherRange, true);
             } else {
-                FUN_00478410(*xLo, *yLo);
+                CheckBattleShipsOnReef(*xLo, *yLo);
             }
             gameFlags = g_gameFlags;
         }
@@ -291,66 +351,70 @@ features:
 
     x = *xLo;
     bool isTreasureLandmark = false;
-    if (x == g_mapQuests[MQ_BuriedTreasure].landmarkXPosLo && *yLo == g_mapQuests[MQ_BuriedTreasure].landmarkYPosLo
-        && g_difficulty <= 1) {
+    if (x == g_mapQuests[MQ_BuriedTreasure].landmarkXPosLo[0]
+        && *yLo == g_mapQuests[MQ_BuriedTreasure].landmarkYPosLo[0] && g_difficulty <= DIF_Journeyman) {
         isTreasureLandmark = true;
     }
     switch (feature) {
         case MFE_NamedLandmark: {
             y = *yLo;
             int lowest = 99;
-            for (int direction = 0; direction < 8; direction++) {
-                int count = g_landCountMap[(x + g_dirToXOffset[direction]) * s_landmarkMapHeight + y
+            for (int direction = 0; direction < DIR_COUNT; direction++) {
+                int count = g_landCountMap[(x + g_dirToXOffset[direction]) * MAP_HEIGHT + y
                                            - g_dirToYOffset[direction]];
                 if (count < lowest) {
                     lowest = count;
                 }
             }
             NiMatrix3 upright = MakeEulerRotation(0.0f, 0.0f, 0.0f);
-            g_landmarkModels[MFE_NamedLandmark].Draw(x * 1000, y * 1000, 10, upright, *size * 3 / 2, -1, 0);
-            if (!(g_gameFlags & GF_UnkPaused)) {
-                if (!g_bUnkInShipBattle) {
-                    CheckShipsOnReef(*xLo, *yLo, 500, 1000, false);
+            g_landmarkModels[MFE_NamedLandmark].Draw(x * MED_PER_LO, y * MED_PER_LO, 10, upright, *size * 3 / 2, -1, 0);
+            if (!(g_gameFlags & GF_Paused)) {
+                if (!g_bDrawingBattleMap) {
+                    CheckShipsOnReef(*xLo, *yLo, s_landmarkFleetRange, s_landmarkOtherRange, false);
                 } else {
-                    FUN_00478410(*xLo, *yLo);
+                    CheckBattleShipsOnReef(*xLo, *yLo);
                 }
             }
             if (hideLabels) {
                 break;
             }
-            if (GetRoughDistanceFromComponents(*xLo - g_playerXPosLo, *yLo - g_playerYPosLo) >= gc_unkDistDivisor * 2) {
+            if (GetRoughDistanceFromComponents(*xLo - g_playerXPosLo, *yLo - g_playerYPosLo) >= g_mapViewScale * 2) {
                 break;
             }
-            g_struct1.SetText("@NUM", nameSeed);
-            g_struct1.SetText("@TREASURE @ROCK", nameSeed % 20, nameSeed / 20 % 7);
-            if (isTreasureLandmark && (kTick & 0x20)) {
-                g_struct1.SetText("Buried Treasure Landmark!");
+            g_textFormatter.SetText("@NUM", nameSeed);
+            g_textFormatter.SetText("@TREASURE @ROCK", nameSeed % 20, nameSeed / 20 % 7);
+            if (isTreasureLandmark && (g_sailingFrameCount & 0x20)) {
+                g_textFormatter.SetText("Buried Treasure Landmark!");
             }
             if (g_gameFlags & GF_InLandingParty) {
-                DrawWorldText(g_strBuffer, 0xc0000000, *xLo * 1000, *yLo * 1000, 125, 0,
-                              (int)(-90 * LANDMARK_ANGLE_PER_DEGREE), (g_gameFlags & GF_Unknown6) ? g_unkHeading : 0,
+                DrawWorldText(g_strBuffer, s_landmarkLabelColour, *xLo * MED_PER_LO, *yLo * MED_PER_LO, 125, 0,
+                              ANGLE_DEGREES(-90),
+                              (g_gameFlags & GF_CloseView) ? g_sailingCameraHeading : 0,
                               200, s_textBoxFlags, NULL);
-            } else if (g_gameFlags & GF_Unknown6) {
-                DrawWorldText(g_strBuffer, 0xc0000000, *xLo * 1000, *yLo * 1000, 250, 0,
-                              (int)(-90 * LANDMARK_ANGLE_PER_DEGREE), g_worldTextCamera, 700, s_textBoxFlags, NULL);
+            } else if (g_gameFlags & GF_CloseView) {
+                DrawWorldText(g_strBuffer, s_landmarkLabelColour, *xLo * MED_PER_LO, *yLo * MED_PER_LO, 250, 0,
+                              ANGLE_DEGREES(-90), g_worldTextHeading, 700, s_textBoxFlags, NULL);
             } else {
-                DrawWorldText(g_strBuffer, 0xc0000000, *xLo * 1000, *yLo * 1000 - 500, 125, 0,
-                              (int)(-70 * LANDMARK_ANGLE_PER_DEGREE), g_worldTextCamera, 700, s_textBoxFlags, NULL);
+                DrawWorldText(g_strBuffer, s_landmarkLabelColour, *xLo * MED_PER_LO, *yLo * MED_PER_LO - 500, 125, 0,
+                              ANGLE_DEGREES(-70), g_worldTextHeading, 700, s_textBoxFlags, NULL);
             }
             break;
         }
         case MFE_TreasureTemple:
             RefreshLandmarkCellHeight(x, *yLo);
-            FUN_004bbc10(&g_landmarkModels[MFE_TreasureTemple], *xLo * 1000, *yLo * 1000, LandmarkCellHeight(*xLo, *yLo), 0, 0,
-                         0, -1, g_currentScaledInputLogTimeMs, *size / 2 + 60);
+            DrawModelAt(&g_landmarkModels[MFE_TreasureTemple], *xLo * MED_PER_LO, *yLo * MED_PER_LO,
+                        LandmarkCellHeight(*xLo,
+                                                                                                            *yLo), 0, 0,
+                        0, -1, g_currentScaledInputLogTimeMs, *size / 2 + 60);
             if (!hideLabels) {
-                g_struct1.SetText("@NUM", nameSeed);
-                g_struct1.SetText("@TREASURE @TEMPLE", nameSeed % 20, nameSeed / 20 % 7);
+                g_textFormatter.SetText("@NUM", nameSeed);
+                g_textFormatter.SetText("@TREASURE @TEMPLE", nameSeed % 20, nameSeed / 20 % 7);
                 x = *xLo;
                 y = *yLo;
-                DrawWorldText(g_strBuffer, 0xffffffff, x * 1000, y * 1000 - 500, LandmarkCellHeight(x, y) + 500, 0,
-                              (int)(((g_gameFlags & GF_Unknown6) ? -90 : -70) * LANDMARK_ANGLE_PER_DEGREE),
-                              g_worldTextCamera, 700, s_textBoxFlags, NULL);
+                DrawWorldText(g_strBuffer, s_templeLabelColour, x * MED_PER_LO, y * MED_PER_LO - 500,
+                              LandmarkCellHeight(x, y) + 500, 0,
+                              ANGLE_DEGREES((g_gameFlags & GF_CloseView) ? -90 : -70),
+                              g_worldTextHeading, 700, s_textBoxFlags, NULL);
             }
             break;
         case MFE_IncaTemple:
@@ -373,16 +437,18 @@ features:
                 scale = 8;
                 model = MFE_DesertedCabin1;
             }
-            FUN_004bbc10(&g_landmarkModels[model], x * 1000, y * 1000, LandmarkCellHeight(x, y), x * -s_landmarkHeading30, 0,
-                         0, -1, 0, *size * scale / 2);
+            DrawModelAt(&g_landmarkModels[model], x * MED_PER_LO, y * MED_PER_LO, LandmarkCellHeight(x, y),
+                        x * -ANGLE_DEGREES(30), 0,
+                        0, -1, 0, *size * scale / 2);
             break;
         }
         case MFE_Geyser:
             if (!(gameFlags & GF_InLandingParty)) {
                 break;
             }
-            FUN_004bbc10(&g_landmarkModels[MFE_Geyser], x * 1000, *yLo * 1000, LandmarkCellHeight(x, *yLo), 0, 0, 0, 0,
-                         kTick * 30, *size * 4);
+            DrawModelAt(&g_landmarkModels[MFE_Geyser], x * MED_PER_LO, *yLo * MED_PER_LO, LandmarkCellHeight(x, *yLo),
+                        0, 0, 0, 0,
+                        g_sailingFrameCount * 30, *size * 4);
             break;
         case MFE_DeadTrees: {
             if (!(gameFlags & GF_InLandingParty)) {
@@ -395,12 +461,15 @@ features:
                 frame = y % 3 > 1 ? 66 : 33;
             }
             x = *xLo;
-            FUN_004bbc10(&g_landmarkModels[MFE_DeadTrees], x * 1000, y * 1000, LandmarkCellHeight(x, y), 0, 0, 0, -1, frame,
-                         *size * 4);
+            DrawModelAt(&g_landmarkModels[MFE_DeadTrees], x * MED_PER_LO, y * MED_PER_LO, LandmarkCellHeight(x, y), 0,
+                        0, 0, -1,
+                        frame,
+                        *size * 4);
             x = *xLo;
             y = *yLo;
-            FUN_004bbc10(&g_landmarkModels[s_deadTreesBranchModel], x * 1000, y * 1000, LandmarkCellHeight(x, y), 0, 0, 0, -1,
-                         (unsigned int)g_currentScaledInputLogTimeMs / 2, *size * 4);
+            DrawModelAt(&g_landmarkModels[LANDMARK_MODEL_HANGING_SKELETON], x * MED_PER_LO, y * MED_PER_LO,
+                        LandmarkCellHeight(x, y), 0, 0, 0, -1, (unsigned int)g_currentScaledInputLogTimeMs / 2,
+                        *size * 4);
             break;
         }
         case MFE_PalmTrees:
@@ -410,22 +479,25 @@ features:
             RefreshLandmarkCellHeight(x, *yLo);
             x = *xLo;
             y = *yLo;
-            FUN_004bbc10(&g_landmarkModels[MFE_PalmTrees], x * 1000, y * 1000, LandmarkCellHeight(x, y), 0, 0, 0, -1, 0,
-                         *size * 4);
+            DrawModelAt(&g_landmarkModels[MFE_PalmTrees], x * MED_PER_LO, y * MED_PER_LO, LandmarkCellHeight(x, y), 0,
+                        0, 0, -1, 0,
+                        *size * 4);
             y = *yLo;
             if (y % 3 == 0) {
                 break;
             }
             x = *xLo;
-            FUN_004bbc10(&g_landmarkModels[MFE_PalmTrees], x * 1000 + 166, y * 1000, LandmarkCellHeight(x, y),
-                         s_landmarkHeading90, 0, 0, -1, 0, *size * 4);
+            DrawModelAt(&g_landmarkModels[MFE_PalmTrees], x * MED_PER_LO + 166, y * MED_PER_LO,
+                        LandmarkCellHeight(x, y),
+                        ANGLE_QUARTER_TURN, 0, 0, -1, 0, *size * 4);
             y = *yLo;
             if (y % 3 <= 1) {
                 break;
             }
             x = *xLo;
-            FUN_004bbc10(&g_landmarkModels[MFE_PalmTrees], x * 1000 - 166, y * 1000 + 166, LandmarkCellHeight(x, y),
-                         s_landmarkHeading270, 0, 0, -1, 0, *size * 4);
+            DrawModelAt(&g_landmarkModels[MFE_PalmTrees], x * MED_PER_LO - 166, y * MED_PER_LO + 166,
+                        LandmarkCellHeight(x, y),
+                        ANGLE_THREE_QUARTER_TURN, 0, 0, -1, 0, *size * 4);
             break;
         case MFE_TotemPole:
             if (!(gameFlags & GF_InLandingParty)) {
@@ -434,8 +506,8 @@ features:
             RefreshLandmarkCellHeight(x, *yLo);
             x = *xLo;
             y = *yLo;
-            FUN_004bbc10(&g_landmarkModels[g_featureMap[LandmarkCell(x, y)]], x * 1000, y * 1000, LandmarkCellHeight(x, y), 0,
-                         0, 0, -1, 0, *size * 5);
+            DrawModelAt(&g_landmarkModels[g_featureMap[LandmarkCell(x, y)]], x * MED_PER_LO, y * MED_PER_LO,
+                        LandmarkCellHeight(x, y), 0, 0, 0, -1, 0, *size * 5);
             break;
     }
     if (g_featureMap[LandmarkCell(*xLo, *yLo)] == MFE_Uncharted) {
@@ -445,45 +517,45 @@ features:
 
 void EnterPort(int cityIndex)
 {
-    int zoomLevel = g_unkZoomLevel;
+    int zoomLevel = g_zoomLevel;
     g_lastCityVisited = cityIndex;
     g_playerXPosLo = g_cityStats[cityIndex].xPosLo;
     g_playerYPosLo = g_cityStats[cityIndex].yPosLo;
-    g_struct1.SetText("arrival");
+    g_textFormatter.SetText("arrival");
     SaveGame(g_strBuffer, NULL, false);
-    g_bUnkShipBattleStarted = 0;
-    kDue = kTick;
+    g_lastAutoSave = AUTOSAVE_Arrival;
+    g_lastSailingEventFrame = g_sailingFrameCount;
     ResetStormPositions();
     if (!(g_gameFlags & GF_InLandingParty)) {
         for (int i = 0; i < FLEET_SIZE; i++) {
-            g_ships[i].heading += s_landmarkHeading180;
+            g_ships[i].heading += ANGLE_HALF_TURN;
         }
     }
-    g_gameFlags &= ~GF_Unknown15;
+    g_gameFlags &= ~GF_Spyglass;
     g_screenDepth--;
     g_screenId = g_screenStack[g_screenDepth];
-    static_cast<NiFogProperty*>(g_pUnkWaterArg->GetProperty(NiProperty::FOG))->SetDepth(0.6f);
-    FUN_004ad820();
-    bool visited = FUN_00410d30(cityIndex);
+    static_cast<NiFogProperty*>(g_spSceneRoot->GetProperty(NiProperty::FOG))->SetDepth(0.6f);
+    UpdateFogShaderConstants();
+    bool visited = VisitTown(cityIndex);
     if (!visited) {
         g_framesToSkip++;
     }
-    g_cityStats[cityIndex].flags = (eCityFlags)(g_cityStats[cityIndex].flags & ~CF_Unknown29);
+    g_cityStats[cityIndex].flags = g_cityStats[cityIndex].flags & ~CF_SpecialStranger;
     float fogDepth = (100 - ((g_gameFlags & GF_InLandingParty) ? 0 : 40)) * 0.01f;
-    static_cast<NiFogProperty*>(g_pUnkWaterArg->GetProperty(NiProperty::FOG))->SetDepth(fogDepth);
-    FUN_004ad820();
+    static_cast<NiFogProperty*>(g_spSceneRoot->GetProperty(NiProperty::FOG))->SetDepth(fogDepth);
+    UpdateFogShaderConstants();
     g_screenStack[g_screenDepth] = g_screenId;
     g_screenDepth++;
     if (g_gameFlags & GF_InLandingParty) {
-        g_screenId |= 0x20;
+        g_screenId |= SCREEN_DRAW_SHADOWS;
     } else {
-        g_screenId &= ~0x20;
+        g_screenId &= ~SCREEN_DRAW_SHADOWS;
     }
-    FUN_004af990(1);
+    LoadKeypadModels(KPL_Sailing);
     if (GetAvailableCargoSpace(true) < 0) {
         DumpExtraCargo();
     }
-    const shipType& flagshipType = g_shipTypes[g_ships[0].type];
+    const ShipType& flagshipType = g_shipTypes[g_ships[0].type];
     int crew = g_player.crew;
     if (crew < 0) {
         crew = 0;
@@ -502,20 +574,20 @@ void EnterPort(int cityIndex)
     g_ships[0].cannon = (short)cannons;
     if (!(g_gameFlags & GF_InLandingParty)) {
         // Back out to sea: a cell's length at a time until the flagship is off the land and clear of the harbour.
-        const cityLocation& harbour = g_cityLocations[cityIndex];
+        const CityLocation& harbour = g_cityLocations[cityIndex];
         int distance;
         int height;
         do {
             int heading = g_ships[0].heading;
             g_ships[0].xPosHi += SafeGetAxisAlignedDistance(heading, 1000);
-            g_ships[0].yPosHi += SafeGetAxisAlignedDistance(heading + s_landmarkHeading90, 1000);
-            int xMed = g_ships[0].xPosHi / 1000;
-            int yMed = g_ships[0].yPosHi / 1000;
-            distance = GetRoughDistanceFromComponents(xMed - harbour.unkXPosMed, yMed - harbour.unkYPosMed);
-            height = (int)g_pUnkCameraController->GetGroundHeight(true, (float)xMed, (float)yMed, true);
-        } while (height != 0 || distance / 20 < 60);
+            g_ships[0].yPosHi += SafeGetAxisAlignedDistance(heading + ANGLE_QUARTER_TURN, 1000);
+            int xMed = g_ships[0].xPosHi / HI_PER_MED;
+            int yMed = g_ships[0].yPosHi / HI_PER_MED;
+            distance = GetRoughDistanceFromComponents(xMed - harbour.xPosMed, yMed - harbour.yPosMed);
+            height = (int)g_pLandscapeManager->GetGroundHeight(true, (float)xMed, (float)yMed, true);
+        } while (height != 0 || distance / 20 < s_harbourClearance);
         g_ships[0].targetHeading = 0;
-        g_ships[0].unkTurnRate = 0;
+        g_ships[0].turnRate = 0;
         g_ships[0].speed /= 2;
         if (g_ships[0].speed < s_portSpeed) {
             g_ships[0].speed = s_portSpeed;
@@ -527,19 +599,19 @@ void EnterPort(int cityIndex)
     g_windOffsetChangeRate = 0;
     g_windOffset = 0;
     UpdateCrewAndCargoAllocation(1, 1);
-    memset(g_unkPortEntryTable, 0, sizeof(g_unkPortEntryTable));
-    g_gameFlags &= ~GF_UnkPaused;
-    g_player.gameFlags = (eGameFlags2)(g_player.gameFlags | PGF_FullSails);
-    if (FindActivePirateHunter() == -1 && visited && g_bUnkHunterGoneCueFlag) {
+    memset(g_mapShots, 0, sizeof(g_mapShots));
+    g_gameFlags &= ~GF_Paused;
+    g_player.gameFlags = g_player.gameFlags | PGF_FullSails;
+    if (FindActivePirateHunter() == -1 && visited && g_bLeavePortMusicArmed) {
         if (!GetAudioSystem().IsInitialised()) {
             OutputSoundRemarksF(RL_Info, "The audio manager has not been properly initialized yet");
-        } else if (!g_bUnkAudioDisabled) {
+        } else if (!g_audioManager.m_queueDisabled) {
             AudioCommand command;
             command.args[1] = 0;
             command.args[5] = 0;
             command.objects[0] = NULL;
-            command.type = s_audioCommandPlaySound;
-            command.args[0] = s_hunterGoneSound;
+            command.type = AC_PlayMusic;
+            command.args[0] = S2D_Sailing_LeavePort_Music;
             command.args[2] = -1;
             command.args[3] = -1;
             command.args[4] = -1;
@@ -548,205 +620,209 @@ void EnterPort(int cityIndex)
             g_audioManager.m_queue.Post(command);
         }
     }
-    NiFrustum frustum = g_pCamera->GetViewFrustum();
-    g_bUnkHunterGoneCueFlag = 1;
-    if (frustum.m_fFar != 100000.0f || frustum.m_fNear != 1000.0f) {
-        NiFrustum sailing = g_pCamera->GetViewFrustum();
-        sailing.m_fNear = 1000.0f;
-        sailing.m_fFar = 100000.0f;
-        g_pCamera->SetViewFrustum(sailing);
-        FUN_004ad820();
+    NiFrustum frustum = g_spCamera->GetViewFrustum();
+    g_bLeavePortMusicArmed = 1;
+    if (frustum.m_fFar != s_sailingFarPlane || frustum.m_fNear != s_sailingNearPlane) {
+        NiFrustum sailing = g_spCamera->GetViewFrustum();
+        sailing.m_fNear = s_sailingNearPlane;
+        sailing.m_fFar = s_sailingFarPlane;
+        g_spCamera->SetViewFrustum(sailing);
+        UpdateFogShaderConstants();
     }
-    g_unkZoomLevel = zoomLevel;
+    g_zoomLevel = zoomLevel;
 }
 
 void DrawMapShip(int shipIndex)
 {
-    ship& s = g_ships[shipIndex];
+    Ship& s = g_ships[shipIndex];
     int windAngle = g_defaultWindFromHeading - s.heading;
     int windOffBow = abs(windAngle);
-    if (windOffBow > s_landmarkHeading90) {
-        windAngle = (s_landmarkHeading180 - windOffBow) * Sign(windAngle);
+    if (windOffBow > ANGLE_QUARTER_TURN) {
+        windAngle = (ANGLE_HALF_TURN - windOffBow) * Sign(windAngle);
     }
-    int windHeel = windAngle / 120 * g_unkWindSpeed;
-    int xMed = s.xPosHi / 1000;
-    int yMed = s.yPosHi / 1000;
+    int windHeel = windAngle / 120 * g_windSpeed;
+    int xMed = s.xPosHi / HI_PER_MED;
+    int yMed = s.yPosHi / HI_PER_MED;
     int playerDistance = GetRoughDistanceFromComponents(s.xPosHi - g_ships[0].xPosHi, s.yPosHi - g_ships[0].yPosHi)
-                         * 2 / 1000 / 10 / gc_unkDistDivisor;
+                         * 2 / HI_PER_MED / 10 / g_mapViewScale;
     if ((g_elapsedGameTicks - s.createdTime) * s_daysPerMonth / TICKS_PER_MONTH > s_shipRemovalDays
-        && s.unkMsUntilThink <= 0 && !(s.flags & (s_lastingShipFlags | SF_UnkMission2))) {
-        EndShipGroupMission(shipIndex, 1);
+        && s.waitTicks <= 0 && !(s.flags & (s_lastingShipFlags | SF_InView))) {
+        EndShipGroupMission(shipIndex, MS_ShipArrived);
         return;
     }
-    if (g_gameFlags & GF_UnkTimePassingRapidly) {
+    if (g_gameFlags & GF_PassingTime) {
         return;
     }
 
     // In view, with a margin either way so that a ship at the edge does not flicker.
-    int flags;
+    eShipFlags flags;
     if (playerDistance < g_shipSightRange * 3 / 2 || (g_gameFlags & GF_InLandingParty)) {
-        flags = s.flags & ~SF_Unknown16;
+        flags = s.flags & ~SF_BeyondSightRange;
     } else {
-        flags = s.flags | SF_Unknown16;
+        flags = s.flags | SF_BeyondSightRange;
     }
-    int sightRange = ((flags & SF_UnkMission2) ? 50 : -20) + g_shipSightRange;
-    s.flags = (eShipFlags)flags;
+    int sightRange = ((flags & SF_InView) ? s_inViewSightMargin : -s_newSightMargin) + g_shipSightRange;
+    s.flags = flags;
     bool inSight;
     if (playerDistance < sightRange || shipIndex < FLEET_SIZE) {
         inSight = true;
     } else {
         inSight = false;
-        if (s.field_50 >= s_fadeSteps) {
-            s.flags = (eShipFlags)(flags & ~SF_UnkMission2);
+        if (s.fade >= s_fadeSteps) {
+            s.flags = flags & ~SF_InView;
             return;
         }
     }
-    int modelSize = (s.type / 9 + 6) * gc_unkDistDivisor * 4 / 2 / (((g_gameFlags & GF_Unknown28) != 0) + 1);
-    if (shipIndex >= FLEET_SIZE && inSight && !(flags & SF_UnkMission2)) {
-        s.field_50 = -s_fadeSteps;
-        if (s.unkMsUntilThink <= 0 && g_unkNVisible > s_maxShipsInView && !(flags & s_lastingShipFlags)
+    int modelSize = (s.type / SHIP_KINDS + 6) * g_mapViewScale * 4 / 2 / (((g_gameFlags & GF_HalfScale) != 0) + 1);
+    if (shipIndex >= FLEET_SIZE && inSight && !(flags & SF_InView)) {
+        s.fade = -s_fadeSteps;
+        if (s.waitTicks <= 0 && g_shipsInView > s_maxShipsInView && !(flags & s_lastingShipFlags)
             && (s.career == CAR_NothingSpecial || s.career == CAR_Smuggler) && s.missionIndex <= 0) {
-            EndShipGroupMission(shipIndex, 1);
+            EndShipGroupMission(shipIndex, MS_ShipArrived);
             return;
         }
     }
-    int fade = s.field_50;
+    int fade = s.fade;
     if (fade != 0 || !inSight) {
         if (fade < 0 && !inSight) {
-            s.field_50 = (short)-fade;
+            s.fade = (short)-fade;
         }
-        if (s.field_50 > 0 && inSight && !(flags & (SF_Unknown9 | SF_Unknown8))) {
-            s.field_50 = -s.field_50;
+        if (s.fade > 0 && inSight && !(flags & (SF_Docked | SF_EnteringPort))) {
+            s.fade = -s.fade;
         }
-        int step = g_unkTimeMs / 10;
-        if (s.field_50 < 0) {
-            fade = step + s.field_50;
+        int step = g_sailingFrameMs / 10;
+        if (s.fade < 0) {
+            fade = step + s.fade;
             if (fade < -s_fadeSteps) {
                 fade = -s_fadeSteps;
             } else if (fade > 0) {
                 fade = 0;
             }
         } else {
-            fade = step + s.field_50;
+            fade = step + s.fade;
             if (fade < 0) {
                 fade = 0;
             } else if (fade > s_fadeSteps) {
                 fade = s_fadeSteps;
             }
         }
-        s.field_50 = (short)fade;
+        s.fade = (short)fade;
     }
-    if (!(flags & (SF_UnkMissionDescribed | SF_UnkMission2))) {
+    if (!(flags & (SF_Rumoured | SF_InView))) {
         s.speed /= 4;
     }
-    s.flags = (eShipFlags)(flags | SF_UnkMission2);
+    s.flags = flags | SF_InView;
 
     int screenX;
     int screenY;
-    if (!FUN_004ae850(20, &screenX, &screenY, xMed, yMed, 500)) {
+    if (!WorldToScreenAround(20, &screenX, &screenY, xMed, yMed, 500)) {
         return;
     }
-    s.field_64 = (short)screenX;
-    s.field_66 = (short)screenY;
+    s.screenX = (short)screenX;
+    s.screenY = (short)screenY;
     // The ship rocks on the swell, and a sinking one lists.
-    int bob = SafeGetAxisAlignedDistance(kTick * s_bobPerTick + shipIndex * s_landmarkHeading90, s_bobAmplitude);
-    int pitch = SafeGetAxisAlignedDistance(s.heading + s_landmarkHeading90, bob);
+    int bob = SafeGetAxisAlignedDistance(g_sailingFrameCount * s_bobPerTick + shipIndex * ANGLE_QUARTER_TURN,
+                                         s_bobAmplitude);
+    int pitch = SafeGetAxisAlignedDistance(s.heading + ANGLE_QUARTER_TURN, bob);
     int type = s.type;
     int roll = SafeGetAxisAlignedDistance(s.heading, bob * 4 / g_shipTypes[type].size);
-    if (s.flags & SF_Unknown9) {
+    if (s.flags & SF_Docked) {
         pitch = 0;
         roll = 0;
     }
     if (s.hullDamage > s_sinkingHull) {
-        pitch += ((type & 1) ? s_landmarkHeading270 : s_landmarkHeading90) / s_sinkingListPerHull
+        pitch += ((type & 1) ? ANGLE_THREE_QUARTER_TURN : ANGLE_QUARTER_TURN) / s_sinkingListPerHull
                  * (s.hullDamage - s_sinkingHull);
     }
     int seaLevel = (int)g_pWater->m_height;
-    s.field_4E = (short)FUN_0045b770(shipIndex, type % 9, g_windFromHeading, s.heading, s.field_4E);
-    SceneModel* model = GetShipModel(s.type, shipIndex, 1);
-    FUN_004bbc10(model, xMed, yMed, seaLevel - s.hullDamage * g_shipTypes[s.type].size / 100,
-                 s.heading - s_landmarkHeading180, roll, pitch - s.unkTurnRate * 8 - windHeel, -1,
-                 g_currentScaledInputLogTimeMs, modelSize);
+    s.sailTrimTimeMs = (short)GetSailTrimTime(shipIndex, type % SHIP_KINDS, g_windFromHeading, s.heading,
+                                              s.sailTrimTimeMs);
+    SceneModel* model = GetShipModel(s.type, shipIndex, true);
+    DrawModelAt(model, xMed, yMed, seaLevel - s.hullDamage * g_shipTypes[s.type].size / 100,
+                s.heading - ANGLE_HALF_TURN, roll, pitch - s.turnRate * 8 - windHeel, -1,
+                g_currentScaledInputLogTimeMs, modelSize);
     model->SetPennant((s.maneuverability > 3 && shipIndex >= FLEET_SIZE) ? (s.maneuverability == 4 ? 80 : 100) : 0);
-    FUN_004bc7e0(model, g_nationCodes[shipIndex < FLEET_SIZE ? NAT_Pirate : s.nation], (char)FUN_0045a120(shipIndex),
+    model->SetShipNation(g_nationCodes[shipIndex < FLEET_SIZE ? NAT_Pirate : s.nation],
+                 FliesCaptainsFlag(shipIndex),
                  shipIndex < FLEET_SIZE);
-    model->SetOpacity(s_fadeSteps - abs(s.field_50), 0);
+    model->SetOpacity(s_fadeSteps - abs(s.fade), 0);
     if (shipIndex < FLEET_SIZE) {
         RefreshPlayerSkin(model);
     }
-    if (g_shipTypes[s.type].field_18 < 0) {
-        model->SetUnk4c(s.type % 9 != 0);
+    if (g_shipTypes[s.type].fullModel < 0) {
+        model->SetHullShader(s.type % SHIP_KINDS != 0);
         model->SetSailDamage(ClampPercent(s.sailDamage));
         model->SetHullDamage(ClampPercent(s.hullDamage));
         model->SetCottonSails((unsigned char)((unsigned char)s.upgrades >> 1 & 1));
         model->SetCopperPlating((unsigned char)s.upgrades & SU_CopperPlating);
-        model->SetSailSpread(((s.flags & SF_UnkNoValuables) || s.hullDamage >= s_sinkingHull) ? s_capturedSailSpread
+        model->SetSailSpread(((s.flags & SF_Plundered) || s.hullDamage >= s_sinkingHull) ? s_capturedSailSpread
                                                                                                  : 100);
-        model->SetAnimationTime(0, s.field_4E);
-        model->SetAnimationTime(9, (unsigned int)g_currentScaledInputLogTimeMs / 2);
-        model->SetAnimationTime(11, (unsigned int)g_currentScaledInputLogTimeMs / 3);
-        model->SetZRotation(g_windFromHeading - s.heading - s_landmarkHeading180);
+        model->SetAnimationTime(SHA_SailTrim, s.sailTrimTimeMs);
+        model->SetAnimationTime(SHA_MainFlag, (unsigned int)g_currentScaledInputLogTimeMs / 2);
+        model->SetAnimationTime(SHA_AftFlag, (unsigned int)g_currentScaledInputLogTimeMs / 3);
+        model->SetZRotation(g_windFromHeading - s.heading - ANGLE_HALF_TURN);
         // The captain's figure on the deck of a top pirate's or a villain's ship.
         int shipFlags = s.flags;
         g_strBuffer[0] = '\0';
         if (shipFlags & SF_HasTopPirate) {
             switch (s.stock.topPirate.topPirateOwner) {
-                case 1:
+                case V_HenryMorgan:
                     strcpy(g_strBuffer, "henrymorgan");
                     break;
-                case 2:
+                case V_Blackbeard:
                     strcpy(g_strBuffer, "blackbeard");
                     break;
-                case 3:
+                case V_CaptainKidd:
                     strcpy(g_strBuffer, "williamkidd");
                     break;
-                case 4:
+                case V_JeanLafitte:
                     strcpy(g_strBuffer, "jeanlafitte");
                     break;
-                case 5:
+                case V_StedeBonnet:
                     strcpy(g_strBuffer, "stedebonnet");
                     break;
-                case 6:
+                case V_LOlonnais:
                     strcpy(g_strBuffer, "l'ollonnais");
                     break;
-                case 7:
+                case V_RocBrasiliano:
                     strcpy(g_strBuffer, "rocbrasiliano");
                     break;
-                case 8:
+                case V_BartRoberts:
                     strcpy(g_strBuffer, "bartroberts");
                     break;
-                case 9:
+                case V_JackRackham:
                     strcpy(g_strBuffer, "jackrackham");
                     break;
             }
         }
-        if (shipFlags & SF_UnkHasVillain) {
+        if (shipFlags & SF_HasVillain) {
             strcpy(g_strBuffer, "ubervillain");
         }
         if (g_strBuffer[0] != '\0') {
-            model->FUN_004bc950(g_strBuffer, -1);
+            model->SetFlagTexture(g_strBuffer, -1);
         }
     }
     if (s.hullDamage >= s_damageSmokeHull) {
         int shipSize = g_shipTypes[s.type].size;
         int timeMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
         modelSize = shipSize * 8 + 20;
-        FUN_004bbc10(&g_shipDamageSmokeModel, xMed, yMed, (shipSize * 10 - 10) / 50, s.heading - s_landmarkHeading180,
-                     s_landmarkHeading20, 0, -1, timeMs, modelSize);
+        DrawModelAt(&g_burningSmokeModels[BURNING_SMOKE_MEDIUM], xMed, yMed, (shipSize * 10 - 10) / 50,
+                    s.heading - ANGLE_HALF_TURN,
+                    ANGLE_DEGREES(20), 0, -1, timeMs, modelSize);
     }
-    if (s.field_5E > 0) {
-        FUN_004bbc10(&g_broadsideSmokeModel, xMed, yMed, 10, s.heading - s_landmarkHeading180, 0, 100, -1,
-                     rand() % 1000, g_shipTypes[s.type].size * 100);
+    if (s.broadsideTimer > 0) {
+        DrawModelAt(&g_smokeExplosionModel, xMed, yMed, 10, s.heading - ANGLE_HALF_TURN, 0, 100, -1,
+                    rand() % 1000, g_shipTypes[s.type].size * 100);
     }
-    if (s.field_50 <= s_fadedForWake) {
-        UpdateShipWake(model, 1, shipIndex, g_elapsedGameTicks);
+    if (s.fade <= s_fadedForWake) {
+        UpdateShipWake(model, true, shipIndex, g_elapsedGameTicks);
     }
 }
 
 bool IsShipApproachable(int shipIndex)
 {
-    const ship& s = g_ships[shipIndex];
-    if (s.type != -1 && (s.flags & SF_UnkMission2) && !(s.flags & (SF_UnkNoValuables | SF_Unknown9))
+    const Ship& s = g_ships[shipIndex];
+    if (s.type != ST_None && (s.flags & SF_InView) && !(s.flags & (SF_Plundered | SF_Docked))
         && s.hullDamage < s_sinkingHull) {
         return true;
     }
@@ -757,7 +833,7 @@ void RemoveShipAndCargoFromFleet(int shipIndex)
 {
     int fleetCargo = 0;
     for (int i = 0; i < FLEET_SIZE; i++) {
-        if (g_ships[i].type != -1) {
+        if (g_ships[i].type != ST_None) {
             fleetCargo += g_shipTypes[g_ships[i].type].maxCargo;
         }
     }

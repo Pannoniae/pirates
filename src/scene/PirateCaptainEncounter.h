@@ -6,7 +6,7 @@
 
 #include "game/GameState.h"
 #include "game/GameTypes.h"
-#include "render/EffectManager.h"
+#include "render/SceneModel.h"
 
 class NiCamera;
 class PauseMenu;
@@ -17,13 +17,14 @@ class PauseMenu;
 // The model shown when no captain is home: the first mate.
 const int PIRATE_CAPTAIN_FIRST_MATE = 9;
 
-// The captain's animations: 0 the idle one he returns to, 2 and 3 now and then while idle; the dialog queues others
-// (1 with each line he says).
+// The captain's animations ("pir_hav_*"): the idle one he returns to, and his two fidgets now and then while idle (the
+// first mate has only the second); the dialog queues others (the talk with each line he says).
 enum {
+    PIRATE_CAPTAIN_ANIM_NONE = -1,     // g_pirateCaptainNextAnimation: nothing queued
     PIRATE_CAPTAIN_ANIM_IDLE = 0,
-    PIRATE_CAPTAIN_ANIM_SPEAK = 1,
-    PIRATE_CAPTAIN_ANIM_UNK2 = 2,
-    PIRATE_CAPTAIN_ANIM_UNK3 = 3,
+    PIRATE_CAPTAIN_ANIM_SPEAK = 1,     // "pir_hav_talk"
+    PIRATE_CAPTAIN_ANIM_FIDGET1 = 2,   // "pir_hav_fidget01", with Carib_HavenMustache
+    PIRATE_CAPTAIN_ANIM_FIDGET2 = 3,   // "pir_hav_fidget02", with Carib_HavenKnife
 };
 
 // captain: the top pirate's index - 1, or negative for the first mate. The models load under the wait cursor; the
@@ -33,39 +34,21 @@ void BeginPirateCaptainScene(int cityIndex, int captain);
 void DrawPirateCaptainScene();
 void EndPirateCaptainScene();
 
-// The animation the captain plays next, when the one playing has run (-1: none queued).
-extern int g_pirateCaptainNextAnimation;  // 3255c0
+// The animation the captain plays next, when the one playing has run (PIRATE_CAPTAIN_ANIM_NONE: none queued).
+extern int g_pirateCaptainNextAnimation;
 // The captain's animation and how far into it, in milliseconds.
-extern int g_pirateCaptainAnimationMs;    // 4ca9b0
-extern int g_pirateCaptainAnimation;      // 4ca9b4
-extern SceneModelPtr g_spPirateCaptain;   // 4dc96c
+extern int g_pirateCaptainAnimationMs;
+extern int g_pirateCaptainAnimation;
+extern SceneModelPtr g_spPirateCaptain;
 
 // ---- The top ten pirates
 
-// g_topPirates: the player first, then the nine pirate captains.
-const int TOP_PIRATE_COUNT = 10;
+// g_topPirates: the player first, then the nine pirate captains (TOP_PIRATE_COUNT, game/GameTypes.h).
 
 // Gives the top pirates their ordinals (1 to 10) by gold plundered, the most first; ties keep the lower index first.
 void SortTopPirates();
 // The top-ten list of the pause menu: the player and the nine pirate captains by gold plundered, with their ships
 // captured, towns ransacked, promotions, treasures found and unique items. Until a click, Escape or Space.
 void ShowTopTenPirates();
-
-// For game/GameGlobals.h (after consolidation):
-extern int g_screenId;                    // 3263bc
-extern int g_screenDepth;                 // 326a84
-extern int g_screenStack[100];            // 3268f4
-extern PauseMenu* g_pPauseMenu;           // 4cabe8
-extern SceneModel g_topPiratePortraits[10];  // 4d4658: by top-pirate index, loaded with the other HUD models
-// A screen pushes the screen id it replaces and pops it back when it closes.
-// TODO(handoff): remove when scene/PirateCaptainEncounter.cpp calls game/GameState.h's PushScreenState / PopScreenState.
-inline void PushScreenId(int screenId) { PushScreenState(screenId); }
-inline void PopScreenId() { PopScreenState(); }
-// For game/CityEconomy.h (after consolidation), u015's names (and u049's for 4ea008):
-extern NiCamera* g_pCamera;               // 4e9fd8
-extern NiNode* g_pUnkSceneNode2;          // 4e9ffc
-extern NiNode* g_pUnkSceneNode3;          // 4ea000
-extern NiNode* g_pUnkOverlayNode;         // 4ea008: where 2D quads in the scene go
-extern char g_bUnkSceneLightsAttached;    // 4c9df4
 
 #endif

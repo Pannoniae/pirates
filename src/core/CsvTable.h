@@ -46,6 +46,7 @@ struct CuePoint {
     DWORD blockStart;
     DWORD sampleOffset;
 };
+typedef char _check_size_CuePoint[sizeof(CuePoint) == 24 ? 1 : -1];
 
 enum eCueLoadResult {
     CLR_Ok = 0,
@@ -67,6 +68,13 @@ struct CueList {
 
     int LoadCueFile(const char* path);
     int LoadWaveCues(char* path);
+    void Free() {
+        if (points != NULL) {
+            delete[] points;
+            points = NULL;
+        }
+        count = 0;
+    }
 };
 
 int __cdecl CompareCuePositions(const void* a, const void* b);

@@ -10,7 +10,6 @@
 #include "game/ShipSpawn.h"
 
 static const int s_mapFeatureCells = sizeof(g_featureMap);
-static const int s_mapFeatureWidth = s_mapFeatureCells / MAP_HEIGHT;
 static const int s_mapQuestCount = sizeof(g_mapQuests) / sizeof(g_mapQuests[0]);
 static const int s_mapQuestFeatureCount = sizeof(g_mapQuests[0].mapFeaturesXLo) / sizeof(g_mapQuests[0].mapFeaturesXLo[0]);
 // Feature 0 of a quest's map is its landmark, feature 1 its X; ChooseMapQuestSite adds scenery up to here.
@@ -46,26 +45,13 @@ enum eRockVariant {
     RV_DesertedCabin = 28,
 };
 
-enum eMapFeatureIcon {
-    MFI_NamedLandmark = 0,
-    MFI_Geyser = 1,
-    MFI_None = 2,
-    MFI_Treasure = 6,
-    MFI_Trees = 7,
-    MFI_Temple = 8,
-    MFI_TotemPole = 9,
-    MFI_Building = 24,  // a city or a cabin
-    MFI_StoneHead = 25,
-    MFI_Rock = 26,
-};
-
 static const int s_mapTreasureWords = 20;
 static const int s_mapRockWords = 7;
 
 void RefreshMapQuestFeatures()
 {
     for (int quest = 0; quest < s_mapQuestCount; ++quest) {
-        mapQuest& site = g_mapQuests[quest];
+        MapQuest& site = g_mapQuests[quest];
         if (site.xPosLo == 0) {
             continue;
         }
@@ -107,7 +93,7 @@ void ChooseMapQuestSite(int quest, int nearXPosLo, int nearYPosLo)
     int attempts = 0;
     char* savedFeatures = (char*)malloc(s_mapFeatureCells);
     memcpy(savedFeatures, g_featureMap, s_mapFeatureCells);
-    mapQuest& site = g_mapQuests[quest];
+    MapQuest& site = g_mapQuests[quest];
     int x;
     int y;
     bool bLandmarkFound;
@@ -115,9 +101,9 @@ void ChooseMapQuestSite(int quest, int nearXPosLo, int nearYPosLo)
 retry:
     memset(&site, -1, sizeof(site));
     ++attempts;
-    memset(site.field_118, 0, sizeof(site.field_118));
+    memset(site.unused118, 0, sizeof(site.unused118));
     for (;;) {
-        x = rand() % s_mapFeatureWidth;
+        x = rand() % MAP_WIDTH;
         y = rand() % MAP_HEIGHT;
         ++attempts;
         int cell = x * MAP_HEIGHT + y;
@@ -147,7 +133,7 @@ retry:
     }
     {
         bool bClear = true;
-        for (int dir = 0; dir < 8; ++dir) {
+        for (int dir = 0; dir < DIR_COUNT; ++dir) {
             if (g_featureMap[(x + g_dirToXOffset[dir]) * MAP_HEIGHT + y + g_dirToYOffset[dir]] > 0) {
                 bClear = false;
             }
@@ -167,7 +153,7 @@ retry:
             int bestX = -1;
             int bestY;
             int bestDistance = s_mapQuestNoDistance;
-            for (int lx = 0; lx < s_mapFeatureWidth; ++lx) {
+            for (int lx = 0; lx < MAP_WIDTH; ++lx) {
                 for (int ly = 0; ly < MAP_HEIGHT; ++ly) {
                     char feature = g_featureMap[lx * MAP_HEIGHT + ly];
                     if (feature > 0 && feature != MFE_TreasureX && feature != MFE_City
@@ -192,9 +178,9 @@ retry:
             if (bestX != -1) {
                 g_featureMap[bestX * MAP_HEIGHT + bestY] = MFE_Uncharted;
                 bLandmarkFound = true;
+                site.landmarkXPosLo[landmarks] = bestX;
+                site.landmarkYPosLo[landmarks] = bestY;
                 ++landmarks;
-                site.landmarkXPosLo = bestX;
-                site.landmarkYPosLo = bestY;
             }
         } while (landmarks < s_mapQuestLandmarkCount);
     }
@@ -203,20 +189,18 @@ retry:
         goto retry;
     }
 
-    // TODO(u065): 91d23..91d4e is a loop over the 9 x 9 cells around the middle of the X and the landmark (or the
-    // X, when they are 9 or more apart) with an empty body; nothing to transcribe.
-    int landmarkX = site.landmarkXPosLo;
-    int landmarkY = site.landmarkYPosLo;
+    int landmarkX = site.landmarkXPosLo[0];
+    int landmarkY = site.landmarkYPosLo[0];
     site.mapFeaturesXLo[0] = landmarkX;
     site.mapFeaturesYLo[0] = landmarkY;
     site.mapFeaturesXLo[1] = site.xPosLo;
     site.mapFeaturesYLo[1] = site.yPosLo;
     int signX = Sign(site.xPosLo - landmarkX);
     int signY = Sign(site.yPosLo - landmarkY);
-    site.field_100 = __max(signX, 0);
-    site.field_104 = __min(signX, 0);
-    site.field_108 = __max(signY, 0);
-    site.field_10C = __min(signY, 0);
+    site.treasureDirXPlus = __max(signX, 0);
+    site.treasureDirXMinus = __min(signX, 0);
+    site.treasureDirYPlus = __max(signY, 0);
+    site.treasureDirYMinus = __min(signY, 0);
     site.flags = MQF_MissingNWCorner | MQF_MissingNECorner | MQF_MissingSECorner | MQF_MissingSWCorner;
 
     for (int n = 2; n < s_mapQuestSceneryEnd; ++n) {
@@ -225,9 +209,9 @@ retry:
         int sy;
         for (;;) {
             sx = rand() % (2 * s_mapQuestSceneryRange + 1) - s_mapQuestSceneryRange
-                 + (site.xPosLo + site.landmarkXPosLo) / 2;
+                 + (site.xPosLo + site.landmarkXPosLo[0]) / 2;
             sy = rand() % (2 * s_mapQuestSceneryRange + 1) - s_mapQuestSceneryRange
-                 + (site.landmarkYPosLo + site.yPosLo) / 2;
+                 + (site.landmarkYPosLo[0] + site.yPosLo) / 2;
             int cell = sx * MAP_HEIGHT + sy;
             char feature = g_featureMap[cell];
             if (feature == MFE_NamedLandmark || feature == MFE_TreasureTemple) {
@@ -246,7 +230,7 @@ retry:
             if (++tries > s_mapQuestSceneryTries) {
                 break;
             }
-            if (g_landCountMap[cell] > 4 && feature <= 0 && neighbours < 1) {
+            if (g_landCountMap[cell] >= s_mapQuestMostlyLand && feature <= 0 && neighbours < 1) {
                 break;
             }
         }
@@ -274,7 +258,7 @@ retry:
 bool IsMapQuestFeature(int xPosLo, int yPosLo)
 {
     for (int quest = 0; quest < s_mapQuestCount; ++quest) {
-        const mapQuest& site = g_mapQuests[quest];
+        const MapQuest& site = g_mapQuests[quest];
         if (site.xPosLo == 0) {
             continue;
         }
@@ -297,7 +281,7 @@ void RemoveMapQuestAt(int xPosLo, int yPosLo)
         }
     }
     g_featureMap[xPosLo * MAP_HEIGHT + yPosLo] = MFE_None;
-    mapQuest& site = g_mapQuests[quest];
+    MapQuest& site = g_mapQuests[quest];
     for (int i = 1; i < s_mapQuestFeatureCount; ++i) {
         int x = site.mapFeaturesXLo[i];
         if (x != -1) {
@@ -324,51 +308,51 @@ int DescribeMapFeature(eMapFeature defaultFeature, int xPosLo, int yPosLo, eMapQ
     }
     switch (feature) {
         case MFE_City:
-            g_struct1.SetText("@CITYNAME", g_cityNames[GetCityAtPosition(xPosLo, yPosLo)]);
+            g_textFormatter.SetText("@CITYNAME", g_cityNames[GetCityAtPosition(xPosLo, yPosLo)]);
             return MFI_Building;
         case MFE_NamedLandmark:
-            g_struct1.SetText("@TREASURE @ROCK", variant % s_mapTreasureWords,
+            g_textFormatter.SetText("@TREASURE @ROCK", variant % s_mapTreasureWords,
                               variant / s_mapTreasureWords % s_mapRockWords);
             return MFI_NamedLandmark;
         case MFE_TreasureX:
             switch (mapQuestType) {
                 case MQ_LostRelative:
-                    g_struct1.SetText("Lost @RELATIVE!", (int)g_player.nRelativesFound);
+                    g_textFormatter.SetText("Lost @RELATIVE!", g_player.nRelativesFound);
                     return MFI_Treasure;
                 case MQ_LostCity:
-                    g_struct1.SetText("Lost City of the @LOSTCITY!", (int)g_player.nLostCitiesFound);
+                    g_textFormatter.SetText("Lost City of the @LOSTCITY!", g_player.nLostCitiesFound);
                     return MFI_Treasure;
                 case MQ_MontalbansHideout:
-                    g_struct1.SetText("Montalban's Hideout");
+                    g_textFormatter.SetText("Montalban's Hideout");
                     return MFI_Treasure;
                 default:
-                    g_struct1.SetText("@TOP10's Treasure!", g_topPirateNames[g_mapQuests[MQ_BuriedTreasure].topPirate]);
+                    g_textFormatter.SetText("@TOP10's Treasure!", g_topPirateNames[g_mapQuests[MQ_BuriedTreasure].topPirate]);
                     return MFI_Treasure;
             }
         case MFE_TreasureTemple:
-            g_struct1.SetText("@TREASURE @TEMPLE", variant % s_mapTreasureWords,
+            g_textFormatter.SetText("@TREASURE @TEMPLE", variant % s_mapTreasureWords,
                               variant / s_mapTreasureWords % s_mapRockWords);
             return MFI_Temple;
         case MFE_IncaTemple:
-            g_struct1.SetText("Inca Temple");
+            g_textFormatter.SetText("Inca Temple");
             return MFI_Temple;
         case MFE_DesertedCabin1:
         case MFE_DesertedCabin2:
-            g_struct1.SetText("Deserted Cabin");
+            g_textFormatter.SetText("Deserted Cabin");
             return MFI_Building;
         case MFE_Geyser:
-            g_struct1.SetText("Geyser");
+            g_textFormatter.SetText("Geyser");
             return MFI_Geyser;
         case MFE_DeadTrees:
             switch (yPosLo % 3) {
                 case 0:
-                    g_struct1.SetText("Dead Tree");
+                    g_textFormatter.SetText("Dead Tree");
                     break;
                 case 1:
-                    g_struct1.SetText("2 Dead Trees");
+                    g_textFormatter.SetText("2 Dead Trees");
                     break;
                 case 2:
-                    g_struct1.SetText("3 Dead Trees");
+                    g_textFormatter.SetText("3 Dead Trees");
                     break;
             }
             return MFI_Trees;
@@ -376,39 +360,39 @@ int DescribeMapFeature(eMapFeature defaultFeature, int xPosLo, int yPosLo, eMapQ
             switch (cell) {
                 case RV_ArchRock:
                 case RV_ArchRock2:
-                    g_struct1.SetText("Arch rock");
+                    g_textFormatter.SetText("Arch rock");
                     break;
                 case RV_HorseshoeRock:
-                    g_struct1.SetText("Horseshoe rock");
+                    g_textFormatter.SetText("Horseshoe rock");
                     break;
                 case RV_StoneHead:
-                    g_struct1.SetText("Stone Head");
+                    g_textFormatter.SetText("Stone Head");
                     break;
                 case RV_DesertedCabin:
-                    g_struct1.SetText("Deserted cabin");
+                    g_textFormatter.SetText("Deserted cabin");
                     break;
             }
             return MFI_Rock;
         case MFE_PalmTrees:
             switch (yPosLo % 3) {
                 case 0:
-                    g_struct1.SetText("Palm Tree");
+                    g_textFormatter.SetText("Palm Tree");
                     break;
                 case 1:
-                    g_struct1.SetText("2 Palm Trees");
+                    g_textFormatter.SetText("2 Palm Trees");
                     break;
                 case 2:
-                    g_struct1.SetText("3 Palm Trees");
+                    g_textFormatter.SetText("3 Palm Trees");
                     break;
             }
             return MFI_Trees;
         case MFE_StoneHead:
-            g_struct1.SetText("Stone Head");
+            g_textFormatter.SetText("Stone Head");
             return MFI_StoneHead;
         case MFE_TotemPole:
-            g_struct1.SetText("Indian Totem");
+            g_textFormatter.SetText("Indian Totem");
             return MFI_TotemPole;
         default:
-            return MFI_None;
+            return MFI_Tree;
     }
 }

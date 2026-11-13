@@ -1,36 +1,37 @@
-// Provisional: seeded from the prototypes on record (tools/plan/headers.py), not yet written by its
-// unit's worker. Prototypes are earlier readings; FUN_ names are placeholders for functions nobody has named.
 #ifndef TERRAIN_TERRAINSHADER_H
 #define TERRAIN_TERRAINSHADER_H
 
-#include <NiAVObject.h>
-#include <NiTPointerList.h>
+// How the terrain is drawn: the render modes' cells with fading, the terrain shaders and how a cell's geometry
+// picks one, the vertex packers the shaders' declarations use, and the canopy's instance pool.
 
-#include "game/GameTypes.h"
+#include <NiAVObject.h>
+#include <NiShader.h>
+#include <NiTPointerList.h>
+#include <NiTPointerMap.h>
+
+#include "render/EngineExtras.h"
+#include "render/ShaderChoice.h"
+#include "terrain/FLandscapeCells.h"
 #include "terrain/LandscapeTypes.h"
 
-// Declared in terrain/LandscapeTypes.h: the FLandscape virtuals of slots 1 to 5,
-// FLandscapeStreamController::GetControlMode / SetControlMode / AddLandscape, GetFixedFunctionRenderMode,
-// GetShaderRenderMode, UpdateSandColorConstants. NiTMap<unsigned char, String*>::SetAt and
-// NiTPointerList<...>::~NiTPointerList are engine template code emitted here.
+// ---- The canopy model (Landscape.ini [Canopy]) and its pool of instances (clones of the model) not in use
 
-class UnkLandscapeCanopy;
-
-void FUN_004ee4d0(UnkLandscapeCanopy* canopy);
-
-// The canopy model (Landscape.ini [Canopy]) and its pool of instances (clones of the model) not in use.
-class UnkLandscapeCanopy {
+class CanopyPool {
 public:
-    UnkLandscapeCanopy(NiAVObjectPtr spModel, unsigned int maxPoolSize);  // ee1c0
-    ~UnkLandscapeCanopy() {
-        FUN_004ee4d0(this);
-    }
+    CanopyPool(NiAVObjectPtr spModel, unsigned int maxPoolSize);
 
     // Clones the model into the pool until it holds count instances (at most m_maxPoolSize); returns how many
     // were added.
-    int FillPool(unsigned int count);  // ee100
+    int FillPool(unsigned int count);
     NiAVObjectPtr GetModel() const {
         return m_spModel;
+    }
+    // An instance from the pool, or a new clone of the model when the pool is empty.
+    NiAVObjectPtr TakeInstance() {
+        if (m_pool.GetSize() == 0) {
+            return NiStaticCast(NiAVObject, m_spModel->Clone());
+        }
+        return m_pool.RemoveHead();
     }
     // Keeps an instance that is no longer drawn, while the pool has room (0: no limit).
     void ReturnInstance(NiAVObjectPtr spInstance) {
@@ -44,63 +45,90 @@ public:
     NiTPointerList<NiAVObjectPtr> m_pool;
 };
 
-unsigned int FUN_004ed8f0(unsigned int a1);  // __stdcall
-char FUN_004ed9a0();
-char FUN_004eda50();
-char FUN_004edac0();
-char FUN_004edb20();
-char FUN_004edb40();
-char FUN_004edb50();
-char FUN_004edbe0();
-int FUN_004edc00(void* a1, char a2);  // __thiscall
-int FUN_004edc20(void* a1, char a2);  // __thiscall
-int FUN_004edc40(void* a1, char a2);  // __thiscall
-char FUN_004edc80();
-char FUN_004edca0();
-int FUN_004edcc0(void* a1, char a2);  // __thiscall
-char FUN_004edd00();
-char FUN_004edd10();
-int FUN_004edd60(void* a1, char a2);  // __thiscall
-int FUN_004edd90(void* a1, char a2);  // __thiscall
-int FUN_004eddd0(void* a1, char a2);  // __thiscall
-char FUN_004ede10();
-char FUN_004edf70();
-char FUN_004edfd0();
-char FUN_004ee010();
-int FUN_004ee230(void* a1, char a2);  // __thiscall
-char FUN_004ee290();
-// TODO(handoff): remove when game/CityEconomy.cpp is updated (FLandscapeStreamController::SetControlMode).
-unsigned int FUN_004ee310(unsigned int a1);
-char FUN_004ee3f0();
-char FUN_004ee460();
-void FUN_004ee510();
-char FUN_004ee5d0();
-char FUN_004ee610();
-char FUN_004ee650();
-char FUN_004ee9c0();
-// Creates the shader objects that the fading shader render mode draws with.
-void FUN_004eee00();
-int FUN_004eefd0(void* a1, char a2);  // __thiscall
-void FUN_004eeff0();
-char FUN_004ef100();
-char FUN_004ef750();
-char FUN_004ef850();
-char FUN_004ef9d0();
-char FUN_004efc50();
-char FUN_004efca0();
-char FUN_004efcc0();
-char FUN_004efcf0();
-int FUN_004eff80(void* a1, char a2);  // __thiscall
-char FUN_004f0040();
-char FUN_004f0090();
-int FUN_004f00d0(void* a1, char a2);  // __thiscall
-int FUN_004f0110(void* a1, char a2);  // __thiscall
-char FUN_004f0130();
-char FUN_004f0160();
-char FUN_004f0190();
-char FUN_004f01c0();
-char FUN_004f01f0();
-char FUN_004f0210();
-char FUN_004f0230();
+// ---- Fading cells: the surface types fade out towards the water, by height
+
+// Fully drawn above m_fadeStart, faded out linearly to m_fadeEnd (both heightmap values, the terrain's).
+class FadingFixedFunctionCell : public FixedFunctionCell {
+public:
+    __forceinline FadingFixedFunctionCell(FLandscape* landscape, unsigned int width, unsigned int height,
+                                          unsigned int x, unsigned int y)
+        : FixedFunctionCell(landscape, width, height, x, y) {}
+
+    virtual void AddQuad(int x, int y, unsigned short index0, unsigned short index1, unsigned short index2,
+                         unsigned short index3, const unsigned int* blendMap);
+
+    unsigned char m_fadeStart;
+    unsigned char m_fadeEnd;
+};
+
+class FadingShaderCell : public ShaderCell {
+public:
+    FadingShaderCell(FLandscape* landscape, unsigned int width, unsigned int height, unsigned int x,
+                     unsigned int y)
+        : ShaderCell(landscape, width, height, x, y) {}
+
+    virtual NiGeometry* CreateGeometry(NiTexturingPropertyPtr* textures);
+    virtual void BuildLayers(NiTArray<float*>& layers, SurfaceTypeChannels& channels);
+    // Registers the geometry's vertices with g_pLandscapeByVertices, for the position packer.
+    virtual void OnGeometryCreated(NiGeometry* geometry);
+
+    unsigned char m_fadeStart;
+    unsigned char m_fadeEnd;
+};
+
+// ---- The terrain shaders: TTerrain_<n>B for n = 2..10 blend layers, _UC where the card lacks UBYTE4 vertex data
+
+// The shader choice for terrain geometry: the "implementation" its functions take is the number of blend layers,
+// which picks the shader by name (GetName, written into m_name); the shader's own implementation is 0. Deleted
+// without a destructor.
+class TerrainShaderChoice : public ShaderChoice {
+public:
+    explicit TerrainShaderChoice(int unused) : m_unused8(unused) {}
+
+    virtual bool Attach(NiGeometry* geometry, unsigned int layers);
+    virtual bool AttachAll(NiAVObject* object, unsigned int layers);
+    virtual bool Detach(NiGeometry* geometry, unsigned int layers);
+    // To the geometry under object.
+    virtual bool DetachAllLayers(NiAVObject* object, unsigned int layers);
+    // variant * 4 + layers.
+    virtual unsigned char GetIndex(unsigned char layers, unsigned char variant);
+    virtual const char* GetName(unsigned int layers);
+
+    int m_unused8;  // 12 or 16 from the makers; none of the choice's functions reads it
+    char m_name[0x100];
+};
+
+// The choice CreateTerrainShaders makes: the _UC shaders where the card lacks UBYTE4 vertex data.
+class TerrainShaderChoiceUC : public TerrainShaderChoice {
+public:
+    explicit TerrainShaderChoiceUC(int unused);
+
+    virtual unsigned char GetIndex(unsigned char layers, unsigned char variant);
+    virtual const char* GetName(unsigned int layers);
+
+    bool m_bNoUByte4;
+};
+
+extern TerrainShaderChoice* g_pTerrainShaderChoice;
+extern TerrainShaderChoice* g_pCurrentTerrainShaderChoice;  // set by the last CreateGeometry
+// The terrain shaders CreateTerrainShaders loaded (TTerrain_2B .. 10B), deleted by DeleteTerrainShaders.
+extern NiTPointerList<NiShader*>* g_pTerrainShaders;
+// The landscape whose cell geometry owns a vertex array, for the position packer.
+extern NiTPointerMap<const NiPoint3*, FLandscape*>* g_pLandscapeByVertices;
+
+// For the fading shader render mode: makes g_pLandscapeByVertices, registers the vertex packers, makes the shader
+// choice, loads the terrain shaders and sends them the sand colours.
+void CreateTerrainShaders();
+void DeleteTerrainShaders();
+
+// ---- The packers CreateTerrainShaders registers for UBYTE4 output from one to four floats (RED_NITYPE_FLOAT1..4)
+
+// Each float * 255, rounded (halves toward zero), into a byte; missing bytes 0.
+unsigned int PackFloat1ToUByte4(PackingParameters& params);
+unsigned int PackFloat2ToUByte4(PackingParameters& params);
+unsigned int PackFloat4ToUByte4(PackingParameters& params);
+// Positions (of a geometry in g_pLandscapeByVertices) become heightmap coordinates (x / scale, -y / scale,
+// z / scale); normals (n + 1) / 2 * 255; anything else * 255. 0 for positions of an unregistered geometry.
+unsigned int PackFloat3ToUByte4(PackingParameters& params);
 
 #endif

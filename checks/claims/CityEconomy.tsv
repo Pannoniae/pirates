@@ -1,10 +1,9 @@
-?UnkAddNodesToEffects@@YAXHHPBHH0@Z	27e70
-?UnkHideWorldScene@@YAXXZ	27ee0
-?UnkShowWorldScene@@YAXXZ	27f40
-?UnkAttachSceneLights@@YAXH@Z	27f80
-?UnkDetachSceneLights@@YAXH@Z	28140
+?UnloadLandscapeForDuel@@YAXXZ	27ee0
+?ReloadLandscapeAfterDuel@@YAXXZ	27f40
+?AttachStageLights@@YAXPAVSceneModel@@@Z	27f80
+?DetachStageLights@@YAXPAVSceneModel@@@Z	28140
 ?DrawHudTextCentred@@YAXPBDHHHPAX@Z	28500
-?SwapUnkSceneTriple@@YA?AUUnkSceneTriple@@ABU1@@Z	28530
+?SwapLightDirection@@YA?AVNiPoint3@@ABV1@@Z	28530
 ?SetGoodPrices@@YAXH@Z	28570
 ?GetCityRank@@YA?AW4eCityRank@@H@Z	28950
 ?GetCityProsperity@@YAHH@Z	289d0

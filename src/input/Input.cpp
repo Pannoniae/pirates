@@ -14,37 +14,44 @@
 #include <NiStream.h>
 #include <NiTStringMap.h>
 
+#include "audio/AudioScripts.h"
 #include "audio/AudioSystem.h"
+#include "audio/GameAudio.h"
 #include "core/AssetIndex.h"
 #include "core/FileStream.h"
 #include "core/IniFile.h"
+#include "core/MathUtil.h"
 #include "core/Remarks.h"
 #include "core/String.h"
+#include "core/TextFormat.h"
 #include "game/GameGlobals.h"
 #include "pedia/Pedia.h"
 #include "pedia/PediaNavigation.h"
 #include "platform/MovieAndGamepad.h"
+#include "platform/WinMain.h"
 #include "quest/TreasureMaps.h"
+#include "render/AdvancedLighting.h"
 #include "render/HudDraw.h"
 #include "render/Renderer.h"
-#include "render/ShipShaders.h"
-#include "scene/TownScenery.h"
-#include "town/TownScene.h"
+#include "render/ScreenShot.h"
+#include "render/Widescreen.h"
 #include "ui/FxWidgets.h"
 #include "ui/MessageBox.h"
 
-short kRegionY1[CLICK_REGION_MAX];
-short kRegionX1[CLICK_REGION_MAX];
-short kRegionY0[CLICK_REGION_MAX];
-short kRegionX0[CLICK_REGION_MAX];
-short kRegionId[CLICK_REGION_MAX];
-short kRegionN;
+short g_clickRegionY1[CLICK_REGION_MAX];
+short g_clickRegionX1[CLICK_REGION_MAX];
+short g_clickRegionY0[CLICK_REGION_MAX];
+short g_clickRegionX0[CLICK_REGION_MAX];
+short g_clickRegionIds[CLICK_REGION_MAX];
+short g_clickRegionCount;
 
-int kCursorX;
-int kCursorY;
+// The middle of the interface until the mouse first moves: set when the program starts, as the original's static
+// initialisers do.
+int g_cursorX = g_interfaceWidth / 2;
+int g_cursorY = g_interfaceHeight / 2;
 int g_clickX;
 int g_clickY;
-int MOUSE_MODE;
+int g_clickButton;
 int g_mouseButtons;
 int g_clickShift;
 int g_clickCtrl;
@@ -64,7 +71,7 @@ static int s_mouseCtrl;
 static bool s_bForceEscape;
 
 // Per gamepad, the input log timer tick of its last read.
-static int s_gamepadReadTick[5];
+static int s_gamepadReadTick[GAMEPAD_LAST_PORT + 1];
 
 // The last KEY_HISTORY_LENGTH gamepad keys, shown by the Menu remarks at detail level.
 const int KEY_HISTORY_LENGTH = 20;
@@ -109,12 +116,21 @@ enum {
 };
 
 const int DEBUG_TEXT_SIZE = 100;
-// The free camera's angles are binary: the full circle is 2^32.
-const double ANGLE_UNITS_PER_DEGREE = 4294967296.0 / 360.0;
 const float FREE_CAMERA_STEP = 10.0f;
+// WaitForKey's poll.
+const DWORD WAIT_FOR_KEY_POLL_MS = 10;
+// WM_MOUSEWHEEL's delta is the high word, signed: above this the wheel turned towards the user.
+const WORD WHEEL_DELTA_SIGN = 0x8000;
+// The key maps' hash tables.
+const unsigned int KEY_MAP_HASH_SIZE = 61;
 
-bool OutputMenuRemarksF(int level, const char* format, ...)
-{
+#ifdef PIRATES_MODERN
+int g_controlScheme = CTRL_SCHEME_Numpad;
+// The WASD scheme's key map: the user's copy in the user's game directory, else the release's beside the exe.
+static const char* const s_wasdKeyMapFile = "KeyMap_WASD.ini";
+#endif
+
+bool OutputMenuRemarksF(int level, const char* format, ...) {
     if (!g_bOutputRemarks || (level != RL_Always && g_remarkLevels == 0)) {
         return false;
     }
@@ -123,14 +139,29 @@ bool OutputMenuRemarksF(int level, const char* format, ...)
     return OutputRemarksVF(g_menuRemarkGroup, level, format, args);
 }
 
-bool FilterInputMessage(UINT msg, WPARAM wParam, LPARAM lParam)
-{
+bool FilterInputMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     int button = 0;
-    if (!g_bAppActive || g_bAppSuspended) {
+    if (!g_app.m_bActive || g_app.m_bLoggedOff) {
         return false;
     }
-    if (g_pFxWidgetLibrary != NULL && msg >= WM_MOUSEFIRST && msg <= WM_XBUTTONDBLCLK) {
-        FUN_005025d0(g_pFxWidgetLibrary, msg, wParam, lParam);
+#ifdef PIRATES_MODERN
+    // Widescreen: the interface is a 4:3 rectangle centred in the screen, so the client point is moved to where the
+    // interface code below (the cursor, the click latch, the widgets' hit test, all "x * width / window width")
+    // expects it. Vanilla stretches the interface over the window. The cursor and the click take the HUD point
+    // directly (truncated once, as vanilla's) and unclamped: beside the HUD (outside 0..640) the mouse is over the
+    // world there. The wheel and XBUTTONDOWN carry screen coordinates: FInterface::OnMouse maps those after
+    // ScreenToClient.
+    bool mouseMapped = false;
+    int mouseX = 0;  // the HUD point
+    int mouseY = 0;
+    if (msg >= WM_MOUSEFIRST && msg <= WM_XBUTTONDBLCLK && msg != WM_MOUSEWHEEL && msg != WM_XBUTTONDOWN) {
+        MapMouseToHud((short)LOWORD(lParam), (short)HIWORD(lParam), &mouseX, &mouseY);
+        lParam = MapMouseLParam(lParam);
+        mouseMapped = true;
+    }
+#endif
+    if (g_pInterface != NULL && msg >= WM_MOUSEFIRST && msg <= WM_XBUTTONDBLCLK) {
+        g_pInterface->OnMouse(msg, wParam, lParam);
     }
     switch (msg) {
     case WM_KEYDOWN:
@@ -153,56 +184,60 @@ bool FilterInputMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     case WM_SYSKEYUP:
         if (wParam == VK_SNAPSHOT) {
             g_bPrintScreenPressed = 1;
-            g_pScreenShot->m_bUnkC = true;
+            g_pScreenShot->m_bRedrawWithoutInterface = true;
         }
         break;
     case WM_MOUSEMOVE:
-        kCursorX = LOWORD(lParam) * g_windowWidth3 / g_windowWidth;
-        kCursorY = HIWORD(lParam) * g_windowHeight3 / g_windowHeight;
+#ifdef PIRATES_MODERN
+        g_cursorX = mouseX;
+        g_cursorY = mouseY;
+#else
+        g_cursorX = LOWORD(lParam) * g_interfaceWidth / g_windowWidth;
+        g_cursorY = HIWORD(lParam) * g_interfaceHeight / g_windowHeight;
+#endif
         break;
     case WM_LBUTTONDOWN:
     case WM_LBUTTONDBLCLK:
-        button = 1;
-        g_mouseDown |= 1;
+        button = MOUSE_BUTTON_LEFT;
+        g_mouseDown |= MOUSE_BUTTON_LEFT;
         break;
     case WM_LBUTTONUP:
-        g_mouseDown &= ~1;
+        g_mouseDown &= ~MOUSE_BUTTON_LEFT;
         break;
     case WM_RBUTTONDOWN:
     case WM_RBUTTONDBLCLK:
-        button = 2;
-        g_mouseDown |= 2;
+        button = MOUSE_BUTTON_RIGHT;
+        g_mouseDown |= MOUSE_BUTTON_RIGHT;
         break;
     case WM_RBUTTONUP:
-        g_mouseDown &= ~2;
+        g_mouseDown &= ~MOUSE_BUTTON_RIGHT;
         break;
     case WM_MBUTTONDOWN:
-        button = 4;
+        button = MOUSE_BUTTON_MIDDLE;
         break;
     case WM_MOUSEWHEEL:
-        // The wheel delta is the high word, signed: above 0x8000 the wheel turned towards the user.
         if (g_pedia.m_bOpen) {
-            if (HIWORD(wParam) > 0x8000) {
-                FUN_004c59b0(&g_pedia, 1);
-            } else if (HIWORD(wParam) < 0x8000) {
-                FUN_004c5a60(&g_pedia, 1);
+            if (HIWORD(wParam) > WHEEL_DELTA_SIGN) {
+                g_pedia.ScrollDown(1);
+            } else if (HIWORD(wParam) < WHEEL_DELTA_SIGN) {
+                g_pedia.ScrollUp(1);
             }
-        } else if (HIWORD(wParam) > 0x8000) {
-            if (++g_unkZoomLevel > 10) {
-                g_unkZoomLevel = 10;
+        } else if (HIWORD(wParam) > WHEEL_DELTA_SIGN) {
+            if (++g_zoomLevel > ZOOM_LEVEL_MAX) {
+                g_zoomLevel = ZOOM_LEVEL_MAX;
             }
-        } else if (HIWORD(wParam) < 0x8000) {
-            if (--g_unkZoomLevel < -13) {
-                g_unkZoomLevel = -13;
+        } else if (HIWORD(wParam) < WHEEL_DELTA_SIGN) {
+            if (--g_zoomLevel < ZOOM_LEVEL_MIN) {
+                g_zoomLevel = ZOOM_LEVEL_MIN;
             }
         }
         break;
     case WM_XBUTTONDOWN:
         if (g_pedia.m_bOpen) {
             if (LOWORD(wParam) == MK_XBUTTON1) {
-                FUN_004c5960(&g_pedia);
+                g_pedia.HistoryBack();
             } else if (LOWORD(wParam) == MK_XBUTTON2) {
-                FUN_004c5910(&g_pedia);
+                g_pedia.HistoryForward();
             }
         }
         break;
@@ -210,19 +245,29 @@ bool FilterInputMessage(UINT msg, WPARAM wParam, LPARAM lParam)
         return false;
     }
     if ((GetKeyState(VK_NUMLOCK) & 1) != 0 && GetAsyncKeyState(VK_NUMLOCK) == 0) {
-        FUN_004b0560(false);
+        SetNumLock(false);
     }
     if (button != 0 || g_mouseDown != s_mouseButtons) {
         s_mouseButtons = g_mouseDown;
-        s_mouseDownX = LOWORD(lParam) * g_windowWidth3 / g_windowWidth;
-        s_mouseDownY = HIWORD(lParam) * g_windowHeight3 / g_windowHeight;
+#ifdef PIRATES_MODERN
+        if (mouseMapped) {
+            s_mouseDownX = mouseX;
+            s_mouseDownY = mouseY;
+        } else {
+            s_mouseDownX = LOWORD(lParam) * g_interfaceWidth / g_windowWidth;
+            s_mouseDownY = HIWORD(lParam) * g_interfaceHeight / g_windowHeight;
+        }
+#else
+        s_mouseDownX = LOWORD(lParam) * g_interfaceWidth / g_windowWidth;
+        s_mouseDownY = HIWORD(lParam) * g_interfaceHeight / g_windowHeight;
+#endif
         g_lastVKeyPressed = button;
         s_mouseClick = button;
         s_mouseCtrl = HIBYTE(GetAsyncKeyState(VK_CONTROL));
         s_mouseShift = HIBYTE(GetAsyncKeyState(VK_SHIFT));
     }
     if (s_bForceEscape) {
-        g_lastCharTyped = 0x1b;
+        g_lastCharTyped = '\x1b';
         g_lastVKeyPressed = 0;
         return true;
     }
@@ -232,19 +277,12 @@ bool FilterInputMessage(UINT msg, WPARAM wParam, LPARAM lParam)
     return true;
 }
 
-unsigned int GetElapsedTimeMs()
-{
-    static DWORD s_startTime = timeGetTime();
-    return timeGetTime() - s_startTime;
-}
-
-int WaitForKey(unsigned int timeoutMs)
-{
+int WaitForKey(unsigned int timeoutMs) {
     int key = 0;
     unsigned int start = GetElapsedTimeMs();
     if (!g_bQuitting) {
         while ((key = GetRawInput(NULL)) == 0 && GetElapsedTimeMs() - start < timeoutMs) {
-            Sleep(10);
+            Sleep(WAIT_FOR_KEY_POLL_MS);
             if (g_bQuitting) {
                 break;
             }
@@ -254,43 +292,39 @@ int WaitForKey(unsigned int timeoutMs)
     return key;
 }
 
-void AddClickRegionSized(int id, int x, int y, int width, int height)
-{
+void AddClickRegionSized(int id, int x, int y, int width, int height) {
     AddClickRegion(id, x, y, x + width, y + height);
 }
 
-bool HasClickRegion(int id)
-{
-    for (int i = 0; i < kRegionN; i++) {
-        if (kRegionId[i] == id) {
+bool HasClickRegion(int id) {
+    for (int i = 0; i < g_clickRegionCount; i++) {
+        if (g_clickRegionIds[i] == id) {
             return true;
         }
     }
     return false;
 }
 
-void RemoveClickRegion(int id)
-{
-    for (int i = 0; i < kRegionN; i++) {
-        if (kRegionId[i] == id) {
-            if (i < kRegionN - 1) {
-                memmove(&kRegionId[i], &kRegionId[i + 1], (kRegionN - i - 1) * sizeof(short));
-                memmove(&kRegionX0[i], &kRegionX0[i + 1], (kRegionN - i - 1) * sizeof(short));
-                memmove(&kRegionY0[i], &kRegionY0[i + 1], (kRegionN - i - 1) * sizeof(short));
-                memmove(&kRegionX1[i], &kRegionX1[i + 1], (kRegionN - i - 1) * sizeof(short));
-                memmove(&kRegionY1[i], &kRegionY1[i + 1], (kRegionN - i - 1) * sizeof(short));
+void RemoveClickRegion(int id) {
+    for (int i = 0; i < g_clickRegionCount; i++) {
+        if (g_clickRegionIds[i] == id) {
+            if (i < g_clickRegionCount - 1) {
+                memmove(&g_clickRegionIds[i], &g_clickRegionIds[i + 1], (g_clickRegionCount - i - 1) * sizeof(short));
+                memmove(&g_clickRegionX0[i], &g_clickRegionX0[i + 1], (g_clickRegionCount - i - 1) * sizeof(short));
+                memmove(&g_clickRegionY0[i], &g_clickRegionY0[i + 1], (g_clickRegionCount - i - 1) * sizeof(short));
+                memmove(&g_clickRegionX1[i], &g_clickRegionX1[i + 1], (g_clickRegionCount - i - 1) * sizeof(short));
+                memmove(&g_clickRegionY1[i], &g_clickRegionY1[i + 1], (g_clickRegionCount - i - 1) * sizeof(short));
             }
-            kRegionN--;
+            g_clickRegionCount--;
             return;
         }
     }
 }
 
-int HitTestClickRegions(int x, int y)
-{
-    for (int i = 0; i < kRegionN; i++) {
-        if (x >= kRegionX0[i] && x < kRegionX1[i] && y >= kRegionY0[i] && y < kRegionY1[i]) {
-            return kRegionId[i];
+int HitTestClickRegions(int x, int y) {
+    for (int i = 0; i < g_clickRegionCount; i++) {
+        if (x >= g_clickRegionX0[i] && x < g_clickRegionX1[i] && y >= g_clickRegionY0[i] && y < g_clickRegionY1[i]) {
+            return g_clickRegionIds[i];
         }
     }
     return -1;
@@ -298,22 +332,14 @@ int HitTestClickRegions(int x, int y)
 
 // ---- The gamepad's key maps
 
-static bool IsInputType(const char* inputType, const char* name)
-{
+static bool IsInputType(const char* inputType, const char* name) {
     if (inputType != NULL && name != NULL && _stricmp(inputType, name) == 0) {
         return true;
     }
     return false;
 }
 
-// Went down since the previous read.
-static bool WasPressed(const gamepadChannel& channel)
-{
-    return (unsigned int)channel.field_4 > g_gamepadPrevTimeMs;
-}
-
-static int FirstPressedChannel(const gamepadState& pad)
-{
+static int FirstPressedChannel(const GamepadInput& pad) {
     for (int i = 0; i < GAMEPAD_CHANNEL_COUNT; i++) {
         if (WasPressed(pad.channels[i])) {
             return INPUT_KEY_GAMEPAD + i;
@@ -323,31 +349,28 @@ static int FirstPressedChannel(const gamepadState& pad)
 }
 
 // One trigger held and the other pressed.
-static bool TriggerChordPressed(const gamepadState& pad)
-{
+static bool TriggerChordPressed(const GamepadInput& pad) {
     return (pad.channels[GPAD_LEFT_TRIGGER].value != 0.0f && WasPressed(pad.channels[GPAD_RIGHT_TRIGGER]))
         || (pad.channels[GPAD_RIGHT_TRIGGER].value != 0.0f && WasPressed(pad.channels[GPAD_LEFT_TRIGGER]));
 }
 
-bool GamepadButtonFired(int pad, int channel)
-{
+bool GamepadButtonFired(int pad, int channel) {
     if (pad == 0) {
         pad = g_activeGamepadPort;
     }
-    gamepadChannel& state = g_gamepads.pads[pad].channels[channel];
+    GamepadChannel& state = g_gamepads.pads[pad].channels[channel];
     if (WasPressed(state)) {
         return true;
     }
-    if (state.value == 0.0f || (unsigned int)state.field_C >= g_gamepadTimeMs) {
+    if (state.value == 0.0f || (unsigned int)state.nextRepeatMs >= g_gamepadTimeMs) {
         return false;
     }
-    state.field_C += g_gamepadRepeatIntervalMs;
-    return state.field_C != 0;
+    state.nextRepeatMs += g_gamepadRepeatIntervalMs;
+    return state.nextRepeatMs != 0;
 }
 
-static int GetShellGamepadKey()
-{
-    const gamepadState& pad = g_gamepads.pads[g_activeGamepadPort];
+static int GetShellGamepadKey() {
+    const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
     if (WasPressed(pad.channels[GPAD_A])) {
         return '\r';
     }
@@ -378,9 +401,8 @@ static int GetShellGamepadKey()
     return FirstPressedChannel(pad);
 }
 
-static int GetMenuGamepadKey()
-{
-    const gamepadState& pad = g_gamepads.pads[g_activeGamepadPort];
+static int GetMenuGamepadKey() {
+    const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
     if (WasPressed(pad.channels[GPAD_A])) {
         return '\r';
     }
@@ -435,9 +457,8 @@ static int GetMenuGamepadKey()
     return FirstPressedChannel(pad);
 }
 
-static int GetMapGamepadKey()
-{
-    const gamepadState& pad = g_gamepads.pads[g_activeGamepadPort];
+static int GetMapGamepadKey() {
+    const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
     if (WasPressed(pad.channels[GPAD_A]) || WasPressed(pad.channels[GPAD_B])) {
         return '\x1b';
     }
@@ -471,9 +492,8 @@ static int GetMapGamepadKey()
     return FirstPressedChannel(pad);
 }
 
-static int GetDanceGamepadKey()
-{
-    const gamepadState& pad = g_gamepads.pads[g_activeGamepadPort];
+static int GetDanceGamepadKey() {
+    const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
     if (WasPressed(pad.channels[GPAD_A])) {
         return INPUT_KEY_VIRTUAL + VK_DOWN;
     }
@@ -511,28 +531,27 @@ static int GetDanceGamepadKey()
 }
 
 // Also moves the cursor with the right stick and zooms with the triggers.
-static int GetSailGamepadKey()
-{
-    const gamepadState& pad = g_gamepads.pads[g_activeGamepadPort];
-    kCursorX += (int)(pad.channels[GPAD_RIGHT_X].value * 7.0f);
-    kCursorY += (int)(pad.channels[GPAD_RIGHT_Y].value * -7.0f);
-    if (kCursorX < 0) {
-        kCursorX = 0;
+static int GetSailGamepadKey() {
+    const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
+    g_cursorX += (int)(pad.channels[GPAD_RIGHT_X].value * 7.0f);
+    g_cursorY += (int)(pad.channels[GPAD_RIGHT_Y].value * -7.0f);
+    if (g_cursorX < 0) {
+        g_cursorX = 0;
     }
-    if (kCursorY < 0) {
-        kCursorY = 0;
+    if (g_cursorY < 0) {
+        g_cursorY = 0;
     }
-    if (kCursorX > g_windowWidth3) {
-        kCursorX = g_windowWidth3;
+    if (g_cursorX > g_interfaceWidth) {
+        g_cursorX = g_interfaceWidth;
     }
-    if (kCursorY > g_windowHeight3) {
-        kCursorY = g_windowHeight3;
+    if (g_cursorY > g_interfaceHeight) {
+        g_cursorY = g_interfaceHeight;
     }
-    if (pad.channels[GPAD_LEFT_TRIGGER].value != 0.0f && --g_unkZoomLevel < -18) {
-        g_unkZoomLevel = -18;
+    if (pad.channels[GPAD_LEFT_TRIGGER].value != 0.0f && --g_zoomLevel < ZOOM_LEVEL_MIN_GAMEPAD) {
+        g_zoomLevel = ZOOM_LEVEL_MIN_GAMEPAD;
     }
-    if (pad.channels[GPAD_RIGHT_TRIGGER].value != 0.0f && ++g_unkZoomLevel > 10) {
-        g_unkZoomLevel = 10;
+    if (pad.channels[GPAD_RIGHT_TRIGGER].value != 0.0f && ++g_zoomLevel > ZOOM_LEVEL_MAX) {
+        g_zoomLevel = ZOOM_LEVEL_MAX;
     }
     if (WasPressed(pad.channels[GPAD_START])) {
         return 'P';
@@ -575,9 +594,8 @@ static int GetSailGamepadKey()
     return FirstPressedChannel(pad);
 }
 
-static int GetBattleGamepadKey()
-{
-    const gamepadState& pad = g_gamepads.pads[g_activeGamepadPort];
+static int GetBattleGamepadKey() {
+    const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
     if (WasPressed(pad.channels[GPAD_START])) {
         return 'P';
     }
@@ -606,9 +624,8 @@ static int GetBattleGamepadKey()
 }
 
 // A with the left stick pushed: the numeric keypad's direction keys, by the stick's octant.
-static int GetFightGamepadKey()
-{
-    const gamepadState& pad = g_gamepads.pads[g_activeGamepadPort];
+static int GetFightGamepadKey() {
+    const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
     if (WasPressed(pad.channels[GPAD_START])) {
         return 'P';
     }
@@ -655,9 +672,8 @@ static int GetFightGamepadKey()
 }
 
 // A, B and X are the numeric keypad's three columns; up or down (the d-pad or the left stick) picks the row.
-static int GetDuelGamepadKey()
-{
-    const gamepadState& pad = g_gamepads.pads[g_activeGamepadPort];
+static int GetDuelGamepadKey() {
+    const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
     if (WasPressed(pad.channels[GPAD_START])) {
         return 'P';
     }
@@ -687,9 +703,8 @@ static int GetDuelGamepadKey()
     return FirstPressedChannel(pad);
 }
 
-static int GetSneakGamepadKey()
-{
-    const gamepadState& pad = g_gamepads.pads[g_activeGamepadPort];
+static int GetSneakGamepadKey() {
+    const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
     if (WasPressed(pad.channels[GPAD_A])) {
         return ' ';
     }
@@ -708,8 +723,7 @@ static int GetSneakGamepadKey()
     return FirstPressedChannel(pad);
 }
 
-static int GetGamepadKey(const char* inputType)
-{
+static int GetGamepadKey(const char* inputType) {
     // A second read in the same tick polls the pads again.
     int port = g_activeGamepadPort;
     if (s_gamepadReadTick[port] == g_inputLogTimerCounter) {
@@ -751,18 +765,16 @@ static int GetGamepadKey(const char* inputType)
 
 // ---- Axes
 
-bool IsInputActive(int key, const char* inputType)
-{
+bool IsInputActive(int key, const char* inputType) {
     return GetInputAxis(key, inputType) != 0.0f;
 }
 
 // The virtual key the user bound to key for inputType.
-static int GetBoundKey(int key, const char* inputType)
-{
-    if (inputType != NULL && g_inputMap2 != NULL) {
+static int GetBoundKey(int key, const char* inputType) {
+    if (inputType != NULL && g_gameKeyToBoundKey != NULL) {
         char name[256];
         sprintf(name, "%s_%03X", inputType, key);
-        g_inputMap2->GetAt(name, key);
+        g_gameKeyToBoundKey->GetAt(name, key);
     }
     if (key < INPUT_KEY_VIRTUAL) {
         key = VkKeyScanA((CHAR)key);
@@ -770,15 +782,32 @@ static int GetBoundKey(int key, const char* inputType)
     return key & 0xff;
 }
 
-float GetInputAxis(int key, const char* inputType)
-{
+#ifdef PIRATES_MODERN
+// The WASD key map binds the arrows' held reads to letters, which takes them off the arrow keys and the number pad
+// (Num Lock is kept off, so its 8 4 6 2 are the arrows); in that scheme they are read as well.
+static bool IsArrowHeldBesides(int arrow) {
+    return g_controlScheme == CTRL_SCHEME_Wasd && GetAsyncKeyState(arrow) < 0;
+}
+#endif
+
+float GetInputAxis(int key, const char* inputType) {
     if (key == INPUT_AXIS_X) {
         if (GetAsyncKeyState(GetBoundKey(INPUT_KEY_VIRTUAL + VK_RIGHT, inputType)) < 0) {
             return 1.0f;
         }
+#ifdef PIRATES_MODERN
+        if (IsArrowHeldBesides(VK_RIGHT)) {
+            return 1.0f;
+        }
+#endif
         if (GetAsyncKeyState(GetBoundKey(INPUT_KEY_VIRTUAL + VK_LEFT, inputType)) < 0) {
             return -1.0f;
         }
+#ifdef PIRATES_MODERN
+        if (IsArrowHeldBesides(VK_LEFT)) {
+            return -1.0f;
+        }
+#endif
         if (s_mouseButtons != 0) {
             int region = HitTestClickRegions(g_clickX, g_clickY);
             if (region == KEYPAD_REGION_LEFT) {
@@ -794,9 +823,19 @@ float GetInputAxis(int key, const char* inputType)
         if (GetAsyncKeyState(GetBoundKey(INPUT_KEY_VIRTUAL + VK_UP, inputType)) < 0) {
             return 1.0f;
         }
+#ifdef PIRATES_MODERN
+        if (IsArrowHeldBesides(VK_UP)) {
+            return 1.0f;
+        }
+#endif
         if (GetAsyncKeyState(GetBoundKey(INPUT_KEY_VIRTUAL + VK_DOWN, inputType)) < 0) {
             return -1.0f;
         }
+#ifdef PIRATES_MODERN
+        if (IsArrowHeldBesides(VK_DOWN)) {
+            return -1.0f;
+        }
+#endif
         if (s_mouseButtons != 0) {
             int region = HitTestClickRegions(g_clickX, g_clickY);
             if (region == KEYPAD_REGION_DOWN) {
@@ -825,7 +864,7 @@ float GetInputAxis(int key, const char* inputType)
         return value < 0.0f ? -value : 0.0f;
     }
     if (key == INPUT_KEY_VIRTUAL + VK_SHIFT) {
-        const gamepadState& pad = g_gamepads.pads[g_activeGamepadPort];
+        const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
         if (GetAsyncKeyState(VK_SHIFT) < 0 || pad.channels[GPAD_LEFT_TRIGGER].value != 0.0f
             || pad.channels[GPAD_RIGHT_TRIGGER].value != 0.0f) {
             return 1.0f;
@@ -849,8 +888,7 @@ float GetInputAxis(int key, const char* inputType)
 
 // ---- The input read
 
-static void ShowKeyHistory(int key)
-{
+static void ShowKeyHistory(int key) {
     if (!OutputMenuRemarksF(RL_Detail, NULL)) {
         return;
     }
@@ -870,23 +908,22 @@ static void ShowKeyHistory(int key)
         }
         strcat(line + i * 3, hex);
     }
-    g_unkHudModelVariant = DEBUG_TEXT_SIZE;
+    g_hudModelCount = DEBUG_TEXT_SIZE;
     DrawHudText(NULL, line, 20, 20, DEBUG_TEXT_SIZE, -1, HUD_ALIGN_LEFT, -1, 0);
-    g_unkHudModelVariant = 0;
+    g_hudModelCount = 0;
 }
 
 // The arrow keys (Shift + up or down: up), the left mouse button (turns) and the right one (forward and back) move
 // the free camera.
-static void UpdateFreeCamera()
-{
+static void UpdateFreeCamera() {
     if (GetAsyncKeyState(VK_LBUTTON) != 0) {
-        g_freeCameraAngles[0] += (int)((kCursorX - s_freeCameraLastX) / 2 * ANGLE_UNITS_PER_DEGREE);
-        g_freeCameraAngles[1] += (int)((kCursorY - s_freeCameraLastY) / 2 * ANGLE_UNITS_PER_DEGREE);
+        g_freeCameraAngles[0] += (int)((g_cursorX - s_freeCameraLastX) / 2 * ANGLE_UNITS_PER_DEGREE);
+        g_freeCameraAngles[1] += (int)((g_cursorY - s_freeCameraLastY) / 2 * ANGLE_UNITS_PER_DEGREE);
     }
     if (GetAsyncKeyState(VK_RBUTTON) != 0) {
         NiPoint3 forward;
-        g_pCamera->GetRotate().GetCol(0, forward);
-        float dy = (float)(kCursorY - s_freeCameraLastY);
+        g_spCamera->GetRotate().GetCol(0, forward);
+        float dy = (float)(g_cursorY - s_freeCameraLastY);
         g_freeCameraPosition -= forward * dy * 2.0f;
     }
     if (GetAsyncKeyState(VK_UP) != 0) {
@@ -894,7 +931,7 @@ static void UpdateFreeCamera()
             g_freeCameraPosition.z += FREE_CAMERA_STEP;
         } else {
             NiPoint3 forward;
-            g_pCamera->GetRotate().GetCol(0, forward);
+            g_spCamera->GetRotate().GetCol(0, forward);
             g_freeCameraPosition += forward * FREE_CAMERA_STEP * 2.0f;
         }
     } else if (GetAsyncKeyState(VK_DOWN) != 0) {
@@ -902,24 +939,23 @@ static void UpdateFreeCamera()
             g_freeCameraPosition.z += FREE_CAMERA_STEP;
         } else {
             NiPoint3 forward;
-            g_pCamera->GetRotate().GetCol(0, forward);
+            g_spCamera->GetRotate().GetCol(0, forward);
             g_freeCameraPosition -= forward * FREE_CAMERA_STEP * 2.0f;
         }
     } else if (GetAsyncKeyState(VK_LEFT) != 0) {
         NiPoint3 right;
-        g_pCamera->GetRotate().GetCol(2, right);
+        g_spCamera->GetRotate().GetCol(2, right);
         g_freeCameraPosition -= right * FREE_CAMERA_STEP * 2.0f;
     } else if (GetAsyncKeyState(VK_RIGHT) != 0) {
         NiPoint3 right;
-        g_pCamera->GetRotate().GetCol(2, right);
+        g_spCamera->GetRotate().GetCol(2, right);
         g_freeCameraPosition += right * FREE_CAMERA_STEP * 2.0f;
     }
-    s_freeCameraLastX = kCursorX;
-    s_freeCameraLastY = kCursorY;
+    s_freeCameraLastX = g_cursorX;
+    s_freeCameraLastY = g_cursorY;
 }
 
-int GetRawInput(const char* inputType)
-{
+int GetRawInput(const char* inputType) {
     int messages = 1;
     int reads = 0;
     for (;;) {
@@ -937,19 +973,19 @@ int GetRawInput(const char* inputType)
                 DispatchMessageA(&msg);
                 messages++;
             }
-            if (!g_bAppSuspended) {
+            if (!g_app.m_bLoggedOff) {
                 break;
             }
             if (!g_bQuitting) {
                 WaitMessage();
             }
-            if (!g_bAppSuspended || g_bQuitting) {
+            if (!g_app.m_bLoggedOff || g_bQuitting) {
                 break;
             }
         }
         g_clickX = s_mouseDownX;
         g_clickY = s_mouseDownY;
-        MOUSE_MODE = s_mouseClick;
+        g_clickButton = s_mouseClick;
         g_mouseButtons = s_mouseButtons;
         g_clickShift = s_mouseShift;
         g_clickCtrl = s_mouseCtrl;
@@ -960,7 +996,7 @@ int GetRawInput(const char* inputType)
         g_lastCharTyped = 0;
         g_lastVKeyPressed = 0;
         int region = 0;
-        if (MOUSE_MODE & 3) {
+        if (g_clickButton & (MOUSE_BUTTON_LEFT | MOUSE_BUTTON_RIGHT)) {
             region = HitTestClickRegions(g_clickX, g_clickY) + 1;
         }
         UpdateFreeCamera();
@@ -969,7 +1005,7 @@ int GetRawInput(const char* inputType)
             if (typed == DEBUG_KEY_LIST_TEXTURES) {
                 if (g_pBackgroundStream != NULL) {
                     g_pBackgroundStream->GetTexturePalette();
-                    FUN_004ffbc0(true, NULL, NULL);
+                    ListSourceTextures(true, NULL, NULL);
                 }
             } else if (typed == DEBUG_KEY_TEXTURE_STATS) {
                 g_bShowTextureStats = !g_bShowTextureStats;
@@ -982,7 +1018,7 @@ int GetRawInput(const char* inputType)
             } else if (typed == DEBUG_KEY_VOICE_STATS) {
                 g_bShow2D3DStreamStats = !g_bShow2D3DStreamStats;
             } else if (typed == DEBUG_KEY_RELOAD_LIGHTING) {
-                FUN_004957c0(g_pAdvancedLighting, "Data\\AdvancedLighting.ini", "GLOBAL");
+                g_pAdvancedLighting->LoadSettings("Data\\AdvancedLighting.ini", "GLOBAL");
             } else if (typed == DEBUG_KEY_LOAD_PEDIA_TITLES) {
                 g_pedia.LoadTitles();
             }
@@ -1005,21 +1041,17 @@ int GetRawInput(const char* inputType)
     }
 }
 
-int GetInput(const char* inputType)
-{
-    int key = GetRawInput(inputType);
-    if (inputType != NULL && g_inputMap1 != NULL) {
-        char name[256];
-        sprintf(name, "%s_%03X", inputType, key);
-        g_inputMap1->GetAt(name, key);
-    }
-    return key;
-}
-
 // ---- KeyMap.ini
 
-static bool IsSpaceOrNul(int c)
-{
+// isdigit for a char that may be negative (the CRT's table takes 0..255).
+static __declspec(noinline) int IsDigitCharOutOfLine(int c) {
+    if (c >= -128 && c < 256) {
+        return isdigit(c & 0xff);
+    }
+    return 0;
+}
+
+static bool IsSpaceOrNul(int c) {
     if (c == 0) {
         return true;
     }
@@ -1031,8 +1063,7 @@ static bool IsSpaceOrNul(int c)
 
 // A key name: a printable character, "space", "numN" (the numeric keypad with Num Lock off) or "keyN" (GetRawInput's
 // code N). 0 for anything else.
-static int ParseKeyName(const char* name)
-{
+static int ParseKeyName(const char* name) {
     if (name == NULL || name[0] == '\0') {
         return 0;
     }
@@ -1043,30 +1074,29 @@ static int ParseKeyName(const char* name)
     if (_strnicmp(name, "space", 5) == 0 && IsSpaceOrNul(name[5])) {
         return ' ';
     }
-    if (_strnicmp(name, "num", 3) == 0 && isdigit2(name[3]) && IsSpaceOrNul(name[4])) {
+    if (_strnicmp(name, "num", 3) == 0 && IsDigitCharOutOfLine(name[3]) && IsSpaceOrNul(name[4])) {
         return s_numpadKeys[name[3] - '0'];
     }
-    if (_strnicmp(name, "key", 3) == 0 && isdigit2(name[3])) {
+    if (_strnicmp(name, "key", 3) == 0 && IsDigitCharOutOfLine(name[3])) {
         return atoi(name + 3);
     }
     return 0;
 }
 
 // Each [group] is an input type; a line <anything>_<key> = <bound key> binds the bound key to the game's key.
-// g_inputMap1 takes "<group>_<bound key>" to the game's key, g_inputMap2 "<group>_<game's key>" to the bound key.
-static void LoadKeyMapFile(const char* path)
-{
-    g_inputMap1 = new NiTStringMap<int>(61);
-    g_inputMap2 = new NiTStringMap<int>(61);
+// g_boundKeyToGameKey takes "<group>_<bound key>" to the game's key, g_gameKeyToBoundKey "<group>_<game's key>" to the bound key.
+static void LoadKeyMapFile(const char* path) {
+    g_boundKeyToGameKey = new NiTStringMap<int>(KEY_MAP_HASH_SIZE);
+    g_gameKeyToBoundKey = new NiTStringMap<int>(KEY_MAP_HASH_SIZE);
     IniFile ini;
-    if (IniFile_Load(&ini, path)) {
-        int groupCount = ini.groups.GetSize();
+    if (ini.Load(path)) {
+        int groupCount = ini.m_groups.GetSize();
         for (int i = 0; i < groupCount; i++) {
             char group[512];
-            if (i >= 0 && i < (int)ini.groups.GetSize()) {
-                strcpy(group, ini.groups.GetAt(i)->name.m_chars);
+            if (i >= 0 && i < (int)ini.m_groups.GetSize()) {
+                strcpy(group, ini.m_groups.GetAt(i)->name.m_chars);
             }
-            NiTArray<IniKey*>* keys = IniFile_SetGroup(&ini, group) ? &ini.current->keys : NULL;
+            NiTArray<IniKey*>* keys = ini.SetGroup(group) ? &ini.m_current->keys : NULL;
             for (unsigned int k = 0; k < keys->GetSize(); k++) {
                 IniKey* key = keys->GetAt(k);
                 const char* bound = key->value.m_chars;
@@ -1077,9 +1107,9 @@ static void LoadKeyMapFile(const char* path)
                     if (gameKey != 0 && boundKey != 0) {
                         char name[64];
                         sprintf(name, "%s_%03X", group, boundKey);
-                        g_inputMap1->SetAt(name, gameKey);
+                        g_boundKeyToGameKey->SetAt(name, gameKey);
                         sprintf(name, "%s_%03X", group, gameKey);
-                        g_inputMap2->SetAt(name, boundKey);
+                        g_gameKeyToBoundKey->SetAt(name, boundKey);
                     }
                 }
             }
@@ -1087,20 +1117,40 @@ static void LoadKeyMapFile(const char* path)
     }
 }
 
-void LoadKeyMaps()
-{
+void LoadKeyMaps() {
     String path;
+#ifdef PIRATES_MODERN
+    // The WASD map is one file for every language: the user's copy in the user's game directory when there is one,
+    // else the release's beside the exe, read where it is (never copied).
+    if (g_controlScheme == CTRL_SCHEME_Wasd) {
+        path = GetUserGameDirectory() + s_wasdKeyMapFile;
+        if (!DoesPathExist(path.m_chars)) {
+            char exePath[MAX_PATH];
+            DWORD length = GetModuleFileNameA(NULL, exePath, MAX_PATH);
+            char* separator = length != 0 && length < MAX_PATH ? strrchr(exePath, '\\') : NULL;
+            if (separator != NULL) {
+                separator[1] = '\0';
+                path = exePath;
+                path += s_wasdKeyMapFile;
+            } else {
+                path = s_wasdKeyMapFile;
+            }
+        }
+        LoadKeyMapFile(path.m_chars);
+        return;
+    }
+#endif
     path = GetUserGameDirectory() + "KeyMap.ini";
     if (!DoesPathExist(path.m_chars)) {
         FileStream file;
         String defaultPath;
-        defaultPath = "KeyMap" + GetLanguageFileSuffix(&g_struct1) + ".ini";
-        unsigned long* data = ReadAssetFile(defaultPath.m_chars, (eFileFlags)0);
+        defaultPath = "KeyMap" + g_textFormatter.GetLanguageCode() + ".ini";
+        unsigned long* data = ReadAssetFile(defaultPath.m_chars, FF_None);
 #ifdef PIRATES_BUGFIX
         // The language's KeyMap file can be missing; the original writes through the NULL it gets back.
-        if (data != NULL && file.Open(path.m_chars, FM_Write, (eFileFlags)0, FILE_STREAM_BUFFER_SIZE) == FR_Ok) {
+        if (data != NULL && file.Open(path.m_chars, FM_Write, FF_None, FILE_STREAM_BUFFER_SIZE) == FR_Ok) {
 #else
-        if (file.Open(path.m_chars, FM_Write, (eFileFlags)0, FILE_STREAM_BUFFER_SIZE) == FR_Ok) {
+        if (file.Open(path.m_chars, FM_Write, FF_None, FILE_STREAM_BUFFER_SIZE) == FR_Ok) {
 #endif
             file.Write(data + 1, data[0]);
             file.Close();
@@ -1112,10 +1162,37 @@ void LoadKeyMaps()
     LoadKeyMapFile(path.m_chars);
 }
 
+#ifdef PIRATES_MODERN
+void ReloadKeyMaps() {
+    delete g_boundKeyToGameKey;
+    delete g_gameKeyToBoundKey;
+    g_boundKeyToGameKey = NULL;
+    g_gameKeyToBoundKey = NULL;
+    LoadKeyMaps();
+}
+
+void GetBoundKeyLabel(int gameKey, const char* inputType, char* label, size_t labelSize) {
+    int key = gameKey;
+    if (inputType != NULL && g_gameKeyToBoundKey != NULL) {
+        char name[256];
+        snprintf(name, sizeof(name), "%s_%03X", inputType, gameKey);
+        g_gameKeyToBoundKey->GetAt(name, key);
+    }
+    if (key == ' ') {
+        snprintf(label, labelSize, "Space");
+    } else if (key > ' ' && key <= '~') {
+        snprintf(label, labelSize, "%c", toupper(key));
+    } else if (key >= INPUT_KEY_VIRTUAL + VK_F1 && key <= INPUT_KEY_VIRTUAL + VK_F12) {
+        snprintf(label, labelSize, "F%d", key - (INPUT_KEY_VIRTUAL + VK_F1) + 1);
+    } else if (labelSize != 0) {
+        label[0] = '\0';
+    }
+}
+#endif
+
 // ---- Debug text
 
-void DrawDebugTextF(int x, int y, const char* format, ...)
-{
+void DrawDebugTextF(int x, int y, const char* format, ...) {
     char text[256];
     va_list args;
     va_start(args, format);
@@ -1128,13 +1205,13 @@ struct DebugMemoryStats {
     unsigned int freeBlocks;
     unsigned int normalBlocks;
     unsigned int crtBlocks;
-    unsigned int unk0C;
-    unsigned int unk10;
+    unsigned int unused0C;
+    unsigned int unused10;
     unsigned int freeBytes;
     unsigned int normalBytes;
     unsigned int crtBytes;
-    unsigned int unk20;
-    unsigned int unk24;
+    unsigned int unused20;
+    unsigned int unused24;
     unsigned int maxBytes;
     unsigned int allBytes;
 };
@@ -1143,8 +1220,7 @@ struct DebugMemoryStats {
 const unsigned int FPS_FRAMES = 10;
 const int TIME_STAMP_COUNT = 64;
 
-void DrawDebugStats()
-{
+void DrawDebugStats() {
     if (g_bShowBuildVersion) {
         DrawDebugTextF(180, 30, g_buildVersion);
     }
@@ -1174,7 +1250,7 @@ void DrawDebugStats()
         unsigned int bytes;
         if (g_pBackgroundStream != NULL) {
             g_pBackgroundStream->GetTexturePalette();
-            FUN_004ffbc0(false, &count, &bytes);
+            ListSourceTextures(false, &count, &bytes);
         }
         DrawDebugTextF(350, 450, "Tex used = %d : %5.1f Mb", count, (float)bytes / (1024.0f * 1024.0f));
     }
@@ -1198,49 +1274,48 @@ void DrawDebugStats()
     }
 }
 
-void PlayMenuSound(int sound)
-{
+void PlayMenuSound(int sound) {
     switch (sound) {
-    case 0:
-    case 1:
-        UnkPlaySound1(0, -1, -1, 0x2c, -1, -1, -1.0f);
+    case MNS_MoveCursor:
+    case MNS_MoveCursor2:
+        QueuePlaySound2D(S2D_Generic_IFMoveCursor, -1, -1, -1, NULL, -1.0f, -1);
         break;
-    case 2:
-    case 12:
-        UnkPlaySound1(0, -1, -1, 0x2d, -1, -1, -1.0f);
+    case MNS_Select:
+    case MNS_Select2:
+        QueuePlaySound2D(S2D_Generic_IFSelect, -1, -1, -1, NULL, -1.0f, -1);
         break;
-    case 3:
-        UnkPlaySound1(0, -1, -1, 0x2e, -1, -1, -1.0f);
+    case MNS_Back:
+        QueuePlaySound2D(S2D_Generic_IFBack, -1, -1, -1, NULL, -1.0f, -1);
         break;
-    case 4:
-        FUN_004889c0(&g_menuSelectSound, 0x35, -1, -1, -1, -1.0f, -1);
+    case MNS_ButtonClick:
+        QueuePlayOrResume2D(&g_menuSelectSound, S2D_Generic_IFButtonClick, -1, -1, -1, -1.0f, -1);
         break;
-    case 5:
-        FUN_004889c0(&g_menuHighlightSound, 0x36, -1, -1, -1, -1.0f, -1);
+    case MNS_MouseOver:
+        QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
         break;
-    case 6:
-        UnkPlaySound1(0, -1, -1, 0x31, -1, -1, -1.0f);
+    case MNS_Continue:
+        QueuePlaySound2D(S2D_Generic_IFContinue, -1, -1, -1, NULL, -1.0f, -1);
         break;
-    case 7:
-        UnkPlaySound1(0, -1, -1, 0x2f, -1, -1, -1.0f);
+    case MNS_CoinClick:
+        QueuePlaySound2D(S2D_Generic_IFCoinClick, -1, -1, -1, NULL, -1.0f, -1);
         break;
-    case 8:
-        FUN_004889c0(&g_menuHighlightSound, 0x30, -1, -1, -1, -1.0f, -1);
+    case MNS_CoinMouseOver:
+        QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFCoinMouseOver, -1, -1, -1, -1.0f, -1);
         break;
-    case 9:
-        UnkPlaySound1(0, -1, -1, 0x32, -1, -1, -1.0f);
+    case MNS_ParchPopUp:
+        QueuePlaySound2D(S2D_Generic_IFParchPopUp, -1, -1, -1, NULL, -1.0f, -1);
         break;
-    case 10:
-        UnkPlaySound1(0, -1, -1, 0x34, -1, -1, -1.0f);
+    case MNS_BoxPopUp:
+        QueuePlaySound2D(S2D_Generic_IFBoxPopUp, -1, -1, -1, NULL, -1.0f, -1);
         break;
-    case 11:
-        UnkPlaySound1(0, -1, -1, 0x33, -1, -1, -1.0f);
+    case MNS_CheckBoxClick:
+        QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
         break;
-    case 13:
-        UnkPlaySound1(0, -1, -1, 0x37, -1, -1, -1.0f);
+    case MNS_CoinClickMany:
+        QueuePlaySound2D(S2D_Generic_IFCoinClickMany, -1, -1, -1, NULL, -1.0f, -1);
         break;
-    case 14:
-        FUN_004889c0(&g_menuUnkSound, 0x38, -1, -1, -1, -1.0f, -1);
+    case MNS_Error:
+        QueuePlayOrResume2D(&g_menuRefusedSound, S2D_Generic_IFError, -1, -1, -1, -1.0f, -1);
         break;
     }
 }

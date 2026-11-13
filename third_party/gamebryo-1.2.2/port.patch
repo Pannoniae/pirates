@@ -9,6 +9,462 @@
  }
  //---------------------------------------------------------------------------
  inline NiAnimationKey::CreateFunction NiAnimationKey::GetCreateFunction(
+--- a/CoreLibs/NiAnimation/NiControllerManager.cpp
++++ b/CoreLibs/NiAnimation/NiControllerManager.cpp
+@@ -1122,3 +1122,74 @@
+     return true;
+ }
+ //---------------------------------------------------------------------------
++//---------------------------------------------------------------------------
++// Pirates: the Gamebryo 1.1.2 members (NiControllerManager.h).
++//---------------------------------------------------------------------------
++void NiControllerManager::SetCumulativeAnimations(bool bCumulative)
++{
++    m_bCumulative = bCumulative;
++}
++//---------------------------------------------------------------------------
++// 0x173D80 copies the matrix and translation into the members cumulative animation is applied on top of (and
++// reorthogonalises the matrix when its rows are not of the global scale). Here: the same transform, split into
++// scale and rotation, given to the accumulation interpolator. Without one (not cumulative, or no sequence attached
++// yet) there is nothing accumulated, which is the identity the game sets.
++void NiControllerManager::SetGlobalTransform(const NiMatrix3& kScaleRotation,
++    const NiPoint3& kTranslation)
++{
++    NiPoint3 kCol;
++    kScaleRotation.GetCol(0, kCol);
++    float fScale = kCol.Length();
++    NiMatrix3 kRotate = kScaleRotation;
++    if (fScale > 0.0f && fScale != 1.0f)
++        kRotate = kScaleRotation * (1.0f / fScale);
++    kRotate.Reorthogonalize();
++
++    NiQuatTransform kTransform;
++    kTransform.SetTranslate(kTranslation);
++    kTransform.SetRotate(kRotate);
++    kTransform.SetScale(fScale);
++    SetAccumulatedTransform(kTransform);
++}
++//---------------------------------------------------------------------------
++bool NiControllerManager::Blend(const char* pcSequenceName,
++    const char* pcDestTextKey, float fDuration, int iPriority,
++    const char* pcSequenceToSynchronize)
++{
++    return BlendFromPose(pcSequenceName, pcDestTextKey, fDuration, iPriority,
++        pcSequenceToSynchronize);
++}
++//---------------------------------------------------------------------------
++bool NiControllerManager::Blend(const char* pcSequenceName, float fDestFrame,
++    float fDuration, int iPriority, const char* pcSequenceToSynchronize)
++{
++    return BlendFromPose(pcSequenceName, fDestFrame, fDuration, iPriority,
++        pcSequenceToSynchronize);
++}
++//---------------------------------------------------------------------------
++bool NiControllerManager::Blend(NiControllerSequence* pkSequence,
++    const char* pcDestTextKey, float fDuration, int iPriority,
++    NiControllerSequence* pkSequenceToSynchronize)
++{
++    return BlendFromPose(pkSequence, pcDestTextKey, fDuration, iPriority,
++        pkSequenceToSynchronize);
++}
++//---------------------------------------------------------------------------
++bool NiControllerManager::Blend(NiControllerSequence* pkSequence,
++    float fDestFrame, float fDuration, int iPriority,
++    NiControllerSequence* pkSequenceToSynchronize)
++{
++    return BlendFromPose(pkSequence, fDestFrame, fDuration, iPriority,
++        pkSequenceToSynchronize);
++}
++//---------------------------------------------------------------------------
++bool NiControllerManager::StopBlend(const char* pcSequenceName)
++{
++    return StopBlendFromPose(pcSequenceName);
++}
++//---------------------------------------------------------------------------
++bool NiControllerManager::StopBlend(NiControllerSequence* pkSequence)
++{
++    return StopBlendFromPose(pkSequence);
++}
++//---------------------------------------------------------------------------
+--- a/CoreLibs/NiAnimation/NiControllerManager.h
++++ b/CoreLibs/NiAnimation/NiControllerManager.h
+@@ -179,6 +179,30 @@
+         NiControllerSequence* pkDestSequence, float fEaseOutTime = 0.0f);
+     // *** End deprecated functions ***
+ 
++    // Pirates: the Gamebryo 1.1.2 members the game calls (image addresses of the 1.1.2 bodies).
++    // 1.1.2's m_bCumulative setter (inline in its header). 1.2.2 reads the flag when a sequence's interpolators are
++    // attached, so it must be set before the sequences are added (the game sets it before AddSequence).
++    void SetCumulativeAnimations(bool bCumulative);
++    // 0x173D80: the transform cumulative animation accumulates onto (1.1.2's m_kGlobalScaleRotation /
++    // m_kGlobalTranslation); 1.2.2's counterpart is the accumulation interpolator's accumulated transform.
++    void SetGlobalTransform(const NiMatrix3& kScaleRotation,
++        const NiPoint3& kTranslation);
++    // 1.1.2's Blend / StopBlend: BlendFromPose / StopBlendFromPose ("the equivalent of the old Blend function",
++    // above).
++    bool Blend(const char* pcSequenceName, const char* pcDestTextKey,
++        float fDuration, int iPriority = 0,
++        const char* pcSequenceToSynchronize = NULL);
++    bool Blend(const char* pcSequenceName, float fDestFrame, float fDuration,
++        int iPriority = 0, const char* pcSequenceToSynchronize = NULL);
++    bool Blend(NiControllerSequence* pkSequence, const char* pcDestTextKey,
++        float fDuration, int iPriority = 0,
++        NiControllerSequence* pkSequenceToSynchronize = NULL);
++    bool Blend(NiControllerSequence* pkSequence, float fDestFrame,
++        float fDuration, int iPriority = 0,
++        NiControllerSequence* pkSequenceToSynchronize = NULL);
++    bool StopBlend(const char* pcSequenceName);
++    bool StopBlend(NiControllerSequence* pkSequence);
++
+     // *** Begin NDL internal use only ***
+     // cloning support
+     virtual void ProcessClone(
+--- a/CoreLibs/NiAnimation/NiFloatInterpController.cpp
++++ b/CoreLibs/NiAnimation/NiFloatInterpController.cpp
+@@ -33,6 +33,23 @@
+     float fValue;
+     GetTargetFloatValue(fValue);
+     return new NiFloatInterpolator(fValue);
++}
++//---------------------------------------------------------------------------
++void NiFloatInterpController::Blend(float fTime, float fRatio)
++{
++    // Pirates: 1.1.2 saved the target's value, updated, and wrote the mix itself. Each 1.2.2 controller writes its
++    // target only in Update, so the mix is written by one more update through a pose interpolator holding it.
++    float fFrom;
++    GetTargetFloatValue(fFrom);
++    ForceNextUpdate();
++    Update(fTime);
++    float fTo;
++    GetTargetFloatValue(fTo);
++    NiInterpolatorPtr spAnimation = m_spInterpolator;
++    m_spInterpolator = new NiFloatInterpolator(fRatio * fTo + (1.0f - fRatio) * fFrom);
++    ForceNextUpdate();
++    Update(fTime);
++    m_spInterpolator = spAnimation;
+ }
+ //---------------------------------------------------------------------------
+ void NiFloatInterpController::SynchronizePoseInterpolator(NiInterpolator* 
+--- a/CoreLibs/NiAnimation/NiFloatInterpController.h
++++ b/CoreLibs/NiAnimation/NiFloatInterpController.h
+@@ -35,6 +35,10 @@
+         bool bAccumulateAnimations = false, float fWeightThreshold = 0.0f,
+         unsigned char ucArraySize = 2)
+         const;
++
++    // Pirates: NiTimeController::Blend (1.1.2's alpha, texture transform and particle float controllers, image
++    // 0x181c80, 0x168960, 0x1bd270).
++    virtual void Blend(float fTime, float fRatio);
+     // *** end NDL internal use only ***
+ 
+ protected:
+--- a/CoreLibs/NiAnimation/NiKFMTool.cpp
++++ b/CoreLibs/NiAnimation/NiKFMTool.cpp
+@@ -1582,6 +1582,7 @@
+                 bool bDefaultPaths = (atoi(pcDefaultPaths) == 1) ?
+                     true : false;
+                 bFoundDefaultPaths = true;
++                m_bDefaultPaths = bDefaultPaths;  // Pirates: kept for GetDefaultPaths
+ 
+                 if (bDefaultPaths && (!bOldFile ||
+                     (bOldFile && uiVersion >= uiVersion21)))
+@@ -2067,3 +2068,143 @@
+     }
+ }
+ //---------------------------------------------------------------------------
++// Pirates: the Gamebryo 1.1.2 interface (NiKFMTool.h). Each reproduces the 1.1.2 body at the image address given,
++// on 1.2.2's data.
++//---------------------------------------------------------------------------
++// 0x1716A0: 1.1.2's constructor took the default-paths flag; the base path (1.2.2) is set by LoadFile.
++NiKFMTool::NiKFMTool(bool bDefaultPaths) :
++    m_pcBaseKFMPath(NULL), m_pcFullPathBuffer(NULL), m_pcModelPath(NULL),
++    m_pcModelRoot(NULL)
++{
++    m_bDefaultPaths = bDefaultPaths;
++    m_pkDefaultSyncTrans = new Transition(TYPE_MORPH, 0.25f);
++    m_pkDefaultSyncTrans->m_eDefaultType = TYPE_DEFAULT_SYNC;
++    m_pkDefaultNonSyncTrans = new Transition(TYPE_CROSSFADE, 0.25f);
++    m_pkDefaultNonSyncTrans->m_eDefaultType = TYPE_DEFAULT_NONSYNC;
++}
++//---------------------------------------------------------------------------
++// 0x172020: reads (or writes, as ASCII) a .kfm. 1.2.2's LoadFile reads 1.1.2's "Version 1.0" ASCII files through
++// ReadOldVersionAscii. bConvert (1.1.2: convert an old file's paths) has no 1.2.2 counterpart; the game passes false.
++NiKFMTool::KFM_RC NiKFMTool::StreamFile(bool bWriteFile,
++    const char* pcFilename, bool bConvert)
++{
++    if (bWriteFile)
++        return SaveFile(pcFilename, false);
++    return LoadFile(pcFilename);
++}
++//---------------------------------------------------------------------------
++// 0x171600: every event code, in the map's order; NULL and 0 when there are none. The caller deletes the array.
++void NiKFMTool::GetEventCodes(unsigned int*& puiEventCodes,
++    unsigned int& uiNumCodes) const
++{
++    GetSequenceIDs(puiEventCodes, uiNumCodes);
++}
++//---------------------------------------------------------------------------
++// 0x171A60
++NiKFMTool::KFM_RC NiKFMTool::GetName(unsigned int uiEventCode,
++    const char*& pcName) const
++{
++    Sequence* pkSequence = GetSequenceFromID(uiEventCode);
++    if (!pkSequence)
++        return KFM_ERR_SEQUENCE;
++    pcName = pkSequence->GetName();
++    return KFM_SUCCESS;
++}
++//---------------------------------------------------------------------------
++// 0x171AA0: the file name as the .kfm gives it (relative, not GetFullKFFilename's).
++NiKFMTool::KFM_RC NiKFMTool::GetFilename(unsigned int uiEventCode,
++    const char*& pcFilename, int& iAnimIndex) const
++{
++    Sequence* pkSequence = GetSequenceFromID(uiEventCode);
++    if (!pkSequence)
++        return KFM_ERR_SEQUENCE;
++    pcFilename = pkSequence->GetFilename();
++    iAnimIndex = pkSequence->GetAnimIndex();
++    return KFM_SUCCESS;
++}
++//---------------------------------------------------------------------------
++// 0x171AE0: 1.1.2 stored blend (true) or morph (false). A 1.1.2 file's transitions read into 1.2.2 are TYPE_BLEND,
++// TYPE_MORPH, or TYPE_CHAIN when the transition has intermediate animations (the blend flag is then lost; no
++// shipped .kfm has a transition at all).
++NiKFMTool::KFM_RC NiKFMTool::GetTransType(unsigned int uiSrcEC,
++    unsigned int uiDesEC, bool& bBlend) const
++{
++    Sequence* pkSequence = GetSequenceFromID(uiSrcEC);
++    if (!pkSequence)
++        return KFM_ERR_SEQUENCE;
++    Transition* pkTransition = GetTransitionFromID(uiDesEC, pkSequence);
++    if (!pkTransition)
++        return KFM_ERR_TRANSITION;
++    bBlend = (pkTransition->GetType() == TYPE_BLEND);
++    return KFM_SUCCESS;
++}
++//---------------------------------------------------------------------------
++// 0x171B40
++NiKFMTool::KFM_RC NiKFMTool::GetTransDuration(unsigned int uiSrcEC,
++    unsigned int uiDesEC, float& fDuration) const
++{
++    Sequence* pkSequence = GetSequenceFromID(uiSrcEC);
++    if (!pkSequence)
++        return KFM_ERR_SEQUENCE;
++    Transition* pkTransition = GetTransitionFromID(uiDesEC, pkSequence);
++    if (!pkTransition)
++        return KFM_ERR_TRANSITION;
++    fDuration = pkTransition->GetDuration();
++    return KFM_SUCCESS;
++}
++//---------------------------------------------------------------------------
++// 0x171BA0: 1.1.2's text key pairs are 1.2.2's blend pairs (ReadOldVersionAscii adds them with AddBlendPair).
++NiKFMTool::KFM_RC NiKFMTool::GetNumTransTextKeyPairs(unsigned int uiSrcEC,
++    unsigned int uiDesEC, unsigned int& uiNumTextKeyPairs) const
++{
++    Sequence* pkSequence = GetSequenceFromID(uiSrcEC);
++    if (!pkSequence)
++        return KFM_ERR_SEQUENCE;
++    Transition* pkTransition = GetTransitionFromID(uiDesEC, pkSequence);
++    if (!pkTransition)
++        return KFM_ERR_TRANSITION;
++    uiNumTextKeyPairs = pkTransition->m_aBlendPairs.GetSize();
++    return KFM_SUCCESS;
++}
++//---------------------------------------------------------------------------
++// 0x171C00. The image's test is uiIndex > count (an index equal to the count reads past the pairs); this one
++// rejects it. The game asks only for pair 0 after checking the count.
++NiKFMTool::KFM_RC NiKFMTool::GetTransTextKeyPair(unsigned int uiSrcEC,
++    unsigned int uiDesEC, unsigned int uiIndex, const char*& pcStartKey,
++    const char*& pcTargetKey) const
++{
++    Sequence* pkSequence = GetSequenceFromID(uiSrcEC);
++    if (!pkSequence)
++        return KFM_ERR_SEQUENCE;
++    Transition* pkTransition = GetTransitionFromID(uiDesEC, pkSequence);
++    if (!pkTransition)
++        return KFM_ERR_TRANSITION;
++    if (uiIndex >= pkTransition->m_aBlendPairs.GetSize())
++        return KFM_ERR_BLEND_PAIR_INDEX;
++    const Transition::BlendPair* pkPair =
++        pkTransition->m_aBlendPairs.GetAt(uiIndex);
++    pcStartKey = pkPair->GetStartKey();
++    pcTargetKey = pkPair->GetTargetKey();
++    return KFM_SUCCESS;
++}
++//---------------------------------------------------------------------------
++bool NiKFMTool::GetDefaultPaths() const
++{
++    return m_bDefaultPaths;
++}
++//---------------------------------------------------------------------------
++void NiKFMTool::SetDefaultPaths(bool bDefaultPaths)
++{
++    m_bDefaultPaths = bDefaultPaths;
++}
++//---------------------------------------------------------------------------
++const char* NiKFMTool::GetDefaultNIFPath() const
++{
++    return NULL;
++}
++//---------------------------------------------------------------------------
++const char* NiKFMTool::GetDefaultKFPath() const
++{
++    return NULL;
++}
++//---------------------------------------------------------------------------
+--- a/CoreLibs/NiAnimation/NiKFMTool.h
++++ b/CoreLibs/NiAnimation/NiKFMTool.h
+@@ -323,7 +323,38 @@
+     KFM_RC LoadFile(const char* pcFilename);
+     KFM_RC SaveFile(const char* pcFilename, bool bUseBinary = true);
+ 
++    // Pirates: the Gamebryo 1.1.2 interface the game was written against (image addresses of the 1.1.2 bodies),
++    // on 1.2.2's data: event codes are sequence IDs, a 1.1.2 transition is blend or morph (1.2.2 TYPE_BLEND /
++    // anything else), its text key pairs are the blend pairs. The return codes are 1.2.2's of the same meaning.
++    NiKFMTool(bool bDefaultPaths);                                      // 0x1716A0
++    KFM_RC StreamFile(bool bWriteFile, const char* pcFilename,
++        bool bConvert = false);                                         // 0x172020
++    void GetEventCodes(unsigned int*& puiEventCodes,
++        unsigned int& uiNumCodes) const;                                // 0x171600
++    KFM_RC GetName(unsigned int uiEventCode, const char*& pcName) const;   // 0x171A60
++    KFM_RC GetFilename(unsigned int uiEventCode, const char*& pcFilename,
++        int& iAnimIndex) const;                                         // 0x171AA0
++    KFM_RC GetTransType(unsigned int uiSrcEC, unsigned int uiDesEC,
++        bool& bBlend) const;                                            // 0x171AE0
++    KFM_RC GetTransDuration(unsigned int uiSrcEC, unsigned int uiDesEC,
++        float& fDuration) const;                                        // 0x171B40
++    KFM_RC GetNumTransTextKeyPairs(unsigned int uiSrcEC,
++        unsigned int uiDesEC, unsigned int& uiNumTextKeyPairs) const;   // 0x171BA0
++    KFM_RC GetTransTextKeyPair(unsigned int uiSrcEC, unsigned int uiDesEC,
++        unsigned int uiIndex, const char*& pcStartKey,
++        const char*& pcTargetKey) const;                                // 0x171C00
++    // 1.1.2 kept the default NIF and KF paths apart from the model path and the file names; 1.2.2's reader of
++    // 1.1.2 files folds them into those, so the paths read back as NULL and a caller that prefixes them (as 1.1.2
++    // callers do) gets the same path. The flag is the file's DEFAULTPATHS (true when absent, 1.1.2's default).
++    bool GetDefaultPaths() const;
++    void SetDefaultPaths(bool bDefaultPaths);
++    const char* GetDefaultNIFPath() const;
++    const char* GetDefaultKFPath() const;
++
+ protected:
++    // Pirates: 1.1.2's m_bDefaultPaths (see GetDefaultPaths).
++    bool m_bDefaultPaths;
++
+     void UpdateTransitionsContainingSequence(unsigned int uiOldID,
+         unsigned int uiNewID);
+     void UpdateSequenceGroupsContainingSequence(unsigned int uiOldID,
+--- a/CoreLibs/NiAnimation/NiKFMTool.inl
++++ b/CoreLibs/NiAnimation/NiKFMTool.inl
+@@ -18,6 +18,7 @@
+     m_pcBaseKFMPath(NULL), m_pcFullPathBuffer(NULL), m_pcModelPath(NULL),
+     m_pcModelRoot(NULL)
+ {
++    m_bDefaultPaths = true;  // Pirates: 1.1.2's default
+     SetBaseKFMPath(pcBaseKFMPath);
+ 
+     m_pkDefaultSyncTrans = new Transition(TYPE_MORPH, 0.25f);
+--- a/CoreLibs/NiAnimation/NiPoint3InterpController.cpp
++++ b/CoreLibs/NiAnimation/NiPoint3InterpController.cpp
+@@ -33,6 +33,22 @@
+     NiPoint3 kValue;
+     GetTargetPoint3Value(kValue);
+     return new NiPoint3Interpolator(kValue);
++}
++//---------------------------------------------------------------------------
++void NiPoint3InterpController::Blend(float fTime, float fRatio)
++{
++    // Pirates: as NiFloatInterpController::Blend.
++    NiPoint3 kFrom;
++    GetTargetPoint3Value(kFrom);
++    ForceNextUpdate();
++    Update(fTime);
++    NiPoint3 kTo;
++    GetTargetPoint3Value(kTo);
++    NiInterpolatorPtr spAnimation = m_spInterpolator;
++    m_spInterpolator = new NiPoint3Interpolator(kTo * fRatio + kFrom * (1.0f - fRatio));
++    ForceNextUpdate();
++    Update(fTime);
++    m_spInterpolator = spAnimation;
+ }
+ //---------------------------------------------------------------------------
+ void NiPoint3InterpController::SynchronizePoseInterpolator(NiInterpolator* 
+--- a/CoreLibs/NiAnimation/NiPoint3InterpController.h
++++ b/CoreLibs/NiAnimation/NiPoint3InterpController.h
+@@ -33,8 +33,11 @@
+     virtual NiBlendInterpolator* CreateBlendInterpolator(
+         unsigned short usIndex = 0, bool bManagerControlled = false, 
+         bool bAccumulateAnimations = false, float fWeightThreshold = 0.0f, 
+-        unsigned char ucArraySize = 2) 
++        unsigned char ucArraySize = 2)
+         const;
++
++    // Pirates: NiTimeController::Blend (1.1.2's material and light colour controllers, image 0x17d710, 0x17e1c0).
++    virtual void Blend(float fTime, float fRatio);
+     // *** end NDL internal use only ***
+ 
+ protected:
+--- a/CoreLibs/NiAnimation/NiTransformController.cpp
++++ b/CoreLibs/NiAnimation/NiTransformController.cpp
+@@ -70,6 +70,47 @@
+     {
+         return new NiBlendTransformInterpolator(bManagerControlled, 
+             fWeightThreshold, ucArraySize);
++    }
++}
++//---------------------------------------------------------------------------
++void NiTransformController::Blend(float fTime, float fRatio)
++{
++    // Pirates: 1.1.2's NiKeyframeController::Blend: each part of the transform the keys animate goes from the
++    // target's value by fRatio (translation and scale linearly, the scale's absolute value kept; rotation by slerp
++    // on the nearer quaternion). With no transform keys every part counts as animated.
++    NiAVObject* pkTarget = (NiAVObject*) m_pTarget;
++    NiPoint3 kFromTranslate = pkTarget->GetTranslate();
++    NiQuaternion kFromRotate;
++    kFromRotate.FromRotation(pkTarget->GetRotate());
++    float fFromScale = pkTarget->GetScale();
++
++    ForceNextUpdate();
++    Update(fTime);
++
++    NiTransformInterpolator* pkKeys = NiDynamicCast(NiTransformInterpolator,
++        m_spInterpolator);
++    float fFrom = 1.0f - fRatio;
++    if (!pkKeys || pkKeys->GetNumPosKeys() != 0)
++    {
++        pkTarget->SetTranslate(kFromTranslate * fFrom +
++            pkTarget->GetTranslate() * fRatio);
++    }
++    if (!pkKeys || pkKeys->GetNumRotKeys() != 0)
++    {
++        NiQuaternion kTo;
++        kTo.FromRotation(pkTarget->GetRotate());
++        if (NiQuaternion::Dot(kTo, kFromRotate) < 0.0f)
++        {
++            kFromRotate = -kFromRotate;
++        }
++        NiMatrix3 kRotate;
++        NiQuaternion::Slerp(fRatio, kFromRotate, kTo).ToRotation(kRotate);
++        pkTarget->SetRotate(kRotate);
++    }
++    if (!pkKeys || pkKeys->GetNumScaleKeys() != 0)
++    {
++        pkTarget->SetScale(NiAbs(pkTarget->GetScale() * fRatio +
++            fFrom * fFromScale));
+     }
+ }
+ //---------------------------------------------------------------------------
+--- a/CoreLibs/NiAnimation/NiTransformController.h
++++ b/CoreLibs/NiAnimation/NiTransformController.h
+@@ -39,6 +39,9 @@
+         bool bAccumulateAnimations = false, float fWeightThreshold = 0.0f, 
+         unsigned char ucArraySize = 2)
+         const;
++
++    // Pirates: NiTimeController::Blend (1.1.2's NiKeyframeController, image 0x1802d0).
++    virtual void Blend(float fTime, float fRatio);
+     // *** end NDL internal use only ***
+ 
+ protected:
 --- a/CoreLibs/NiCollision/NiCollisionData.cpp
 +++ b/CoreLibs/NiCollision/NiCollisionData.cpp
 @@ -584,7 +584,7 @@
@@ -29,6 +485,17 @@
  
      if (uiCreateABVFromStream)
      {
+--- a/CoreLibs/NiCollision/NiCollisionData.h
++++ b/CoreLibs/NiCollision/NiCollisionData.h
+@@ -201,6 +201,8 @@
+ 
+     static bool ms_bComputeWorldVelocity;
+ 
++public:
++    // Pirates: public, as the image's headers have it (render/ModelCollision's SetCollisionBox calls it).
+     static void SetPrecacheAttributes(NiAVObject* pkObj, CollisionMode eMode);
+ };
+ 
 --- a/CoreLibs/NiDX9Renderer/NiD3DDefaultShader.cpp
 +++ b/CoreLibs/NiDX9Renderer/NiD3DDefaultShader.cpp
 @@ -38,15 +38,15 @@
@@ -61,6 +528,40 @@
  }
  //---------------------------------------------------------------------------
  void NiD3DDefaultShader::UseQuickDecals(bool bQuickDecals)
+--- a/CoreLibs/NiDX9Renderer/NiD3DShaderDeclaration.cpp
++++ b/CoreLibs/NiDX9Renderer/NiD3DShaderDeclaration.cpp
+@@ -83,7 +83,9 @@
+ {
+     Packer pfnOld = 0;
+ 
+-    assert(pfnPack);
++    // Pirates: the image's RegisterPackingFunction (0x1C8680) makes the packing table first and takes NULL to put
++    // the default back (1.2.2 asserts a packer).
++    InitializePackingFunctions();
+ 
+     assert(uiREDType < NiRendererExtraData::RED_NITYPE_COUNT);
+ 
+@@ -244,6 +246,7 @@
+     NiD3DShaderDeclaration::PackingParameters kPackParams;
+     Packer pfnPack;
+ 
++    kPackParams.m_eInput = pkEntry->m_eInput;  // Pirates: image 0x1C7E30
+     kPackParams.m_usCount = usCount;
+     kPackParams.m_uiOutStride = uiStride;
+     kPackParams.m_pvOutData = (void*)pucData;
+--- a/CoreLibs/NiDX9Renderer/NiD3DShaderDeclaration.h
++++ b/CoreLibs/NiDX9Renderer/NiD3DShaderDeclaration.h
+@@ -231,6 +231,10 @@
+     class PackingParameters
+     {
+     public:
++        // Pirates: added first member (image: every packer reads the fields 4 higher; PackEntry 0x1C7E30 stores the
++        // register entry's m_eInput at offset 0): the input being packed, so a packer can tell positions from
++        // normals (the game's float3 -> UBYTE4 packer does).
++        ShaderParameter m_eInput;
+         ShaderParameterType m_ePackType;
+         unsigned int m_uiDataType;
+         unsigned short m_usCount;
 --- a/CoreLibs/NiDX9Renderer/NiD3DShaderLibrary.h
 +++ b/CoreLibs/NiDX9Renderer/NiD3DShaderLibrary.h
 @@ -35,7 +35,7 @@
@@ -72,9 +573,69 @@
  
      virtual NiShader* GetShader(NiRenderer* pkRenderer, char* pcName, 
          unsigned int uiImplementation);
+--- a/CoreLibs/NiDX9Renderer/NiD3DShaderProgramCreatorHLSL.cpp
++++ b/CoreLibs/NiDX9Renderer/NiD3DShaderProgramCreatorHLSL.cpp
+@@ -325,8 +325,8 @@
+         return false;
+     }
+ 
+-    LPD3DXBUFFER pkCode;
+-    LPD3DXBUFFER pkErrors;
++    LPD3DXBUFFER pkCode = NULL;
++    LPD3DXBUFFER pkErrors = NULL;
+ 
+     // Compile the shader from the file
+     HRESULT eResult = D3DXCompileShaderFromFile(acShaderPath, NULL, NULL,
+@@ -393,8 +393,8 @@
+         return false;
+     }
+ 
+-    LPD3DXBUFFER pkCode;
+-    LPD3DXBUFFER pkErrors;
++    LPD3DXBUFFER pkCode = NULL;
++    LPD3DXBUFFER pkErrors = NULL;
+ 
+     HRESULT eResult = D3DXCompileShader((char*)pvBuffer, uiBufferSize,
+         NULL, NULL, pcEntryPoint, pcShaderTarget, 
+--- a/CoreLibs/NiDX9Renderer/NiD3DShaderProgramFactory.cpp
++++ b/CoreLibs/NiDX9Renderer/NiD3DShaderProgramFactory.cpp
+@@ -869,3 +869,22 @@
+ //---------------------------------------------------------------------------
+ #endif  //#if defined(_XBOX)
+ //---------------------------------------------------------------------------
++//---------------------------------------------------------------------------
++// Pirates: 1.1.2's static SetProgramDirectory / GetProgramDirectory (image 0x100BF0). 1.1.2 kept one directory in a
++// static string, so it could be set before the renderer existed; Create makes the factory for that.
++const char* NiD3DShaderProgramFactory::GetProgramDirectory()
++{
++    if (!ms_pkFactory)
++        return NULL;
++    NiTListIterator kIter;
++    return ms_pkFactory->GetFirstProgramDirectory(kIter);
++}
++//---------------------------------------------------------------------------
++void NiD3DShaderProgramFactory::SetProgramDirectory(const char* pcDirectory)
++{
++    NiD3DShaderProgramFactory* pkFactory = Create();
++    pkFactory->RemoveAllProgramDirectories();
++    if (pcDirectory && pcDirectory[0] != '\0')
++        pkFactory->AddProgramDirectory(pcDirectory);
++}
++//---------------------------------------------------------------------------
 --- a/CoreLibs/NiDX9Renderer/NiD3DShaderProgramFactory.h
 +++ b/CoreLibs/NiDX9Renderer/NiD3DShaderProgramFactory.h
-@@ -106,7 +106,7 @@
+@@ -79,6 +79,10 @@
+     void AddProgramDirectory(const char* pcDirectory);
+     void RemoveProgramDirectory(const char* pcDirectory);
+     void RemoveAllProgramDirectories();
++    // Pirates: 1.1.2's single program directory (image 0x100BF0, a static string replaced by each call; NULL or ""
++    // clears it): here the factory's list made that one directory. GetProgramDirectory gives the list's first.
++    static const char* GetProgramDirectory();
++    static void SetProgramDirectory(const char* pcDirectory);
+ 
+     static bool RegisterShaderCreator(const char* pcExt, 
+         NiD3DShaderProgramCreator* pkCreator);
+@@ -106,7 +110,7 @@
      void InsertPixelShaderIntoMap(NiD3DPixelShader* pkShader);
      void RemovePixelShaderFromMap(const char* pcShaderName);
  
@@ -120,6 +681,81 @@
  //---------------------------------------------------------------------------
  NiDX9LightManager::LightEntry::LightEntry(const NiLight& kLight) :
      m_uiRevID(0), // rev ID's start at 1, so this will always cause an update
+--- a/CoreLibs/NiDX9Renderer/NiDX9Renderer.cpp
++++ b/CoreLibs/NiDX9Renderer/NiDX9Renderer.cpp
+@@ -310,30 +310,11 @@
+ //---------------------------------------------------------------------------
+ bool NiDX9Renderer::IsD3D9Create()
+ {
+-    if (ms_pfnD3DCreate9)
+-        return true;
+-
+-#if defined(_DEBUG)
+-    ms_hDXLib = LoadLibrary("D3D9D.DLL");
+-    if (ms_hDXLib == NULL)
+-        ms_hDXLib = LoadLibrary("D3D9.DLL");
+-#else //#if defined(_DEBUG)
+-    ms_hDXLib = LoadLibrary("D3D9.DLL");
+-#endif //#if defined(_DEBUG)
+-
+-    if (ms_hDXLib)
+-    {
+-        // Find the D3D Create function, and call it
+-        // This function is statically linked into DX9 and above, but
+-        // not on NT4.0.  So, we need to query it
+-        ms_pfnD3DCreate9 = (NILPD3DCREATE)
+-            GetProcAddress(ms_hDXLib, "Direct3DCreate9");
+-
+-        if (ms_pfnD3DCreate9)
+-            return true;
+-    }
+-
+-    return false;
++    // Pirates: d3d9.dll is a static import (d3d9.lib), not loaded here: the loader binds it at process start from
++    // the exe's folder first, so a d3d9.dll shipped beside the exe (DXVK) is the one used. No debug-DLL attempt and
++    // no library handle (ms_hDXLib stays NULL).
++    ms_pfnD3DCreate9 = Direct3DCreate9;
++    return true;
+ }
+ //---------------------------------------------------------------------------
+ int NiDX9Renderer::CreateDirect3D9()
+@@ -376,8 +357,7 @@
+     delete ms_pkSystemDesc;
+     ms_pkSystemDesc = NULL;
+ 
+-    if (ms_hDXLib)
+-        FreeLibrary(ms_hDXLib);
++    // Pirates: no library to free (IsD3D9Create).
+     ms_pfnD3DCreate9 = 0;
+     ms_kDisplayFormats.RemoveAll();
+ }
+@@ -5808,6 +5788,13 @@
+     return ms_akD3DFilterMapping[eFilter];
+ }
+ //---------------------------------------------------------------------------
++// Pirates: image 0x1BF9E0.
++void NiDX9Renderer::SetD3DFilterMode(NiTexturingProperty::FilterMode eFilter,
++    const FilterSettings& kSettings)
++{
++    ms_akD3DFilterMapping[eFilter] = kSettings;
++}
++//---------------------------------------------------------------------------
+ unsigned int NiDX9Renderer::GetProjectedTextureFlags()
+ {
+     return ms_uiProjectedTextureFlags;
+--- a/CoreLibs/NiDX9Renderer/NiDX9Renderer.h
++++ b/CoreLibs/NiDX9Renderer/NiDX9Renderer.h
+@@ -661,6 +661,10 @@
+         NiTexturingProperty::ClampMode eClamp);
+     static FilterSettings GetD3DFilterMode(
+         NiTexturingProperty::FilterMode eFilter);
++    // Pirates: the image's engine has the setter next to the getter (0x1BF9E0: stores the three filters of a
++    // filter mode in ms_akD3DFilterMapping); render/Renderer's SetTrilinearFiltering calls it.
++    static void SetD3DFilterMode(NiTexturingProperty::FilterMode eFilter,
++        const FilterSettings& kSettings);
+     static unsigned int GetProjectedTextureFlags();
+ 
+     // *** end NDL internal use only ***
 --- a/CoreLibs/NiDX9Renderer/NiDX9Renderer.inl
 +++ b/CoreLibs/NiDX9Renderer/NiDX9Renderer.inl
 @@ -347,14 +347,14 @@
@@ -143,9 +779,60 @@
  }
  //---------------------------------------------------------------------------
  inline char* NiDX9Renderer::GetBehaviorString()
+--- a/CoreLibs/NiDX9Renderer/NiDX9SourceTextureData.h
++++ b/CoreLibs/NiDX9Renderer/NiDX9SourceTextureData.h
+@@ -35,6 +35,10 @@
+ 
+     static bool SetMipmapSkipLevel(unsigned int uiSkip);
+     static unsigned int GetMipmapSkipLevel();
++
++    // Pirates: the image's game code reads m_uiFormattedSize (+0x50) directly (render/Renderer's
++    // ListSourceTextures); the SDK makes it protected.
++    unsigned int GetFormattedSize() const { return m_uiFormattedSize; }
+ 
+ protected:
+     NiDX9SourceTextureData(NiSourceTexture* pkTexture, 
+--- a/CoreLibs/NiDX9Renderer/Win32/NiD3DShaderProgramCreatorAsm_DX9.cpp
++++ b/CoreLibs/NiDX9Renderer/Win32/NiD3DShaderProgramCreatorAsm_DX9.cpp
+@@ -47,8 +47,8 @@
+         return false;
+     }
+ 
+-    LPD3DXBUFFER pkCode;
+-    LPD3DXBUFFER pkErrors;
++    LPD3DXBUFFER pkCode = NULL;
++    LPD3DXBUFFER pkErrors = NULL;
+ 
+     unsigned int uiFlags = 
+         m_uiShaderCreationFlags | GetUniversalShaderCreationFlags();
+@@ -121,8 +121,8 @@
+         return false;
+     }
+ 
+-    LPD3DXBUFFER pkCode;
+-    LPD3DXBUFFER pkErrors;
++    LPD3DXBUFFER pkCode = NULL;
++    LPD3DXBUFFER pkErrors = NULL;
+ 
+     // Assemble the shader from the file
+     unsigned int uiFlags = 
 --- a/CoreLibs/NiMain/NiAVObject.cpp
 +++ b/CoreLibs/NiMain/NiAVObject.cpp
-@@ -659,11 +659,11 @@
+@@ -135,6 +135,13 @@
+     NIPROFILE_EVAL(m_kUpdateDownTimeNoChildren.Stop());
+ }
+ //---------------------------------------------------------------------------
++// Pirates: the added virtual's NiAVObject body (image 0x1340B0, the same function as UpdateDownwardPass): a leaf has
++// no children to skip.
++void NiAVObject::UpdateDownwardPassVisible(float fTime, bool bUpdateControllers)
++{
++    NiAVObject::UpdateDownwardPass(fTime, bUpdateControllers);
++}
++//---------------------------------------------------------------------------
+ void NiAVObject::UpdateSelected(float fTime)
+ {
+     UpdateSelectedDownwardPass(fTime);
+@@ -659,11 +666,11 @@
              {
                  m_spCollisionObject = (NiCollisionObject*)pkObj;
  
@@ -160,6 +847,189 @@
                  m_spCollisionObject->Initialize((void*)kArray);               
              }
          }
+--- a/CoreLibs/NiMain/NiAVObject.h
++++ b/CoreLibs/NiMain/NiAVObject.h
+@@ -151,6 +151,10 @@
+ 
+     // updates
+     virtual void UpdateDownwardPass(float fTime, bool bUpdateControllers);
++    // Pirates: Firaxis's added virtual (the image's NiAVObject vtable slot 19, right after UpdateDownwardPass):
++    // UpdateDownwardPass that does not descend into app-culled children. NiAVObject's body is UpdateDownwardPass's
++    // (image 0x1340B0, folded with it).
++    virtual void UpdateDownwardPassVisible(float fTime, bool bUpdateControllers);
+     virtual void UpdateSelectedDownwardPass(float fTime);
+     virtual void UpdateRigidDownwardPass(float fTime);
+     bool IsVisualObject() const;
+--- a/CoreLibs/NiMain/NiBillboardNode.cpp
++++ b/CoreLibs/NiMain/NiBillboardNode.cpp
+@@ -213,6 +213,23 @@
+     m_fSavedTime = fTime;
+     m_bUpdateControllers = bUpdateControllers;
+     NiNode::UpdateDownwardPass(fTime, bUpdateControllers);
++
++    UpdateWorldBound();
++
++    NIPROFILE_EVAL(m_kUpdateDownTime.Stop());
++    NIPROFILE_EVAL(m_kUpdateDownTimeNoChildren.Stop());
++}
++//---------------------------------------------------------------------------
++// Pirates: the added virtual, image 0x1487D0: UpdateDownwardPass (0x1487A0) with NiNode::UpdateDownwardPassVisible.
++void NiBillboardNode::UpdateDownwardPassVisible(float fTime,
++    bool bUpdateControllers)
++{
++    NIPROFILE_EVAL(m_kUpdateDownTime.Start());
++    NIPROFILE_EVAL(m_kUpdateDownTimeNoChildren.Start());
++
++    m_fSavedTime = fTime;
++    m_bUpdateControllers = bUpdateControllers;
++    NiNode::UpdateDownwardPassVisible(fTime, bUpdateControllers);
+ 
+     UpdateWorldBound();
+ 
+--- a/CoreLibs/NiMain/NiBillboardNode.h
++++ b/CoreLibs/NiMain/NiBillboardNode.h
+@@ -47,6 +47,8 @@
+ 
+     // updates
+     virtual void UpdateDownwardPass(float fTime, bool bUpdateControllers);
++    // Pirates: the added virtual's override, image 0x1487D0: UpdateDownwardPass calling NiNode::UpdateDownwardPassVisible.
++    virtual void UpdateDownwardPassVisible(float fTime, bool bUpdateControllers);
+     virtual void UpdateSelectedDownwardPass(float fTime);
+     virtual void UpdateRigidDownwardPass(float fTime);
+     virtual void UpdateWorldBound();
+--- a/CoreLibs/NiMain/NiMainSDM.cpp
++++ b/CoreLibs/NiMain/NiMainSDM.cpp
+@@ -301,6 +301,6 @@
+ 
+ 
+     // Shutdown shared memory pool
+-    NiAllocatorShutdown(unsigned int);
++    NiAllocatorShutdown(size_t);
+ }
+ //---------------------------------------------------------------------------
+--- a/CoreLibs/NiMain/NiNode.cpp
++++ b/CoreLibs/NiMain/NiNode.cpp
+@@ -275,38 +275,30 @@
+     NIPROFILE_EVAL(m_kUpdateDownTimeNoChildren.Stop());
+ }
+ //---------------------------------------------------------------------------
+-void NiNode::UpdateSelectedDownwardPass(float fTime)
+-{
+-    // NOTE: When changing UpdateDownwardPass, UpdateSelectedDownwardPass,
+-    // or UpdateRigidDownwardPass, remember to make equivalent changes
+-    // the all of these functions.
+-
++// Pirates: the added virtual, image 0x13AEF0: UpdateDownwardPass (0x13AE40), except that a child with the app-culled
++// flag is neither updated nor merged into the bound, and the others are updated through this virtual.
++void NiNode::UpdateDownwardPassVisible(float fTime, bool bUpdateControllers)
++{
+     NIPROFILE_EVAL(m_kUpdateDownTime.Start());
+     NIPROFILE_EVAL(m_kUpdateDownTimeNoChildren.Start());
+-    // increment m_uiUpdateDownCalls because we're not calling 
+-    // parent NiNode::UpdateDownwardPass
+     NIPROFILE_EVAL(m_uiUpdateDownCalls++);
+ 
+-    UpdateObjectControllers(fTime, GetSelectiveUpdatePropertyControllers());
+-
+-    if (GetSelectiveUpdateTransforms())
+-        UpdateWorldData();
++    if (bUpdateControllers)
++        UpdateObjectControllers(fTime);
++
++    UpdateWorldData();
+ 
+     m_kWorldBound.SetRadius(0.0f);
+ 
+-    // To avoid having to call UpdateWorldBound and therefore making another
+-    // iteration through the node's children, the world bound is calculated
+-    // during this loop.
+     for (unsigned int i = 0; i < m_kChildren.GetSize(); i++)
+     {
+         NiAVObject* pkChild = m_kChildren.GetAt(i);
+-        if (pkChild)
+-        {
+-
++        if (pkChild && !pkChild->GetAppCulled())
++        {
+             NIPROFILE_EVAL(m_kUpdateDownTimeNoChildren.Hold());
+ 
+-            pkChild->DoSelectedUpdate(fTime);
+-            
++            pkChild->UpdateDownwardPassVisible(fTime, bUpdateControllers);
++
+             NIPROFILE_EVAL(m_kUpdateDownTimeNoChildren.Unhold());
+ 
+             if (pkChild->IsVisualObject())
+@@ -327,6 +319,58 @@
+     NIPROFILE_EVAL(m_kUpdateDownTimeNoChildren.Stop());
+ }
+ //---------------------------------------------------------------------------
++void NiNode::UpdateSelectedDownwardPass(float fTime)
++{
++    // NOTE: When changing UpdateDownwardPass, UpdateSelectedDownwardPass,
++    // or UpdateRigidDownwardPass, remember to make equivalent changes
++    // the all of these functions.
++
++    NIPROFILE_EVAL(m_kUpdateDownTime.Start());
++    NIPROFILE_EVAL(m_kUpdateDownTimeNoChildren.Start());
++    // increment m_uiUpdateDownCalls because we're not calling 
++    // parent NiNode::UpdateDownwardPass
++    NIPROFILE_EVAL(m_uiUpdateDownCalls++);
++
++    UpdateObjectControllers(fTime, GetSelectiveUpdatePropertyControllers());
++
++    if (GetSelectiveUpdateTransforms())
++        UpdateWorldData();
++
++    m_kWorldBound.SetRadius(0.0f);
++
++    // To avoid having to call UpdateWorldBound and therefore making another
++    // iteration through the node's children, the world bound is calculated
++    // during this loop.
++    for (unsigned int i = 0; i < m_kChildren.GetSize(); i++)
++    {
++        NiAVObject* pkChild = m_kChildren.GetAt(i);
++        if (pkChild)
++        {
++
++            NIPROFILE_EVAL(m_kUpdateDownTimeNoChildren.Hold());
++
++            pkChild->DoSelectedUpdate(fTime);
++            
++            NIPROFILE_EVAL(m_kUpdateDownTimeNoChildren.Unhold());
++
++            if (pkChild->IsVisualObject())
++            {
++                if (m_kWorldBound.GetRadius() == 0.0f)
++                {
++                    m_kWorldBound = pkChild->GetWorldBound();
++                }
++                else
++                {
++                    m_kWorldBound.Merge(&pkChild->GetWorldBound());
++                }
++            }
++        }
++    }
++
++    NIPROFILE_EVAL(m_kUpdateDownTime.Stop());
++    NIPROFILE_EVAL(m_kUpdateDownTimeNoChildren.Stop());
++}
++//---------------------------------------------------------------------------
+ void NiNode::UpdateRigidDownwardPass(float fTime)
+ {
+     // NOTE: When changing UpdateDownwardPass, UpdateSelectedDownwardPass,
+--- a/CoreLibs/NiMain/NiNode.h
++++ b/CoreLibs/NiMain/NiNode.h
+@@ -62,6 +62,8 @@
+     // updates
+     virtual void UpdateControllers(float fTime);
+     virtual void UpdateDownwardPass(float fTime, bool bUpdateControllers);
++    // Pirates: the added virtual's override, image 0x13AEF0: skips app-culled children, recurses through this virtual.
++    virtual void UpdateDownwardPassVisible(float fTime, bool bUpdateControllers);
+     virtual void UpdateSelectedDownwardPass(float fTime);
+     virtual void UpdateUpwardPass();
+     virtual void UpdateWorldBound();
 --- a/CoreLibs/NiMain/NiObjectGroup.inl
 +++ b/CoreLibs/NiMain/NiObjectGroup.inl
 @@ -16,7 +16,7 @@
@@ -171,6 +1041,44 @@
      m_uiRefCount++;
      return pvMem;
  }
+--- a/CoreLibs/NiMain/NiObjectNET.h
++++ b/CoreLibs/NiMain/NiObjectNET.h
+@@ -115,6 +115,11 @@
+     static CopyType GetDefaultCopyType();
+     static void SetDefaultAppendCharacter(char cAppendCharacter);
+     static char GetDefaultAppendCharacter();
++    // Pirates: the 1.1.2 names of the four above (the game calls SetCopyType).
++    static void SetCopyType(CopyType eCopyType) { SetDefaultCopyType(eCopyType); }
++    static CopyType GetCopyType() { return GetDefaultCopyType(); }
++    static void SetAppendCharacter(char c) { SetDefaultAppendCharacter(c); }
++    static char GetAppendCharacter() { return GetDefaultAppendCharacter(); }
+     
+     // *** begin NDL internal use only ***
+ 
+--- a/CoreLibs/NiMain/NiParticleMeshes.cpp
++++ b/CoreLibs/NiMain/NiParticleMeshes.cpp
+@@ -246,3 +246,10 @@
+     pkStrings->Add(NiGetViewerString(NiParticles::m_RTTI.GetName()));
+ }
+ //---------------------------------------------------------------------------
++//---------------------------------------------------------------------------
++// Pirates: the added virtual, image 0x165630: the same body as UpdateDownwardPass (folded with it in the image).
++void NiParticleMeshes::UpdateDownwardPassVisible(float fTime,
++    bool bUpdateControllers)
++{
++    NiParticleMeshes::UpdateDownwardPass(fTime, bUpdateControllers);
++}
+--- a/CoreLibs/NiMain/NiParticleMeshes.h
++++ b/CoreLibs/NiMain/NiParticleMeshes.h
+@@ -41,6 +41,8 @@
+ 
+     // update
+     virtual void UpdateDownwardPass(float fTime, bool bUpdateControllers);
++    // Pirates: the added virtual's override, image 0x165630: the body of UpdateDownwardPass.
++    virtual void UpdateDownwardPassVisible(float fTime, bool bUpdateControllers);
+     virtual void UpdateSelectedDownwardPass(float fTime);
+     virtual void UpdateRigidDownwardPass(float fTime);
+     virtual void UpdateWorldData();
 --- a/CoreLibs/NiMain/NiRTTI.h
 +++ b/CoreLibs/NiMain/NiRTTI.h
 @@ -76,7 +76,7 @@
@@ -182,6 +1090,101 @@
              } \
              return pkObject->DynamicCast(pkRTTI); \
          } \
+--- a/CoreLibs/NiMain/NiRefObject.h
++++ b/CoreLibs/NiMain/NiRefObject.h
+@@ -27,6 +27,10 @@
+     virtual ~NiRefObject();
+     void IncRefCount();
+     void DecRefCount();
++    // Pirates: the game's loaders (image: the scene loader and GameStream::BackgroundLoadOnExit) give up a reference
++    // without the delete at zero, so that the caller's smart pointer takes the object over. The image decrements
++    // the count in place; the SDK has no member for it.
++    void DropReferenceKeepObject();
+     unsigned int GetRefCount() const;
+     static unsigned int GetTotalObjectCount();
+ 
+--- a/CoreLibs/NiMain/NiRefObject.inl
++++ b/CoreLibs/NiMain/NiRefObject.inl
+@@ -53,6 +53,16 @@
+ #endif
+ }
+ //---------------------------------------------------------------------------
++// Pirates: see the declaration.
++inline void NiRefObject::DropReferenceKeepObject()
++{
++#if defined(WIN32) || defined(_XBOX)
++    InterlockedDecrement((LONG*)&m_uiRefCount);
++#else
++    --m_uiRefCount;
++#endif
++}
++//---------------------------------------------------------------------------
+ inline unsigned int NiRefObject::GetRefCount() const
+ {
+     return m_uiRefCount;
+--- a/CoreLibs/NiMain/NiSwitchNode.cpp
++++ b/CoreLibs/NiMain/NiSwitchNode.cpp
+@@ -143,6 +143,49 @@
+     NIPROFILE_EVAL(m_kUpdateDownTimeNoChildren.Stop());
+ }
+ //---------------------------------------------------------------------------
++// Pirates: the added virtual, image 0x160DA0 (NiLODNode's too): UpdateDownwardPass (0x160CE0), except that an
++// app-culled active child is not updated (its revision and the node's bound are left as they were), the child is
++// updated through this virtual, and with every child active the node goes to NiNode::UpdateDownwardPassVisible.
++void NiSwitchNode::UpdateDownwardPassVisible(float fTime,
++    bool bUpdateControllers)
++{
++    NIPROFILE_EVAL(m_kUpdateDownTime.Start());
++    NIPROFILE_EVAL(m_kUpdateDownTimeNoChildren.Start());
++
++    m_bUpdateControllers = bUpdateControllers;
++    m_fSavedTime = fTime;
++
++    if (GetUpdateOnlyActiveChild())
++    {
++        NIPROFILE_EVAL(m_uiUpdateDownCalls++);
++
++        m_uiRevID++;
++
++        if (bUpdateControllers)
++            UpdateObjectControllers(fTime);
++
++        UpdateWorldData();
++
++        if (m_iIndex < 0)
++            return;
++
++        NiAVObject* pkChild = m_kChildren.GetAt(m_iIndex);
++        if (pkChild != NULL && !pkChild->GetAppCulled())
++        {
++            pkChild->UpdateDownwardPassVisible(fTime, bUpdateControllers);
++            m_kChildRevID.SetAt(m_iIndex, m_uiRevID);
++            m_kWorldBound = pkChild->GetWorldBound();
++        }
++    }
++    else
++    {
++        NiNode::UpdateDownwardPassVisible(fTime, bUpdateControllers);
++    }
++
++    NIPROFILE_EVAL(m_kUpdateDownTime.Stop());
++    NIPROFILE_EVAL(m_kUpdateDownTimeNoChildren.Stop());
++}
++//---------------------------------------------------------------------------
+ void NiSwitchNode::UpdateSelectedDownwardPass(float fTime)
+ {
+     // NOTE: When changing UpdateDownwardPass, UpdateSelectedDownwardPass,
+--- a/CoreLibs/NiMain/NiSwitchNode.h
++++ b/CoreLibs/NiMain/NiSwitchNode.h
+@@ -50,6 +50,8 @@
+     // updates
+     virtual void UpdateControllers(float fTime);
+     virtual void UpdateDownwardPass(float fTime, bool bUpdateControllers);
++    // Pirates: the added virtual's override, image 0x160DA0 (NiLODNode inherits it): skips an app-culled active child.
++    virtual void UpdateDownwardPassVisible(float fTime, bool bUpdateControllers);
+     virtual void UpdateSelectedDownwardPass(float fTime);
+     virtual void UpdateRigidDownwardPass(float fTime);
+     virtual void UpdateWorldBound();
 --- a/CoreLibs/NiMain/NiTMap.inl
 +++ b/CoreLibs/NiMain/NiTMap.inl
 @@ -18,13 +18,13 @@
@@ -457,6 +1460,34 @@
 +    this->m_kAllocator.Deallocate(pkItem);
 +}
 +//---------------------------------------------------------------------------
+--- a/CoreLibs/NiMain/NiTPointerAllocator.cpp
++++ b/CoreLibs/NiMain/NiTPointerAllocator.cpp
+@@ -17,12 +17,12 @@
+ #if defined(WIN32) && !defined(_XBOX)
+ 
+ #define NITPOINTERALLOCATOR_INSTANTIATED
+-template class NIMAIN_ENTRY NiTAbstractPoolAllocator<unsigned int>;
++template class NIMAIN_ENTRY NiTAbstractPoolAllocator<size_t>;
+ 
+ #endif
+ 
+ #include "NiTPointerAllocator.h"
+ 
+-NiAllocatorDeclareStatics(unsigned int, 2048)
++NiAllocatorDeclareStatics(size_t, 2048)  // Pirates!: pointer-sized pool elements (x64)
+ 
+ 
+--- a/CoreLibs/NiMain/NiTPointerAllocator.h
++++ b/CoreLibs/NiMain/NiTPointerAllocator.h
+@@ -23,7 +23,7 @@
+ #pragma warning (disable : 4231)
+ #if (defined (NIMAIN_EXPORT) || defined (NIMAIN_IMPORT)) && \
+     !defined (NITPOINTERALLOCATOR_INSTANTIATED)
+-    extern template class NIMAIN_ENTRY NiTAbstractPoolAllocator<unsigned int>;
++    extern template class NIMAIN_ENTRY NiTAbstractPoolAllocator<size_t>;
+ #endif 
+ #endif // #if defined(WIN32) && !defined(_XBOX)
+ 
 --- a/CoreLibs/NiMain/NiTPointerAllocator.inl
 +++ b/CoreLibs/NiMain/NiTPointerAllocator.inl
 @@ -17,41 +17,41 @@
@@ -517,6 +1548,16 @@
  }
  //---------------------------------------------------------------------------
 \ No newline at end of file
+--- a/CoreLibs/NiMain/NiTPointerList.h
++++ b/CoreLibs/NiMain/NiTPointerList.h
+@@ -21,6 +21,6 @@
+ #include "NiTPointerAllocator.h"
+ 
+ template <class T> class NiTPointerList : public
+-    NiTPointerListBase<NiTPointerAllocator<unsigned int>, T>{};
++    NiTPointerListBase<NiTPointerAllocator<size_t>, T>{};
+ 
+ #endif // NITPOINTERLIST_H
 --- a/CoreLibs/NiMain/NiTPointerListBase.inl
 +++ b/CoreLibs/NiMain/NiTPointerListBase.inl
 @@ -19,32 +19,32 @@
@@ -692,6 +1733,22 @@
      
      while (kStart)
      {
+--- a/CoreLibs/NiMain/NiTPointerMap.h
++++ b/CoreLibs/NiMain/NiTPointerMap.h
+@@ -18,11 +18,11 @@
+ #include "NiTPointerAllocator.h"
+ 
+ template <class TKEY, class TVAL> class NiTPointerMap :
+-    public NiTMapBase<NiTPointerAllocator<unsigned int>, TKEY, TVAL>
++    public NiTMapBase<NiTPointerAllocator<size_t>, TKEY, TVAL>
+ {
+ public:
+      NiTPointerMap(unsigned int uiHashSize = 37) : NiTMapBase<
+-         NiTPointerAllocator<unsigned int>, TKEY, TVAL>(uiHashSize) {}
++         NiTPointerAllocator<size_t>, TKEY, TVAL>(uiHashSize) {}
+     ~NiTPointerMap(); 
+     virtual NiTMapItem<TKEY, TVAL>* NewItem();
+     virtual void DeleteItem(NiTMapItem<TKEY, TVAL>* pkItem);
 --- a/CoreLibs/NiMain/NiTPointerMap.inl
 +++ b/CoreLibs/NiMain/NiTPointerMap.inl
 @@ -19,13 +19,13 @@
@@ -752,6 +1809,36 @@
 +    return (unsigned int)(size_t)pkTex % m_uiHashSlots;
  }
  //---------------------------------------------------------------------------
+--- a/CoreLibs/NiMain/NiTimeController.cpp
++++ b/CoreLibs/NiMain/NiTimeController.cpp
+@@ -415,6 +415,11 @@
+ {
+ }
+ //---------------------------------------------------------------------------
++void NiTimeController::Blend(float, float)
++{
++    // Pirates: see the declaration.
++}
++//---------------------------------------------------------------------------
+ // cloning
+ //---------------------------------------------------------------------------
+ void NiTimeController::CopyMembers(NiTimeController* pkDest,
+--- a/CoreLibs/NiMain/NiTimeController.h
++++ b/CoreLibs/NiMain/NiTimeController.h
+@@ -141,6 +141,13 @@
+         NiCloningProcess& kCloning);
+ 
+     void ForceNextUpdate();
++
++    // Pirates: 1.1.2's NiTimeController::Blend(fTime, fRatio, bFirstTime) with bFirstTime true, the only way the
++    // game calls it (render/SceneModel's SceneModelAnimation::Blend): updates the target to fTime, then moves it
++    // from the value it had before by fRatio (0 keeps the old value, 1 is the animation's). The base does nothing,
++    // as 1.1.2's base and NiVisController / NiPSysEmitterCtlr did (image 0x152750, 0x1b0030); the float, point3 and
++    // transform controllers override it.
++    virtual void Blend(float fTime, float fRatio);
+     // *** end NDL internal use only ***
+ 
+ protected:
 --- a/CoreLibs/NiMain/Win32/NiMath.inl
 +++ b/CoreLibs/NiMain/Win32/NiMath.inl
 @@ -94,6 +94,7 @@
@@ -833,6 +1920,38 @@
              break;
      };
  }
+--- a/CoreLibs/NiMain/Win32/NiShaderFactory.cpp
++++ b/CoreLibs/NiMain/Win32/NiShaderFactory.cpp
+@@ -346,6 +346,17 @@
+         ms_pkShaderFactory->AddProgramDirectory(pacDirectory);
+ }
+ //---------------------------------------------------------------------------
++// Pirates: 1.1.2's SetShaderProgramFileDirectory, image 0x147840.
++void NiShaderFactory::SetShaderProgramFileDirectory(const char* pacDirectory)
++{
++    if (ms_pkShaderFactory)
++    {
++        ms_pkShaderFactory->RemoveAllProgramDirectories();
++        if (pacDirectory && pacDirectory[0] != '\0')
++            ms_pkShaderFactory->AddProgramDirectory(pacDirectory);
++    }
++}
++//---------------------------------------------------------------------------
+ void NiShaderFactory::RemoveShaderProgramFileDirectory(
+     const char* pacDirectory)
+ {
+--- a/CoreLibs/NiMain/Win32/NiShaderFactory.h
++++ b/CoreLibs/NiMain/Win32/NiShaderFactory.h
+@@ -105,6 +105,9 @@
+     static void AddShaderProgramFileDirectory(const char* pacDirectory);
+     static void RemoveShaderProgramFileDirectory(const char* pacDirectory);
+     static void RemoveAllShaderProgramFileDirectories();
++    // Pirates: 1.1.2's (image 0x147840: the factory's SetProgramDirectory, slot +0x5C, when there is a factory):
++    // the directory list made that one directory.
++    static void SetShaderProgramFileDirectory(const char* pacDirectory);
+ 
+     // Shader version conversion
+     virtual const unsigned int GetMinorPixelShaderVersion(
 --- a/CoreLibs/NiMain/Win32/NiSkinInstance_Win32.cpp
 +++ b/CoreLibs/NiMain/Win32/NiSkinInstance_Win32.cpp
 @@ -55,7 +55,7 @@
@@ -939,6 +2058,66 @@
                  NiPoint3 kTangent;
                  NiMatrixTimesPoint(kTangent, kXform.m_Rotate, 
                      (pkSrcTangent[usVert]));
+--- a/CoreLibs/NiParticle/NiMeshParticleSystem.cpp
++++ b/CoreLibs/NiParticle/NiMeshParticleSystem.cpp
+@@ -321,3 +321,10 @@
+     pkStrings->Add(NiGetViewerString(NiMeshParticleSystem::m_RTTI.GetName()));
+ }
+ //---------------------------------------------------------------------------
++//---------------------------------------------------------------------------
++// Pirates: the added virtual, image 0x1BB830: the same body as UpdateDownwardPass (folded with it in the image).
++void NiMeshParticleSystem::UpdateDownwardPassVisible(float fTime,
++    bool bUpdateControllers)
++{
++    NiMeshParticleSystem::UpdateDownwardPass(fTime, bUpdateControllers);
++}
+--- a/CoreLibs/NiParticle/NiMeshParticleSystem.h
++++ b/CoreLibs/NiParticle/NiMeshParticleSystem.h
+@@ -40,6 +40,8 @@
+     // *** begin NDL internal use only ***
+ 
+     virtual void UpdateDownwardPass(float fTime, bool bUpdateControllers);
++    // Pirates: the added virtual's override, image 0x1BB830: the body of UpdateDownwardPass.
++    virtual void UpdateDownwardPassVisible(float fTime, bool bUpdateControllers);
+     virtual void UpdateSelectedDownwardPass(float fTime);
+     virtual void UpdateRigidDownwardPass(float fTime);
+     virtual void UpdatePropertiesDownward(NiPropertyState* pkParentState);
+--- a/CoreLibs/NiParticle/NiParticleSystem.cpp
++++ b/CoreLibs/NiParticle/NiParticleSystem.cpp
+@@ -466,3 +466,10 @@
+     }
+ }
+ //---------------------------------------------------------------------------
++//---------------------------------------------------------------------------
++// Pirates: the added virtual, image 0x1AEA60: the same body as UpdateDownwardPass (folded with it in the image).
++void NiParticleSystem::UpdateDownwardPassVisible(float fTime,
++    bool bUpdateControllers)
++{
++    NiParticleSystem::UpdateDownwardPass(fTime, bUpdateControllers);
++}
+--- a/CoreLibs/NiParticle/NiParticleSystem.h
++++ b/CoreLibs/NiParticle/NiParticleSystem.h
+@@ -73,6 +73,8 @@
+ 
+     // *** begin NDL internal use only ***
+     virtual void UpdateDownwardPass(float fTime, bool bUpdateControllers);
++    // Pirates: the added virtual's override, image 0x1AEA60: the body of UpdateDownwardPass.
++    virtual void UpdateDownwardPassVisible(float fTime, bool bUpdateControllers);
+     virtual void UpdateSelectedDownwardPass(float fTime);
+     virtual void UpdateRigidDownwardPass(float fTime);
+     virtual void SetSelectiveUpdateFlags(bool& bSelectiveUpdate, 
+--- a/CoreLibs/NiSystem/NiFile.h
++++ b/CoreLibs/NiSystem/NiFile.h
+@@ -75,7 +75,8 @@
+     virtual unsigned int Write(const void* pvBuffer, unsigned int uiBytes);
+ 
+ #if defined(WIN32) && !defined(_XBOX)
+-    unsigned int GetFileSize() const;
++    // Pirates!: virtual, so a file the game's create callback makes (an asset archive member) can answer it.
++    virtual unsigned int GetFileSize() const;
+ 
+ #elif defined(_XBOX)
+     enum FileMethod
 --- a/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectFactory.h
 +++ b/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectFactory.h
 @@ -66,7 +66,7 @@
@@ -950,3 +2129,41 @@
          const char* pcOriginalName, char* pcTrueName);
  
      static void SetD3DRenderer(NiD3DRenderer* pkD3DRenderer);
+--- a/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/Win32/NiD3DXEffectLoader_DX9.cpp
++++ b/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/Win32/NiD3DXEffectLoader_DX9.cpp
+@@ -47,7 +47,7 @@
+     LPDIRECT3DDEVICE9 pkD3DDevice = (LPDIRECT3DDEVICE9)pvD3DDevice;
+ 
+     LPD3DXEFFECT pkEffect;
+-    LPD3DXBUFFER pkErrors;
++    LPD3DXBUFFER pkErrors = NULL;
+ 
+     // Create the effect from the file
+     HRESULT eResult = ::D3DXCreateEffectFromFile(pkD3DDevice, pcShaderPath, 
+@@ -83,7 +83,7 @@
+     const char* pcShaderPath, unsigned int uiCreationFlags, char*& pcError)
+ {
+     LPD3DXEFFECTCOMPILER pkEffectCompiler;
+-    LPD3DXBUFFER pkErrors;
++    LPD3DXBUFFER pkErrors = NULL;
+ 
+     // Create the effect compiler from the file
+     HRESULT eResult = ::D3DXCreateEffectCompilerFromFile(pcShaderPath, NULL, NULL,
+@@ -124,7 +124,7 @@
+     LPDIRECT3DDEVICE9 pkD3DDevice = (LPDIRECT3DDEVICE9)pvD3DDevice;
+ 
+     LPD3DXEFFECT pkEffect;
+-    LPD3DXBUFFER pkErrors;
++    LPD3DXBUFFER pkErrors = NULL;
+ 
+     // Create the effect from the code
+     HRESULT eResult = ::D3DXCreateEffect(pkD3DDevice, pvCode, uiCodeSize, 
+@@ -160,7 +160,7 @@
+     unsigned int uiCodeSize, unsigned int uiCreationFlags, char*& pcError)
+ {
+     LPD3DXEFFECTCOMPILER pkEffectCompiler;
+-    LPD3DXBUFFER pkErrors;
++    LPD3DXBUFFER pkErrors = NULL;
+ 
+     // Create the effect compiler from the code
+     HRESULT eResult = ::D3DXCreateEffectCompiler((LPCSTR)pvCode, uiCodeSize, NULL, 

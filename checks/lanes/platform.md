@@ -219,20 +219,22 @@ lost-device handling.
 first real unit lands; I left that to the lead.
 
 Forwarders left (TODO(handoff)):
-- `PlayBikMovie(const char*)` (platform/MovieAndGamepad.h) until menu/IntroScene.cpp passes 1.0f.
-- `FUN_004b0560(char)` (render/HudDraw.h) until input/Input.cpp calls SetNumLock.
-- `MasterVolume()` .. `DanceVolume()` (WinMain.h): float views of g_masterVolume .. g_danceVolume until GameGlobals
-  declares them float (they are read and written as floats and the audio channels take them as such).
-- `NewAssetIndex` / `MountAssetIndexDir` (WinMain.h) until core/AssetIndex.h takes the folder as const char*.
-- ShutdownEngine casts WorldLabelManager (void* in GameGlobals) to FFont* and g_pAdvancedLighting (void* in
-  input/Input.h) to AdvancedLighting* to delete them.
+- `PlayBikMovie(const char*)` (platform/MovieAndGamepad.h) until menu/IntroScene.cpp (in progress) passes 1.0f.
+- ShutdownEngine casts WorldLabelManager (void* in GameGlobals; its users include files in progress) to FFont*.
 
-After consolidation (WinMain.h's block): the volumes are float; the camera and scene-node globals are smart pointers
-(GameGlobals' raw g_pCamera, g_pUnkWaterArg (= g_spSceneRoot), g_pUnkWorldRoot, g_pUnkLitNode, g_pUnkSceneNode2/3
-are the same addresses); g_lastWatchdogTime / g_bWatchdogInitialized are a function-local static and its guard;
-WorldLabelManager is an FFont*; TextFormatter::Reset (f74e0, declared here as TextFormatter_Reset); the AssetIndex
-constructor / MountAssetIndex take const char*. Application.h's block: AcquireSingleInstance (fdbe0) and
-GetModuleVersion (fdc60), u112's range.
+After the consolidation finished, the blocks were moved: g_masterVolume .. g_danceVolume are float in GameGlobals;
+the scene smart pointers (g_spCamera .. g_spUnkSceneNode6, kUiCamera) are in GameGlobals, next to the older raw
+declarations of the same addresses (g_pCamera, g_pUnkWorldRoot, g_pUnkLitNode, g_pUnkSceneNode2/3,
+g_pInterfaceRoot; g_pUnkWaterArg / g_battleModelParent in lane headers): **two variables per object in the modern
+build until they are merged** (their users are in progress: dance, duel, scene, menu, battle); u076's MovieAndGamepad
+block went into GameGlobals (the gamepad / input-log globals) and AudioManager.h (GetMovieVolume, already there);
+g_bAppActive / g_bAppSuspended are g_app.m_bActive / m_bLoggedOff (input/Input.cpp and MovieAndGamepad.cpp use the
+members now); AssetIndex's constructor and MountAssetIndex take const char* (core/AssetIndex.h / .cpp, claims and
+names updated; MountAssetIndex still matches); TextFormatter::Reset (f74e0) declared in core/TextFormat.h (not
+written); AcquireSingleInstance / GetModuleVersion declared in core/VirtualStream.h (u112's range, not written);
+g_pAdvancedLighting is an AdvancedLighting* (input/Input.h), SetNumLock replaced FUN_004b0560 in input/Input.cpp.
+g_lastWatchdogTime / g_bWatchdogInitialized stay globals: they are WatchdogThreadFunc's function-local static and
+its guard, written out by hand like u076's clock.
 
 ### Bugs
 
@@ -254,3 +256,127 @@ The rest of platform/Application: ~GameApp (d4cb0) and its deleting form (d4d80)
 helper f4210, CreateShortcut (f4260), RegisterSaveFileAssociation (f4440), GetCommandLineSaveFile (f46e0), f40f0,
 and the static initialiser of g_app (2bb400; the field at +0x10 is built by fcbe0). Then render/TimedEffects
 (ab0b0..ab9df) as the u076 entry says. Delete src/scaffold.cpp once the lead agrees.
+
+## u095 / u076 rest, 2026-11-13: platform/Application, render/TimedEffects, render/ShipShaders (wave 3)
+
+**State**: 44 functions claimed this session: 4 identical, 27 match, 1 inlined, 12 open; the u095 range's
+shipwright screen not written (town lane). Gates: `python tools/gate/tucheck.py src/platform/Application.cpp`,
+`... src/platform/WinMain.cpp`, `... src/render/TimedEffects.cpp`, `... src/render/ShipShaders.cpp`,
+`... src/core/AssetIndex.cpp`.
+
+Open (all read; none a behaviour difference):
+- GameApp::GetWebBrowser (f40f0), CreateShortcut (f4260), RegisterSaveFileAssociation (f4440): the temporaries'
+  ~String; the original's calls land on 12fb0 (Free, folded with ~String by ICF), ours on 12c90. CreateShortcut
+  also shows the CLSID / IID globals (import data, no names rows).
+- `_$E2` (2bf0d0, g_app's atexit destructor) and `??_GPiratesApp` (d4c60): the original inlines Quit.
+- `??_GAssetIndex` (d4aa0), ShutdownAssetIndexes (d4a30): our cl does not inline ~AssetIndex.
+- StartScreenFlash (ab800): the original inlines SceneModel's inline constructor's Load (baae0, be3f0, baca0).
+- UpdateTimedEffects (ab530): the original inlines AudioManager::SetSound3DPosition (the 985e0 copy and a14b0 post).
+- ShipHullShaderChoice (d4890): the string's address is an immediate in the original (SBB / AND), a relocation in
+  ours.
+- Reflection::CreateCamera (d4f10), Reflection::Render (d4fe0): GameCamera::Animate (ff6b0) has no names row yet
+  (render/GameCamera is in progress), so the gate maps ours to SceneModel::Animate by its short name. Render also
+  calls GetCameraFov, which the original inlines.
+- Reflection::FlipCulling (d5480): the original inlines AttachProperty (calling the list's AddHead) and
+  NiDynamicCast.
+
+### Which function went where
+
+- platform/Application: ~GameApp (d4cb0), GetWebBrowser (f40f0, was FUN_004f40f0), GetWindowSize (f4210, was
+  FUN_004f4210), CreateShortcut (f4260), RegisterSaveFileAssociation (f4440), GetCommandLineSaveFile (f46e0),
+  OnCreate (f47b0). platform/WinMain emits `??_GGameApp` (d4d80) and g_app's initialiser `_$E1` (2bb400) and
+  atexit destructor `_$E2` (2bf0d0): cl 13.10 numbers the dynamic initialisers per file and g_app is the first;
+  the claims are in WinMain.tsv.
+- core/AssetIndex: the AssetIndex constructor (d4b00), its deleting destructor (d4aa0), ShutdownAssetIndexes
+  (d4a30).
+- render/TimedEffects (new; checks/units.tsv note: u076's ab0b0..ab9df): ab0d0..ab9e0, 12 functions.
+- render/ShipShaders (u095's own file): the four ShaderChoice constructors and their four virtuals (d4720..d4950),
+  Reflection (d4da0..d5590: the constructor and destructor are inline in ours; Release, Init, CreateCamera, Render,
+  CreateReflectionTexture, SetUpSurface, MirrorScene, FlipCulling, GetReflectionMatrix), PiratesScreenShot's
+  constructor (d5860) and PrepareFrame (d58b0, vtable slot 2).
+- Not written: d5910..d65ff (d5910, VisitShipwrightCore d5a50, d5b90, d5bd0, d6330, d65b4) is the shipwright
+  screen, town/Shipwright: the town lane's, in progress. Their two declarations stay in render/ShipShaders.h for
+  town/TownMenu.cpp.
+- Engine / library code in the ranges, not transcribed: d45c0 / d4be0 (NiTStringMap<FpkArchive*> deleting
+  destructor and destructor), d45e0 (NiTListBase deleting destructor, vtable 70e04c), d4600 (a NiTMap item clear),
+  d4620 / d4660 / d46a0 / d46e0 (NiTMap deleting destructors), d4a10 / d4a20 / d4bb0 (NiFogProperty GetRTTI and
+  type, NiTextureAccumulator GetRTTI), d57d0 / d5810 / d5840 / d5850 (NiStencilProperty constructor, deleting
+  destructor, GetRTTI, type); ab0b0 / ab7a0 / ab7c0 (NiTPointerList<TimedEffect*> destructors). Names rows for
+  those the gate needed are in checks/names/u095.tsv.
+
+### What they are
+
+- GameApp (0x58 bytes, vtable 70df44): m_savedKeys (AccessibilityKeys, now with its restoring destructor in
+  core/VirtualStream.h), m_instanceMutex (InstanceMutex, new: the destructor's order implies member objects),
+  m_webBrowser (the HKCR http open command, read once; 2b810 opens http://www.firaxis.com with it), m_version (a
+  FileVersion: g_unkAppText is its text, renamed g_versionText; WinMain's m_version[0] is .major).
+  AcquireSingleInstance was CheckSingleInstance (fdbe0, u112's): Create passes the class before the title.
+- Timed effects: TimedEffect +8 is the node the effect follows (AnimateTimedEffects), and the key the removals
+  compare; +0x24 the size; the sound is a Sound3D handle. TimedEffectList is a struct (list + override ms), not a
+  derived class. ab380 is AddTimedEffect without a node (duration in EDX). The screen flash: duration and elapsed
+  (floats; the fields keep the names startMs / nowMs for menu/PauseMenu.cpp), the capture (a 1024 x 1024
+  RenderTexture drawn by d1240), a quad showing it and a white quad.
+- ShaderChoice's slots: Attach (NiShaderFactory::AttachShader), AttachAll (1012b0, AttachShaderTree), Detach (only a
+  matching name and implementation), DetachAll (101370). Reflection is the dance floor's and the duel water's
+  mirror ("TDanceReflections_11", "mtxReflect"); GetReflectionMatrix is Water::GetReflectionMatrix's twin with the
+  projection scaled by 1 / near and the result transposed.
+
+### Outside my files
+
+- core/VirtualStream.h: AccessibilityKeys' destructor, FileVersion's constructor; the stale "not written" block
+  (AcquireSingleInstance, GetModuleVersion(HINSTANCE, unsigned short*)) removed.
+- core/AssetIndex.h / .cpp: the AssetIndex constructor and ShutdownAssetIndexes (moved from ShipShaders.h).
+- platform/WinMain.h / .cpp: g_versionText; g_buildVersion defined (it had no definition; char[800]); input/Input.h:
+  BUILD_VERSION_CAPACITY.
+- render/FShadowManager.h: RenderTexture gets Create (50baf0), Render (50bbc0), GetTexture, the texture and draw
+  function members; FUN_0050baf0 / FUN_0050bbc0 removed (no callers).
+- render/ShipModelSetup.h: FUN_004bd600(SceneModel*, colour), FUN_004bd640(SceneModel*, NiTexture*).
+- town/TownScene.h: UnkAudio1's seventh argument is Sound3D** (its callers pass 0); FUN_00489210(Sound3D**) (posts
+  AC_ReleaseSoundB).
+- render/Renderer.h: AttachShaderTree / DetachShaderTree declared; the render worker moved them to
+  render/SceneGraph.h, which ShipShaders.cpp includes.
+- platform/MovieAndGamepad: ShowFrame's back-buffer leak fixed; g_spInterfaceRoot instead of the raw name; the
+  header includes render/TimedEffects.h for FUN_004ab0d0's users.
+- pirates.vcxproj: TimedEffects.cpp, ShipShaders.cpp. checks/names/u094.tsv: g_versionText; the fdbe0 / fdc60 rows
+  dropped (u112 has them). buildcheck: no errors from these changes; the failures it shows are other workers'
+  files in progress (SceneModel, GameCamera, ShipBattleCore, Duel, Tavern).
+
+Forwarders left (TODO(handoff)):
+- render/TimedEffects.h: FUN_004ab0d0 (menu/IntroScene.cpp, town/TownGossip.cpp) and FUN_004ab380
+  (render/SceneModel.cpp: its call passes the size where it says rate and the duration last; the forwarder keeps
+  that order). platform/MovieAndGamepad.h includes render/TimedEffects.h only for FUN_004ab0d0's users.
+- ScreenFlash::startMs / nowMs keep their names for menu/PauseMenu.cpp: rename to duration / elapsed with it.
+
+### Bugs
+
+- Fixed under PIRATES_BUGFIX (NOTES.md 2026-11-13, platform lane): UpdateScreenFlash never deleted the white quad;
+  BinkMovie::ShowFrame leaked the back buffer when LockRect failed; QueueTimedEffectState read index -1 when no
+  state was queued.
+- Settled, left: FormatFileTime (its one caller passes an empty global buffer); ShutdownEngine's dangling
+  WorldLabelManager / g_pShadowManager (nothing reads them after it: WinMain returns). Left alone: the full state
+  queue replacing its last state; UpdateTimedEffects' NULL-model path writing through NULL (every caller passes a
+  model).
+
+### Scene smart pointers and raw names (for the lead's merge)
+
+One variable per address, the smart pointer. Raw declarations are in game/GameGlobals.h unless noted.
+
+| address | keep (smart pointer) | raw name(s) | raw type | files using the raw name |
+|---|---|---|---|---|
+| 4e9fd8 | g_spCamera | g_pCamera (also input/Input.h, render/SceneLighting.h) | NiCamera* | battle/ShipBattleCore, dance/Dance, dance/DanceSupport, duel/Duel, duel/DuelSetup, game/CityEconomy, game/GameState, input/Input, land/LandBattleDraw, land/LandBattleScene, menu/IntroScene, pedia/PediaPages, pedia/PediaText, quest/TreasureMaps, sailing/FleetAndLandmarks, scene/MaroonAndPrison, scene/PirateCaptainEncounter, scene/PlunderScene, scene/TownInterior, sneak/SneakDraw, sneak/SneakSupport, town/TownMenu |
+| 4e9fe8 | g_spSceneRoot | g_pUnkWaterArg (render/SceneLighting.h) | NiNode* | dance/Dance, dance/DanceSupport, duel/DuelSetup, sailing/FleetAndLandmarks |
+| 4e9fec | g_spUnkWorldRoot | g_pUnkWorldRoot (also render/SceneLighting.h) | NiNode* | dance/Dance, dance/DanceSupport, duel/Duel, duel/DuelSetup, game/CityEconomy, menu/IntroScene, scene/PlunderScene, scene/TownInterior, sneak/SneakAroundTown, town/TownMenu |
+| 4e9ff0 | g_spBattleModelParent | g_battleModelParent (battle/BattleShipMotion.h) | NiNode* | battle/BattleShipMotion, scene/MaroonAndPrison |
+| 4e9ff4 | g_spUnkLitNode | g_pUnkLitNode | NiNode* | game/CityEconomy, terrain/Terrain |
+| 4e9ffc | g_spUnkSceneNode2 | g_pUnkSceneNode2 (also render/SceneLighting.h) | NiNode* | dance/Dance, dance/DanceSupport, duel/Duel, duel/DuelSetup, game/CityEconomy, land/LandBattleScene, scene/MaroonAndPrison, scene/PirateCaptainEncounter, sneak/SneakAroundTown |
+| 4ea000 | g_spUnkSceneNode3 | g_pUnkSceneNode3 (also render/SceneLighting.h) | NiNode* | battle/ShipBattleCore, dance/Dance, dance/DanceSupport, duel/Duel, game/CityEconomy, land/LandBattleScene, menu/IntroScene, pedia/PediaPages, scene/MaroonAndPrison, scene/PirateCaptainEncounter, scene/PlunderScene, scene/TownInterior, sneak/SneakAroundTown, town/Governor |
+| 4ea008 | g_spInterfaceRoot | g_pInterfaceRoot; g_pUnkOverlayNode (menu/IntroScene.h) | NiNode* | g_pInterfaceRoot: battle/ShipBattleCore, dance/Dance, menu/IntroScene, menu/LoadSaveMenu, pedia/PediaPages, pedia/PediaText, quest/TreasureMaps, quest/VillainQuests, scene/PirateCaptainEncounter, scene/TownInterior, ui/MapScreen; g_pUnkOverlayNode: duel/Duel |
+
+4e9fdc (g_spUnkCamera), 4e9fe0 (kUiCamera), 4e9ff8, 4ea004, 4ea00c and 4ea010 have no raw twin. None of the raw
+names has a definition in src/ (the modern build's link needs the merge).
+
+### Next in this lane
+
+The platform lane's ranges are written. Around it: town/Shipwright takes d5910..d65ff (town lane); the ScreenShot
+base class (1022c0, 102320, 1023e0) is u114's; rename ScreenFlash's fields with menu/PauseMenu.cpp; drop the
+forwarders above when their callers are free.

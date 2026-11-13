@@ -1,4 +1,4 @@
-50110	func	MaroonOnDesertIsland	body: marrooned.nif, maroon_pc.kfm and maroon_cam.kfm until a key; the marooning ship (the argument, -1 none) sails off; months pass (fewer with the ship signal), ResetPlayer(RP_PlayerLostEverything) at the player's position	UnkOnDesertIsland
+50110	func	MaroonOnDesertIsland	body: marrooned.nif, maroon_pc.kfm and maroon_cam.kfm until a key; the marooning ship (the argument, -1 none) sails off; months pass (fewer with the ship signal), ResetPlayer(RST_LoseEverything) at the player's position	UnkOnDesertIsland
 50cf0	func	BeginPrisonScene	body: jailed_cam.kfm, jailed_pc.kfm, jail_scene.nif, jail_rat.kfm and the letterbox into 4dc958..968, world lights off, background colour 327424, screen id; returns at once when 4ca998 is set	FUN_00450cf0
 51110	func	EndPrisonScene	body: the reverse of 50cf0 (releases the five models, restores the background colour, RestoreWorldLights, stops the music)	FUN_00451110
 51270	func	PlayPrisonIntro	body: the jail camera's animation 0, drawing the cell and the player, until it ends or a key	FUN_00451270
@@ -19,6 +19,6 @@
 3255a0	data	s_lostRelativeModels	body: 4 pairs {player model, relative model}: sister, grandfather, aunt, uncle	PTR_s_pc_lost_rel_sis.kfm_007255a0
 3270dc	data	s_agingCodes	body: "yng", "mid", "old", by g_player.aging (Player_head_%s_rags.dds)	PTR_DAT_007270dc
 53810	func	SetCamera	body: Water member (this in EBX): swaps the NiCamera smart pointer at +0xcc for the argument and returns the old one; render/Water.h	FUN_00453810
-aff70	func	DrawLetterboxCaption	body: the text argument over the letterbox's bottom bar, width scaled by g_unkDisplayedMessage (45a11c), default font	FUN_004aff70
-81180	func	RestoreWorldLights	body: the world-lights pop (81140 / 81100 by the popped value) and g_bUnkSceneLightsAttached = 1, out of line	FUN_00481180
+aff70	func	DrawLetterboxCaption	body: the text argument over the letterbox's bottom bar, width scaled by g_hudTextSize (45a11c), default font	FUN_004aff70
+81180	func	RestoreWorldLights	body: the world-lights pop (81140 / 81100 by the popped value) and g_bUpdateEffects = 1, out of line	FUN_00481180
 bc160	func	GetAnimationKeyTimeMs	body: SceneModel member (model in ECX, animation in EAX, key name in EDI): -1 the model's own duration, else the animation's (ba7c0) * 1000	FUN_004bc160

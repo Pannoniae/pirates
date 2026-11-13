@@ -18,6 +18,7 @@ enum eLanguage {
     LANGUAGE_ENGLISH_US = 6,  // the language the text is written in: nothing to translate
     LANGUAGE_ENGLISH_UK = 7,
     LANGUAGE_ENGLISH_CANADA = 9,
+    LANGUAGE_ENGLISH_LAST = 11,  // the English numbers are LANGUAGE_ENGLISH_US to this
     LANGUAGE_FRENCH = 13,
     LANGUAGE_GERMAN = 17,
     LANGUAGE_ITALIAN = 23,
@@ -45,7 +46,7 @@ enum eTextTokenKind {
     TTK_PLURAL = 13,         // __PLUR: gender from the record
 };
 
-// The gender word of a name record (stringp::gender).
+// The gender word of a name record (NameRecord::gender).
 enum eNameGender {
     NG_MALE = 0,
     NG_FEMALE = 1,
@@ -54,6 +55,9 @@ enum eNameGender {
 
 // A token of text.ini: its name with the prefix character left off, and for TTK_LIST its Value strings.
 struct TextVariable {
+    // The kind is set by LoadTokens from the token's Type; the list is made by the first TextVariable_AddValue.
+    TextVariable() : values(NULL) {}
+
     eTextTokenKind kind;
     String name;
     NiTArray<String>* values;
@@ -69,6 +73,7 @@ int __cdecl CompareVariableNamesDescending(const void* a, const void* b);
 class TextFormatter {
 public:
     TextFormatter();
+    ~TextFormatter();
 
     virtual String GetLanguageCode();
     virtual void OnTextFormatted(String* text) {
@@ -80,16 +85,15 @@ public:
     void SetLanguage(int language, bool useBlockCache);
     bool HasStringTable(int language);
     int FindVariable(const char* text);
-    // The language as a file name suffix: "_" and its language code in upper case ("_ENU"). In scene/TownScenery's
-    // address range (ce080); not written yet.
-    String GetLanguageFileSuffix();
     // Deletes the tokens LoadTokens read.
     void ClearVariables();
+    // Empties the names, strings, tokens and numbers and deletes the string table.
+    void Reset();
 
     // Format into the text (and the output buffer, when one is set); return the text.
-    const char* SetText(const char* format, ...);
-    const char* AppendText(const char* format, ...);
-    const char* FormatV(const char* format, va_list args, bool append);
+    char* SetText(const char* format, ...);
+    char* AppendText(const char* format, ...);
+    char* FormatV(const char* format, va_list args, bool append);
 
     void ExpandTokens(String** in, String** out, va_list args);
     void Translate(String** in, String** out);
@@ -107,5 +111,21 @@ public:
     char* m_output;                      // when set, the text is also copied here (bounded by m_outputSize)
     char m_tokenPrefix;
 };
+
+// The game's formatter. Its language code is a file name suffix, and on Talk Like a Pirate Day (19 September) the
+// English texts are spoken like a pirate; in Canadian English long sentences end in ", eh?".
+class PiratesTextFormatter : public TextFormatter {
+public:
+    // "_" and the language code in upper case ("_ENU"); Canadian English uses the US files.
+    virtual String GetLanguageCode();
+    virtual void OnTextFormatted(String* text);
+    // None for US English, the language the text is written in.
+    virtual void GetStringTableName(int language, String* name);
+    virtual void SelectDefaultLanguage(bool useBlockCache);
+};
+
+// Reads a name line, "text, marks": the text before the last comma, then the gender (M, F, N) and number (S, P)
+// marks after it. A line without a comma is all text and leaves the gender and number alone.
+void ParseNameRecord(const String* line, NameRecord* name);
 
 #endif

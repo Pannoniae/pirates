@@ -51,10 +51,10 @@ ae390	func	?PushCamera@@YAXV?$NiPointer@VNiCamera@@@@@Z	body (u077): pushes g_pC
 	field	Pedia.m_lines	body: c8aa0 adds the article's wrapped lines	m_unkDCC
 	field	Pedia.m_lineCount	body: c8aa0 stores the line count	m_unkDE4
 	field	Pedia.m_lineHeight	body: c9b00 stores the text height (a float) at size 67	m_unkDE8
-	field	PediaPicture.angles	body: c8fc0 reads three numbers into +0x20..+0x28 and turns them into the rotation (radians)	unk14[3..5]
+	field	PediaPicture.angles	body: c8fc0 reads three numbers into +0x20..+0x28 and turns them into the rotation (radians)	unused14[3..5]
 	field	PediaPicture.animation	body: c8fc0 passes it to SceneModel::SetAnimationTime	unk2C
 	field	PediaPicture.startTime	body: c8fc0 stores the elapsed ms	unk30
-	field	PediaPicture.rootPosition	body: c8fc0 copies the "Bip01 NonAccum" / "Bip01 Pelvis" node's +0x90 (world translate)	unk34
+	field	PediaPicture.rootPosition	body: c8fc0 copies the "Bip01 NonAccum" / "Bip01 Pelvis" node's +0x90 (world translate)	hitEffect
 	field	PauseMenu.m_buttons	body: b17f0 stores the new FxButton at +0x18 + id * 4 (smart pointer)
 	field	PauseMenu.m_buttonShown	body: b1990 / b1940 set and clear +0xc4 + id
 	type	PediaLink	body: the {String, int} of the history (+0x90) and the links (+0x6e8); ccf00 sets both	PediaUnkSlot

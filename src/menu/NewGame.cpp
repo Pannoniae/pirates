@@ -4,18 +4,22 @@
 #include <new>
 
 #include "audio/AudioControl.h"
+#include "audio/AudioScripts.h"
+#include "audio/GameAudio.h"
 #include "core/TextFormat.h"
+#include "core/TextWrap.h"
 #include "game/GameGlobals.h"
 #include "game/GameState.h"
 #include "input/Input.h"
 #include "menu/IntroScene.h"
 #include "menu/PauseMenu.h"
 #include "render/FAnimation.h"
+#include "render/FrameRender.h"
 #include "render/HudDraw.h"
-#include "scene/TownScenery.h"
-#include "town/TownScene.h"
+#include "render/HudPanel.h"
+#include "render/InterfaceTexture.h"
+#include "render/Widescreen.h"
 #include "ui/FFont.h"
-#include "ui/Fonts.h"
 #include "ui/FxWidgets.h"
 
 int g_signupCursor = -1;
@@ -59,7 +63,7 @@ const char* g_signupPortraits[SIGNUP_CHOICE_COUNT][SIGNUP_CHOICE_COUNT] = {
         "signup_pc_difficulty_05_skill_wittandcharm.dds",
     },
 };
-KfmButton* g_pSignupContinueButton;
+FxButton* g_pSignupContinueButton;
 FFont* g_pSignupFont;
 NiTexturePtr g_spSignUpBackground;
 
@@ -71,11 +75,8 @@ static const unsigned int s_signupDisabledColour = 0x803e2816;
 static const unsigned int s_signupNameColour = 0xffc00000;
 static const unsigned int s_signupWhite = 0xffffffff;
 
-static const int s_signupAlignLeft = 1;
-static const int s_signupAlignCentred = 4;
 // The background is drawn under everything else.
 static const int s_signupBackgroundFlags = 0x200;
-static const int s_signupScreenFlag = 0x1000;
 
 // Sizes in percent.
 static const int s_signupHeadingSize = 75;
@@ -90,26 +91,10 @@ static const int s_signupHintLineLength = 26;
 // The menu font the player's name is drawn in.
 static const int s_signupNameFont = 2;
 
-static const int s_signupSoundSelect = 0x35;
-static const int s_signupSoundHighlight = 0x36;
-static const int s_signupUiSoundHighlight = 4;    // PlayUiSound
-static const int s_signupMenuSoundHighlight = 5;  // PlayMenuSound
-
-static const int s_signupKeyUp = INPUT_KEY_VIRTUAL + VK_UP;
-static const int s_signupKeyDown = INPUT_KEY_VIRTUAL + VK_DOWN;
-static const int s_signupKeyEnter = '\r';
-static const int s_signupKeyEscape = 27;
-static const int s_signupKeySelect = ' ';
-static const int s_nameKeyBackspace = 8;
-
-// Typing a name: the longest name, the cursor's blink, the sounds (PlayMenuSound's, UnkPlaySound1's).
+// Typing a name: the longest name, the cursor's blink.
 static const int s_nameMaxLength = 25;
 static const int s_nameCursorBlinkMs = 250;
 static const char* const s_nameCursor = "_";
-static const int s_nameMenuSoundKey = 3;
-static const int s_nameMenuSoundErase = 4;
-static const int s_nameSoundTyped = 0x49;
-static const int s_nameSoundDone = 0x2d;
 // The typed name on the sheet: where it starts, and the widest it may be drawn before it is drawn smaller.
 static const int s_signupNameX = 237;
 static const int s_signupNameY = 68;
@@ -124,89 +109,89 @@ static const unsigned int s_shipNamePromptColour = 0xffffff80;
 static const int s_shipNameKeyWaitMs = 250;
 static const int s_shipNameKeyPollMs = 10;
 
-static const int s_signupScreenId = 0x80700;
+static const int s_signupScreenId =
+    SCREEN_DRAW_WORLD_TEXT | SCREEN_DRAW_SCREEN_POLYS | SCREEN_DRAW_INTERFACE | SCREEN_DRAW_WIDGETS;
 static const int s_signupContinueX = 543;
 static const int s_signupContinueY = 408;
-static const int s_signupContinueUnk = -10;
-static const int MENU_FONT_COUNT = 3;
+static const int s_signupContinueZ = -10;
 
 void DrawSignupHint(int item, bool enteringName)
 {
     if (enteringName) {
-        g_struct1.SetText("Type your name and press ENTER to continue.");
+        g_textFormatter.SetText("Type your name and press ENTER to continue.");
     } else {
         switch (item) {
             case SI_Difficulty + DIF_Apprentice:
-                g_struct1.SetText("The best choice for the new player. Includes numerous play suggestions and milder "
+                g_textFormatter.SetText("The best choice for the new player. Includes numerous play suggestions and milder "
                                   "opponents.");
                 break;
             case SI_Difficulty + DIF_Journeyman:
-                g_struct1.SetText("Try Journeyman once you've gotten your sea legs. Opponents are tougher and "
+                g_textFormatter.SetText("Try Journeyman once you've gotten your sea legs. Opponents are tougher and "
                                   "swordfights more decisive.");
                 break;
             case SI_Difficulty + DIF_Adventurer:
-                g_struct1.SetText("Adventurer is for the experienced pirate. Sea battles are more dangerous and "
+                g_textFormatter.SetText("Adventurer is for the experienced pirate. Sea battles are more dangerous and "
                                   "villains more treacherous.");
                 break;
             case SI_Difficulty + DIF_Rogue:
-                g_struct1.SetText("Only the bold will attempt the Rogue level. Skilled opponents will constantly "
+                g_textFormatter.SetText("Only the bold will attempt the Rogue level. Skilled opponents will constantly "
                                   "challenge your command of the seas.");
                 break;
             case SI_Difficulty + DIF_Swashbuckler:
-                g_struct1.SetText("For the consumate sea-dog, Swashbuckler will test every aspect of your pirating "
+                g_textFormatter.SetText("For the consumate sea-dog, Swashbuckler will test every aspect of your pirating "
                                   "skills!");
                 break;
             case SI_Skill + PS_Fencing:
-                g_struct1.SetText("Improves your quickness and reflexes during swordfighting.");
+                g_textFormatter.SetText("Improves your quickness and reflexes during swordfighting.");
                 break;
             case SI_Skill + PS_Gunnery:
-                g_struct1.SetText("Improves your aim and accuracy during ship battles.");
+                g_textFormatter.SetText("Improves your aim and accuracy during ship battles.");
                 break;
             case SI_Skill + PS_Navigation:
-                g_struct1.SetText("Improves your seamanship and helps in sailing against the wind.");
+                g_textFormatter.SetText("Improves your seamanship and helps in sailing against the wind.");
                 break;
             case SI_Skill + PS_Medicine:
-                g_struct1.SetText("Improves your health and extends your career as a pirate.");
+                g_textFormatter.SetText("Improves your health and extends your career as a pirate.");
                 break;
             case SI_Skill + PS_Romance:
-                g_struct1.SetText("Very useful when romancing the lovely local governors' daughters.");
+                g_textFormatter.SetText("Very useful when romancing the lovely local governors' daughters.");
                 break;
             case SI_Era + 0:
-                g_struct1.SetText("After the 1590s the Spanish Empire begins a slow slide into decay and chaos, both "
+                g_textFormatter.SetText("After the 1590s the Spanish Empire begins a slow slide into decay and chaos, both "
                                   "militarily and economically. ");
-                g_struct1.AppendText("Conversely, England and France are growing, vital nations. ");
-                g_struct1.AppendText("The reputed riches, pleasant climate, and emptiness of the Americas all beckon, "
+                g_textFormatter.AppendText("Conversely, England and France are growing, vital nations. ");
+                g_textFormatter.AppendText("The reputed riches, pleasant climate, and emptiness of the Americas all beckon, "
                                      "and a miscellaneous assortment of Frenchmen and Englishmen start new colonial "
                                      "ventures.");
                 break;
             case SI_Era + 1:
-                g_struct1.SetText("The new colonial ports are a godsend to privateers, who now have legal employ "
+                g_textFormatter.SetText("The new colonial ports are a godsend to privateers, who now have legal employ "
                                   "thanks to renewed warfare in Europe. ");
-                g_struct1.AppendText("Pinnaces and barques with piratical intent are everywhere in the Caribbean. "
+                g_textFormatter.AppendText("Pinnaces and barques with piratical intent are everywhere in the Caribbean. "
                                      "Spanish strength continues to wane, especially at sea. ");
-                g_struct1.AppendText("A well outfitted force can even attempt to capture the treasure fleet on the "
+                g_textFormatter.AppendText("A well outfitted force can even attempt to capture the treasure fleet on the "
                                      "high seas.");
                 break;
             case SI_Era + 2:
-                g_struct1.SetText("Opportunities abound and success awaits. ");
-                g_struct1.AppendText("Spain is almost always at war with somebody, and not uncommonly with everybody! ");
-                g_struct1.AppendText("Since Spanish military power is a joke, the opportunities for plunder are "
+                g_textFormatter.SetText("Opportunities abound and success awaits. ");
+                g_textFormatter.AppendText("Spain is almost always at war with somebody, and not uncommonly with everybody! ");
+                g_textFormatter.AppendText("Since Spanish military power is a joke, the opportunities for plunder are "
                                      "legion. ");
-                g_struct1.AppendText("After a rich cruise against the hapless Spanish, no voyage is complete without "
+                g_textFormatter.AppendText("After a rich cruise against the hapless Spanish, no voyage is complete without "
                                      "a wild party at Tortuga, Barbados, or Curacao!");
                 break;
             case SI_Era + 3:
-                g_struct1.SetText("This era is sometimes called the \"Golden Age of Buccaneering.\" ");
-                g_struct1.AppendText("There's plenty of warfare to legalize your actions, and a plethora of rich "
+                g_textFormatter.SetText("This era is sometimes called the \"Golden Age of Buccaneering.\" ");
+                g_textFormatter.AppendText("There's plenty of warfare to legalize your actions, and a plethora of rich "
                                      "Spanish and non-Spanish ports to either raid or use as bases, as you prefer. ");
-                g_struct1.AppendText("Because of her military weakness, Spain's ships and towns are the popular "
+                g_textFormatter.AppendText("Because of her military weakness, Spain's ships and towns are the popular "
                                      "target for buccaneers and pirates of all nationalities.");
                 break;
             case SI_Era + 4:
-                g_struct1.SetText("Prospects in this era appear as good as the 1660s and 1670s. ");
-                g_struct1.AppendText("However pirate-hunting warships appear more frequently, while the non-Spanish "
+                g_textFormatter.SetText("Prospects in this era appear as good as the 1660s and 1670s. ");
+                g_textFormatter.AppendText("However pirate-hunting warships appear more frequently, while the non-Spanish "
                                      "ports are larger and better fortified. ");
-                g_struct1.AppendText("Take advantage of pirate amnesties when offered, so you are prepared for a "
+                g_textFormatter.AppendText("Take advantage of pirate amnesties when offered, so you are prepared for a "
                                      "sudden outbreak of peace.");
                 break;
             default:
@@ -215,54 +200,68 @@ void DrawSignupHint(int item, bool enteringName)
         }
     }
     if (g_strBuffer[0] != '\0') {
-        g_unkDisplayedMessage = s_signupHintSize;
+        g_hudTextSize = s_signupHintSize;
         WordWrap(s_signupHintLineLength, 0);
-        int scale = g_windowWidth * g_unkDisplayedMessage / 1024;
-        g_pCurrentFont = WorldLabelManager;
-        float textHeight = (float)MeasureTextHeight(g_strBuffer, WorldLabelManager);
-        int frameHeight = 24 - (int)((textHeight * g_windowHeight3 / g_windowHeight + 2.0f) * scale * -0.01f);
-        int top = g_windowHeight2 - frameHeight - 16;
+#ifdef PIRATES_MODERN
+        // Widescreen: the interface's size in pixels (GetHudTextHeight); vanilla's window width and height disagree
+        // on any shape but 4:3.
+        int scale = GetInterfacePixelWidth() * g_hudTextSize / DESIGN_WIDTH;
+        g_pCurrentFont = g_pDefaultFont;
+        float textHeight = (float)MeasureTextHeight(g_strBuffer, g_pDefaultFont);
+        int frameHeight =
+            24 - (int)((textHeight * g_interfaceHeight / GetInterfacePixelHeight() + 2.0f) * scale * -0.01f);
+#else
+        int scale = g_windowWidth * g_hudTextSize / DESIGN_WIDTH;
+        g_pCurrentFont = g_pDefaultFont;
+        float textHeight = (float)MeasureTextHeight(g_strBuffer, g_pDefaultFont);
+        int frameHeight = 24 - (int)((textHeight * g_interfaceHeight / g_windowHeight + 2.0f) * scale * -0.01f);
+#endif
+        int top = g_hudHeight - frameHeight - 16;
         DrawDialogFrame(176, frameHeight, 8, top);
-        DrawHudText(NULL, g_strBuffer, 16, top + 12, g_unkDisplayedMessage, s_signupWhite, s_signupAlignLeft, -1, 0);
+        DrawHudText(NULL, g_strBuffer, 16, top + 12, g_hudTextSize, s_signupWhite, HUD_ALIGN_LEFT, -1, 0);
     }
 }
 
 // Positions are in 1024 x 768 screen units.
 void DrawSignupSheet(bool enteringName)
 {
-    kRegionN = 0;
-    kHudQuad(g_spSignUpBackground, 0, 0, 1024, 768, 0, 0, g_windowWidth2, g_windowHeight2, s_signupWhite,
+    g_clickRegionCount = 0;
+    DrawHudQuad(g_spSignUpBackground, 0, 0, DESIGN_WIDTH, DESIGN_HEIGHT, 0, 0, g_hudWidth, g_hudHeight, s_signupWhite,
              s_signupBackgroundFlags);
-    g_screenId |= s_signupScreenFlag;
+#ifdef PIRATES_MODERN
+    // Widescreen: the 4:3 sign-up sheet centred with black bars; vanilla's fills a 4:3 screen.
+    PillarboxFrame();
+#endif
+    g_screenId |= SCREEN_DRAW_BACKDROP;
     int portraitWidth = 256;
     int portraitHeight = 512;
     NiTexture* portrait =
-        FUN_004cddf0(g_signupPortraits[g_difficulty][g_playerSkill], 0, 0, &portraitWidth, &portraitHeight);
-    kHudQuad(portrait, 0, 0, portraitWidth, portraitHeight, 21, 34, 160, 320, s_signupWhite, 0);
-    g_struct1.SetText("Crew Signups");
-    DrawHudText(g_pSignupFont, g_strBuffer, 398, 20, 100, s_signupTextColour, s_signupAlignCentred, -1, 0);
-    g_struct1.SetText("Name: ");
-    DrawHudText(g_pSignupFont, g_strBuffer, 237, 61, s_signupHeadingSize, s_signupTextColour, s_signupAlignLeft, -1,
+        LoadInterfaceTexture(g_signupPortraits[g_difficulty][g_playerSkill], 0, 0, &portraitWidth, &portraitHeight);
+    DrawHudQuad(portrait, 0, 0, portraitWidth, portraitHeight, 21, 34, 160, 320, s_signupWhite, 0);
+    g_textFormatter.SetText("Crew Signups");
+    DrawHudText(g_pSignupFont, g_strBuffer, 398, 20, 100, s_signupTextColour, HUD_ALIGN_CENTRED, -1, 0);
+    g_textFormatter.SetText("Name: ");
+    DrawHudText(g_pSignupFont, g_strBuffer, 237, 61, s_signupHeadingSize, s_signupTextColour, HUD_ALIGN_LEFT, -1,
                 0);
     if (!enteringName) {
-        g_unkDisplayedMessage = s_signupHeadingSize;
+        g_hudTextSize = s_signupHeadingSize;
         int nameX = (int)MeasureTextScaled(g_pSignupFont, g_strBuffer);
         int nameY = 68;
-        g_unkDisplayedMessage = s_signupNameSize;
+        g_hudTextSize = s_signupNameSize;
         while ((int)MeasureTextScaled(g_fonts[s_signupNameFont], g_playerName.text.m_chars) > s_signupNameMaxWidth) {
-            g_unkDisplayedMessage = g_unkDisplayedMessage * 9 / 10;
+            g_hudTextSize = g_hudTextSize * 9 / 10;
             nameY = (nameY | 1) + 2;
         }
-        DrawHudText(g_fonts[s_signupNameFont], g_playerName.text.m_chars, nameX + 237, nameY, g_unkDisplayedMessage,
-                    s_signupNameColour, s_signupAlignLeft, -1, 0);
+        DrawHudText(g_fonts[s_signupNameFont], g_playerName.text.m_chars, nameX + 237, nameY, g_hudTextSize,
+                    s_signupNameColour, HUD_ALIGN_LEFT, -1, 0);
     }
     if (g_signupChoicesEnabled) {
-        g_struct1.SetText("Experience");
+        g_textFormatter.SetText("Experience");
         unsigned int headingColour = enteringName ? s_signupDisabledColour : s_signupTextColour;
-        DrawHudText(g_pSignupFont, g_strBuffer, 237, 91, s_signupHeadingSize, headingColour, s_signupAlignLeft, -1, 0);
+        DrawHudText(g_pSignupFont, g_strBuffer, 237, 91, s_signupHeadingSize, headingColour, HUD_ALIGN_LEFT, -1, 0);
         int i = 0;
         for (int y = 126; y < 206; y += 16) {
-            g_struct1.SetText("@DIFFICULTY", i);
+            g_textFormatter.SetText("@DIFFICULTY", i);
             unsigned int colour = s_signupTextColour;
             if (g_signupCursor == SI_Difficulty + i) {
                 colour = s_signupHighlightColour;
@@ -270,16 +269,16 @@ void DrawSignupSheet(bool enteringName)
             if (enteringName) {
                 colour = s_signupDisabledColour;
             }
-            DrawHudText(g_pSignupFont, g_strBuffer, 270, y - 3, s_signupChoiceSize, colour, s_signupAlignLeft, -1, 0);
+            DrawHudText(g_pSignupFont, g_strBuffer, 270, y - 3, s_signupChoiceSize, colour, HUD_ALIGN_LEFT, -1, 0);
             int boxWidth = 32;
             int boxHeight = 32;
-            NiTexture* box = FUN_004cddf0(g_signupBoxOffTexture, 0, 0, &boxWidth, &boxHeight);
-            kHudQuad(box, 0, 0, boxWidth, boxHeight, 250, y, 16, 16, colour, 0);
+            NiTexture* box = LoadInterfaceTexture(g_signupBoxOffTexture, 0, 0, &boxWidth, &boxHeight);
+            DrawHudQuad(box, 0, 0, boxWidth, boxHeight, 250, y, 16, 16, colour, 0);
             if (g_difficulty == i) {
                 boxWidth = 32;
                 boxHeight = 32;
-                box = FUN_004cddf0(g_signupBoxOnTexture, 0, 0, &boxWidth, &boxHeight);
-                kHudQuad(box, 0, 0, boxWidth, boxHeight, 250, y, 16, 16,
+                box = LoadInterfaceTexture(g_signupBoxOnTexture, 0, 0, &boxWidth, &boxHeight);
+                DrawHudQuad(box, 0, 0, boxWidth, boxHeight, 250, y, 16, 16,
                          colour != s_signupDisabledColour ? s_signupWhite : s_signupDisabledColour, 0);
             }
             if (colour != s_signupDisabledColour) {
@@ -287,12 +286,12 @@ void DrawSignupSheet(bool enteringName)
             }
             ++i;
         }
-        g_struct1.SetText("Skill");
-        DrawHudText(g_pSignupFont, g_strBuffer, 237, 213, s_signupHeadingSize, headingColour, s_signupAlignLeft, -1,
+        g_textFormatter.SetText("Skill");
+        DrawHudText(g_pSignupFont, g_strBuffer, 237, 213, s_signupHeadingSize, headingColour, HUD_ALIGN_LEFT, -1,
                     0);
         i = 0;
         for (int y = 248; y < 328; y += 16) {
-            g_struct1.SetText("@SPECIALSKILL", i);
+            g_textFormatter.SetText("@SPECIALSKILL", i);
             unsigned int colour = s_signupTextColour;
             if (g_signupCursor == SI_Skill + i) {
                 colour = s_signupHighlightColour;
@@ -300,16 +299,16 @@ void DrawSignupSheet(bool enteringName)
             if (enteringName) {
                 colour = s_signupDisabledColour;
             }
-            DrawHudText(g_pSignupFont, g_strBuffer, 270, y - 3, s_signupChoiceSize, colour, s_signupAlignLeft, -1, 0);
+            DrawHudText(g_pSignupFont, g_strBuffer, 270, y - 3, s_signupChoiceSize, colour, HUD_ALIGN_LEFT, -1, 0);
             int boxWidth = 32;
             int boxHeight = 32;
-            NiTexture* box = FUN_004cddf0(g_signupBoxOffTexture, 0, 0, &boxWidth, &boxHeight);
-            kHudQuad(box, 0, 0, boxWidth, boxHeight, 250, y, 16, 16, colour, 0);
+            NiTexture* box = LoadInterfaceTexture(g_signupBoxOffTexture, 0, 0, &boxWidth, &boxHeight);
+            DrawHudQuad(box, 0, 0, boxWidth, boxHeight, 250, y, 16, 16, colour, 0);
             if (g_playerSkill == i) {
                 boxWidth = 32;
                 boxHeight = 32;
-                box = FUN_004cddf0(g_signupBoxOnTexture, 0, 0, &boxWidth, &boxHeight);
-                kHudQuad(box, 0, 0, boxWidth, boxHeight, 250, y, 16, 16,
+                box = LoadInterfaceTexture(g_signupBoxOnTexture, 0, 0, &boxWidth, &boxHeight);
+                DrawHudQuad(box, 0, 0, boxWidth, boxHeight, 250, y, 16, 16,
                          colour != s_signupDisabledColour ? s_signupWhite : s_signupDisabledColour, 0);
             }
             if (colour != s_signupDisabledColour) {
@@ -317,12 +316,12 @@ void DrawSignupSheet(bool enteringName)
             }
             ++i;
         }
-        g_struct1.SetText("Start Date");
-        DrawHudText(g_pSignupFont, g_strBuffer, 237, 334, s_signupHeadingSize, headingColour, s_signupAlignLeft, -1,
+        g_textFormatter.SetText("Start Date");
+        DrawHudText(g_pSignupFont, g_strBuffer, 237, 334, s_signupHeadingSize, headingColour, HUD_ALIGN_LEFT, -1,
                     0);
         i = 0;
         for (int y = 369; y < 449; y += 16) {
-            g_struct1.SetText("@ERAS", i);
+            g_textFormatter.SetText("@ERAS", i);
             unsigned int colour = s_signupTextColour;
             if (g_signupCursor == SI_Era + i) {
                 colour = s_signupHighlightColour;
@@ -330,7 +329,7 @@ void DrawSignupSheet(bool enteringName)
             if (enteringName || g_difficulty == DIF_Apprentice) {
                 colour = s_signupDisabledColour;
             }
-            DrawHudText(g_pSignupFont, g_strBuffer, 270, y - 3, s_signupChoiceSize, colour, s_signupAlignLeft, -1, 0);
+            DrawHudText(g_pSignupFont, g_strBuffer, 270, y - 3, s_signupChoiceSize, colour, HUD_ALIGN_LEFT, -1, 0);
             if (colour != s_signupDisabledColour) {
                 AddClickRegion(SI_Era + i, 250, y, 510, y + 16);
             }
@@ -340,13 +339,13 @@ void DrawSignupSheet(bool enteringName)
             }
             int boxWidth = 32;
             int boxHeight = 32;
-            NiTexture* box = FUN_004cddf0(g_signupBoxOffTexture, 0, 0, &boxWidth, &boxHeight);
-            kHudQuad(box, 0, 0, boxWidth, boxHeight, 250, y, 16, 16, colour, 0);
+            NiTexture* box = LoadInterfaceTexture(g_signupBoxOffTexture, 0, 0, &boxWidth, &boxHeight);
+            DrawHudQuad(box, 0, 0, boxWidth, boxHeight, 250, y, 16, 16, colour, 0);
             if (ticked) {
                 boxWidth = 32;
                 boxHeight = 32;
-                box = FUN_004cddf0(g_signupBoxOnTexture, 0, 0, &boxWidth, &boxHeight);
-                kHudQuad(box, 0, 0, boxWidth, boxHeight, 250, y, 16, 16,
+                box = LoadInterfaceTexture(g_signupBoxOnTexture, 0, 0, &boxWidth, &boxHeight);
+                DrawHudQuad(box, 0, 0, boxWidth, boxHeight, 250, y, 16, 16,
                          colour != s_signupDisabledColour ? s_signupWhite : s_signupDisabledColour, 0);
             }
             ++i;
@@ -354,10 +353,10 @@ void DrawSignupSheet(bool enteringName)
     }
     DrawSignupHint(g_signupCursor, enteringName);
     AddClickRegion(SI_Continue, 522, 388, 564, 428);
-    if (HitTestClickRegions(kCursorX, kCursorY) == SI_Continue) {
-        g_struct1.SetText("Continue");
-        g_unkDisplayedMessage = s_signupContinueSize;
-        DrawHudText(NULL, g_strBuffer, 523, 388, s_signupContinueSize, s_signupTextColour, s_signupAlignCentred, -1,
+    if (HitTestClickRegions(g_cursorX, g_cursorY) == SI_Continue) {
+        g_textFormatter.SetText("Continue");
+        g_hudTextSize = s_signupContinueSize;
+        DrawHudText(NULL, g_strBuffer, 523, 388, s_signupContinueSize, s_signupTextColour, HUD_ALIGN_CENTRED, -1,
                     0);
     }
 }
@@ -370,27 +369,27 @@ bool ChooseSignupOptions()
     int key;
     do {
         DrawSignupSheet(false);
-        if (lastCursorX == -1 || lastCursorX != kCursorX || lastCursorY != kCursorY) {
-            lastCursorX = kCursorX;
-            lastCursorY = kCursorY;
+        if (lastCursorX == -1 || lastCursorX != g_cursorX || lastCursorY != g_cursorY) {
+            lastCursorX = g_cursorX;
+            lastCursorY = g_cursorY;
             int hovered = HitTestClickRegions(lastCursorX, lastCursorY);
             if (hovered != g_signupCursor) {
                 g_signupCursor = hovered;
                 if (hovered != -1) {
-                    FUN_004889c0(&g_menuHighlightSound, s_signupSoundHighlight, -1, -1, -1, -1.0f, -1);
+                    QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
                 }
             }
         }
-        FUN_004d0cd0(0, 0.0f, 0);
+        RenderFrame(false, 0.0f, NULL);
         key = GetInput("Menu");
         if (key == INPUT_KEY_REGION + SI_Continue) {
-            key = s_signupKeyEnter;
-            FUN_00506040(g_pSignupContinueButton->animation, 3, 1.0f, 1, 0, 1.0f);
-            FUN_00505fc0(g_pSignupContinueButton->animation, 0, 1.0f, 1, 0.0f, 1.0f);
-        } else if (MOUSE_MODE == 1) {
-            key = s_signupKeySelect;
+            key = MI_Enter;
+            g_pSignupContinueButton->m_animation->Play(3, 1.0f, 1, 0, 1.0f);
+            g_pSignupContinueButton->m_animation->Queue(0, 1.0f, 1, 0.0f, 1.0f);
+        } else if (g_clickButton == 1) {
+            key = MI_Space;
         }
-        if (key == s_signupKeySelect) {
+        if (key == MI_Space) {
             if (g_signupCursor >= SI_Difficulty && g_signupCursor < SI_Skill) {
                 g_difficulty = g_signupCursor - SI_Difficulty;
             } else if (g_signupCursor >= SI_Skill && g_signupCursor < SI_Era) {
@@ -400,38 +399,38 @@ bool ChooseSignupOptions()
             } else {
                 continue;
             }
-            FUN_004889c0(&g_menuSelectSound, s_signupSoundSelect, -1, -1, -1, -1.0f, -1);
-        } else if (key == s_signupKeyUp) {
+            QueuePlayOrResume2D(&g_menuSelectSound, S2D_Generic_IFButtonClick, -1, -1, -1, -1.0f, -1);
+        } else if (key == INPUT_KEY_VIRTUAL + VK_UP) {
             if (g_signupCursor == -1) {
                 if (g_difficulty == DIF_Apprentice) {
                     g_signupCursor = SI_Era - 1;
-                    FUN_004889c0(&g_menuHighlightSound, s_signupSoundHighlight, -1, -1, -1, -1.0f, -1);
+                    QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
                 } else {
                     g_signupCursor = SI_EraEnd - 1;
-                    FUN_004889c0(&g_menuHighlightSound, s_signupSoundHighlight, -1, -1, -1, -1.0f, -1);
+                    QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
                 }
             } else if (g_signupCursor > 0) {
                 g_signupCursor--;
-                PlayUiSound(s_signupUiSoundHighlight);
+                PlayUiSound(UIS_MouseOver);
             }
-        } else if (key == s_signupKeyDown) {
+        } else if (key == INPUT_KEY_VIRTUAL + VK_DOWN) {
             int last = g_difficulty == DIF_Apprentice ? SI_Era - 1 : SI_EraEnd - 1;
             if (g_signupCursor < last) {
                 g_signupCursor++;
-                PlayMenuSound(s_signupMenuSoundHighlight);
+                PlayMenuSound(MNS_MouseOver);
             }
-        } else if (key == s_signupKeyEscape || key == s_signupKeyEnter) {
+        } else if (key == MI_Escape || key == MI_Enter) {
             break;
         }
     } while (!g_bQuitting);
-    return key != s_signupKeyEscape;
+    return key != MI_Escape;
 }
 
 bool TrimNameToFit(String* name)
 {
-    int maxWidth = g_windowWidth2 / 4;
+    int maxWidth = g_hudWidth / 4;
     bool fitted = true;
-    g_unkDisplayedMessage = 100;
+    g_hudTextSize = 100;
     while (name->Length() != 0) {
         if (name->Length() <= s_nameMaxLength && (int)MeasureTextScaled(NULL, name->m_chars) <= maxWidth) {
             break;
@@ -452,58 +451,58 @@ void EnterPlayerName()
     int key;
     do {
         DrawSignupSheet(true);
-        g_unkDisplayedMessage = s_signupHeadingSize;
-        g_struct1.SetText("Name: ");
+        g_hudTextSize = s_signupHeadingSize;
+        g_textFormatter.SetText("Name: ");
         int x = s_signupNameX + (int)MeasureTextScaled(g_pSignupFont, g_strBuffer);
         int y = s_signupNameY;
-        g_unkDisplayedMessage = s_signupNameSize;
+        g_hudTextSize = s_signupNameSize;
         while ((int)MeasureTextScaled(g_fonts[s_signupNameFont], name.m_chars) > s_signupTypedNameMaxWidth) {
-            g_unkDisplayedMessage = g_unkDisplayedMessage * 9 / 10;
+            g_hudTextSize = g_hudTextSize * 9 / 10;
             y = (y | 1) + 2;
         }
         if (cursorShown) {
             name.Append(s_nameCursor, 1);
-            DrawHudText(g_fonts[s_signupNameFont], name.m_chars, x, y, g_unkDisplayedMessage, s_signupNameColour,
-                        s_signupAlignLeft, -1, 0);
-            string_trimEndChar(&name, s_nameCursor[0]);
+            DrawHudText(g_fonts[s_signupNameFont], name.m_chars, x, y, g_hudTextSize, s_signupNameColour,
+                        HUD_ALIGN_LEFT, -1, 0);
+            name.TrimEnd(s_nameCursor[0]);
         } else {
-            DrawHudText(g_fonts[s_signupNameFont], name.m_chars, x, y, g_unkDisplayedMessage, s_signupNameColour,
-                        s_signupAlignLeft, -1, 0);
+            DrawHudText(g_fonts[s_signupNameFont], name.m_chars, x, y, g_hudTextSize, s_signupNameColour,
+                        HUD_ALIGN_LEFT, -1, 0);
         }
         cursorShown = ((int)(GetElapsedTimeMs() - startMs) / s_nameCursorBlinkMs & 1) != 0;
-        FUN_004d0cd0(0, 0.0f, 0);
+        RenderFrame(false, 0.0f, NULL);
         key = GetInput("Menu");
         if (key == INPUT_KEY_REGION + SI_Continue) {
-            FUN_00506040(g_pSignupContinueButton->animation, 3, 1.0f, 1, 0, 1.0f);
-            FUN_00505fc0(g_pSignupContinueButton->animation, 0, 1.0f, 1, 0.0f, 1.0f);
+            g_pSignupContinueButton->m_animation->Play(3, 1.0f, 1, 0, 1.0f);
+            g_pSignupContinueButton->m_animation->Queue(0, 1.0f, 1, 0.0f, 1.0f);
             goto finish;
         }
         if (key > 0 && key < INPUT_KEY_VIRTUAL) {
             int sound;
-            if (key == s_signupKeyEscape) {
-                sound = s_nameMenuSoundErase;
+            if (key == MI_Escape) {
+                sound = MNS_ButtonClick;
                 name.Clear();
                 cursorShown = true;
-            } else if (key == s_nameKeyBackspace) {
-                sound = s_nameMenuSoundErase;
+            } else if (key == MI_Backspace) {
+                sound = MNS_ButtonClick;
                 name = name.Left(name.Length() - 1);
                 cursorShown = true;
-            } else if (key == s_signupKeyEnter) {
+            } else if (key == MI_Enter) {
             finish:
-                string_trimStart(&name);
-                string_trimEnd(&name);
+                name.TrimStart();
+                name.TrimEnd();
                 if (name.Length() != 0) {
                     break;
                 }
-                sound = s_nameMenuSoundKey;
+                sound = MNS_Back;
                 name = saved;
                 key = 0;
             } else {
-                sound = s_nameMenuSoundKey;
+                sound = MNS_Back;
                 if ((key >= -128 && isalnum((unsigned char)key)) || key == ' ') {
                     name.AppendChar((char)key);
                     if (TrimNameToFit(&name)) {
-                        UnkPlaySound1(0, -1, -1, s_nameSoundTyped, -1, -1, -1.0f);
+                        QueuePlaySound2D(S2D_Opening_Pencil, -1, -1, -1, NULL, -1.0f, -1);
                         cursorShown = true;
                         continue;
                     }
@@ -511,10 +510,10 @@ void EnterPlayerName()
             }
             PlayMenuSound(sound);
         }
-    } while (key != s_signupKeyEnter && !g_bQuitting);
-    UnkPlaySound1(0, -1, -1, s_nameSoundDone, -1, -1, -1.0f);
-    string_trimStart(&name);
-    string_trimEnd(&name);
+    } while (key != MI_Enter && !g_bQuitting);
+    QueuePlaySound2D(S2D_Generic_IFSelect, -1, -1, -1, NULL, -1.0f, -1);
+    name.TrimStart();
+    name.TrimEnd();
     if (name.Length() != 0) {
         g_playerName.text = name.m_chars;
     }
@@ -526,41 +525,45 @@ void EnterShipName(int shipIndex)
     FlushInput();
     int width = 0;
     int height = 0;
-    NiTexturePtr background = FUN_004cddf0("pauseMenuBG.dds", 0, 0, &width, &height);
+    NiTexturePtr background = LoadInterfaceTexture("pauseMenuBG.dds", 0, 0, &width, &height);
     bool cursorShown = true;
     String name(g_playerShipNames[shipIndex].text.m_chars);
     String saved(name);
-    ship* pShip = &g_ships[shipIndex];
+    Ship* pShip = &g_ships[shipIndex];
     do {
         // The backdrop is the top left 1024 x 768 (or 512 x 384) of its texture.
-        if (width == 1024) {
-            height = 768;
+        if (width == DESIGN_WIDTH) {
+            height = DESIGN_HEIGHT;
         } else if (width == 512) {
             height = 384;
         }
-        kHudQuad(background, 0, 0, width, height, 0, 0, g_windowWidth2, g_windowHeight2, s_signupWhite, 0);
-        g_struct1.SetText("Name your @SHIPTYPE:  ", (int)pShip->type);
+        DrawHudQuad(background, 0, 0, width, height, 0, 0, g_hudWidth, g_hudHeight, s_signupWhite, 0);
+#ifdef PIRATES_MODERN
+        // Widescreen: the 4:3 backdrop centred with black bars; vanilla's fills a 4:3 screen.
+        PillarboxFrame();
+#endif
+        g_textFormatter.SetText("Name your @SHIPTYPE:  ", (int)pShip->type);
         float promptWidth = (float)MeasureTextScaled(NULL, g_strBuffer);
-        int frameWidth = g_windowWidth2 / 4 + (int)MeasureTextScaled(NULL, s_nameCursor) + (int)promptWidth;
+        int frameWidth = g_hudWidth / 4 + (int)MeasureTextScaled(NULL, s_nameCursor) + (int)promptWidth;
         int halfWidth = frameWidth / 2;
         DrawDialogFrame(frameWidth + 2 * s_shipNameMargin,
                         s_shipNameFrameHeight + (int)GetHudTextHeight(NULL, NULL),
-                        g_windowWidth2 / 2 - halfWidth - s_shipNameMargin, s_shipNameTop);
-        DrawHudText(NULL, g_strBuffer, g_windowWidth2 / 2 - halfWidth, s_shipNameTextY, 100, s_shipNamePromptColour,
-                    s_signupAlignLeft, -1, 0);
+                        g_hudWidth / 2 - halfWidth - s_shipNameMargin, s_shipNameTop);
+        DrawHudText(NULL, g_strBuffer, g_hudWidth / 2 - halfWidth, s_shipNameTextY, 100, s_shipNamePromptColour,
+                    HUD_ALIGN_LEFT, -1, 0);
         if (cursorShown) {
             name.Append(s_nameCursor, 1);
             DrawHudText(NULL, name.m_chars,
-                        g_windowWidth2 / 2 + (int)MeasureTextScaled(NULL, g_strBuffer) - halfWidth, s_shipNameTextY,
-                        100, s_signupWhite, s_signupAlignLeft, -1, 0);
-            string_trimEndChar(&name, s_nameCursor[0]);
+                        g_hudWidth / 2 + (int)MeasureTextScaled(NULL, g_strBuffer) - halfWidth, s_shipNameTextY,
+                        100, s_signupWhite, HUD_ALIGN_LEFT, -1, 0);
+            name.TrimEnd(s_nameCursor[0]);
         } else {
             DrawHudText(NULL, name.m_chars,
-                        g_windowWidth2 / 2 + (int)MeasureTextScaled(NULL, g_strBuffer) - halfWidth, s_shipNameTextY,
-                        100, s_signupWhite, s_signupAlignLeft, -1, 0);
+                        g_hudWidth / 2 + (int)MeasureTextScaled(NULL, g_strBuffer) - halfWidth, s_shipNameTextY,
+                        100, s_signupWhite, HUD_ALIGN_LEFT, -1, 0);
         }
         cursorShown = !cursorShown;
-        FUN_004d0cd0(0, 0.0f, 0);
+        RenderFrame(false, 0.0f, NULL);
         int waitStartMs = GetElapsedTimeMs();
         while (!g_bQuitting) {
             key = GetInput("Menu");
@@ -574,39 +577,39 @@ void EnterShipName(int shipIndex)
         }
         if (key > 0 && key < INPUT_KEY_VIRTUAL) {
             int sound;
-            if (key == s_signupKeyEscape) {
-                sound = s_nameMenuSoundErase;
+            if (key == MI_Escape) {
+                sound = MNS_ButtonClick;
                 name.Clear();
                 cursorShown = true;
-            } else if (key == s_nameKeyBackspace) {
-                sound = s_nameMenuSoundErase;
+            } else if (key == MI_Backspace) {
+                sound = MNS_ButtonClick;
                 name = name.Left(name.Length() - 1);
                 cursorShown = true;
-            } else if (key == s_signupKeyEnter) {
-                string_trimStart(&name);
-                string_trimEnd(&name);
+            } else if (key == MI_Enter) {
+                name.TrimStart();
+                name.TrimEnd();
                 if (name.Length() != 0) {
                     break;
                 }
-                sound = s_nameMenuSoundKey;
+                sound = MNS_Back;
                 name = saved;
                 key = 0;
             } else {
-                sound = s_nameMenuSoundKey;
+                sound = MNS_Back;
                 if ((key >= -128 && isalnum((unsigned char)key)) || key == ' ') {
                     name.AppendChar((char)key);
                     if (TrimNameToFit(&name)) {
-                        sound = s_nameMenuSoundErase;
+                        sound = MNS_ButtonClick;
                         cursorShown = true;
                     }
                 }
             }
             PlayMenuSound(sound);
         }
-    } while (key != s_signupKeyEnter && !g_bQuitting);
-    UnkPlaySound1(0, -1, -1, s_nameSoundDone, -1, -1, -1.0f);
-    string_trimStart(&name);
-    string_trimEnd(&name);
+    } while (key != MI_Enter && !g_bQuitting);
+    QueuePlaySound2D(S2D_Generic_IFSelect, -1, -1, -1, NULL, -1.0f, -1);
+    name.TrimStart();
+    name.TrimEnd();
     g_playerShipNames[shipIndex].text = name.m_chars;
     g_playerShipNames[shipIndex].gender = 0;
     g_playerShipNames[shipIndex].plural = 0;
@@ -617,29 +620,29 @@ void BeginSignupSheet()
 {
     int width = 0;
     int height = 0;
-    g_spSignUpBackground = FUN_004cddf0("signUp_BG.dds", 0, 0, &width, &height);
-    g_pFxWidgetLibrary = new FxWidgetLibrary;
-    g_pFxWidgetLibrary->m_widgets = g_pPauseMenu->m_widgets;
+    g_spSignUpBackground = LoadInterfaceTexture("signUp_BG.dds", 0, 0, &width, &height);
+    g_pInterface = new FInterface;
+    g_pInterface->m_widgets = g_pPauseMenu->m_widgets;
     g_pSignupContinueButton = AddPauseMenuButton(g_pPauseMenu, SIGNUP_CONTINUE_BUTTON, "Continue",
                                                  "button_continueExit.kfm", s_signupContinueX, s_signupContinueY,
-                                                 s_signupContinueUnk);
+                                                 s_signupContinueZ);
     PushScreenState(s_signupScreenId);
     for (int i = 0; i < MENU_FONT_COUNT; ++i) {
         LoadMenuFont(i);
     }
     g_pSignupFont = new FFont;
-    FUN_00508670(g_pSignupFont, "signupfont_48pt.fnt");
-    g_pSignupFont->m_unk64 = g_pUnkFontSource->Unk1(2, 0);
-    g_signupChoicesEnabled = FUN_004b04e0() != 0;
+    g_pSignupFont->Load("signupfont_48pt.fnt");
+    g_pSignupFont->CreateGeometryGroup();
+    g_signupChoicesEnabled = AnySaveGameExists() != 0;
 }
 
 void EndSignupSheet()
 {
     PopScreenState();
     RemovePauseMenuButton(g_pPauseMenu, SIGNUP_CONTINUE_BUTTON);
-    if (g_pFxWidgetLibrary != NULL) {
-        delete g_pFxWidgetLibrary;
-        g_pFxWidgetLibrary = NULL;
+    if (g_pInterface != NULL) {
+        delete g_pInterface;
+        g_pInterface = NULL;
     }
     if (g_pSignupFont != NULL) {
         delete g_pSignupFont;

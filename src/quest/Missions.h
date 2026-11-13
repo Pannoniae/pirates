@@ -4,14 +4,11 @@
 #include "game/GameTypes.h"
 
 // The missions (g_missions) and the delivery missions the gossip tells of (g_deliveryMissions). Slot 0 of either is
-// never used: an index of 0 means none. A free mission slot has basicType BMT_Invalid.
-enum {
-    MISSION_COUNT = 64,
-    DELIVERY_MISSION_COUNT = 16,
-};
+// never used: an index of 0 means none. A free mission slot has basicType BMT_Invalid. MISSION_COUNT and
+// DELIVERY_MISSION_COUNT are in game/GameTypes.h.
 
 // Drops the ship's goods, then food, then cannon, one at a time, until they fit its type's cargo room.
-void RemoveExcessGoodsFoodAndCannon(int shipIndex);
+void RemoveExcessLuxuriesFoodAndCannon(int shipIndex);
 // The governor of cityIndex asks the player to rescue his daughter from Mendoza: the quest starts now unless one
 // for this city is on already. The plea is in g_strBuffer; returns Mendoza's ship.
 int CreateMendozaQuest(int cityIndex);
@@ -36,19 +33,5 @@ int GetClosestCityMission(int cityIndex, eBasicMissionType basicType, eMissionTy
 // What happens when the mission's ship arrives, is sunk or captured (the news in g_strBuffer, shown when the player
 // is near), or the mission is cancelled; for a villain's ship captured, the duel with him. Frees the mission.
 void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus);
-
-// For game/GameTypes.h (after consolidation):
-// cityStats::populationLevel (+0xd) is unsigned char: HandleMissionOutcome divides and halves it as unsigned
-// (MOVZX at 4d7ae, 4dadd; SHR at 4e82f), while garrisonLevel (+0xe) is divided as signed (MOVSX).
-// mission::field_10 (+0x10) is the time the mission was added (AddMission stores g_elapsedGameTicks).
-//
-// For game/CityQueries.cpp (after consolidation): its file-static ApplyAttackDiplomacy is the block
-// HandleMissionOutcome inlines for a governor's ship sunk (4dc2b..4dd90); one shared definition (game/GameState.h)
-// should replace both copies.
-//
-// For duel/Duel.h (after consolidation):
-// DuelOptions' constructor does not store unk18: HandleMissionOutcome's options get the three empty strings,
-// villain 0 and unk1C false only (4ddc1..4dde5). And DuelOptions::villain holds the mission's eMissionType
-// (MT_DefeatRaymondo .. MT_DefeatMontalban, MT_ApprehendCriminal in the tavern), not an eVillain.
 
 #endif

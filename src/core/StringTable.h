@@ -70,10 +70,10 @@ public:
     StringTable();
     ~StringTable();
 
-    // Three slots, all empty in the base class.
-    virtual void UnkSlot0(int unk) {}
-    virtual void UnkSlot1(int unk) {}
-    virtual void UnkSlot2(int unk1, int unk2) {}
+    // Three slots, empty and called by nothing in src/.
+    virtual void UnusedSlot0(int) {}
+    virtual void UnusedSlot1(int) {}
+    virtual void UnusedSlot2(int, int) {}
 
     int Open(const String* path, bool useBlockCache, bool makeCurrent);
     int ReadHeader();
@@ -86,7 +86,7 @@ public:
 
     int m_version;
     int m_wideChars;  // the entries are 16-bit characters
-    int m_unk0C;
+    int m_language;  // the header's third word: 9 (LANG_ENGLISH) in str_enc.str, 6 when closed; never read
     StringTableCache m_cache;
     AssetStream m_file;
     String m_path;

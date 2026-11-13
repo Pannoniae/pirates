@@ -4,8 +4,10 @@
 #include <string.h>
 
 #include "audio/AudioControl.h"
+#include "audio/GameAudio.h"
 #include "core/String.h"
 #include "core/TextFormat.h"
+#include "core/TextWrap.h"
 #include "duel/Duel.h"
 #include "duel/DuelSetup.h"
 #include "game/CityEconomy.h"
@@ -18,28 +20,24 @@
 #include "quest/DeliveryMissions.h"
 #include "quest/TreasureMaps.h"
 #include "quest/VillainQuests.h"
-#include "sailing/OverworldHud.h"
+#include "sailing/SailingLoop.h"
 #include "scene/MaroonAndPrison.h"
-#include "town/TownScene.h"
 
 // A villain sails from a Spanish port; after this many draws of other nations' cities any port will do.
 static const int s_missionHomePortTries = 1000;
 static const int s_missionRelativeCount = 4;
 static const int s_missionCriminalLetters = 26;
-static const int s_missionHiPerLo = 1000000;
 // Farther than any two places on the map (its width in hi units).
-static const int s_missionFarDistance = 462 * s_missionHiPerLo;
-static const int s_missionSearchDistance = 9999;
+static const int s_missionFarDistance = MAP_WIDTH * HI_PER_LO;
 
 // The villains' ships.
 static const int s_mendozaGold = 2000;
-static const int s_mendozaGoods = 30;
+static const int s_mendozaLuxuries = 30;
 static const int s_raymondoGold = 3000;
-static const int s_raymondoGoods = 40;
+static const int s_raymondoLuxuries = 40;
 static const int s_montalbanGold = 5000;
-static const int s_montalbanGoods = 50;
-static const int s_montalbanUpgrades = SU_CopperPlating | SU_CottonSails | SU_TripleHammocks | SU_IronScantlings |
-                                       SU_ChainShot | SU_GrapeShot | SU_FinePowder | SU_BronzeCannon;
+static const int s_montalbanLuxuries = 50;
+static const int s_montalbanUpgrades = SU_AllUpgrades;
 static const int s_montalbanManeuverability = 5;
 
 // What the news does to a city.
@@ -58,10 +56,9 @@ static const int s_missionIndianRaidAnger = 20;
 static const int s_missionSettlementWealth = 100;
 static const int s_missionSettlementPopulationMin = 2;
 static const int s_missionSettlementPopulationRange = 8;
-static const int s_missionSettlementField10Range = 20;
+static const int s_missionSettlementTreasureRange = 20;
 // The news pops up when the player is this near the destination.
 static const int s_missionNewsDistance = 28;
-static const int s_missionNewsSound = 42;
 
 // The duel with a captured villain.
 static const int s_missionDuelPlayerLevel = 4;
@@ -84,28 +81,28 @@ static __forceinline int PickVillainHomePort()
 }
 
 // The delivery mission's ship sets out from start (Europe when -1) for its target city, under the target's flag.
-static __forceinline void LaunchDeliveryShip(deliveryMission& delivery, int target, int start, eShipType shipType,
+static __forceinline void LaunchDeliveryShip(DeliveryMission& delivery, int target, int start, eShipType shipType,
                                              eMissionType missionType)
 {
     if (start == -1) {
         start = C_Europe2;
     }
-    int missionIndex = SpawnDeliveryMission(start, target, shipType, (eNation)-1, missionType);
+    int missionIndex = SpawnDeliveryMission(start, target, shipType, NAT_None, missionType);
     g_missions[missionIndex].city = target;
     delivery.ship = (short)g_missions[missionIndex].ship;
     g_ships[delivery.ship].nation = g_cityStats[target].nation;
 }
 
-void RemoveExcessGoodsFoodAndCannon(int shipIndex)
+void RemoveExcessLuxuriesFoodAndCannon(int shipIndex)
 {
     if (shipIndex == -1) {
         return;
     }
-    ship& cargoShip = g_ships[shipIndex];
+    Ship& cargoShip = g_ships[shipIndex];
     int maxCargo = g_shipTypes[cargoShip.type].maxCargo;
-    while (cargoShip.stock.normal.food + cargoShip.stock.normal.goods + cargoShip.cannon > maxCargo) {
-        if (cargoShip.stock.normal.goods != 0) {
-            cargoShip.stock.normal.goods--;
+    while (cargoShip.stock.normal.food + cargoShip.stock.normal.luxuries + cargoShip.cannon > maxCargo) {
+        if (cargoShip.stock.normal.luxuries != 0) {
+            cargoShip.stock.normal.luxuries--;
         } else if (cargoShip.stock.normal.food != 0) {
             cargoShip.stock.normal.food--;
         } else if (cargoShip.cannon != 0) {
@@ -129,26 +126,26 @@ int CreateMendozaQuest(int cityIndex)
         g_missions[missionIndex].villainQuestIndex = questIndex;
         g_villainQuests[questIndex].baseCity = -1;
         g_villainQuests[questIndex].specialMove = (short)GetRandomDuelingSkill(false);
-        g_ships[shipIndex].flags = (eShipFlags)(g_ships[shipIndex].flags | SF_UnkHasVillain | SF_UnkMission1);
+        g_ships[shipIndex].flags = (eShipFlags)(g_ships[shipIndex].flags | SF_HasVillain | SF_Persistent);
         g_ships[shipIndex].career = CAR_NothingSpecial;
         g_ships[shipIndex].missionIndex = (short)missionIndex;
         g_ships[shipIndex].stock.normal.gold = s_mendozaGold;
-        g_ships[shipIndex].stock.normal.goods = s_mendozaGoods;
-        RemoveExcessGoodsFoodAndCannon(shipIndex);
+        g_ships[shipIndex].stock.normal.luxuries = s_mendozaLuxuries;
+        RemoveExcessLuxuriesFoodAndCannon(shipIndex);
     }
-    g_struct1.SetText("'Oh @RANK @PCNAME, I am so glad you are here. ",
+    g_textFormatter.SetText("'Oh @RANK @PCNAME, I am so glad you are here. ",
                       (unsigned char)g_player.promotions[g_cityStats[cityIndex].nation], g_playerName);
-    g_struct1.AppendText("My daughter has been kidnapped by the evil spaniard: Colonel Mendoza. ");
-    const ship& villainShip = g_ships[shipIndex];
-    if (!(villainShip.flags & SF_Unknown9)) {
+    g_textFormatter.AppendText("My daughter has been kidnapped by the evil spaniard: Colonel Mendoza. ");
+    const Ship& villainShip = g_ships[shipIndex];
+    if (!(villainShip.flags & SF_Docked)) {
         GetShipName(shipIndex);
-        g_struct1.AppendText("He is said to be traveling to @CITYNAME on the fast galleon '@SHIPNAME'.'\n",
+        g_textFormatter.AppendText("He is said to be traveling to @CITYNAME on the fast galleon '@SHIPNAME'.'\n",
                              g_cityNames[villainShip.destinationCity], g_sTmpShipName);
     } else {
-        g_struct1.AppendText("He is said to be hiding in the city of @CITYNAME.'\n",
+        g_textFormatter.AppendText("He is said to be hiding in the city of @CITYNAME.'\n",
                              g_cityNames[villainShip.destinationCity]);
     }
-    g_struct1.AppendText(" That's a real shame.\n I'll get right on it.\n");
+    g_textFormatter.AppendText(" That's a real shame.\n I'll get right on it.\n");
     AddLogEvent(LE_VillainSeenInCity, villainShip.destinationCity, V_Mendoza, 0);
     UpdateVillainQuestInfo(g_missions[missionIndex].villainQuestIndex);
     return shipIndex;
@@ -170,27 +167,27 @@ int CreateRaymondoQuest()
         g_missions[missionIndex].villainQuestIndex = questIndex;
         g_villainQuests[questIndex].baseCity = -1;
         g_villainQuests[questIndex].specialMove = (short)GetRandomDuelingSkill(false);
-        g_ships[shipIndex].flags = (eShipFlags)(g_ships[shipIndex].flags | SF_UnkHasVillain | SF_UnkMission1);
+        g_ships[shipIndex].flags = (eShipFlags)(g_ships[shipIndex].flags | SF_HasVillain | SF_Persistent);
         g_ships[shipIndex].career = CAR_NothingSpecial;
         g_ships[shipIndex].missionIndex = (short)missionIndex;
         g_ships[shipIndex].stock.normal.gold = s_raymondoGold;
-        g_ships[shipIndex].stock.normal.goods = s_raymondoGoods;
-        RemoveExcessGoodsFoodAndCannon(shipIndex);
+        g_ships[shipIndex].stock.normal.luxuries = s_raymondoLuxuries;
+        RemoveExcessLuxuriesFoodAndCannon(shipIndex);
     }
-    g_struct1.SetText("I believe you have @ARELATIVE who has been missing for many years. ",
+    g_textFormatter.SetText("I believe you have @ARELATIVE who has been missing for many years. ",
                       g_player.nRelativesFound);
-    g_struct1.AppendText("The Evil Spaniard: Baron Raymondo, has information which will be of great value to "
+    g_textFormatter.AppendText("The Evil Spaniard: Baron Raymondo, has information which will be of great value to "
                          "you. ");
-    const ship& villainShip = g_ships[shipIndex];
-    if (!(villainShip.flags & SF_Unknown9)) {
+    const Ship& villainShip = g_ships[shipIndex];
+    if (!(villainShip.flags & SF_Docked)) {
         GetShipName(shipIndex);
-        g_struct1.AppendText("At the moment he is traveling to @CITYNAME on the fast galleon '@SHIPNAME'.\n",
+        g_textFormatter.AppendText("At the moment he is traveling to @CITYNAME on the fast galleon '@SHIPNAME'.\n",
                              g_cityNames[villainShip.destinationCity], g_sTmpShipName);
     } else {
-        g_struct1.AppendText("At the moment he is hiding in the city of @CITYNAME.\n",
+        g_textFormatter.AppendText("At the moment he is hiding in the city of @CITYNAME.\n",
                              g_cityNames[villainShip.destinationCity]);
     }
-    g_struct1.AppendText(" I'll note that in my log.\n");
+    g_textFormatter.AppendText(" I'll note that in my log.\n");
     AddLogEvent(LE_VillainSeenInCity, villainShip.destinationCity, V_Raymondo, 0);
     UpdateVillainQuestInfo(g_missions[missionIndex].villainQuestIndex);
     return shipIndex;
@@ -198,7 +195,7 @@ int CreateRaymondoQuest()
 
 int GiveMontalbanMission(int bGivenByFamilyMember)
 {
-    const mapQuest& hideout = g_mapQuests[MQ_MontalbansHideout];
+    const MapQuest& hideout = g_mapQuests[MQ_MontalbansHideout];
     if ((g_gameFlags & GF_DefeatedMontalban) ||
         (hideout.xPosLo != 0 &&
          !(hideout.flags & (MQF_MissingNWCorner | MQF_MissingNECorner | MQF_MissingSECorner | MQF_MissingSWCorner)))) {
@@ -215,7 +212,7 @@ int GiveMontalbanMission(int bGivenByFamilyMember)
         g_missions[missionIndex].villainQuestIndex = questIndex;
         g_villainQuests[questIndex].baseCity = -1;
         g_villainQuests[questIndex].specialMove = (short)GetRandomDuelingSkill(true);
-        g_ships[shipIndex].flags = (eShipFlags)(g_ships[shipIndex].flags | SF_UnkHasVillain | SF_UnkMission1);
+        g_ships[shipIndex].flags = (eShipFlags)(g_ships[shipIndex].flags | SF_HasVillain | SF_Persistent);
         g_ships[shipIndex].crewCount = (short)g_shipTypes[g_ships[shipIndex].type].maxCrew;
         g_ships[shipIndex].cannon = (short)g_shipTypes[g_ships[shipIndex].type].maxCannons;
         g_ships[shipIndex].upgrades = s_montalbanUpgrades;
@@ -223,25 +220,25 @@ int GiveMontalbanMission(int bGivenByFamilyMember)
         g_ships[shipIndex].career = CAR_NothingSpecial;
         g_ships[shipIndex].missionIndex = (short)missionIndex;
         g_ships[shipIndex].stock.normal.gold = s_montalbanGold;
-        g_ships[shipIndex].stock.normal.goods = s_montalbanGoods;
-        RemoveExcessGoodsFoodAndCannon(shipIndex);
+        g_ships[shipIndex].stock.normal.luxuries = s_montalbanLuxuries;
+        RemoveExcessLuxuriesFoodAndCannon(shipIndex);
     }
     GetShipName(shipIndex);
     if (bGivenByFamilyMember) {
-        g_struct1.SetText("The Evil Villain: Marquis Montalban, who wronged our family, sails the waters of the "
+        g_textFormatter.SetText("The Evil Villain: Marquis Montalban, who wronged our family, sails the waters of the "
                           "Spanish Main in his mighty galleon: '@SHIPNAME'. ",
                           g_sTmpShipName);
     } else {
-        g_struct1.SetText("The Evil Villain: Marquis Montalban, who wronged your family, sails the waters of the "
+        g_textFormatter.SetText("The Evil Villain: Marquis Montalban, who wronged your family, sails the waters of the "
                           "Spanish Main in his mighty galleon: '@SHIPNAME'. ",
                           g_sTmpShipName);
     }
-    const ship& villainShip = g_ships[shipIndex];
-    if (!(villainShip.flags & SF_Unknown9)) {
-        g_struct1.AppendText("At last report he was traveling to @CITYNAME.\n",
+    const Ship& villainShip = g_ships[shipIndex];
+    if (!(villainShip.flags & SF_Docked)) {
+        g_textFormatter.AppendText("At last report he was traveling to @CITYNAME.\n",
                              g_cityNames[villainShip.destinationCity]);
     } else {
-        g_struct1.AppendText("At last report he was lurking in the city of @CITYNAME.\n",
+        g_textFormatter.AppendText("At last report he was lurking in the city of @CITYNAME.\n",
                              g_cityNames[villainShip.destinationCity]);
     }
     AddLogEvent(LE_VillainSeenInCity, villainShip.destinationCity, V_Montalban, 0);
@@ -253,10 +250,10 @@ int DescribeNearbyDeliveryMission(int cityIndex, int maxDistance, int missionTyp
 {
     int nearest = 0;
     for (int i = 1; i < DELIVERY_MISSION_COUNT; ++i) {
-        const deliveryMission& candidate = g_deliveryMissions[i];
+        const DeliveryMission& candidate = g_deliveryMissions[i];
         if (candidate.type > 0 && (missionTypeFilter == -1 || candidate.type == missionTypeFilter)) {
-            const cityStats& here = g_cityStats[cityIndex];
-            const cityStats& there = g_cityStats[candidate.targetCity];
+            const CityStats& here = g_cityStats[cityIndex];
+            const CityStats& there = g_cityStats[candidate.targetCity];
             int distance = GetRoughDistanceFromComponents(here.yPosLo - there.yPosLo, here.xPosLo - there.xPosLo);
             if (distance < maxDistance) {
                 nearest = i;
@@ -267,18 +264,18 @@ int DescribeNearbyDeliveryMission(int cityIndex, int maxDistance, int missionTyp
     if (nearest == 0) {
         return 0;
     }
-    deliveryMission& delivery = g_deliveryMissions[nearest];
+    DeliveryMission& delivery = g_deliveryMissions[nearest];
     int target = delivery.targetCity;
-    const cityStats& targetStats = g_cityStats[target];
+    const CityStats& targetStats = g_cityStats[target];
     switch (delivery.type) {
         case MT_DeliverMedicineMan:
-            g_struct1.AppendText("'I've heard that some people in the @NATIONALITY city of @CITYNAME have come down "
+            g_textFormatter.AppendText("'I've heard that some people in the @NATIONALITY city of @CITYNAME have come down "
                                  "with a mysterious illness. I understand the indians are quite familiar with these "
                                  "local diseases.'\n",
                                  targetStats.nation, g_cityNames[target]);
             break;
         case MT_DeliverSeedlings:
-            g_struct1.AppendText("'I've heard that the sugar crop in the @NATIONALITY city of @CITYNAME is "
+            g_textFormatter.AppendText("'I've heard that the sugar crop in the @NATIONALITY city of @CITYNAME is "
                                  "especially healthy.'\n",
                                  targetStats.nation, g_cityNames[target]);
             break;
@@ -286,24 +283,24 @@ int DescribeNearbyDeliveryMission(int cityIndex, int maxDistance, int missionTyp
             if (delivery.ship == -1) {
                 int nation = targetStats.nation;
                 int start = GetClosestCityEx(targetStats.xPosLo, targetStats.yPosLo, 1 << nation,
-                                             s_missionSearchDistance, CT_Settlement, CF_Invisible | CF_UnkWithoutPort);
+                                             ANY_DISTANCE, CT_Settlement, CF_Invisible | CF_Inland);
                 LaunchDeliveryShip(delivery, target, start, nation != NAT_Spanish ? ST_Merchantman : ST_TradeGalleon,
                                    MT_DeliverImmigrants);
             }
             GetShipName(delivery.ship);
-            g_struct1.AppendText("'I've heard that a large group of immigrants from @NATION is traveling to "
+            g_textFormatter.AppendText("'I've heard that a large group of immigrants from @NATION is traveling to "
                                  "@CITYNAME aboard the ship '@SHIPNAME'.'\n",
                                  targetStats.nation, g_cityNames[target], g_sTmpShipName);
             break;
         case MT_DeliverAmnestyProposal:
             if (delivery.ship == -1) {
                 int start = GetClosestCityEx(targetStats.xPosLo, targetStats.yPosLo, ALL_NATIONS,
-                                             s_missionSearchDistance, CT_JesuitMission,
-                                             CF_Invisible | CF_UnkWithoutPort);
+                                             ANY_DISTANCE, CT_JesuitMission,
+                                             CF_Invisible | CF_Inland);
                 LaunchDeliveryShip(delivery, target, start, ST_Pinnace, MT_DeliverAmnestyProposal);
             }
             GetShipName(delivery.ship);
-            g_struct1.AppendText("'I've heard that a Jesuit Priest is traveling to @CITYNAME aboard the ship "
+            g_textFormatter.AppendText("'I've heard that a Jesuit Priest is traveling to @CITYNAME aboard the ship "
                                  "'@SHIPNAME' to persuade the governor to declare amnesty for pirates.'\n",
                                  g_cityNames[target], g_sTmpShipName);
             break;
@@ -311,41 +308,41 @@ int DescribeNearbyDeliveryMission(int cityIndex, int maxDistance, int missionTyp
             if (delivery.ship == -1) {
                 int nation = targetStats.nation;
                 int start = GetClosestCityEx(targetStats.xPosLo, targetStats.yPosLo, 1 << nation,
-                                             s_missionSearchDistance, CT_Settlement, CF_Invisible | CF_UnkWithoutPort);
+                                             ANY_DISTANCE, CT_Settlement, CF_Invisible | CF_Inland);
                 LaunchDeliveryShip(delivery, target, start, nation != NAT_Spanish ? ST_Frigate : ST_FastGalleon,
                                    MT_DeliverTroops);
             }
             GetShipName(delivery.ship);
-            g_struct1.AppendText("'I've heard that a fresh battalion of soldiers from @NATION is headed for "
+            g_textFormatter.AppendText("'I've heard that a fresh battalion of soldiers from @NATION is headed for "
                                  "@CITYNAME aboard the ship '@SHIPNAME'.'\n",
                                  targetStats.nation, g_cityNames[target], g_sTmpShipName);
             break;
         case MT_DeliverNewGovernor:
             if (delivery.ship == -1) {
                 int start = GetClosestCityEx(targetStats.xPosLo, targetStats.yPosLo, 1 << targetStats.nation,
-                                             s_missionSearchDistance, CT_Settlement, CF_Invisible | CF_UnkWithoutPort);
+                                             ANY_DISTANCE, CT_Settlement, CF_Invisible | CF_Inland);
                 LaunchDeliveryShip(delivery, target, start, ST_Sloop, MT_DeliverNewGovernor);
             }
-            g_struct1.AppendText("'I've heard they're expecting a new governor in @NATIONALITY city of @CITYNAME. "
+            g_textFormatter.AppendText("'I've heard they're expecting a new governor in @NATIONALITY city of @CITYNAME. "
                                  "He's the mayor of one of the local settlements I believe.'\n",
                                  targetStats.nation, g_cityNames[target]);
             break;
         case MT_NationAttacksTown:
-            g_struct1.AppendText("'I've heard the @NATIONALITY plan to capture the city of @CITYNAME.'\n",
+            g_textFormatter.AppendText("'I've heard the @NATIONALITY plan to capture the city of @CITYNAME.'\n",
                                  delivery.ship, g_cityNames[target]);
             break;
         case MT_PiratesAttackTown:
-            g_struct1.AppendText("'I've heard the @NATIONALITY city of @CITYNAME is bracing for a pirate attack.'\n",
+            g_textFormatter.AppendText("'I've heard the @NATIONALITY city of @CITYNAME is bracing for a pirate attack.'\n",
                                  targetStats.nation, g_cityNames[target]);
             break;
         case MT_IndiansAttackTown:
-            g_struct1.AppendText("'I've heard the @NATIONALITY city of @CITYNAME is fearing an indian attack.'\n",
+            g_textFormatter.AppendText("'I've heard the @NATIONALITY city of @CITYNAME is fearing an indian attack.'\n",
                                  targetStats.nation, g_cityNames[target]);
             break;
     }
     short shipIndex = delivery.ship;
     if (shipIndex > 0) {
-        g_ships[shipIndex].flags = (eShipFlags)(g_ships[shipIndex].flags | SF_UnkMissionDescribed);
+        g_ships[shipIndex].flags = (eShipFlags)(g_ships[shipIndex].flags | SF_Rumoured);
     }
     return nearest;
 }
@@ -354,77 +351,77 @@ void AppendShipMissionDescription(int missionIndex)
 {
     switch (g_missions[missionIndex].detailedType) {
         case MT_DeliverUltimatum:
-            g_struct1.AppendText("Delivering ultimatum");
+            g_textFormatter.AppendText("Delivering ultimatum");
             return;
         case MT_DeliverPeaceProposal:
-            g_struct1.AppendText("Delivering peace treaty");
+            g_textFormatter.AppendText("Delivering peace treaty");
             return;
         case MT_DeliverImmigrants:
-            g_struct1.AppendText("Transporting immigrants");
+            g_textFormatter.AppendText("Transporting immigrants");
             return;
         case MT_DeliverAmnestyProposal:
-            g_struct1.AppendText("Proposing amnesty");
+            g_textFormatter.AppendText("Proposing amnesty");
             return;
         case MT_DeliverTroops:
-            g_struct1.AppendText("Transporting troops");
+            g_textFormatter.AppendText("Transporting troops");
             return;
         case MT_DeliverTreasure:
-            g_struct1.AppendText("Treasure ship");
+            g_textFormatter.AppendText("Treasure ship");
             return;
         case MT_DeliverMilitaryPayroll:
-            g_struct1.AppendText("Military payroll");
+            g_textFormatter.AppendText("Military payroll");
             return;
         case MT_DeliverGrain:
-            g_struct1.AppendText("Grain transport");
+            g_textFormatter.AppendText("Grain transport");
             return;
         case MT_DeliverWarship:
-            g_struct1.AppendText("New Warship");
+            g_textFormatter.AppendText("New Warship");
             return;
         case MT_DeliverMedicineMan:
-            g_struct1.AppendText("Delivering vital medicines");
+            g_textFormatter.AppendText("Delivering vital medicines");
             return;
         case MT_DeliverNewGovernor:
-            g_struct1.AppendText("Transporting new governor");
+            g_textFormatter.AppendText("Transporting new governor");
             return;
         case MT_NationAttacksTown:
-            g_struct1.AppendText("Invasion force");
+            g_textFormatter.AppendText("Invasion force");
             return;
         case MT_PiratesAttackTown:
-            g_struct1.AppendText("Pirate raiders");
+            g_textFormatter.AppendText("Pirate raiders");
             return;
         case MT_IndiansAttackTown:
-            g_struct1.AppendText("Indian war canoe");
+            g_textFormatter.AppendText("Indian war canoe");
             return;
         case MT_DeliverHolyRelic:
-            g_struct1.AppendText("Transporting holy relic");
+            g_textFormatter.AppendText("Transporting holy relic");
             return;
         case MT_DeliverSeedlings:
-            g_struct1.AppendText("Transporting sugar plants");
+            g_textFormatter.AppendText("Transporting sugar plants");
             return;
         case MT_NationAttacksIndians:
-            g_struct1.AppendText("Bombard Indian village");
+            g_textFormatter.AppendText("Bombard Indian village");
             return;
         case MT_DefeatRaymondo:
         case MT_DefeatMendoza:
         case MT_DefeatMontalban: {
             int questIndex = g_missions[missionIndex].villainQuestIndex;
             if (questIndex <= 0) {
-                g_struct1.AppendText("Evil Spaniard!");
+                g_textFormatter.AppendText("Evil Spaniard!");
                 return;
             }
             int villain = g_villainQuests[questIndex].villain;
             if (villain >= V_Mendoza) {
-                g_struct1.AppendText("@EVILNAME", g_evilNames[villain - V_Mendoza]);
+                g_textFormatter.AppendText("@EVILNAME", g_evilNames[villain - V_Mendoza]);
             } else if (villain >= V_Chatterly) {
-                g_struct1.AppendText("Mr. @CHAR. @NPCNAME", (char)(missionIndex % s_missionCriminalLetters + 'A'),
+                g_textFormatter.AppendText("Mr. @CHAR. @NPCNAME", (char)(missionIndex % s_missionCriminalLetters + 'A'),
                                      g_criminalNames[villain - V_Chatterly]);
             } else {
-                g_struct1.AppendText("@TOP10", g_topPirateNames[villain]);
+                g_textFormatter.AppendText("@TOP10", g_topPirateNames[villain]);
             }
             return;
         }
         default:
-            g_struct1.AppendText("quest");
+            g_textFormatter.AppendText("quest");
             return;
     }
 }
@@ -433,11 +430,11 @@ int AddMission(int shipIndex, eBasicMissionType basicType, int startTown, eMissi
 {
     for (int i = 1; i < MISSION_COUNT; ++i) {
         if (g_missions[i].basicType == BMT_Invalid) {
-            mission& added = g_missions[i];
+            Mission& added = g_missions[i];
             memset(&added, 0, sizeof(added));
             added.basicType = basicType;
             added.city = startTown;
-            added.field_10 = g_elapsedGameTicks;
+            added.startTime = g_elapsedGameTicks;
             added.ship = shipIndex;
             added.detailedType = detailedType;
             if (shipIndex > 0) {
@@ -454,24 +451,24 @@ int GetClosestCityMission(int cityIndex, eBasicMissionType basicType, eMissionTy
     int closest = -1;
     int closestDistance = s_missionFarDistance;
     for (int i = 1; i < MISSION_COUNT; ++i) {
-        const mission& candidate = g_missions[i];
+        const Mission& candidate = g_missions[i];
         if (candidate.basicType != basicType ||
-            (missionTypeFilter != (eMissionType)-1 && candidate.detailedType != missionTypeFilter)) {
+            (missionTypeFilter != MT_Any && candidate.detailedType != missionTypeFilter)) {
             continue;
         }
         if (cityIndex == -1) {
             return i;
         }
-        const cityStats& here = g_cityStats[cityIndex];
+        const CityStats& here = g_cityStats[cityIndex];
         int distance;
         if (candidate.ship == -1) {
-            const cityStats& there = g_cityStats[candidate.city];
+            const CityStats& there = g_cityStats[candidate.city];
             distance = GetRoughDistanceFromComponents(here.yPosLo - there.yPosLo, here.xPosLo - there.xPosLo) *
-                       s_missionHiPerLo;
+                       HI_PER_LO;
         } else {
-            const ship& missionShip = g_ships[candidate.ship];
-            distance = GetRoughDistanceFromComponents(here.yPosLo * s_missionHiPerLo - missionShip.yPosHi,
-                                                      here.xPosLo * s_missionHiPerLo - missionShip.xPosHi);
+            const Ship& missionShip = g_ships[candidate.ship];
+            distance = GetRoughDistanceFromComponents(here.yPosLo * HI_PER_LO - missionShip.yPosHi,
+                                                      here.xPosLo * HI_PER_LO - missionShip.xPosHi);
         }
         if (distance < closestDistance) {
             closestDistance = distance;
@@ -486,18 +483,18 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
     if (missionIndex < 1) {
         return;
     }
-    mission& outcomeMission = g_missions[missionIndex];
+    Mission& outcomeMission = g_missions[missionIndex];
     int city = outcomeMission.city;
     if (city == -1) {
         city = 0;
     }
     int shipIndex = outcomeMission.ship;
     if (shipIndex != -1) {
-        ship& missionShip = g_ships[shipIndex];
+        Ship& missionShip = g_ships[shipIndex];
         int destination = missionShip.destinationCity;
-        cityStats& destinationStats = g_cityStats[destination];
+        CityStats& destinationStats = g_cityStats[destination];
         int destinationNation = destinationStats.nation;
-        if (!(missionShip.flags & SF_UnkShipDescribedHasDeliveryMission) && missionStatus != MS_Canceled) {
+        if (!(missionShip.flags & SF_MissionUnseen) && missionStatus != MS_Canceled) {
             g_strBuffer[0] = '\0';
             switch (outcomeMission.detailedType) {
                 case MT_DeliverUltimatum: {
@@ -508,12 +505,12 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
                             g_eventLog[entry].pleased |= 1 << shipNation;
                             g_warPeace[destinationNation * 8 + shipNation] = WP_War;
                             g_warPeace[shipNation * 8 + destinationNation] = WP_War;
-                            g_struct1.SetText("Delivery of the @NATIONALITY king's ultimatum has triggered war "
+                            g_textFormatter.SetText("Delivery of the @NATIONALITY king's ultimatum has triggered war "
                                               "between @NATION and @NATION.\n",
                                               shipNation, destinationNation, shipNation);
                             g_player.favorWithNations[shipNation]++;
                         } else {
-                            g_struct1.SetText("The @NATIONALITY king's ultimatum sinks beneath the waves, @NATION "
+                            g_textFormatter.SetText("The @NATIONALITY king's ultimatum sinks beneath the waves, @NATION "
                                               "and @NATION remain at peace.\n",
                                               shipNation, destinationNation, shipNation);
                             g_player.favorWithNations[shipNation]--;
@@ -529,13 +526,13 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
                             g_eventLog[entry].pleased |= (1 << destinationNation) | (1 << shipNation);
                             g_warPeace[destinationNation * 8 + shipNation] = WP_Neutral;
                             g_warPeace[shipNation * 8 + destinationNation] = WP_Neutral;
-                            g_struct1.SetText("The @NATIONALITY king's peace proposal has been accepted, @NATION and "
+                            g_textFormatter.SetText("The @NATIONALITY king's peace proposal has been accepted, @NATION and "
                                               "@NATION are at peace.\n",
                                               shipNation, destinationNation, shipNation);
                             g_player.favorWithNations[shipNation]++;
                             g_player.favorWithNations[destinationNation]++;
                         } else {
-                            g_struct1.SetText("The @NATIONALITY king's peace proposal has been lost at sea, along "
+                            g_textFormatter.SetText("The @NATIONALITY king's peace proposal has been lost at sea, along "
                                               "with any chance of peace between @NATION and @NATION.\n",
                                               shipNation, destinationNation, shipNation);
                             g_player.favorWithNations[shipNation]--;
@@ -545,25 +542,25 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
                 }
                 case MT_DeliverHolyRelic:
                     if (missionStatus == MS_ShipArrived) {
-                        g_struct1.SetText("The holy relic from the @CITYNAME mission has arrived safely in "
+                        g_textFormatter.SetText("The holy relic from the @CITYNAME mission has arrived safely in "
                                           "@CITYNAME. Your good deed will not go unrewarded.\n",
                                           g_cityNames[city], g_cityNames[missionShip.destinationCity]);
-                        cityStats& arrived = g_cityStats[missionShip.destinationCity];
-                        arrived.flags = (eCityFlags)(arrived.flags | CF_UnkIndianOrJesuitSavedOrAttackedSmth);
-                        cityStats& start = g_cityStats[missionShip.startingCity];
-                        start.flags = (eCityFlags)(start.flags | CF_UnkIndianOrJesuitSavedOrAttackedSmth);
+                        CityStats& arrived = g_cityStats[missionShip.destinationCity];
+                        arrived.flags = (eCityFlags)(arrived.flags | CF_FriendlyToPlayer);
+                        CityStats& start = g_cityStats[missionShip.startingCity];
+                        start.flags = (eCityFlags)(start.flags | CF_FriendlyToPlayer);
                     } else {
-                        g_struct1.SetText("The holy relic from the @CITYNAME mission was lost at sea. Your "
+                        g_textFormatter.SetText("The holy relic from the @CITYNAME mission was lost at sea. Your "
                                           "negligence will not go unpunished.\n",
                                           g_cityNames[city]);
-                        cityStats& start = g_cityStats[missionShip.startingCity];
-                        start.flags = (eCityFlags)((start.flags & ~CF_UnkIndianOrJesuitSavedOrAttackedSmth) |
-                                                   CF_VisitedRecently);
+                        CityStats& start = g_cityStats[missionShip.startingCity];
+                        start.flags = (eCityFlags)((start.flags & ~CF_FriendlyToPlayer) |
+                                                   CF_Cooldown);
                     }
                     break;
                 case MT_DeliverSeedlings:
                     if (missionStatus == MS_ShipArrived) {
-                        g_struct1.SetText("The hardy seedlings from @CITYNAME have arrived safely in @CITYNAME. "
+                        g_textFormatter.SetText("The hardy seedlings from @CITYNAME have arrived safely in @CITYNAME. "
                                           "Agriculture flourishes.\n",
                                           g_cityNames[city], g_cityNames[missionShip.destinationCity]);
                         AddLogEvent(LE_HealthySugarCrop, destination, 0, 0);
@@ -572,33 +569,33 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
                         g_cities[arrived].shopGoods[GT_Sugar] += s_missionSeedlingSugar;
                         g_cityStats[arrived].wealthLevel += (s_missionWealthMax - g_cityStats[arrived].wealthLevel) / 2;
                     } else {
-                        g_struct1.SetText("The valuable seedlings have been lost. The people of @CITYNAME are very "
+                        g_textFormatter.SetText("The valuable seedlings have been lost. The people of @CITYNAME are very "
                                           "disappointed.\n",
                                           g_cityNames[city]);
-                        cityStats& start = g_cityStats[missionShip.startingCity];
-                        start.flags = (eCityFlags)((start.flags & ~CF_UnkIndianOrJesuitSavedOrAttackedSmth) |
-                                                   CF_VisitedRecently);
+                        CityStats& start = g_cityStats[missionShip.startingCity];
+                        start.flags = (eCityFlags)((start.flags & ~CF_FriendlyToPlayer) |
+                                                   CF_Cooldown);
                     }
                     break;
                 case MT_DeliverImmigrants:
                     if (missionStatus == MS_ShipArrived) {
-                        g_struct1.SetText("The ship bearing @NATIONALITY immigrants has arrived in @CITYNAME.\n",
+                        g_textFormatter.SetText("The ship bearing @NATIONALITY immigrants has arrived in @CITYNAME.\n",
                                           destinationNation, g_cityNames[destination]);
                         destinationStats.populationLevel += s_missionImmigrantPopulation;
                         AddLogEvent(LE_ImmigrantsFlockingToCity, destination, 0, 0);
                         AddCityFavorAndUpdateLog(destination, 1);
                     } else {
-                        g_struct1.SetText("The ship bearing @NATIONALITY immigrants bound for @CITYNAME has "
+                        g_textFormatter.SetText("The ship bearing @NATIONALITY immigrants bound for @CITYNAME has "
                                           "mysteriously disappeared.\n",
                                           destinationNation, g_cityNames[destination]);
                         destinationStats.populationLevel -= (unsigned char)destinationStats.populationLevel / 5;
-                        cityStats& start = g_cityStats[missionShip.startingCity];
-                        start.flags = (eCityFlags)(start.flags | CF_VisitedRecently);
+                        CityStats& start = g_cityStats[missionShip.startingCity];
+                        start.flags = (eCityFlags)(start.flags | CF_Cooldown);
                     }
                     break;
                 case MT_DeliverAmnestyProposal:
                     if (missionStatus == MS_ShipArrived) {
-                        g_struct1.SetText("The priest proposing @NATIONALITY pirate amnesty has arrived in "
+                        g_textFormatter.SetText("The priest proposing @NATIONALITY pirate amnesty has arrived in "
                                           "@CITYNAME.\n",
                                           destinationNation, g_cityNames[destination]);
                         unsigned char rank = (unsigned char)g_player.promotions[destinationNation];
@@ -613,7 +610,7 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
                         g_cities[destination].angerAtPlayer = 0;
                         g_cities[destination].playerFavor = 1;
                     } else {
-                        g_struct1.SetText("The priest proposing @NATIONALITY pirate amnesty has mysteriously "
+                        g_textFormatter.SetText("The priest proposing @NATIONALITY pirate amnesty has mysteriously "
                                           "disappeared.\n",
                                           destinationNation, g_cityNames[destination]);
                         g_player.favorWithNations[destinationNation]--;
@@ -621,23 +618,23 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
                     break;
                 case MT_DeliverTroops:
                     if (missionStatus == MS_ShipArrived) {
-                        g_struct1.SetText("The ship bearing @NATIONALITY troops has arrived in @CITYNAME.\n",
+                        g_textFormatter.SetText("The ship bearing @NATIONALITY troops has arrived in @CITYNAME.\n",
                                           destinationNation, g_cityNames[destination]);
                         destinationStats.garrisonLevel += s_missionTroopsGarrison;
                         AddLogEvent(LE_ReinforcementsArrive, destination, 0, 0);
                     } else {
-                        g_struct1.SetText("The ship bearing @NATIONALITY troops bound for @CITYNAME has mysteriously "
+                        g_textFormatter.SetText("The ship bearing @NATIONALITY troops bound for @CITYNAME has mysteriously "
                                           "disappeared.\n",
                                           destinationNation, g_cityNames[destination]);
                     }
                     break;
                 case MT_DeliverMilitaryPayroll:
                     if (missionStatus == MS_ShipArrived) {
-                        g_struct1.SetText("The ship bearing the military payroll has arrived in @CITYNAME.\n",
+                        g_textFormatter.SetText("The ship bearing the military payroll has arrived in @CITYNAME.\n",
                                           g_cityNames[destination]);
                         destinationStats.garrisonLevel += s_missionPayrollGarrison;
                     } else {
-                        g_struct1.SetText("The ship bearing the military payroll bound for @CITYNAME has "
+                        g_textFormatter.SetText("The ship bearing the military payroll bound for @CITYNAME has "
                                           "mysteriously disappeared.\n",
                                           g_cityNames[destination]);
                         destinationStats.garrisonLevel -= destinationStats.garrisonLevel / 4;
@@ -645,12 +642,12 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
                     break;
                 case MT_DeliverMedicineMan:
                     if (missionStatus == MS_ShipArrived) {
-                        g_struct1.SetText("The indian medicine man works his magic with the mysterious illness in "
+                        g_textFormatter.SetText("The indian medicine man works his magic with the mysterious illness in "
                                           "@CITYNAME. The dreaded plague has been averted.\n",
                                           g_cityNames[destination]);
                         destinationStats.populationLevel += s_missionMedicinePopulation;
                     } else {
-                        g_struct1.SetText("The indian medicine man has been lost and soon the plague runs unchecked "
+                        g_textFormatter.SetText("The indian medicine man has been lost and soon the plague runs unchecked "
                                           "in @CITYNAME. Many citizens succumb to this dreaded disease.\n",
                                           g_cityNames[destination]);
                         AddLogEvent(LE_MalariaStruckCity, destination, 0, 0);
@@ -659,7 +656,7 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
                     break;
                 case MT_DeliverNewGovernor:
                     if (missionStatus == MS_ShipArrived) {
-                        g_struct1.SetText("The new governor has arrived in @CITYNAME. The economy flourishes.\n",
+                        g_textFormatter.SetText("The new governor has arrived in @CITYNAME. The economy flourishes.\n",
                                           g_cityNames[destination]);
                         destinationStats.wealthLevel += (s_missionWealthMax - destinationStats.wealthLevel) / 2;
                         g_cities[destination].baseShopGold += s_missionGovernorShopGold;
@@ -667,32 +664,12 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
                         AddCityFavorAndUpdateLog(destination, 1);
                         g_cities[destination].playerFavor++;
                     } else {
-                        g_struct1.SetText("The new governor fails to arrive in @CITYNAME. Corruption runs rampant.\n",
+                        g_textFormatter.SetText("The new governor fails to arrive in @CITYNAME. Corruption runs rampant.\n",
                                           g_cityNames[destination]);
                         destinationStats.wealthLevel /= 2;
                         if (missionStatus == MS_ShipDestroyed || missionStatus == MS_ShipCaptured) {
-                            // The player sank the governor: his nation and its friends are offended, its enemies
-                            // pleased (the same as for any attack on its ships).
                             AddLogEvent(LE_NewGovernorOutcome, destination, -1, 0);
-                            logEntry& entry = g_eventLog[g_logEventCount - 1];
-                            if (g_difficulty != DIF_Apprentice) {
-                                g_player.favorWithNations[destinationNation]--;
-                                if (g_player.favorWithNations[destinationNation] > 0) {
-                                    g_player.favorWithNations[destinationNation]--;
-                                }
-                                entry.offended |= 1 << destinationNation;
-                            }
-                            for (int other = 0; other < NAT_Pirate; other++) {
-                                eWarPeace relation = g_warPeace[other * 8 + destinationNation];
-                                if (relation == WP_War) {
-                                    g_player.favorWithNations[other]++;
-                                    entry.pleased |= 1 << other;
-                                }
-                                if (relation == WP_PeaceTreaty && g_difficulty != DIF_Apprentice) {
-                                    g_player.favorWithNations[other]--;
-                                    entry.offended |= 1 << other;
-                                }
-                            }
+                            ApplyAttackDiplomacy(destinationNation);
                             g_cities[destination].playerFavor--;
                         }
                     }
@@ -711,86 +688,86 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
                     if (questIndex > 0) {
                         int villain = g_villainQuests[questIndex].villain;
                         if (villain >= V_Mendoza) {
-                            g_struct1.SetText("@EVILNAME", g_evilNames[villain - V_Mendoza]);
+                            g_textFormatter.SetText("@EVILNAME", g_evilNames[villain - V_Mendoza]);
                             strcpy(villainName, g_strBuffer);
-                            g_struct1.SetText(
+                            g_textFormatter.SetText(
                                 "The evil @EVILNAME emerges from hiding below decks. ",
                                 g_evilNames[g_villainQuests[outcomeMission.villainQuestIndex].villain - V_Mendoza]);
                         } else if (villain >= V_Chatterly) {
-                            g_struct1.SetText(
+                            g_textFormatter.SetText(
                                 "Mr. @CHAR @NPCNAME",
                                 (char)(g_villainQuests[questIndex].missionIndex % s_missionCriminalLetters + 'A'),
                                 g_criminalNames[villain - V_Chatterly]);
                             strcpy(villainName, g_strBuffer);
-                            g_struct1.SetText(
+                            g_textFormatter.SetText(
                                 "The evil Mr. @NPCNAME emerges from hiding below decks. ",
                                 g_criminalNames[g_villainQuests[outcomeMission.villainQuestIndex].villain -
                                                 V_Chatterly]);
                         } else {
-                            g_struct1.SetText("@TOP10", g_topPirateNames[villain]);
+                            g_textFormatter.SetText("@TOP10", g_topPirateNames[villain]);
                             strcpy(villainName, g_strBuffer);
-                            g_struct1.SetText(
+                            g_textFormatter.SetText(
                                 "The evil @TOP10 emerges from hiding below decks. ",
                                 g_topPirateNames[g_villainQuests[outcomeMission.villainQuestIndex].villain]);
                         }
-                        const villianQuest& quest = g_villainQuests[outcomeMission.villainQuestIndex];
+                        const VillainQuest& quest = g_villainQuests[outcomeMission.villainQuestIndex];
                         if (quest.targetShip > 0) {
                             enemyCrew = g_ships[quest.targetShip].crewCount;
                         }
                         g_enemySpecialMove = (eDuelingSkill)quest.specialMove;
                     } else {
-                        g_struct1.SetText("Spaniard!");
+                        g_textFormatter.SetText("Spaniard!");
                         strcpy(villainName, g_strBuffer);
-                        g_struct1.SetText("The evil Spaniard! emerges from hiding below decks. ");
+                        g_textFormatter.SetText("The evil Spaniard! emerges from hiding below decks. ");
                     }
-                    g_struct1.AppendText("'You have found me at last Mr. @PCNAME, but you will regret crossing "
+                    g_textFormatter.AppendText("'You have found me at last Mr. @PCNAME, but you will regret crossing "
                                          "swords with me! En Garde!'\n",
                                          g_playerName);
-                    UnkDisplayMessage1(s_missionDuelTextWidth);
+                    WordWrapToThreeLines(s_missionDuelTextWidth);
                     options.text0 = g_strBuffer;
-                    g_struct1.SetText("'Captain, toss this pathetic creature overboard. ");
-                    g_struct1.AppendText("Perhaps he will think twice before challenging a master swordsman such as "
+                    g_textFormatter.SetText("'Captain, toss this pathetic creature overboard. ");
+                    g_textFormatter.AppendText("Perhaps he will think twice before challenging a master swordsman such as "
                                          "myself!'\n");
                     if (g_player.nShips >= 2) {
-                        g_struct1.AppendText("\nLuckily, a nearby @SHIPTYPE from your fleet is able to haul you from "
+                        g_textFormatter.AppendText("\nLuckily, a nearby @SHIPTYPE from your fleet is able to haul you from "
                                              "the water. ",
                                              g_ships[1].type);
-                        g_struct1.AppendText("Chastened but undaunted you continue your adventures.\n");
+                        g_textFormatter.AppendText("Chastened but undaunted you continue your adventures.\n");
                     }
-                    UnkDisplayMessage1(s_missionDuelTextWidth);
+                    WordWrapToThreeLines(s_missionDuelTextWidth);
                     options.text2 = g_strBuffer;
                     switch (outcomeMission.detailedType) {
                         case MT_DefeatRaymondo:
-                            g_struct1.SetText("'You are a master swordsman, sir. I will reveal to you the truth that "
+                            g_textFormatter.SetText("'You are a master swordsman, sir. I will reveal to you the truth that "
                                               "you seek. ");
-                            g_struct1.AppendText("Your @RELATIVE is held captive in a remote location. ",
+                            g_textFormatter.AppendText("Your @RELATIVE is held captive in a remote location. ",
                                                  g_player.nRelativesFound);
-                            g_struct1.AppendText("This map should help you in your quest to restore your family.'\n");
-                            UnkDisplayMessage1(s_missionDuelTextWidth);
+                            g_textFormatter.AppendText("This map should help you in your quest to restore your family.'\n");
+                            WordWrapToThreeLines(s_missionDuelTextWidth);
                             options.text1 = g_strBuffer;
                             options.villain = MT_DefeatRaymondo;
                             break;
                         case MT_DefeatMendoza:
-                            g_struct1.SetText("'You are a master swordsman, sir. ");
-                            g_struct1.AppendText("The governor's daughter is held hostage in the forecastle.'");
-                            UnkDisplayMessage1(s_missionDuelTextWidth);
+                            g_textFormatter.SetText("'You are a master swordsman, sir. ");
+                            g_textFormatter.AppendText("The governor's daughter is held hostage in the forecastle.'");
+                            WordWrapToThreeLines(s_missionDuelTextWidth);
                             options.text1 = g_strBuffer;
                             options.villain = MT_DefeatMendoza;
                             break;
                         case MT_DefeatMontalban:
-                            g_struct1.SetText("The evil Marquis falls over the railing and disappears. ");
-                            g_struct1.AppendText("Among the papers in his cabin is a fragment of a map showing the "
+                            g_textFormatter.SetText("The evil Marquis falls over the railing and disappears. ");
+                            g_textFormatter.AppendText("Among the papers in his cabin is a fragment of a map showing the "
                                                  "location of his secret hideout, deep in indian territory.\n");
-                            UnkDisplayMessage1(s_missionDuelTextWidth);
+                            WordWrapToThreeLines(s_missionDuelTextWidth);
                             options.text1 = g_strBuffer;
                             options.villain = MT_DefeatMontalban;
-                            options.unk1C = true;
+                            options.bVictoryScene = true;
                             break;
                     }
                     strcpy(g_strBuffer, villainName);
-                    FUN_004757c0(false);
-                    duelOutcome outcome;
-                    duelOutcome result = *Duel(DST_ShipDeck1, &outcome, enemyCrew == -1 ? -1 : g_ships[0].crewCount,
+                    LeaveSailingScreen(false);
+                    DuelOutcome outcome;
+                    DuelOutcome result = *Duel(DST_ShipDeck1, &outcome, enemyCrew == -1 ? -1 : g_ships[0].crewCount,
                                                s_missionDuelPlayerLevel, enemyCrew, DUEL_VILLAIN_LEVEL, NAT_Spanish,
                                                (eVillain)g_villainQuests[outcomeMission.villainQuestIndex].villain,
                                                shipIndex, 0, &options);
@@ -803,54 +780,56 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
                     if (result.wonLost != DO_Won) {
                         g_player.morale--;
                         if (g_player.nShips <= 1) {
-                            g_struct1.SetText("You manage to swim to a deserted island. Many months pass before you "
+                            g_textFormatter.SetText("You manage to swim to a deserted island. Many months pass before you "
                                               "are rescued by a passing ship.\n");
-                            g_struct1.AppendText("The men elect you as captain.\n");
-                            UnkDisplayMessage1(s_missionMessageWidth);
-                            FUN_00475760(false);
-                            FUN_004a3db0(1);
+                            g_textFormatter.AppendText("The men elect you as captain.\n");
+                            WordWrapToThreeLines(s_missionMessageWidth);
+                            ReturnToSailingScreen(false);
+                            StartLandSounds(true);
                             MaroonOnDesertIsland(-1);
-                            g_gameFlags |= GF_UnkLostMostRecentShipBattle;
-                            FUN_004a3f10(1, 0);
+                            g_gameFlags |= GF_LostShipBattle;
+                            StartSeaSounds(true);
                             return;
                         }
                         RemoveShipFromFleet(0);
                         g_player.morale--;
                         UpdateCrewAndCargoAllocation(0, 1);
-                        g_gameFlags |= GF_UnkLostMostRecentShipBattle;
-                        FUN_00475760(false);
+                        g_gameFlags |= GF_LostShipBattle;
+                        ReturnToSailingScreen(false);
                         return;
                     }
                     if (outcomeMission.detailedType == MT_DefeatRaymondo) {
-                        FUN_00475760(false);
-                        GiveMapPiece(MQ_LostRelative, destinationStats.xPosLo, destinationStats.yPosLo, 1, 1);
+                        ReturnToSailingScreen(false);
+                        GiveMapPiece(MQ_LostRelative, destinationStats.xPosLo, destinationStats.yPosLo, MAP_PIECE_GIVE,
+                                     true);
                     }
                     if (outcomeMission.detailedType == MT_DefeatMendoza) {
                         int daughterCity = outcomeMission.city;
-                        g_struct1.SetText("The governor's daughter is held hostage in the forecastle. ");
+                        g_textFormatter.SetText("The governor's daughter is held hostage in the forecastle. ");
 #ifdef PIRATES_BUGFIX
                         // The daughter's words follow the line above, as in the tavern; SetText dropped it.
-                        g_struct1.AppendText("'Oh dear @RANK @PCNAME, I dreamt every night that you would come to "
+                        g_textFormatter.AppendText("'Oh dear @RANK @PCNAME, I dreamt every night that you would come to "
                                              "rescue me! ",
                                              (unsigned char)g_player.promotions[g_cityStats[daughterCity].nation],
                                              g_playerName);
 #else
-                        g_struct1.SetText("'Oh dear @RANK @PCNAME, I dreamt every night that you would come to "
+                        g_textFormatter.SetText("'Oh dear @RANK @PCNAME, I dreamt every night that you would come to "
                                           "rescue me! ",
                                           (unsigned char)g_player.promotions[g_cityStats[daughterCity].nation],
                                           g_playerName);
 #endif
-                        g_struct1.AppendText("Let us return to my father in @CITYNAME and speak of our future "
+                        g_textFormatter.AppendText("Let us return to my father in @CITYNAME and speak of our future "
                                              "together.'\n",
                                              g_cityNames[daughterCity]);
-                        UnkDisplayMessage1(s_missionMessageWidth);
-                        PlayFoundPersonAnimationAndUpdateState(4, daughterCity, false);
+                        WordWrapToThreeLines(s_missionMessageWidth);
+                        PlayFoundPersonAnimationAndUpdateState(LR_Daughter, daughterCity, false);
                         g_cities[outcomeMission.city].romanceProgress++;
-                        FUN_00475760(false);
+                        ReturnToSailingScreen(false);
                     }
                     if (outcomeMission.detailedType == MT_DefeatMontalban) {
-                        FUN_00475760(false);
-                        GiveMapPiece(MQ_MontalbansHideout, destinationStats.xPosLo, destinationStats.yPosLo, 1, 1);
+                        ReturnToSailingScreen(false);
+                        GiveMapPiece(MQ_MontalbansHideout, destinationStats.xPosLo, destinationStats.yPosLo,
+                                     MAP_PIECE_GIVE, true);
                     }
                     AddLogEvent(LE_PlayerCapturedVillain, outcomeMission.detailedType, 0, 0);
                     g_strBuffer[0] = '\0';
@@ -858,30 +837,30 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
                 }
                 case MT_NationAttacksIndians:
                     if (missionStatus == MS_ShipDestroyed || missionStatus == MS_ShipCaptured) {
-                        g_struct1.SetText("The Indians of @CITYNAME have been saved from attack. Your good deed will "
+                        g_textFormatter.SetText("The Indians of @CITYNAME have been saved from attack. Your good deed will "
                                           "not go unrewarded.\n",
                                           g_cityNames[city]);
                         g_cityStats[city].flags =
-                            (eCityFlags)(g_cityStats[city].flags | CF_UnkIndianOrJesuitSavedOrAttackedSmth);
+                            (eCityFlags)(g_cityStats[city].flags | CF_FriendlyToPlayer);
                     }
                     if (missionStatus == MS_ShipArrived && missionShip.nation <= NAT_Dutch) {
-                        g_struct1.SetText("The @NATIONALITY have destroyed the village of @CITYNAME and founded a "
+                        g_textFormatter.SetText("The @NATIONALITY have destroyed the village of @CITYNAME and founded a "
                                           "settlement in its place.",
                                           missionShip.nation, g_cityNames[city]);
-                        cityStats& village = g_cityStats[city];
+                        CityStats& village = g_cityStats[city];
                         village.type = CT_Settlement;
                         village.nation = (char)missionShip.nation;
                         village.wealthLevel = s_missionSettlementWealth;
                         village.populationLevel =
                             (char)(rand() % s_missionSettlementPopulationRange + s_missionSettlementPopulationMin);
-                        village.field_10 = rand() % s_missionSettlementField10Range;
+                        village.treasure = rand() % s_missionSettlementTreasureRange;
                     }
                     break;
                 case MT_NationAttacksTown:
                     if (missionStatus == MS_ShipArrived) {
                         if (destinationStats.garrisonLevel * 2 < g_cityStats[missionShip.startingCity].garrisonLevel &&
                             g_cities[destination].romanceProgress < RP_Kidnapped) {
-                            g_struct1.SetText("@NATIONALITY fleet captures the city of @CITYNAME!\n",
+                            g_textFormatter.SetText("@NATIONALITY fleet captures the city of @CITYNAME!\n",
                                               missionShip.nation, g_cityNames[destination]);
                             destinationStats.nation = (char)missionShip.nation;
                             if (destination < MAJOR_CITY_COUNT) {
@@ -891,11 +870,11 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
                                 g_cities[destination].playerFavor = 0;
                             }
                             AddLogEvent(LE_NationCapturedCity, missionShip.nation, destination, 0);
-                            destinationStats.flags = (eCityFlags)((destinationStats.flags & ~CF_Unknown19) |
-                                                                  CF_UnkGratefulCapturedHideFlavor);
+                            destinationStats.flags = (eCityFlags)((destinationStats.flags & ~CF_PlayerInstalledGovernor) |
+                                                                  CF_ChangedHands);
                             g_cities[destination].romanceProgress = RP_None;
                         } else {
-                            g_struct1.SetText("@NATIONALITY attack on @CITYNAME defeated!\n", missionShip.nation,
+                            g_textFormatter.SetText("@NATIONALITY attack on @CITYNAME defeated!\n", missionShip.nation,
                                               g_cityNames[destination]);
                         }
                         g_cities[destination].angerAtPlayer += s_missionInvasionAnger;
@@ -904,12 +883,12 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
                 case MT_PiratesAttackTown:
                     if (missionStatus == MS_ShipArrived) {
                         if (rand1(destinationStats.garrisonLevel) <= s_missionRaidSucceeds) {
-                            g_struct1.SetText("Pirates attack the city of @CITYNAME! Mountains of gold and jewels "
+                            g_textFormatter.SetText("Pirates attack the city of @CITYNAME! Mountains of gold and jewels "
                                               "plundered.\n",
                                               g_cityNames[destination]);
                             destinationStats.wealthLevel -= destinationStats.wealthLevel / 2;
                         } else {
-                            g_struct1.SetText("Pirate attack on the city of @CITYNAME defeated by local militia.\n",
+                            g_textFormatter.SetText("Pirate attack on the city of @CITYNAME defeated by local militia.\n",
                                               g_cityNames[destination]);
                             destinationStats.garrisonLevel -= destinationStats.garrisonLevel / 2;
                         }
@@ -922,11 +901,11 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
                 case MT_IndiansAttackTown:
                     if (missionStatus == MS_ShipArrived) {
                         if (rand1(destinationStats.garrisonLevel) <= s_missionRaidSucceeds) {
-                            g_struct1.SetText("Indians attack the city of @CITYNAME! Colonists flee for their lives.\n",
+                            g_textFormatter.SetText("Indians attack the city of @CITYNAME! Colonists flee for their lives.\n",
                                               g_cityNames[destination]);
                             destinationStats.populationLevel -= (unsigned char)destinationStats.populationLevel >> 1;
                         } else {
-                            g_struct1.SetText("Indian raid on the city of @CITYNAME defeated by local militia.\n",
+                            g_textFormatter.SetText("Indian raid on the city of @CITYNAME defeated by local militia.\n",
                                               g_cityNames[destination]);
                             destinationStats.garrisonLevel -= destinationStats.garrisonLevel / 2;
                         }
@@ -934,8 +913,8 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
                         AddLogEvent(LE_IndiansAttackedCity, destination, 0, 0);
                     } else if (missionStatus == MS_ShipDestroyed || missionStatus == MS_ShipCaptured) {
                         AddCityFavorAndUpdateLog(destination, 1);
-                        cityStats& start = g_cityStats[missionShip.startingCity];
-                        start.flags = (eCityFlags)(start.flags & ~CF_UnkIndianOrJesuitSavedOrAttackedSmth);
+                        CityStats& start = g_cityStats[missionShip.startingCity];
+                        start.flags = (eCityFlags)(start.flags & ~CF_FriendlyToPlayer);
                     }
                     break;
             }
@@ -945,7 +924,7 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
             if (g_strBuffer[0] != '\0' &&
                 GetRoughDistanceFromComponents(destinationStats.yPosLo - g_playerYPosLo,
                                                destinationStats.xPosLo - g_playerXPosLo) < s_missionNewsDistance) {
-                UnkPlaySound1(0, -1, -1, s_missionNewsSound, -1, -1, -1.0f);
+                QueuePlaySound2D(S2D_Generic_PriceUp, -1, -1, -1, NULL, -1.0f, -1);
                 ShowTransientPopupMessage();
             }
         }
@@ -954,8 +933,8 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
         if (g_cities[city].escortOrAttackMission == missionIndex) {
             g_cities[city].escortOrAttackMission = 0;
         }
-        if (g_cities[city].unkMissionIndex == missionIndex) {
-            g_cities[city].unkMissionIndex = 0;
+        if (g_cities[city].unusedMission == missionIndex) {
+            g_cities[city].unusedMission = 0;
         }
     }
     for (int i = 0; i < MAJOR_CITY_COUNT; ++i) {

@@ -14,7 +14,7 @@
 ?LoadLBTextureNames@LandscapeManager@@QAEXPAUIniFile@@@Z	e7f00	was FUN_004e7f00
 ?LoadLPTextureNames@LandscapeManager@@QAEXPAUIniFile@@@Z	e7fe0	was FUN_004e7fe0 (u104)
 ?LoadLandscapeGlobals@LandscapeManager@@QAEXPAUIniFile@@@Z	e80c0	was FUN_004e80c0 (u104)
-?DeleteUnkListA@LandscapeManager@@QAEXXZ	e8500	was FUN_004e8500 (u104)
+?DeleteFlatSpots@LandscapeManager@@QAEXXZ	e8500	was FUN_004e8500 (u104)
 ?DeleteFeatures@LandscapeManager@@QAEXXZ	e8560	was FUN_004e8560 (u104)
 ?GetSurfDistance@LandscapeManager@@QAEMMMM@Z	e85c0	was FUN_004e85c0 (u104)
 ?FindTerrainAt@LandscapeManager@@QAEHHMM@Z	e8770	was FUN_004e8770 (u104)
@@ -22,3 +22,7 @@
 ?UseNavTextures@LandscapeManager@@QAEXXZ	e8a10	was FUN_004e8a10 (u104)
 ?UseLPTextures@LandscapeManager@@QAEXXZ	e8b60	was FUN_004e8b60 (u104)
 ?RestoreNavTextures@LandscapeManager@@QAEXXZ	e8ea0	was FUN_004e8ea0 (u104)
+?DrawShaderTerrains@LandscapeManager@@QAEXPAVNiCamera@@@Z	ed1a0	was FUN_004ed1a0 (u105)
+?DrawTerrainModels@LandscapeManager@@QAEXPAVNiCamera@@@Z	ed240	was FUN_004ed240 (u105)
+?AddFeature@LandscapeManager@@QAEX_NMMMM@Z	ed370	was FUN_004ed370 (u105)
+?PrepareTerrains@LandscapeManager@@QAEX_N@Z	ed490	was FUN_004ed490 (u105)

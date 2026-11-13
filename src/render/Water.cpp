@@ -9,10 +9,15 @@
 #include <NiShaderFactory.h>
 #include <NiZBufferProperty.h>
 
+#include "core/Angles.h"
 #include "game/GameGlobals.h"
 #include "game/ShipSpawn.h"
+#include "render/EngineExtras.h"
 #include "render/FEntity.h"
+#include "render/FrameRender.h"
+#include "render/SceneGraph.h"
 #include "render/Sky.h"
+#include "render/Widescreen.h"
 #include "terrain/LandscapeConfig.h"
 
 Water* g_pWater;
@@ -25,8 +30,6 @@ Water* g_pWater;
 #define SIMPLE_WATER_LIFT 3.2618f
 // A binary angle (a full turn is 2^32) in radians.
 #define BINARY_ANGLE_TO_RADIANS (2.0 * 3.14159265358979323846 / 4294967296.0)
-// The screens whose low bits have this set draw the reflection's shader constants.
-static const int s_reflectionScreenFlag = 0x4;
 // "f4Depths" while the reflection is drawn.
 static float s_reflectionDepths[4] = {-100000.0f, 1000.0f, -10000.0f, 1000.0f};
 // The renderer's background colour when the reflection is done.
@@ -36,7 +39,7 @@ static const float s_skyBackgroundBlue = 0.8862745f;
 
 Water::Water() {
     m_spReflectiveWater = NULL;
-    m_spUnk04 = NULL;
+    m_spUnused04 = NULL;
     m_spReflectionCamera = NULL;
     m_spReflectionTexture = NULL;
     m_spStencil = NULL;
@@ -47,7 +50,7 @@ Water::Water() {
     m_bShown = false;
     m_pReflectedSky = NULL;
     m_spSimpleWater = NULL;
-    m_spUnk18 = NULL;
+    m_spUnused18 = NULL;
     m_scale = 100;
     m_height = 0.0f;
     m_spBasin = NULL;
@@ -109,7 +112,7 @@ void Water::Release() {
     m_spBasin = NULL;
     m_spRoot = NULL;
     m_spSimpleWater = NULL;
-    m_spUnk18 = NULL;
+    m_spUnused18 = NULL;
     m_spReflectedScene = NULL;
     m_spReflectionCamera = NULL;
     m_spReflectionTexture = NULL;
@@ -117,7 +120,7 @@ void Water::Release() {
     m_spCamera = NULL;
     m_spLitNode = NULL;
     m_spSceneRoot = NULL;
-    m_spUnk04 = NULL;
+    m_spUnused04 = NULL;
     if (m_pReflectedSky != NULL) {
         delete m_pReflectedSky;
         m_pReflectedSky = NULL;
@@ -151,8 +154,8 @@ void Water::Update(float time, LandscapeManager* landscape) {
     NiPoint3 center = GetCameraSeaPoint(m_spCamera);
 
     // The reflected sky box shows the sky dome's current texture.
-    if (g_pUnkSkyDome != NULL) {
-        NiNode* skyRoot = g_pUnkSkyDome->GetRoot();
+    if (g_pSkyDome != NULL) {
+        NiNode* skyRoot = g_pSkyDome->GetRoot();
         NiTexturingProperty* sky = static_cast<NiTexturingProperty*>(
             skyRoot->GetObjectByName("Cylinder01:1")->GetProperty(NiProperty::TEXTURING));
         if (sky != NULL && m_pReflectedSky->m_pEntity != NULL) {
@@ -166,10 +169,10 @@ void Water::Update(float time, LandscapeManager* landscape) {
     }
 
     for (int i = 0; i < WATER_SPARKLE_COUNT; i++) {
-        if (g_pUnkCameraController->m_worldDetail > 4) {
+        if (g_pLandscapeManager->m_worldDetail > 4) {
             m_sparkles[i].Update(time);
-        } else if (m_sparkles[i].m_bActive) {
-            m_sparkles[i].Stop();
+        } else {
+            m_sparkles[i].SetActive(false);
         }
     }
 
@@ -230,7 +233,7 @@ void Water::Update(float time, LandscapeManager* landscape) {
     if (m_detail >= 2) {
         RenderReflection();
     }
-    if (g_screenId & s_reflectionScreenFlag) {
+    if (g_screenId & SCREEN_DRAW_WATER) {
         UpdateReflectionConstants();
     }
 }
@@ -257,7 +260,7 @@ void Water::MirrorReflectedScene(bool mirror) {
             NiMatrix3 rotate = spObject->GetRotate();
             rotate.SetEntry(2, 2, rotate.GetEntry(2, 2) * scale);
             spObject->SetRotate(rotate);
-            spObject->UpdateDownwardPass(0.0f, false);
+            UpdateDownwardPassVisible(spObject, 0.0f, false);
         }
         spNode->UpdateUpwardPass();
     }
@@ -273,17 +276,17 @@ void Water::RenderReflection() {
 
     // Lit as the scene is, with the first light turned over.
     NiRenderer* renderer = g_spRenderer;
-    g_pUnkSceneLight0->AttachAffectedNode(m_spReflectedScene);
-    g_pUnkSceneLight1->AttachAffectedNode(m_spReflectedScene);
-    NiMatrix3 lightRotate = g_pUnkSceneLight0->GetRotate();
+    g_pSceneLight->AttachAffectedNode(m_spReflectedScene);
+    g_pAmbientLight->AttachAffectedNode(m_spReflectedScene);
+    NiMatrix3 lightRotate = g_pSceneLight->GetRotate();
     float angleX;
     float angleY;
     float angleZ;
     lightRotate.ToEulerAnglesXYZ(angleX, angleY, angleZ);
     NiMatrix3 flipped;
     flipped.FromEulerAnglesXYZ(angleX - D3DX_PI, angleY, angleZ);
-    g_pUnkSceneLight0->SetRotate(flipped);
-    g_pUnkSceneLight0->Update(0.0f, false);
+    g_pSceneLight->SetRotate(flipped);
+    g_pSceneLight->Update(0.0f, false);
 
     renderer->SetBackgroundColor(NiColorA(0.0f, 0.0f, 0.0f, 1.0f));
     renderer->SetRenderTarget(m_spReflectionTexture);
@@ -291,8 +294,14 @@ void Water::RenderReflection() {
     m_spReflectionCamera->SetTranslate(m_spCamera->GetTranslate());
     m_spReflectionCamera->SetRotate(m_spCamera->GetRotate());
     float fov = GetCameraFov(m_spCamera);
-    SetCameraFov(m_spReflectionCamera, fov, g_bWidescreen ? 16.0f / 9.0f : 4.0f / 3.0f);
-    FUN_004ff6b0(m_spReflectionCamera, 0.0f);
+#ifdef PIRATES_MODERN
+    // Widescreen: the world camera's aspect, the screen's, so the reflection lines up with the sea; vanilla passes
+    // 16:9 or 4:3 by g_bWidescreen, which nothing sets.
+    SetCameraFov(m_spReflectionCamera, fov, GetScreenAspect());
+#else
+    SetCameraFov(m_spReflectionCamera, fov, g_bWidescreen ? WIDESCREEN_ASPECT : STANDARD_ASPECT);
+#endif
+    m_spReflectionCamera->Animate(0.0f);
     m_pReflectedSky->Render();
     MirrorReflectedScene(true);
     m_spReflectedScene->UpdateEffects();
@@ -304,10 +313,10 @@ void Water::RenderReflection() {
     renderer->SetRenderTarget(NULL);
     renderer->SetBackgroundColor(NiColor(s_skyBackgroundRed, s_skyBackgroundGreen, s_skyBackgroundBlue));
 
-    g_pUnkSceneLight0->DetachAffectedNode(m_spReflectedScene);
-    g_pUnkSceneLight1->DetachAffectedNode(m_spReflectedScene);
-    g_pUnkSceneLight0->SetRotate(lightRotate);
-    g_pUnkSceneLight0->Update(0.0f, false);
+    g_pSceneLight->DetachAffectedNode(m_spReflectedScene);
+    g_pAmbientLight->DetachAffectedNode(m_spReflectedScene);
+    g_pSceneLight->SetRotate(lightRotate);
+    g_pSceneLight->Update(0.0f, false);
     MirrorReflectedScene(false);
     m_spReflectedScene->UpdateEffects();
     m_spReflectedScene->UpdateProperties();
@@ -346,7 +355,7 @@ void Water::CreateReflectionCamera() {
     m_spReflectionCamera->SetTranslate(m_spCamera->GetTranslate());
     m_spReflectionCamera->SetRotate(m_spCamera->GetRotate());
     SetCameraNearFar(m_spReflectionCamera, 10.0f, 100000.0f);
-    FUN_004ff6b0(m_spReflectionCamera, 0.0f);
+    m_spReflectionCamera->Animate(0.0f);
 }
 
 void Water::UpdateReflectionConstants() {
@@ -393,7 +402,7 @@ void Water::CreateBasin() {
     NiZBufferPropertyPtr spZBuffer = new NiZBufferProperty;
     spZBuffer->SetZBufferTest(false);
     spZBuffer->SetZBufferWrite(false);
-    NiNodePtr spModel = FUN_00500600("WaterBasin.nif");
+    NiNodePtr spModel = LoadNif("WaterBasin.nif");
     for (int x = -1; x <= 1; x++) {
         for (int y = -1; y <= 1; y++) {
             NiAVObject* tile = static_cast<NiAVObject*>(spModel->Clone());
@@ -423,8 +432,8 @@ static void SetGeometryShader(NiGeometry* geometry, const char* shaderName) {
 
 void Water::CreateReflectiveWater() {
     m_spReflectiveWater = new NiNode;
-    NiNodePtr spModel = FUN_00500600("ReflectiveWater.nif");
-    m_spSparkleSurface = FUN_00500600("sparkle_surface.nif");
+    NiNodePtr spModel = LoadNif("ReflectiveWater.nif");
+    m_spSparkleSurface = LoadNif("sparkle_surface.nif");
     spModel->AttachChild(m_spSparkleSurface, true);
     NiShaderFactory::AttachShader(static_cast<NiGeometry*>(m_spSparkleSurface->GetObjectByName("Plane01")),
         "TOceanWaterSparkle_11", 0);
@@ -467,7 +476,7 @@ void Water::SetReflectiveShaders(int detail) {
 
 void Water::CreateSimpleWater(NiNodePtr model) {
     if (model == NULL) {
-        model = FUN_00500600("Water.nif");
+        model = LoadNif("Water.nif");
     }
     if (m_spSimpleWater == NULL) {
         m_spSimpleWater = new NiNode;

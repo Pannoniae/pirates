@@ -3,7 +3,7 @@
 
 #include "game/GameTypes.h"
 
-// The leaders of the places without a governor, each seen once until the city's CF_VisitedRecently is cleared: the
+// The leaders of the places without a governor, each seen once until the city's CF_Cooldown is cleared: the
 // captain of a pirate haven (a raid on a colony nearby), the mayor of a settlement (a new governor to escort, or
 // seedlings to deliver), the abbot of a Jesuit mission (the family news that starts the Raymondo quest, refugees to
 // deliver, or amnesty with a nation that has a price on the player's head), the chief of an Indian village (a raid by
@@ -15,28 +15,29 @@ void SpeakToIndianChief(int cityIndex);
 
 // The idle callback of the mayor's, abbot's and chief's dialog boxes: draws the leader's scene, starting
 // g_leaderSceneAnimation if one is set.
-unsigned int DrawLeaderScene();
+void DrawLeaderScene();
 
 // The governor's daughter's gift after a dance (scoreLevel, adjusted for her beauty): news of a lost relative, the
 // Montalban mission or a lost city map, one of the special items, or a criminal to catch. Leaves the text of the last
 // (or "" after a box) for the caller; always 1.
 int ReceiveGiftFromDaughter(int cityIndex, int scoreLevel);
 
-// The governor's daughter's animations (FUN_004841b0); the hundreds are the scene, the units the step.
+// The governor's daughter's animations (PlayTownSceneAnimation); the hundreds are the scene, the units the step.
+// Named after their sequences in the study's .kfm files (reward_info, ring_request, suitor_forshadow ...).
 enum eDaughterAnimation {
-    DAUGHTER_ANIM = 2100,
+    DAUGHTER_ANIM_REWARD_INFO = 2100,  // also any other news she gives
     DAUGHTER_ANIM_ITEMS = 2200,
     DAUGHTER_ANIM_ITEM = 2206,
     DAUGHTER_ANIM_FAREWELL = 2208,  // she has said goodbye: the governor does not
     DAUGHTER_ANIM_ENTERS = 2510,
     DAUGHTER_ANIM_INVITES = 2520,
-    DAUGHTER_ANIM_LESSON = 2524,
+    DAUGHTER_ANIM_INVITE_IDLE = 2524,  // while she explains the dance
     DAUGHTER_ANIM_TO_BALL = 2526,
     DAUGHTER_ANIM_BALL_REFUSED = 2528,
-    DAUGHTER_ANIM_CONFIDES = 2610,
+    DAUGHTER_ANIM_RING_REQUEST = 2610,  // also her hint at the proposal after her rescue
     DAUGHTER_ANIM_JEWELRY_GIVEN = 2613,
     DAUGHTER_ANIM_JEWELRY_KEPT = 2618,
-    DAUGHTER_ANIM_HOPEFUL = 2620,
+    DAUGHTER_ANIM_RING_HOPE = 2620,  // the player has none to give; also her hint at the proposal
     DAUGHTER_ANIM_FIANCE = 2710,
     DAUGHTER_ANIM_DUEL = 2810,
     DAUGHTER_ANIM_DUEL_ACCEPTED = 2816,
@@ -44,16 +45,5 @@ enum eDaughterAnimation {
     DAUGHTER_ANIM_PROPOSAL_ACCEPTED = 2916,
     DAUGHTER_ANIM_PROPOSAL_DECLINED = 2918,
 };
-
-// SpeakToLeader is town/Governor's. TODO(handoff): remove when game/GameState.cpp includes town/Governor.h.
-#include "town/Governor.h"
-
-// For game/GameGlobals.h (after consolidation):
-extern int g_leaderSceneAnimation;  // 322734: the leader's next animation; DrawLeaderScene's callee resets it to -2
-extern int g_unkDialogSound3;       // 4c733c: a sound handle, stopped with g_unkDialogSound2 / 4 after the boxes
-extern int g_unkDialogSound4;       // 4c7340: a sound handle, reset (FUN_004890c0) when a leader is visited
-// For audio/TimeOfDayAudio.h (the audio lane's; its provisional line for a8020 says to declare it properly): stops
-// g_unkDialogSound4, 3 and 2.
-void StopTownDialogSounds();        // a8020
 
 #endif

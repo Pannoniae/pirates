@@ -6,13 +6,16 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "audio/AudioEmitters.h"
 #include "audio/AudioManager.h"
+#include "audio/AudioScripts.h"
+#include "audio/GameAudio.h"
+#include "audio/SceneSounds.h"
 #include "battle/BattleCannon.h"
-#include "battle/BattleReset.h"
 #include "battle/BattleSetup.h"
 #include "battle/BattleShipMotion.h"
+#include "core/Angles.h"
 #include "core/TextFormat.h"
+#include "core/TextWrap.h"
 #include "duel/Duel.h"
 #include "game/CrewAllocation.h"
 #include "game/GameGlobals.h"
@@ -21,57 +24,34 @@
 #include "input/Input.h"
 #include "menu/PauseMenu.h"
 #include "platform/MovieAndGamepad.h"
+#include "platform/WinMain.h"
 #include "quest/VillainQuests.h"
-#include "render/BackgroundObjects.h"
 #include "render/CameraOrbit.h"
-#include "render/EffectManager.h"
+#include "render/FrameRender.h"
 #include "render/HudDraw.h"
+#include "render/HudPanel.h"
+#include "render/InterfaceTexture.h"
+#include "render/ModelCollision.h"
+#include "render/ModelParts.h"
 #include "render/SceneLighting.h"
-#include "render/ShipModelParts.h"
-#include "render/ShipModelSetup.h"
+#include "render/SceneModel.h"
+#include "render/SceneModelSetup.h"
 #include "render/Sky.h"
 #include "render/TimedEffects.h"
 #include "render/Wake.h"
 #include "render/Water.h"
-#include "sailing/SailingHudText.h"
-#include "sailing/ShipWakeFx.h"
+#include "render/Widescreen.h"
+#include "sailing/FleetAndLandmarks.h"
+#include "sailing/GameModels.h"
+#include "sailing/MapCells.h"
+#include "sailing/MapShips.h"
 #include "scene/PlunderScene.h"
-#include "scene/TownScenery.h"
 #include "terrain/LandscapeConfig.h"
-#include "town/TownScene.h"
-#include "ui/Fonts.h"
 #include "ui/MapScreen.h"
 #include "ui/MessageBox.h"
 
-// Angles are the full circle in 2^32.
-static const int s_battleQuarterTurn = 0x40000000;
-static const int s_battleHalfTurn = (int)0x80000000;
-static const int s_battleFiveDegrees = 0x38e38e3;
-static const double s_battleDegreesToAngle = 4294967296.0 / 360.0;
-
 // The simulator's battle is fought off this city.
-static const int s_simulatorCity = 26;
-
-// The battle's sounds (UnkPlaySound1 / UnkAudio1 ids).
-enum {
-    BSND_BallSplash = 41,
-    BSND_DebrisSplash = 42,
-    BSND_SailHit = 43,
-    BSND_CrewmanRescued = 44,
-    BSND_FullSails = 53,
-    BSND_BattleSails = 54,
-    BSND_HullHit = 40,
-    BSND_HullHitIron = 65,
-    BSND_PlunderPicked = 67,
-    BSND_EnemyTaken = 74,
-    BSND_ShipsCollide = 75,
-    BSND_Reloaded = 77,
-    BSND_ShipWrecked = 78,
-    BSND_ShipSinking = 79,
-    BSND_RoundShot = 80,
-    BSND_ChainShot = 81,
-    BSND_GrapeShot = 82,
-};
+static const int s_simulatorCity = C_PortRoyale;
 
 // The battle's inputs (GetInput("Battle")): keys, the commands the gamepad buttons are turned into, the buttons.
 enum {
@@ -96,7 +76,9 @@ enum {
     BIN_CmdRoundShot = 0x122,
     BIN_CmdGrapeShot = 0x123,
     BIN_CmdChainShot = 0x124,
+    BIN_CmdSteerLeft = 0x125,   // the keypad's navLeft and navRight: no command in the battle
     BIN_CmdFullSails = 0x126,
+    BIN_CmdSteerRight = 0x127,
     BIN_CmdBattleSails = 0x128,
     BIN_PadFirst = 0x2c8,
     BIN_PadKeypadOff = 0x2d2,
@@ -106,30 +88,39 @@ enum {
 
 // selectedShotType 3 has no cannons to fire.
 static const int s_noShot = 3;
-static const int s_finePowderBit = 6;
 // The boarding: frames of the ships locked together before the crews meet, and the fade to black over them.
 static const int s_boardingFrames = 30;
 static const int s_boardingFadeFrames = 27;
 // Hull damage at which a ship burns, is wrecked, burns down and has sunk.
 static const int s_burningDamage = 25;
-static const int s_wreckedDamage = 100;
 static const int s_wakeDamageLimit = 200;
 static const int s_sunkDamage = 2000;
+// Hull damage past which a hit blows out the hull's side.
+static const int s_blowoutDamage = 75;
 // A cannonball can hit a ship while its progress is below this (and not below 0).
 static const int s_ballHitWindow = 20;
-static const int s_englishFirst = 6;
-static const int s_englishLast = 11;
+// The effect pool's lives, in ticks (eBattleEffectKind).
+static const int s_explosionTicks = 40;
+static const int s_impactTicks = 50;
+// The ships board when they touch within this range (battle units).
+static const int s_boardingRange = 200000;
+// The load bar reads "Out of range" when the nearest enemy is this much beyond the shot's range.
+static const int s_outOfRangeMargin = 50000;
+// g_nearestEnemyRange before the enemy's ships are measured.
+static const int s_noEnemyRange = 999999;
+// Gold picked up with a barrel.
+static const int s_barrelGold = 50;
+// Each frame takes at least this long with GF_DebugMode.
+static const int s_debugFrameMs = 100;
 
-// Battle coordinates (hundredths) to the scene's.
-static __forceinline int SceneX(int battleX)
-{
-    return battleX / 100 / 4 + g_unkPlayerXMed;
-}
-
-static __forceinline int SceneY(int battleY)
-{
-    return battleY / 100 / 4 + g_unkPlayerYMed;
-}
+// What a cannonball's hit does (hitEffects).
+enum eHitEffect {
+    HIT_None = -1,
+    HIT_Sails = 0,
+    HIT_Crew = 1,
+    HIT_Cannon = 2,
+    HIT_Hull = 3,
+};
 
 // The size in percent the ship's models are drawn at: larger by tier.
 static __forceinline int ShipModelSize(int shipType)
@@ -149,33 +140,21 @@ static __forceinline void RumblePad(float from, float to, unsigned int durationM
     ramp.active = true;
 }
 
-// The light of the plunder scene by the time of day (hhmm): 0 by day, 1 in the evening, 2 at night.
-static __forceinline int PlunderSceneLight()
-{
-    if (g_timeOfDay >= 1000 && g_timeOfDay < 1500) {
-        return 0;
-    }
-    if (g_timeOfDay >= 1500 && g_timeOfDay < 2030) {
-        return 1;
-    }
-    return 2;
-}
-
 static __forceinline void SelectShot(int shotType, int sound)
 {
     g_battleShips[0].selectedShotType = shotType;
-    UnkPlaySound1(0, -1, -1, sound, -1, -1, -1.0f);
+    QueuePlaySound2D(sound, -1, -1, -1, NULL, -1.0f, -1);
 }
 
 int DoShipBattleCore(int forReal)
 {
-    g_cameraTargetX = 16000;
+    g_cameraAimX = 16000;
+    g_cameraAimY = 16000;
     g_cameraTargetY = 16000;
-    g_cameraFocusYMed = 16000;
-    g_unkBattleCameraSetting = 128;
-    g_unkDistToTargetInShipBattle = 128;
+    g_cameraDistance = 128;
+    g_cameraOrbitDistance = 128;
     g_bBattleActive = 1;
-    g_cameraFocusXMed = 17000;
+    g_cameraTargetX = 17000;
     HCURSOR waitCursor = g_hWaitCursor;
     if (waitCursor == NULL) {
         waitCursor = LoadCursorA(NULL, IDC_WAIT);
@@ -184,48 +163,48 @@ int DoShipBattleCore(int forReal)
     SetCursor(waitCursor);
     g_bRealShipBattle = forReal;
     if (!forReal) {
-        g_windFromHeading = s_battleQuarterTurn;
+        g_windFromHeading = ANGLE_QUARTER_TURN;
         SetCursor(oldCursor);
-        g_struct1.SetText("Pirates!! Console Ship Battle");
-        g_unkDisplayedMessage = 150;
-        DrawHudText(NULL, g_strBuffer, g_windowWidth2 / 2, g_windowHeight2 / 2, g_unkDisplayedMessage, -1,
+        g_textFormatter.SetText("Pirates!! Console Ship Battle");
+        g_hudTextSize = 150;
+        DrawHudText(NULL, g_strBuffer, g_hudWidth / 2, g_hudHeight / 2, g_hudTextSize, -1,
                     HUD_ALIGN_CENTRED, -1, 0);
-        int y = g_windowHeight2 / 2 + 32;
-        g_struct1.SetText("Use L/R arrows to steer ship.");
-        DrawHudText(NULL, g_strBuffer, g_windowWidth2 / 2, y, g_unkDisplayedMessage, -1, HUD_ALIGN_CENTRED, -1, 0);
+        int y = g_hudHeight / 2 + 32;
+        g_textFormatter.SetText("Use L/R arrows to steer ship.");
+        DrawHudText(NULL, g_strBuffer, g_hudWidth / 2, y, g_hudTextSize, -1, HUD_ALIGN_CENTRED, -1, 0);
         y += 16;
-        g_struct1.SetText("Use U/D arrows for full/battle sails.");
-        DrawHudText(NULL, g_strBuffer, g_windowWidth2 / 2, y, g_unkDisplayedMessage, -1, HUD_ALIGN_CENTRED, -1, 0);
+        g_textFormatter.SetText("Use U/D arrows for full/battle sails.");
+        DrawHudText(NULL, g_strBuffer, g_hudWidth / 2, y, g_hudTextSize, -1, HUD_ALIGN_CENTRED, -1, 0);
         y += 16;
-        g_struct1.SetText("Press 'space' to fire cannon.");
-        DrawHudText(NULL, g_strBuffer, g_windowWidth2 / 2, y, g_unkDisplayedMessage, -1, HUD_ALIGN_CENTRED, -1, 0);
+        g_textFormatter.SetText("Press 'space' to fire cannon.");
+        DrawHudText(NULL, g_strBuffer, g_hudWidth / 2, y, g_hudTextSize, -1, HUD_ALIGN_CENTRED, -1, 0);
         y += 16;
-        g_struct1.SetText("Wind is steady from the East.");
-        DrawHudText(NULL, g_strBuffer, g_windowWidth2 / 2, y, g_unkDisplayedMessage, -1, HUD_ALIGN_CENTRED, -1, 0);
+        g_textFormatter.SetText("Wind is steady from the East.");
+        DrawHudText(NULL, g_strBuffer, g_hudWidth / 2, y, g_hudTextSize, -1, HUD_ALIGN_CENTRED, -1, 0);
         y += 16;
-        g_struct1.SetText("(right to left)");
-        DrawHudText(NULL, g_strBuffer, g_windowWidth2 / 2, y, g_unkDisplayedMessage, -1, HUD_ALIGN_CENTRED, -1, 0);
-        FUN_004d0cd0(0, 0.0f, 0);
+        g_textFormatter.SetText("(right to left)");
+        DrawHudText(NULL, g_strBuffer, g_hudWidth / 2, y, g_hudTextSize, -1, HUD_ALIGN_CENTRED, -1, 0);
+        RenderFrame(false, 0.0f, NULL);
         WaitForKey((unsigned int)-1);
-        g_struct1.SetText(
+        g_textFormatter.SetText(
             "Pirates!! Ship Battle Simulator.\nSelect Difficulty...\n Argh!\n Aaargh!!\n Aaaaaaaaaargh!\n");
-        g_difficulty = 0;
-        g_difficulty = UnkShowMsgOrAskPlayer(g_windowWidth2 / 4, g_windowHeight2 / 2, "outrun.pcx", 0, (unsigned long)-1,
+        g_difficulty = DIF_Apprentice;
+        g_difficulty = ShowMessageBox(g_hudWidth / 4, g_hudHeight / 2, "outrun.pcx", 0, (unsigned long)-1,
                                              NULL, NULL, -1, 0, 0);
         if (g_difficulty == -1) {
             SetCursor(oldCursor);
             return 1;
         }
         g_pWater->Show();
-        g_cameraFocusXMed = (g_cityStats[s_simulatorCity].xPosLo + 1) * 1000;
-        g_cameraFocusYMed = (g_cityStats[s_simulatorCity].yPosLo - 4) * 1000;
-        g_unkBattleCameraSetting = 128;
-        g_unkDistToTargetInShipBattle = 128;
+        g_cameraTargetX = (g_cityStats[s_simulatorCity].xPosLo + 1) * 1000;
+        g_cameraTargetY = (g_cityStats[s_simulatorCity].yPosLo - 4) * 1000;
+        g_cameraDistance = 128;
+        g_cameraOrbitDistance = 128;
         g_battleShips[0].nation = NAT_Pirate;
-        g_unkBattleCoordY = g_cameraFocusYMed;
-        g_unkBattleCoordX = g_cameraFocusXMed;
-        g_unkPlayerYMed = g_cameraFocusYMed;
-        g_unkPlayerXMed = g_cameraFocusXMed;
+        g_unusedBattleY = g_cameraTargetY;
+        g_unusedBattleX = g_cameraTargetX;
+        g_battleOriginYPosMed = g_cameraTargetY;
+        g_battleOriginXPosMed = g_cameraTargetX;
     }
 
     int result;
@@ -234,28 +213,28 @@ int DoShipBattleCore(int forReal)
         SetCursor(waitCursor);
         g_crewRescued = 0;
         g_boardingCounter = 0;
-        FUN_00480a80();
+        BeginBattleScene();
         g_battleEndCode = BEC_Running;
         g_battleFrame = rand() % 1600;
-        g_unkBattleTicks = -500;
-        g_battleCloudY = g_cameraFocusYMed;
-        g_battleCloudX = g_cameraFocusXMed;
-        int startHeading = (rand() % 91 * s_battleFiveDegrees + 0x60000019) / 5;
+        g_framesSinceCannonFire = -500;
+        g_battleCloudY = g_cameraTargetY;
+        g_battleCloudX = g_cameraTargetX;
+        int startHeading = (rand() % 91 * ANGLE_DEGREES(5) + 0x60000019) / 5;
         memset(g_cannonBalls, 0, sizeof(g_cannonBalls));
         memset(g_debris, 0, sizeof(g_debris));
         memset(g_battleEffects, 0, sizeof(g_battleEffects));
         if (!forReal) {
-            battleShip& player = g_battleShips[0];
-            battleShip& enemy = g_battleShips[BATTLE_SIDE_SLOTS];
+            BattleShip& player = g_battleShips[0];
+            BattleShip& enemy = g_battleShips[BATTLE_SIDE_SLOTS];
             memset(g_battleShips, 0, sizeof(g_battleShips));
-            player.upgrades = (eShipUpgrades)(player.upgrades | SU_ChainShot | SU_GrapeShot);
-            player.flags = (eBattleShipFlags)(player.flags | BSF_InBattle);
-            player.type = 1;
+            player.upgrades = player.upgrades | (SU_ChainShot | SU_GrapeShot);
+            player.flags = player.flags | BSF_InBattle;
+            player.type = ST_Sloop;
             player.xPos = 0;
             player.yPos = 0;
             player.heading = startHeading;
             player.speed = 300;
-            player.tilt = 0;
+            player.turnRate = 0;
             player.cannonsLoaded = 12;
             player.cannons = 12;
             player.hullDamage = 0;
@@ -266,29 +245,29 @@ int DoShipBattleCore(int forReal)
             player.yPos *= 100;
             enemy.maneuverability = 2;
             player.xPos *= 100;
-            g_cameraTargetX = player.xPos / 100;
-            g_cameraTargetY = player.yPos / 100;
-            g_cameraFocusYMed = g_cameraTargetY;
-            g_cameraFocusXMed = g_cameraTargetX;
+            g_cameraAimX = player.xPos / 100;
+            g_cameraAimY = player.yPos / 100;
+            g_cameraTargetY = g_cameraAimY;
+            g_cameraTargetX = g_cameraAimX;
             enemy.nation = (eNation)(rand() % 4);
             int crew;
             switch (rand() % 5) {
                 case 0:
-                    enemy.type = 4;
+                    enemy.type = ST_Fluyt;
                     enemy.cannonsLoaded = 8;
                     enemy.cannons = 8;
                     enemy.maneuverability = 1;
                     crew = 32;
                     break;
                 case 1:
-                    enemy.type = 0;
+                    enemy.type = ST_WarCanoe;
                     enemy.cannonsLoaded = 8;
                     enemy.cannons = 8;
                     enemy.maneuverability = 2;
                     crew = 48;
                     break;
                 case 2:
-                    enemy.type = 11;
+                    enemy.type = ST_Brig;
                     enemy.cannonsLoaded = 12;
                     enemy.cannons = 12;
                     enemy.maneuverability = 3;
@@ -296,7 +275,7 @@ int DoShipBattleCore(int forReal)
                     break;
                 case 3:
                 case 4:
-                    enemy.type = 7;
+                    enemy.type = ST_FastGalleon;
                     enemy.cannonsLoaded = 16;
                     enemy.cannons = 16;
                     enemy.maneuverability = 4;
@@ -307,12 +286,12 @@ int DoShipBattleCore(int forReal)
                     break;
             }
             enemy.xPos = SafeGetAxisAlignedDistance(startHeading, 6000);
-            enemy.yPos = SafeGetAxisAlignedDistance(startHeading + s_battleQuarterTurn, 6000);
-            enemy.flags = (eBattleShipFlags)(enemy.flags | BSF_InBattle);
+            enemy.yPos = SafeGetAxisAlignedDistance(startHeading + ANGLE_QUARTER_TURN, 6000);
+            enemy.flags = enemy.flags | BSF_InBattle;
             crew = (g_difficulty + 2) * crew / 3;
-            enemy.heading = startHeading - s_battleHalfTurn;
+            enemy.heading = startHeading - ANGLE_HALF_TURN;
             enemy.speed = 200;
-            enemy.tilt = 0;
+            enemy.turnRate = 0;
             enemy.sailDamage = 0;
             enemy.hullDamage = 0;
             enemy.crewCount = crew;
@@ -325,29 +304,29 @@ int DoShipBattleCore(int forReal)
 
         for (int side = 0; side < BATTLE_SIDES; side++) {
             for (int slot = 0; slot < BATTLE_MODEL_SLOTS; slot++) {
-                battleShip& ship = g_battleShips[side * BATTLE_SIDE_SLOTS + slot];
+                BattleShip& ship = g_battleShips[side * BATTLE_SIDE_SLOTS + slot];
                 if (ship.flags & BSF_InBattle) {
                     for (int i = 0; i < WAKE_LENGTH; i++) {
-                        ship.field_340[i] = ship.heading;
-                        ship.field_70[i] =
+                        ship.wakeHeading[i] = ship.heading;
+                        ship.wakeX[i] =
                             (SafeGetAxisAlignedDistance(ship.heading, ship.speed * 10 / 8) + ship.xPos) / 100 / 4 +
-                            g_unkPlayerXMed;
-                        ship.field_1D8[i] =
-                            (SafeGetAxisAlignedDistance(ship.heading + s_battleQuarterTurn, ship.speed * 10 / 8) +
-                             ship.yPos) / 100 / 4 + g_unkPlayerYMed;
+                            g_battleOriginXPosMed;
+                        ship.wakeY[i] =
+                            (SafeGetAxisAlignedDistance(ship.heading + ANGLE_QUARTER_TURN, ship.speed * 10 / 8) +
+                             ship.yPos) / 100 / 4 + g_battleOriginYPosMed;
                     }
                     if (side != 0) {
-                        BattleShipSailChange(ship) = 100;
+                        ship.sailChangeLeft = 100;
                     }
                 }
             }
         }
-        g_sinkingSmokeModel = new SceneModel("fx_burning_smoke_sinking.nif", 0, g_pUnkSceneNode3, 0, 0, 0, 0,
+        g_sinkingSmokeModel = new SceneModel("fx_burning_smoke_sinking.nif", 0, g_spActorRoot, 0, 0, 0, 0,
                                              0xffffffff, 0, 0, 0, 0);
         g_sinkingSmokeModel->m_duration = -1.0f;
         for (int side = 0; side < BATTLE_SIDES; side++) {
             for (int slot = 0; slot < BATTLE_MODEL_SLOTS; slot++) {
-                battleShip& ship = g_battleShips[side * BATTLE_SIDE_SLOTS + slot];
+                BattleShip& ship = g_battleShips[side * BATTLE_SIDE_SLOTS + slot];
                 g_battleSmokeModels[side][slot][0] = g_burningSmokeModels[0].Clone(0);
                 g_battleSmokeModels[side][slot][1] = g_burningSmokeModels[1].Clone(0);
                 g_battleSmokeModels[side][slot][2] = g_burningSmokeModels[2].Clone(0);
@@ -355,22 +334,22 @@ int DoShipBattleCore(int forReal)
                 if (ship.flags & BSF_InBattle) {
                     g_battleHullModels[side][slot] = g_shipTypeModels[ship.type % SHIP_KINDS].Clone(0);
                     g_battleDeckModels[side][slot] = g_shipBattleModels[ship.type % SHIP_KINDS].Clone(0);
-                    FUN_004bc7e0(g_battleDeckModels[side][slot], side != 0 ? g_nationCodes[ship.nation] : "pir", 0,
-                                 0);
+                    g_battleDeckModels[side][slot]->SetShipNation(side != 0 ? g_nationCodes[ship.nation] : "pir", false,
+                                 false);
                     ShowCrewOnDeck(g_battleDeckModels[side][slot], ship.crewCount, ship.type);
                     g_battleHullModels[side][slot]->SetPennant(side == 0 || ship.maneuverability > 3 ? 100 : 0);
                     g_battleHullModels[side][slot]->SetSailDamage(ship.sailDamage);
-                    g_battleHullModels[side][slot]->SetUnk4c(ship.type % SHIP_KINDS != 0);
+                    g_battleHullModels[side][slot]->SetHullShader(ship.type % SHIP_KINDS != 0);
                     g_battleHullModels[side][slot]->SetHullDamage(ship.hullDamage);
                     const char* nationCode = side != 0 ? g_nationCodes[ship.nation] : "pir";
-                    int targetIndex = side != 0 ? g_unkTargetShipIndex : 0;
-                    FUN_004bc7e0(g_battleHullModels[side][slot], nationCode, (char)FUN_0045a120(targetIndex),
+                    int targetIndex = side != 0 ? g_battleEnemyShip : 0;
+                    g_battleHullModels[side][slot]->SetShipNation(nationCode, FliesCaptainsFlag(targetIndex),
                                  targetIndex < FLEET_SIZE);
                     if (ship.upgrades & SU_CopperPlating) {
                         g_battleHullModels[side][slot]->SetCopperPlating(1);
                     }
                     if (side != 0) {
-                        const struct ship& captain = g_ships[ship.shipIndex];
+                        const struct Ship& captain = g_ships[ship.shipIndex];
                         g_strBuffer[0] = '\0';
                         if (captain.flags & SF_HasTopPirate) {
                             switch (captain.stock.topPirate.topPirateOwner) {
@@ -403,153 +382,170 @@ int DoShipBattleCore(int forReal)
                                     break;
                             }
                         }
-                        if (captain.flags & SF_UnkHasVillain) {
+                        if (captain.flags & SF_HasVillain) {
                             strcpy(g_strBuffer, "ubervillain");
                         }
                         if (g_strBuffer[0] != '\0') {
-                            g_battleHullModels[side][slot]->FUN_004bc950(g_strBuffer, -1);
+                            g_battleHullModels[side][slot]->SetFlagTexture(g_strBuffer, -1);
                         }
                     } else {
                         RefreshPlayerSkin(g_battleHullModels[side][slot]);
                     }
-                    const shipType& hullType = g_shipTypes[ship.type];
-                    NiPoint3 centre((float)hullType.field_28, (float)hullType.field_2C, (float)hullType.field_30);
-                    NiPoint3 extents((float)hullType.field_1C, (float)hullType.field_20, (float)hullType.field_24);
-                    FUN_004c1360(g_battleHullModels[side][slot], 0, 1, &extents, &centre);
+                    const ShipType& hullType = g_shipTypes[ship.type];
+                    NiPoint3 centre((float)hullType.collisionCentreX, (float)hullType.collisionCentreY,
+                                    (float)hullType.collisionCentreZ);
+                    NiPoint3 extents((float)hullType.collisionExtentX, (float)hullType.collisionExtentY,
+                                     (float)hullType.collisionExtentZ);
+                    SetCollisionBox(g_battleHullModels[side][slot], 0, 1, &extents, &centre);
                 }
             }
         }
         if (!(g_battleShips[0].flags & BSF_FullSails)) {
             g_battleHullModels[0][0]->SetSailSpread(50);
         }
-        g_unkBattle99ac = 0;
-        g_sinkingShipType = -1;
+        g_bKeepBattleModels = 0;
+        g_sinkingShipType = ST_None;
         SetCursor(oldCursor);
         g_shipBattleOutcome = SBO_Undecided;
-        g_unkBattleCoordX = -1;
+        g_unusedBattleX = -1;
 
         for (;;) {
             int frameStart = GetElapsedTimeMs();
-            g_unkBattleCoordX = 16;
-            g_unkBattleCoordY = 16;
-            kRegionN = 0;
+            g_unusedBattleX = 16;
+            g_unusedBattleY = 16;
+            g_clickRegionCount = 0;
             DrawBattleButtons();
             int shipDistance = GetRoughDistanceFromComponents(g_battleShips[BATTLE_SIDE_SLOTS].xPos - g_battleShips[0].xPos,
                                                               g_battleShips[BATTLE_SIDE_SLOTS].yPos - g_battleShips[0].yPos);
-            g_unkDistToTargetInShipBattle = shipDistance / 600 + 100;
-            if (g_unkDistToTargetInShipBattle < 500) {
-                g_unkDistToTargetInShipBattle = 500;
-            } else if (g_unkDistToTargetInShipBattle > 10000) {
-                g_unkDistToTargetInShipBattle = 10000;
+            g_cameraOrbitDistance = shipDistance / 600 + 100;
+            if (g_cameraOrbitDistance < 500) {
+                g_cameraOrbitDistance = 500;
+            } else if (g_cameraOrbitDistance > 10000) {
+                g_cameraOrbitDistance = 10000;
             }
             if (g_battleShips[BATTLE_SIDE_SLOTS + 1].flags & BSF_InBattle) {
-                g_unkDistToTargetInShipBattle += 100;
+                g_cameraOrbitDistance += 100;
             }
 
             // The camera.
             if (g_boardingCounter != 0) {
-                SetCameraNearFar(g_pCamera, 50.0f, 100000.0f);
+                SetCameraNearFar(g_spCamera, 50.0f, 100000.0f);
                 int alpha = g_boardingCounter * 255 / s_boardingFadeFrames;
                 if (alpha >= 255) {
                     alpha = 255;
                 }
-                g_unkHudModelVariant += 100;
-                spBoardingFade = new SceneModel(g_pInterfaceRoot, NULL, 0, 0, g_windowWidth2, g_windowHeight2,
+                g_hudModelCount += 100;
+#ifdef PIRATES_MODERN
+                // Widescreen: the fade covers the whole screen; vanilla's covers the 640 x 480 HUD.
+                int screenX;
+                int screenY;
+                int screenWidth;
+                int screenHeight;
+                GetHudScreenRect(&screenX, &screenY, &screenWidth, &screenHeight);
+                spBoardingFade = new SceneModel(g_spInterfaceRoot, NULL, 0, 0, screenWidth, screenHeight,
                                                 alpha << 24, 0, 0, 0, 0);
                 if (spBoardingFade != NULL) {
-                    kHudModel(spBoardingFade, (int)(spBoardingFade->m_width * 0.5f),
+                    DrawHudModel(spBoardingFade, (int)(screenX + spBoardingFade->m_width * 0.5f),
+                              (int)(screenY + spBoardingFade->m_height * 0.5f), 100.0f, 0.0f);
+                }
+#else
+                spBoardingFade = new SceneModel(g_spInterfaceRoot, NULL, 0, 0, g_hudWidth, g_hudHeight,
+                                                alpha << 24, 0, 0, 0, 0);
+                if (spBoardingFade != NULL) {
+                    DrawHudModel(spBoardingFade, (int)(spBoardingFade->m_width * 0.5f),
                               (int)(spBoardingFade->m_height * 0.5f), 100.0f, 0.0f);
                 }
-                g_unkHudModelVariant -= 100;
+#endif
+                g_hudModelCount -= 100;
                 OrbitCamera(SceneX(g_battleShips[0].xPos), SceneY(g_battleShips[0].yPos), 50, g_battleShips[0].heading,
-                            SafeGetAxisAlignedDistance(g_battleFrame * s_battleFiveDegrees, s_battleFiveDegrees) / 2 +
-                                0x71c71c7,
-                            500, 0, 0x238e38e3);
+                            SafeGetAxisAlignedDistance(g_battleFrame * ANGLE_DEGREES(5), ANGLE_DEGREES(5)) / 2 +
+                                ANGLE_DEGREES(10),
+                            500, 0, ANGLE_DEGREES(50));
             } else {
                 spBoardingFade = NULL;
-                if (g_gameFlags & GF_Unknown11) {
-                    SetCameraNearFar(g_pCamera, 100.0f, 10000.0f);
+                if (g_gameFlags & GF_CloseUpCamera) {
+                    SetCameraNearFar(g_spCamera, 100.0f, 10000.0f);
                     int pitch =
-                        SafeGetAxisAlignedDistance(g_battleFrame * s_battleFiveDegrees, s_battleFiveDegrees) / 2 + 0x71c71c7;
+                        SafeGetAxisAlignedDistance(g_battleFrame * ANGLE_DEGREES(5), ANGLE_DEGREES(5)) / 2 + ANGLE_DEGREES(10);
                     int heading = GetHeadingFromVector(g_battleShips[BATTLE_SIDE_SLOTS].xPos - g_battleShips[0].xPos,
                                                        g_battleShips[BATTLE_SIDE_SLOTS].yPos - g_battleShips[0].yPos);
                     OrbitCamera(SceneX(g_battleShips[BATTLE_SIDE_SLOTS].xPos),
-                                SceneY(g_battleShips[BATTLE_SIDE_SLOTS].yPos), 20, heading - 0x6aaaaaab, pitch, 600, 0,
-                                0x31c71c71);
-                } else if (g_gameFlags & GF_Unknown6) {
-                    SetCameraNearFar(g_pCamera, 250.0f, 25000.0f);
+                                SceneY(g_battleShips[BATTLE_SIDE_SLOTS].yPos), 20, heading + ANGLE_HALF_TURN + ANGLE_DEGREES(30), pitch, 600, 0,
+                                ANGLE_DEGREES(70));
+                } else if (g_gameFlags & GF_CloseView) {
+                    SetCameraNearFar(g_spCamera, 250.0f, 25000.0f);
                     int toEnemy = GetHeadingFromVector(g_battleShips[BATTLE_SIDE_SLOTS].xPos - g_battleShips[0].xPos,
                                                        g_battleShips[BATTLE_SIDE_SLOTS].yPos - g_battleShips[0].yPos);
                     int off = toEnemy - g_battleShips[0].heading;
                     int target;
-                    if (abs(off) < 0x2aaaaaaa) {
+                    if (abs(off) < ANGLE_DEGREES(60)) {
                         target = (g_battleShips[0].heading - toEnemy) / 2 + toEnemy;
                     } else {
-                        target = toEnemy - Sign(off) * 0x15555555;
+                        target = toEnemy - Sign(off) * ANGLE_DEGREES(30);
                     }
-                    g_chaseCameraTurnRate = StepTurnRate(g_chaseCameraHeading, target, g_chaseCameraTurnRate, 0x2d82d8,
-                                                         s_battleFiveDegrees, 0);
+                    g_chaseCameraTurnRate = StepTurnRate(g_chaseCameraHeading, target, g_chaseCameraTurnRate, ANGLE_DEGREES(0.25),
+                                                         ANGLE_DEGREES(5), 0);
                     g_chaseCameraHeading += g_chaseCameraTurnRate;
                     if (g_bChaseCameraLight) {
-                        int distance = g_unkZoomLevel * 35 + 900;
-                        FUN_004ad0c0(SceneX(g_battleShips[0].xPos) -
+                        int distance = g_zoomLevel * 35 + 900;
+                        PlaceCamera(SceneX(g_battleShips[0].xPos) -
                                          SafeGetAxisAlignedDistance(g_chaseCameraHeading, distance),
                                      SceneY(g_battleShips[0].yPos) -
-                                         SafeGetAxisAlignedDistance(g_chaseCameraHeading + s_battleQuarterTurn, distance),
-                                     (g_unkZoomLevel * 3 + 75) * 4, g_chaseCameraHeading,
-                                     (int)((g_unkZoomLevel / 5 + 10) * s_battleDegreesToAngle), 0, 0x31c71c71);
+                                         SafeGetAxisAlignedDistance(g_chaseCameraHeading + ANGLE_QUARTER_TURN, distance),
+                                     (g_zoomLevel * 3 + 75) * 4, g_chaseCameraHeading,
+                                     (int)((g_zoomLevel / 5 + 10) * ANGLE_UNITS_PER_DEGREE), 0, ANGLE_DEGREES(70));
                     }
-                    g_unkBattleCameraFlag = 0;
+                    g_unusedBattleCamera = 0;
                 } else {
-                    SetCameraNearFar(g_pCamera, 10.0f, 100000.0f);
-                    g_cameraTargetX = (g_battleShips[BATTLE_SIDE_SLOTS].xPos + g_battleShips[0].xPos) / 2 / 100;
-                    g_cameraTargetY = (g_battleShips[BATTLE_SIDE_SLOTS].yPos + g_battleShips[0].yPos) / 2 / 100;
-                    g_cameraFocusXMed = g_cameraTargetX / 4 + g_unkPlayerXMed;
-                    g_cameraFocusYMed = g_cameraTargetY / 4 + g_unkPlayerYMed;
-                    int distance = g_unkDistToTargetInShipBattle * 4;
+                    SetCameraNearFar(g_spCamera, 10.0f, 100000.0f);
+                    g_cameraAimX = (g_battleShips[BATTLE_SIDE_SLOTS].xPos + g_battleShips[0].xPos) / 2 / 100;
+                    g_cameraAimY = (g_battleShips[BATTLE_SIDE_SLOTS].yPos + g_battleShips[0].yPos) / 2 / 100;
+                    g_cameraTargetX = g_cameraAimX / 4 + g_battleOriginXPosMed;
+                    g_cameraTargetY = g_cameraAimY / 4 + g_battleOriginYPosMed;
+                    int distance = g_cameraOrbitDistance * 4;
                     if (g_bBattleCameraNear) {
                         distance /= 2;
                     }
-                    g_unkDistToTargetInShipBattle = distance + g_unkZoomLevel * 50;
-                    OrbitCamera(g_cameraFocusXMed, g_cameraFocusYMed, 0, 0, 0x15555555, g_unkDistToTargetInShipBattle, 0,
-                                0x18e38e38);
+                    g_cameraOrbitDistance = distance + g_zoomLevel * 50;
+                    OrbitCamera(g_cameraTargetX, g_cameraTargetY, 0, 0, ANGLE_DEGREES(30), g_cameraOrbitDistance, 0,
+                                ANGLE_DEGREES(35));
                 }
             }
 
             // The cloud drifts with the wind; one that is too far from the player is put upwind of the camera.
-            if (!(g_gameFlags & GF_UnkPaused)) {
+            if (!(g_gameFlags & GF_Paused)) {
                 g_battleCloudX -= SafeGetAxisAlignedDistance(g_battleWindFromHeading, 20);
-                g_battleCloudY += SafeGetAxisAlignedDistance(g_battleWindFromHeading + s_battleQuarterTurn, 20);
+                g_battleCloudY += SafeGetAxisAlignedDistance(g_battleWindFromHeading + ANGLE_QUARTER_TURN, 20);
             }
-            FUN_004bbc10(&g_cloudModel, g_battleCloudX, g_battleCloudY, 100, 0, 0, 0, -1, 0, 1000);
+            DrawModelAt(&g_cloudModel, g_battleCloudX, g_battleCloudY, 100, 0, 0, 0, -1, 0, 1000);
             if (g_pWater->m_scale != 50) {
                 g_pWater->m_scale = 50;
                 g_pWater->m_center = NiPoint3(-1.0f, -1.0f, -1.0f);
             }
-            g_pUnkCameraController->m_unk10 = g_pUnkCameraController->m_unk14;
-            g_pUnkCameraController->UpdateStreaming(g_unkPlayerXMed, g_unkPlayerYMed);
+            g_pLandscapeManager->m_unused10 = g_pLandscapeManager->m_unused10Default;
+            g_pLandscapeManager->UpdateStreaming(g_battleOriginXPosMed, g_battleOriginYPosMed);
             if (GetRoughDistanceFromComponents(g_battleCloudX - g_battleShips[0].xPos / 100,
                                                g_battleCloudY - g_battleShips[0].yPos / 100) > 8000) {
-                g_battleCloudX = SafeGetAxisAlignedDistance(g_battleWindFromHeading, 4000) + g_cameraFocusXMed;
-                g_battleCloudY = SafeGetAxisAlignedDistance(g_battleWindFromHeading + s_battleQuarterTurn, 4000) +
-                                 g_cameraFocusYMed;
+                g_battleCloudX = SafeGetAxisAlignedDistance(g_battleWindFromHeading, 4000) + g_cameraTargetX;
+                g_battleCloudY = SafeGetAxisAlignedDistance(g_battleWindFromHeading + ANGLE_QUARTER_TURN, 4000) +
+                                 g_cameraTargetY;
             }
 
             g_sidesFiring = 0;
             for (int side = 0; side < BATTLE_SIDES; side++) {
                 if (side != 0) {
-                    g_unkDistToTargetInShipBattle2 = 999999;
+                    g_nearestEnemyRange = s_noEnemyRange;
                 }
                 for (int slot = 0; slot < BATTLE_SIDE_SLOTS; slot++) {
                     int index = side * BATTLE_SIDE_SLOTS + slot;
-                    battleShip& ship = g_battleShips[index];
+                    BattleShip& ship = g_battleShips[index];
                     if (!(ship.flags & BSF_InBattle)) {
                         continue;
                     }
-                    g_struct1.SetText("Cannon:@NUM Crew:@NUM Damage sail:@NUM% / hull:@NUM%", ship.cannons,
+                    g_textFormatter.SetText("Cannon:@NUM Crew:@NUM Damage sail:@NUM% / hull:@NUM%", ship.cannons,
                                       ship.crewCount, ship.sailDamage, ship.hullDamage);
                     if (side != 0) {
-                        int turn = FUN_00478730(side, slot);
+                        int turn = RunBattleShipAI(side, slot);
                         if (turn == -1) {
                             g_battleEndCode = BEC_Running;
                             goto leave;
@@ -562,25 +558,25 @@ int DoShipBattleCore(int forReal)
 
                     // The ship's panel: name, flag, guns / crew / speed and the upgrades, the player's at the left.
                     int top = slot != 0 ? 60 : 0;
-                    int centreX = g_windowWidth2 / 4 + (side != 0 ? g_windowWidth2 / 2 : 0);
+                    int centreX = g_hudWidth / 4 + (side != 0 ? g_hudWidth / 2 : 0);
                     if (side != 0) {
-                        g_struct1.SetText("@NATIONALITY @SHIPTYPE", ship.nation, ship.type);
+                        g_textFormatter.SetText("@NATIONALITY @SHIPTYPE", ship.nation, ship.type);
                     } else {
-                        g_struct1.SetText("Pirate @SHIPTYPE '@SHIPNAME'", ship.type, g_playerShipNames[0]);
+                        g_textFormatter.SetText("Pirate @SHIPTYPE '@SHIPNAME'", ship.type, g_playerShipNames[0]);
                     }
-                    g_unkDisplayedMessage = 100;
+                    g_hudTextSize = 100;
                     int titleWidth = (int)MeasureTextScaled(NULL, g_strBuffer);
-                    while (titleWidth > g_windowWidth2 / 2 - 48) {
-                        g_unkDisplayedMessage -= 5;
+                    while (titleWidth > g_hudWidth / 2 - 48) {
+                        g_hudTextSize -= 5;
                         titleWidth = (int)MeasureTextScaled(NULL, g_strBuffer);
                     }
-                    DrawHudText(NULL, g_strBuffer, centreX, top + 4, g_unkDisplayedMessage, -1, HUD_ALIGN_CENTRED, -1, 0);
-                    kHudModel(&g_nationFlagIcons[side != 0 ? ship.nation : NAT_Pirate], centreX - titleWidth / 2 - 14,
+                    DrawHudText(NULL, g_strBuffer, centreX, top + 4, g_hudTextSize, -1, HUD_ALIGN_CENTRED, -1, 0);
+                    DrawHudModel(&g_nationFlagIcons[side != 0 ? ship.nation : NAT_Pirate], centreX - titleWidth / 2 - 14,
                               top + 16, 62.0f, 0.0f);
-                    g_struct1.SetText("@NUM guns, @NUM crew, @NUM knots", ship.cannons, ship.crewCount,
+                    g_textFormatter.SetText("@NUM guns, @NUM crew, @NUM knots", ship.cannons, ship.crewCount,
                                       (ship.speed + 50) / 100);
-                    g_unkDisplayedMessage = 66;
-                    DrawHudText(NULL, g_strBuffer, g_windowWidth2 / 4 + (side != 0 ? g_windowWidth2 / 2 : 0), top + 28,
+                    g_hudTextSize = 66;
+                    DrawHudText(NULL, g_strBuffer, g_hudWidth / 4 + (side != 0 ? g_hudWidth / 2 : 0), top + 28,
                                 66, -1, HUD_ALIGN_CENTRED, -1, 0);
                     int upgrades = -1;
                     for (int bit = 0; bit < 8; bit++) {
@@ -589,213 +585,221 @@ int DoShipBattleCore(int forReal)
                         }
                     }
                     if (upgrades == -1) {
-                        g_struct1.SetText("No Upgrades");
-                        g_unkDisplayedMessage = 51;
+                        g_textFormatter.SetText("No Upgrades");
+                        g_hudTextSize = 51;
                         int width = (int)MeasureTextScaled(NULL, g_strBuffer);
-                        kHudPanel(g_windowWidth2 / 4 - (width + 12) / 2 + (side != 0 ? g_windowWidth2 / 2 : 0) - 4,
+                        DrawHudPanel(g_hudWidth / 4 - (width + 12) / 2 + (side != 0 ? g_hudWidth / 2 : 0) - 4,
                                   top + 47, width + 12, 6, 2);
-                        DrawHudText(NULL, g_strBuffer, g_windowWidth2 / 4 + (side != 0 ? g_windowWidth2 / 2 : 0),
+                        DrawHudText(NULL, g_strBuffer, g_hudWidth / 4 + (side != 0 ? g_hudWidth / 2 : 0),
                                     top + 49, 51, -1, HUD_ALIGN_CENTRED, -1, 0);
                     } else {
-                        int half = side != 0 ? g_windowWidth2 / 2 : 0;
-                        kHudPanel(g_windowWidth2 / 4 - (upgrades + 3) * 16 / 2 + half, top + 47, (upgrades + 3) * 16, 6,
+                        int half = side != 0 ? g_hudWidth / 2 : 0;
+                        DrawHudPanel(g_hudWidth / 4 - (upgrades + 3) * 16 / 2 + half, top + 47, (upgrades + 3) * 16, 6,
                                   2);
                         int iconX = 0;
                         for (int bit = 0; bit < 8; bit++) {
                             if (ship.upgrades & (1 << bit)) {
-                                kHudModel(&g_upgradeIconModels[bit],
-                                          iconX + (g_windowWidth2 / 4 - upgrades * 16 / 2) +
-                                              (side != 0 ? g_windowWidth2 / 2 : 0),
+                                DrawHudModel(&g_upgradeIconModels[bit],
+                                          iconX + (g_hudWidth / 4 - upgrades * 16 / 2) +
+                                              (side != 0 ? g_hudWidth / 2 : 0),
                                           top + 56, 50.0f, 0.0f);
                                 iconX += 16;
                             }
                         }
                     }
                     if (ship.reloadTimeLeft == 0) {
-                        g_struct1.SetText("Broadside Ready");
+                        g_textFormatter.SetText("Broadside Ready");
                         ship.cannonsLoaded = ship.cannons;
                     } else {
                         int reloaded = ship.reloadTime - ship.reloadTimeLeft;
                         ship.cannonsLoaded = ship.cannons * reloaded * reloaded / ship.reloadTime / ship.reloadTime;
                     }
-                    g_struct1.SetText("@NUM guns loaded", ship.cannonsLoaded);
+#ifdef PIRATES_BUGFIX
+                    // The original overwrites "Broadside Ready" at once, so the player never sees it.
+                    if (ship.reloadTimeLeft != 0) {
+                        g_textFormatter.SetText("@NUM guns loaded", ship.cannonsLoaded);
+                    }
+#else
+                    g_textFormatter.SetText("@NUM guns loaded", ship.cannonsLoaded);
+#endif
                     if (side == 0) {
-                        battleShip& own = g_battleShips[slot];
-                        int bottom = g_windowHeight2 - 20;
+                        BattleShip& own = g_battleShips[slot];
+                        int bottom = g_hudHeight - 20;
                         if (own.cannons != 0) {
                             int loadedWidth = own.cannonsLoaded * 112 / own.cannons;
                             int barHeight = 0;
                             int barWidth = 0;
-                            NiTexture* bar = FUN_004cddf0(NULL, 0, 0, &barWidth, &barHeight);
-                            kHudQuad(bar, 0, 0, barWidth, barHeight, 14, bottom - 7, loadedWidth, 15, 0xffc00000, 0x100);
+                            NiTexture* bar = LoadInterfaceTexture(NULL, 0, 0, &barWidth, &barHeight);
+                            DrawHudQuad(bar, 0, 0, barWidth, barHeight, 14, bottom - 7, loadedWidth, 15, 0xffc00000, 0x100);
                         }
-                        kHudModel(&g_loadBarModel, 70, bottom, 54.0f, 0.0f);
-                        g_unkDisplayedMessage = 67;
-                        if (g_shotRanges[own.selectedShotType + (own.upgrades >> s_finePowderBit & 1) * 4] * 100000 +
-                                50000 <
-                            g_unkDistToTargetInShipBattle2) {
-                            if (g_struct1.m_language < s_englishFirst || g_struct1.m_language > s_englishLast) {
-                                g_struct1.SetText("Out of range");
+                        DrawHudModel(&g_loadBarModel, 70, bottom, 54.0f, 0.0f);
+                        g_hudTextSize = 67;
+                        if (GetShotRange(own, own.selectedShotType) * SHOT_RANGE_UNIT + s_outOfRangeMargin <
+                            g_nearestEnemyRange) {
+                            if (g_textFormatter.m_language < LANGUAGE_ENGLISH_US || g_textFormatter.m_language > LANGUAGE_ENGLISH_LAST) {
+                                g_textFormatter.SetText("Out of range");
                             } else {
-                                g_struct1.SetText("Out of @SHOT range", own.selectedShotType);
+                                g_textFormatter.SetText("Out of @SHOT range", own.selectedShotType);
                             }
-                            g_unkDisplayedMessage = 50;
+                            g_hudTextSize = 50;
                             DrawHudText(NULL, g_strBuffer, 70, bottom - 6, 50, -1, HUD_ALIGN_CENTRED, -1, 0);
                         } else {
                             DrawHudText(NULL, g_strBuffer, 70, bottom - 8, 67, -1, HUD_ALIGN_CENTRED, -1, 0);
                         }
                     }
-                    if (!(g_gameFlags & GF_UnkPaused)) {
-                        FUN_00477500(side, slot, 0);
+                    if (!(g_gameFlags & GF_Paused)) {
+                        MoveBattleShip(side, slot, false);
                     }
 
                     // The ship heels with the wind on the beam and rides the swell.
-                    int beam = s_battleQuarterTurn - ship.heading;
-                    if (abs(beam) > s_battleQuarterTurn) {
-                        beam = (s_battleHalfTurn - abs(beam)) * Sign(beam);
+                    int beam = ANGLE_QUARTER_TURN - ship.heading;
+                    if (abs(beam) > ANGLE_QUARTER_TURN) {
+                        beam = (ANGLE_HALF_TURN - abs(beam)) * Sign(beam);
                     }
                     int hullSize = g_shipTypes[ship.type].size;
-                    int heel = beam / 20 / hullSize * g_unkWindSpeed;
-                    g_unkSwell = SafeGetAxisAlignedDistance(g_battleFrame * 0x1c71c71, s_battleFiveDegrees);
-                    int roll = SafeGetAxisAlignedDistance(ship.heading + s_battleQuarterTurn, g_unkSwell);
-                    int pitch = SafeGetAxisAlignedDistance(ship.heading, g_unkSwell * 4 / hullSize);
+                    int heel = beam / 20 / hullSize * g_windSpeed;
+                    g_battleSwell = SafeGetAxisAlignedDistance(g_battleFrame * ANGLE_DEGREES(2.5), ANGLE_DEGREES(5));
+                    int roll = SafeGetAxisAlignedDistance(ship.heading + ANGLE_QUARTER_TURN, g_battleSwell);
+                    int pitch = SafeGetAxisAlignedDistance(ship.heading, g_battleSwell * 4 / hullSize);
                     int modelIndex = side * BATTLE_MODEL_SLOTS + slot;
                     SceneModelPtr& hull = g_battleHullModels[side][slot];
-                    int listLength = hull->GetAnimationKeyTimeMs(0, NULL);
+                    // The sail trim's length, 0 for a model without animations (the low detail one); the rudder
+                    // is timed by it too.
+                    int trimLength = hull->GetAnimationKeyTimeMs(SHA_SailTrim, NULL);
                     SceneModel* wakeModel;
-                    if (listLength == 0) {
+                    if (trimLength == 0) {
                         int waterZ = (int)g_pWater->m_height;
-                        if (ship.hullDamage > 100) {
-                            roll += (((ship.type & 1) ? s_battleHalfTurn : 0) + s_battleQuarterTurn) / 1500 *
+                        if (ship.hullDamage > WRECK_DAMAGE) {
+                            roll += (((ship.type & 1) ? ANGLE_HALF_TURN : 0) + ANGLE_QUARTER_TURN) / 1500 *
                                     (ship.hullDamage - 100);
                         }
                         SceneModel* placedHull = hull;
                         int z = waterZ - (g_shipTypes[ship.type].size - 1) * ship.hullDamage / 50;
-                        placedHull = FUN_004bbc10(placedHull, SceneX(ship.xPos), SceneY(ship.yPos), z,
-                                                  ship.heading - s_battleHalfTurn, pitch, roll - ship.tilt * 8 - heel, -1,
+                        placedHull = DrawModelAt(placedHull, SceneX(ship.xPos), SceneY(ship.yPos), z,
+                                                  ship.heading - ANGLE_HALF_TURN, pitch, roll - ship.turnRate * 8 - heel, -1,
                                                   0, ShipModelSize(ship.type));
-                        FUN_004bbc10(g_battleDeckModels[side][slot], SceneX(ship.xPos), SceneY(ship.yPos),
+                        DrawModelAt(g_battleDeckModels[side][slot], SceneX(ship.xPos), SceneY(ship.yPos),
                                      waterZ - (g_shipTypes[ship.type].size - 1) * ship.hullDamage / 50,
-                                     ship.heading - s_battleHalfTurn, pitch, roll - ship.tilt * 8 - heel, -1, 0,
+                                     ship.heading - ANGLE_HALF_TURN, pitch, roll - ship.turnRate * 8 - heel, -1, 0,
                                      ShipModelSize(ship.type));
                         if (slot == 0) {
-                            const battleShip& first = g_battleShips[side * BATTLE_SIDE_SLOTS];
+                            const BattleShip& first = g_battleShips[side * BATTLE_SIDE_SLOTS];
                             g_battleSidePositions[side] =
                                 NiPoint3((float)SceneX(first.xPos), (float)SceneY(first.yPos),
                                          (float)(waterZ - (g_shipTypes[first.type].size - 1) * first.hullDamage / 50));
                         }
                         wakeModel = placedHull;
                     } else {
-                        ship.field_6C = FUN_0045b770(side, (eShipType)ship.type, g_battleWindFromHeading, ship.heading,
-                                                     ship.field_6C);
+                        ship.sailTrimTimeMs = GetSailTrimTime(side, (eShipType)ship.type, g_battleWindFromHeading,
+                                                      ship.heading, ship.sailTrimTimeMs);
                         int waterZ = (int)g_pWater->m_height;
                         if (ship.hullDamage > 110 && rand() % 20 == 0 && ship.hullDamage < 400) {
                             rand();
                         }
-                        FUN_004bbc10(hull, SceneX(ship.xPos), SceneY(ship.yPos), waterZ, ship.heading - s_battleHalfTurn,
-                                     pitch, roll - ship.tilt * 8 - heel, -1, g_currentScaledInputLogTimeMs,
+                        DrawModelAt(hull, SceneX(ship.xPos), SceneY(ship.yPos), waterZ, ship.heading - ANGLE_HALF_TURN,
+                                     pitch, roll - ship.turnRate * 8 - heel, -1, g_currentScaledInputLogTimeMs,
                                      ShipModelSize(ship.type));
                         SceneModel* placedDeck =
-                            FUN_004bbc10(g_battleDeckModels[side][slot], SceneX(ship.xPos), SceneY(ship.yPos), waterZ,
-                                         ship.heading - s_battleHalfTurn, pitch, roll - ship.tilt * 8 - heel, -1, 0,
+                            DrawModelAt(g_battleDeckModels[side][slot], SceneX(ship.xPos), SceneY(ship.yPos), waterZ,
+                                         ship.heading - ANGLE_HALF_TURN, pitch, roll - ship.turnRate * 8 - heel, -1, 0,
                                          ShipModelSize(ship.type));
-                        unsigned int crewLength = placedDeck->GetAnimationKeyTimeMs(13, NULL);
+                        unsigned int crewLength = placedDeck->GetAnimationKeyTimeMs(SHA_DeckCrew, NULL);
                         unsigned int crewStep = crewLength / 12;
                         if (crewLength != 0) {
                             placedDeck->SetAnimationTime(
-                                13, (unsigned int)g_currentScaledInputLogTimeMs % crewLength / crewStep * crewStep);
+                                SHA_DeckCrew, (unsigned int)g_currentScaledInputLogTimeMs % crewLength / crewStep * crewStep);
                         }
                         if (slot == 0) {
                             g_battleSidePositions[side] =
                                 NiPoint3((float)SceneX(g_battleShips[side * BATTLE_SIDE_SLOTS].xPos),
                                          (float)SceneY(g_battleShips[side * BATTLE_SIDE_SLOTS].yPos), (float)waterZ);
                         }
-                        if (!(g_gameFlags & GF_UnkPaused)) {
-                            ship.field_34 += Sign(ship.field_30 * 16 - ship.field_34);
+                        if (!(g_gameFlags & GF_Paused)) {
+                            ship.helmShown += Sign(ship.helm * 16 - ship.helmShown);
                         }
                         int listTime;
-                        if (ship.field_34 < 0) {
-                            listTime = listLength / 2 - listLength * ship.field_34 / 8 / 16;
+                        if (ship.helmShown < 0) {
+                            listTime = trimLength / 2 - trimLength * ship.helmShown / 8 / 16;
                         } else {
-                            listTime = listLength * ship.field_34 / 8 / 16;
+                            listTime = trimLength * ship.helmShown / 8 / 16;
                         }
-                        hull->SetAnimationTime(12, listTime);
-                        hull->SetAnimationTime(0, ship.field_6C);
-                        placedDeck->SetAnimationTime(0, ship.field_6C);
-                        hull->SetAnimationTime(9, (unsigned int)g_currentScaledInputLogTimeMs / 2);
-                        hull->SetAnimationTime(11, (unsigned int)g_currentScaledInputLogTimeMs / 3);
-                        hull->SetZRotation(g_windFromHeading - ship.heading - s_battleHalfTurn);
-                        hull->FUN_004bcc10();
+                        hull->SetAnimationTime(SHA_Rudder, listTime);
+                        hull->SetAnimationTime(SHA_SailTrim, ship.sailTrimTimeMs);
+                        placedDeck->SetAnimationTime(SHA_SailTrim, ship.sailTrimTimeMs);
+                        hull->SetAnimationTime(SHA_MainFlag, (unsigned int)g_currentScaledInputLogTimeMs / 2);
+                        hull->SetAnimationTime(SHA_AftFlag, (unsigned int)g_currentScaledInputLogTimeMs / 3);
+                        hull->SetZRotation(g_windFromHeading - ship.heading - ANGLE_HALF_TURN);
+                        hull->TurnSailsWithMainSail();
 
                         // The guns run out as they are loaded.
-                        int gunLength = g_battleDeckModels[side][slot]->GetAnimationKeyTimeMs(3, NULL);
+                        int gunLength = g_battleDeckModels[side][slot]->GetAnimationKeyTimeMs(SHA_GunsFore, NULL);
                         int gunTime;
                         if (ship.cannons == 0) {
-                            g_battleDeckModels[side][slot]->SetAnimationTime(3, 0);
+                            g_battleDeckModels[side][slot]->SetAnimationTime(SHA_GunsFore, 0);
                             gunTime = 0;
                         } else {
                             if (ship.reloadTimeLeft == 0) {
                                 gunTime = gunLength - 1;
                             } else {
                                 int reloaded = ship.reloadTime - ship.reloadTimeLeft;
-                                int t = gunLength * 11 / 10 * reloaded * reloaded / ship.reloadTime / ship.reloadTime - 1;
-                                if (t < gunLength / 10) {
-                                    gunTime = gunLength - t * 10;
+                                int runOut = gunLength * 11 / 10 * reloaded * reloaded / ship.reloadTime / ship.reloadTime - 1;
+                                if (runOut < gunLength / 10) {
+                                    gunTime = gunLength - runOut * 10;
                                 } else {
-                                    gunTime = t - gunLength / 10;
+                                    gunTime = runOut - gunLength / 10;
                                 }
                             }
-                            g_battleDeckModels[side][slot]->SetAnimationTime(3, gunTime);
+                            g_battleDeckModels[side][slot]->SetAnimationTime(SHA_GunsFore, gunTime);
                         }
-                        g_battleDeckModels[side][slot]->SetAnimationTime(4, gunTime);
+                        g_battleDeckModels[side][slot]->SetAnimationTime(SHA_GunsAft, gunTime);
 
                         // Wrecked, then sinking.
-                        g_gameFlags &= ~GF_Unknown11;
-                        if (ship.sailDamage >= s_wreckedDamage || ship.hullDamage >= s_wreckedDamage) {
-                            if (ship.field_56 == 0) {
-                                UnkPlaySound1(0, -1, FUN_004a6680(ship.type), BSND_ShipWrecked, 80, -1, -1.0f);
+                        g_gameFlags &= ~GF_CloseUpCamera;
+                        if (ship.sailDamage >= WRECK_DAMAGE || ship.hullDamage >= WRECK_DAMAGE) {
+                            if (ship.wreckTimeMs == 0) {
+                                QueuePlaySound2D(S2D_ShipBattle_ShipDismast, 80, -1, -1, NULL, -1.0f, GetShipSoundVariant(ship.type));
                                 hull->SetSailSpread(100);
                             }
-                            hull->SetAnimationTime(1, ship.field_56);
-                            placedDeck->SetAnimationTime(1, ship.field_56);
-                            int wreckLength = hull->GetAnimationKeyTimeMs(1, NULL);
-                            ship.field_56 += (int)(g_elapsedScaledInputLogTimeSecs * 1000.0f);
-                            if (ship.field_56 < wreckLength - 1) {
-                                if (ship.hullDamage > 100) {
-                                    ship.hullDamage = 100;
+                            hull->SetAnimationTime(SHA_Dismasted, ship.wreckTimeMs);
+                            placedDeck->SetAnimationTime(SHA_Dismasted, ship.wreckTimeMs);
+                            int wreckLength = hull->GetAnimationKeyTimeMs(SHA_Dismasted, NULL);
+                            ship.wreckTimeMs += (int)(g_elapsedScaledInputLogTimeSecs * 1000.0f);
+                            if (ship.wreckTimeMs < wreckLength - 1) {
+                                if (ship.hullDamage > WRECK_DAMAGE) {
+                                    ship.hullDamage = WRECK_DAMAGE;
                                 }
                             } else {
-                                ship.field_56 = wreckLength - 1;
-                                if (ship.hullDamage >= s_wreckedDamage) {
-                                    if (ship.field_58 == 0) {
-                                        if (g_gameFlags & GF_UnkPaused) {
-                                            ship.field_58 = 1;
+                                ship.wreckTimeMs = wreckLength - 1;
+                                if (ship.hullDamage >= WRECK_DAMAGE) {
+                                    if (ship.sinkTimeMs == 0) {
+                                        if (g_gameFlags & GF_Paused) {
+                                            ship.sinkTimeMs = 1;
                                         }
                                         ShowCrewOnDeck(hull, 0, ship.type);
                                         ShowCrewOnDeck(placedDeck, 0, ship.type);
-                                        FUN_004bf760(hull->GetRoot(), 0, "ship_lantern_light*", "transparent.tga");
-                                        FUN_004c0be0(hull, "dummy_fx_ship_sinking_froth", &g_sinkingFrothModel,
+                                        ReplaceTexture(hull->GetRoot(), 0, "ship_lantern_light*", "transparent.tga");
+                                        AttachEffectToNode(hull, "dummy_fx_ship_sinking_froth", &g_sinkingFrothModel,
                                                      (int)(g_sinkingFrothModel.GetAnimationDuration(-1) * 1000.0f),
                                                      (int)(ShipModelSize(ship.type) *
                                                            g_bowFrothScales[ship.type % SHIP_KINDS]),
                                                      100);
-                                        UnkPlaySound1(0, -1, FUN_004a6680(ship.type), BSND_ShipSinking, 80, -1, -1.0f);
+                                        QueuePlaySound2D(S2D_ShipBattle_ShipDestroy, 80, -1, -1, NULL, -1.0f, GetShipSoundVariant(ship.type));
                                     }
-                                    ship.flags = (eBattleShipFlags)(ship.flags | BSF_Sinking);
+                                    ship.flags = ship.flags | BSF_Sinking;
                                     g_sinkingShipType = ship.type;
                                     int frothTime = hull->GetAnimationKeyTimeMs(
-                                        2, "playeffect,fx_ship_sinking_froth,dummy_fx_ship_sinking_froth");
-                                    int sunk = ship.field_58 - frothTime;
-                                    int opacity = FUN_00480f90(g_sinkingShipType, sunk < 0 ? 0 : sunk);
+                                        SHA_Destruction, "playeffect,fx_ship_sinking_froth,dummy_fx_ship_sinking_froth");
+                                    int sunk = ship.sinkTimeMs - frothTime;
+                                    int opacity = GetSinkingShipOpacity(g_sinkingShipType, sunk < 0 ? 0 : sunk);
                                     g_battleDeckModels[side][slot]->SetOpacity(opacity, 0);
                                     hull->SetOpacity(opacity, 0);
-                                    hull->SetAnimationTime(2, ship.field_58);
-                                    FUN_004bf070(hull, 0);
-                                    placedDeck->SetAnimationTime(2, ship.field_58);
-                                    int sinkLength = hull->GetAnimationKeyTimeMs(2, NULL);
-                                    ship.field_58 += (int)(g_elapsedScaledInputLogTimeSecs * 1000.0f);
-                                    if (ship.field_58 >= sinkLength) {
-                                        ship.field_58 = sinkLength - 1;
+                                    hull->SetAnimationTime(SHA_Destruction, ship.sinkTimeMs);
+                                    hull->MergeParts(0);
+                                    placedDeck->SetAnimationTime(SHA_Destruction, ship.sinkTimeMs);
+                                    int sinkLength = hull->GetAnimationKeyTimeMs(SHA_Destruction, NULL);
+                                    ship.sinkTimeMs += (int)(g_elapsedScaledInputLogTimeSecs * 1000.0f);
+                                    if (ship.sinkTimeMs >= sinkLength) {
+                                        ship.sinkTimeMs = sinkLength - 1;
                                         ship.hullDamage = 9999;
                                     }
                                 }
@@ -810,13 +814,13 @@ int DoShipBattleCore(int forReal)
                     // Smoke: from the fire once the hull is burning, then the sinking ship's.
                     if (ship.hullDamage >= s_burningDamage || (g_boardingCounter != 0 && side != 0)) {
                         if (!(ship.flags & BSF_Sinking)) {
-                            if (!(g_gameFlags & GF_UnkPaused) && ship.hullDamage < s_wreckedDamage) {
-                                BattleShipBurnFrames(ship)++;
+                            if (!(g_gameFlags & GF_Paused) && ship.hullDamage < WRECK_DAMAGE) {
+                                ship.burnFrames++;
                             }
                             int size = g_shipTypes[ship.type].size;
                             int offset = size * 1000 / 40;
                             int smokeX = SafeGetAxisAlignedDistance(ship.heading, offset) + ship.xPos / 100;
-                            int smokeY = SafeGetAxisAlignedDistance(ship.heading + s_battleQuarterTurn, offset) +
+                            int smokeY = SafeGetAxisAlignedDistance(ship.heading + ANGLE_QUARTER_TURN, offset) +
                                          ship.yPos / 100;
                             int level = ship.hullDamage / 25 - 1;
                             if (level < 0) {
@@ -824,28 +828,28 @@ int DoShipBattleCore(int forReal)
                             } else if (level > BURNING_SMOKE_LEVELS - 1) {
                                 level = BURNING_SMOKE_LEVELS - 1;
                             }
-                            FUN_004bbc10(g_battleSmokeModels[side][slot][level], smokeX / 4 + g_unkPlayerXMed,
-                                         smokeY / 4 + g_unkPlayerYMed, size * 2 - (size - 1) * ship.hullDamage / 50,
-                                         ship.heading + s_battleHalfTurn, 0xe38e38e, 0, -1,
+                            DrawModelAt(g_battleSmokeModels[side][slot][level], smokeX / 4 + g_battleOriginXPosMed,
+                                         smokeY / 4 + g_battleOriginYPosMed, size * 2 - (size - 1) * ship.hullDamage / 50,
+                                         ship.heading + ANGLE_HALF_TURN, ANGLE_DEGREES(20), 0, -1,
                                          g_currentScaledInputLogTimeMs, ShipModelSize(ship.type));
                         } else {
                             int size = g_shipTypes[ship.type].size;
                             int offset = size * 1000 / 40;
-                            FUN_004bbc10(g_sinkingSmokeModel,
+                            DrawModelAt(g_sinkingSmokeModel,
                                          (SafeGetAxisAlignedDistance(ship.heading, offset) + ship.xPos / 100) / 4 +
-                                             g_unkPlayerXMed,
-                                         (SafeGetAxisAlignedDistance(ship.heading + s_battleQuarterTurn, offset) +
-                                          ship.yPos / 100) / 4 + g_unkPlayerYMed,
-                                         size * 2 - (size - 1) * ship.hullDamage / 50, ship.heading + s_battleHalfTurn,
-                                         0xe38e38e, 0, -1, (int)(g_sinkingSmokeTimes[side][slot] * 1000.0f),
+                                             g_battleOriginXPosMed,
+                                         (SafeGetAxisAlignedDistance(ship.heading + ANGLE_QUARTER_TURN, offset) +
+                                          ship.yPos / 100) / 4 + g_battleOriginYPosMed,
+                                         size * 2 - (size - 1) * ship.hullDamage / 50, ship.heading + ANGLE_HALF_TURN,
+                                         ANGLE_DEGREES(20), 0, -1, (int)(g_sinkingSmokeTimes[side][slot] * 1000.0f),
                                          ShipModelSize(ship.type));
                             g_sinkingSmokeTimes[side][slot] += g_elapsedScaledInputLogTimeSecs;
                         }
                     }
 
                     // A wreck burns down: crewmen jump overboard; past s_sunkDamage it is gone.
-                    if (ship.hullDamage >= s_wreckedDamage) {
-                        if (!(g_gameFlags & GF_UnkPaused)) {
+                    if (ship.hullDamage >= WRECK_DAMAGE) {
+                        if (!(g_gameFlags & GF_Paused)) {
                             if (!(ship.flags & BSF_Sinking)) {
                                 ship.hullDamage += 10;
                             }
@@ -856,13 +860,13 @@ int DoShipBattleCore(int forReal)
                             }
                         }
                         if (ship.hullDamage > s_sunkDamage) {
-                            ship.flags = (eBattleShipFlags)(ship.flags & ~BSF_InBattle);
+                            ship.flags = ship.flags & ~BSF_InBattle;
                             if (slot == 0) {
                                 if (side != 0) {
-                                    g_struct1.SetText("The enemy ship sinks beneath the waves.\n");
+                                    g_textFormatter.SetText("The enemy ship sinks beneath the waves.\n");
                                     g_shipBattleOutcome = SBO_SunkShip;
                                 } else {
-                                    g_struct1.SetText(g_player.nShips == 1
+                                    g_textFormatter.SetText(g_player.nShips == 1
                                                           ? "Your ship sinks beneath the waves and\nyou are washed up "
                                                             "on a deserted island.\n"
                                                           : "Your ship sinks beneath the waves,\nyou are pulled from "
@@ -871,8 +875,8 @@ int DoShipBattleCore(int forReal)
                                 }
                                 int answer = 0;
                                 if (!g_bRealShipBattle) {
-                                    g_struct1.AppendText("Play again?\n Arghh, No.\n OK, Sail Ho!\n");
-                                    answer = UnkShowMsgOrAskPlayer(0xae, 0x134, "sinking.pcx", 0, (unsigned long)-1, NULL,
+                                    g_textFormatter.AppendText("Play again?\n Arghh, No.\n OK, Sail Ho!\n");
+                                    answer = ShowMessageBox(0xae, 0x134, "sinking.pcx", 0, (unsigned long)-1, NULL,
                                                                    NULL, -1, 0, 0);
                                     g_boardingCounter = 0;
                                 }
@@ -888,100 +892,100 @@ int DoShipBattleCore(int forReal)
                             continue;
                         }
                         if (effect.kind == BEK_Explosion) {
-                            FUN_004bbc10(&g_shipExplosionModel, SceneX(effect.x), SceneY(effect.y), effect.z,
+                            DrawModelAt(&g_shipExplosionModel, SceneX(effect.x), SceneY(effect.y), effect.z,
                                          effect.angleX, effect.angleY, effect.angleZ, -1, effect.age * 50,
-                                         (i % 3 + 3) * 10 / 4 * 10);
-                            if (!(g_gameFlags & GF_UnkPaused) && ++effect.age > 40) {
+                                         (i % CANNON_EFFECT_VARIANTS + 3) * 10 / 4 * 10);
+                            if (!(g_gameFlags & GF_Paused) && ++effect.age > s_explosionTicks) {
                                 effect.x = 0;
                             }
                         } else {
-                            SceneModel* impact = &g_cannonHitImpactModels[i % 3];
+                            SceneModel* impact = &g_cannonHitImpactModels[i % CANNON_EFFECT_VARIANTS];
                             if (impact != NULL) {
-                                impact->m_bUnk25 = true;
-                                FUN_004bbc10(impact, SceneX(effect.x), SceneY(effect.y), effect.z, effect.angleX,
+                                impact->m_bLightsScene = true;
+                                DrawModelAt(impact, SceneX(effect.x), SceneY(effect.y), effect.z, effect.angleX,
                                              effect.angleY, effect.angleZ, -1, effect.age * 50, 12);
                             }
-                            if (!(g_gameFlags & GF_UnkPaused) && ++effect.age > 50) {
+                            if (!(g_gameFlags & GF_Paused) && ++effect.age > s_impactTicks) {
                                 effect.x = 0;
                             }
                         }
                     }
                     if (ship.shotsRemainingInSalvo > 0 || g_boardingCounter != 0) {
-                        FUN_004bbc10(&g_smokeExplosionModel, SceneX(ship.xPos), SceneY(ship.yPos), 10,
-                                     ship.heading - s_battleHalfTurn, 0, 0, -1, 0, g_shipTypes[ship.type].size * 5 / 4);
+                        DrawModelAt(&g_smokeExplosionModel, SceneX(ship.xPos), SceneY(ship.yPos), 10,
+                                     ship.heading - ANGLE_HALF_TURN, 0, 0, -1, 0, g_shipTypes[ship.type].size * 5 / 4);
                     }
 
                     // The ship's cannonballs: the muzzle flash, the flight, the splash or the hit.
                     int muzzleLights = 0;
                     for (int i = 0; i < CANNONBALLS_PER_SHIP; i++) {
-                        cannonBall& ball = g_cannonBalls[index * CANNONBALLS_PER_SHIP + i];
+                        CannonBall& ball = g_cannonBalls[index * CANNONBALLS_PER_SHIP + i];
                         if (ball.xPos == 0) {
                             continue;
                         }
                         g_sidesFiring |= 1 << side;
-                        int variant = i % 3;
+                        int variant = i % CANNON_EFFECT_VARIANTS;
                         SceneModel* ballModel = g_cannonBallModels[side][slot][i];
                         int fireTicks = (int)(g_cannonFireModels[variant].GetAnimationDuration(-1) * -1000.0f) / -100;
                         if (ball.progress > ball.maxProgress - fireTicks) {
                             int sinceFired = ball.maxProgress - ball.progress;
-                            int muzzleX = SafeGetAxisAlignedDistance(ball.heading, 12500) + ball.unkOrigX * 8 / 8;
+                            int muzzleX = SafeGetAxisAlignedDistance(ball.heading, 12500) + ball.firedFromX * 8 / 8;
                             int muzzleY =
-                                SafeGetAxisAlignedDistance(ball.heading + s_battleQuarterTurn, 12500) + ball.unkOrigY * 8 / 8;
+                                SafeGetAxisAlignedDistance(ball.heading + ANGLE_QUARTER_TURN, 12500) + ball.firedFromY * 8 / 8;
                             int waterZ = (int)g_pWater->m_height;
                             if (sinceFired > 0 && muzzleLights < 2) {
-                                g_cannonLightModel.m_bUnk25 = true;
-                                FUN_004bbc10(&g_cannonLightModel, SceneX(muzzleX), SceneY(muzzleY), waterZ + 15,
+                                g_cannonLightModel.m_bLightsScene = true;
+                                DrawModelAt(&g_cannonLightModel, SceneX(muzzleX), SceneY(muzzleY), waterZ + 15,
                                              g_cannonBalls[index * CANNONBALLS_PER_SHIP].heading,
-                                             s_battleQuarterTurn -
-                                                 ((ball.shotType == SHT_Chain) * 4 + 4) * s_battleFiveDegrees,
+                                             ANGLE_QUARTER_TURN -
+                                                 ((ball.shotType == SHT_Chain) * 4 + 4) * ANGLE_DEGREES(5),
                                              0, -1, sinceFired * 25, 1);
                                 muzzleLights++;
                             }
-                            FUN_004bbc10(&g_cannonFireModels[variant], SceneX(muzzleX), SceneY(muzzleY), waterZ + 15,
+                            DrawModelAt(&g_cannonFireModels[variant], SceneX(muzzleX), SceneY(muzzleY), waterZ + 15,
                                          g_cannonBalls[index * CANNONBALLS_PER_SHIP].heading, 0, 0, -1, sinceFired * 60,
                                          ShipModelSize(ship.type));
                         }
-                        bool paused = (g_gameFlags & GF_UnkPaused) != 0;
+                        bool paused = (g_gameFlags & GF_Paused) != 0;
                         if (!paused) {
                             ball.progress--;
                         }
                         if (ball.progress > 1) {
                             if (!paused) {
-                                ball.xPos += SafeGetAxisAlignedDistance(ball.heading, g_unkShotSpeed[ball.shotType] * 4 / 8);
-                                ball.yPos += SafeGetAxisAlignedDistance(ball.heading + s_battleQuarterTurn,
-                                                                        g_unkShotSpeed[ball.shotType] * 4 / 8);
+                                ball.xPos += SafeGetAxisAlignedDistance(ball.heading, g_shotSpeeds[ball.shotType] * 4 / 8);
+                                ball.yPos += SafeGetAxisAlignedDistance(ball.heading + ANGLE_QUARTER_TURN,
+                                                                        g_shotSpeeds[ball.shotType] * 4 / 8);
                             }
                             int waterZ = (int)g_pWater->m_height;
                             ball.altitude =
                                 SafeGetAxisAlignedDistance((int)(0x80000000u / (unsigned int)ball.maxProgress) * ball.progress,
                                                            ball.maxProgress * 100) / 2;
-                            int sizeDivisor = (g_gameFlags & GF_Unknown6 | 0x80) >> 6;
+                            int sizeDivisor = (g_gameFlags & GF_CloseView | 0x80) >> 6;
                             if (ball.shotType == SHT_Chain) {
                                 ball.altitude *= 2;
-                                int spinY = paused ? 0 : rand() % 72 * s_battleFiveDegrees;
-                                int spinX = (g_gameFlags & GF_UnkPaused) ? 0 : rand() % 72 * s_battleFiveDegrees;
-                                FUN_004bbc10(ballModel, SceneX(ball.xPos), SceneY(ball.yPos),
+                                int spinY = paused ? 0 : rand() % 72 * ANGLE_DEGREES(5);
+                                int spinX = (g_gameFlags & GF_Paused) ? 0 : rand() % 72 * ANGLE_DEGREES(5);
+                                DrawModelAt(ballModel, SceneX(ball.xPos), SceneY(ball.yPos),
                                              (ball.altitude / 100 + waterZ) * 10 / 4, spinX, spinY, 0, -1, 0,
                                              (ball.shotType != SHT_Round ? 10000 : 6000) / 4 / sizeDivisor);
                             } else {
-                                int spinX = paused ? 0 : rand() % 72 * ball.shotType * s_battleFiveDegrees;
-                                FUN_004bbc10(ballModel, SceneX(ball.xPos), SceneY(ball.yPos),
+                                int spinX = paused ? 0 : rand() % 72 * ball.shotType * ANGLE_DEGREES(5);
+                                DrawModelAt(ballModel, SceneX(ball.xPos), SceneY(ball.yPos),
                                              (ball.altitude / 100 + waterZ) * 10 / 4, spinX, 0, 0, -1, 0,
                                              (ball.shotType != SHT_Round ? 8000 : 5000) / 4 / sizeDivisor);
                             }
-                            FUN_004bbc10(&g_smokeTrailModel, SceneX(ball.xPos), SceneY(ball.yPos),
+                            DrawModelAt(&g_smokeTrailModel, SceneX(ball.xPos), SceneY(ball.yPos),
                                          (ball.altitude / 100 + waterZ) * 10 / 4, 0, 0, 0, -1,
                                          (int)(g_currentScaledInputLogTimeSecs * 1000.0f),
                                          (ball.shotType != SHT_Round ? 1000 : 500) / 4);
                             int shadowSize;
                             if (ball.shotType == SHT_Round) {
                                 shadowSize = 16;
-                            } else if (g_gameFlags & GF_UnkPaused) {
+                            } else if (g_gameFlags & GF_Paused) {
                                 shadowSize = 4;
                             } else {
                                 shadowSize = rand() % 15 + 4;
                             }
-                            FUN_004bbc10(&g_cannonBallShadowModel, SceneX(ball.xPos), SceneY(ball.yPos), waterZ + 10, 0,
+                            DrawModelAt(&g_cannonBallShadowModel, SceneX(ball.xPos), SceneY(ball.yPos), waterZ + 10, 0,
                                          0, 0, -1, 0, shadowSize);
                         } else {
                             if (ball.progress <= -53) {
@@ -994,19 +998,19 @@ int DoShipBattleCore(int forReal)
                                 int splashTime = landed * 32;
                                 if (splashTime <=
                                     (int)(g_cannonBallSplashModels[variant].GetAnimationDuration(-1) * 1000.0f)) {
-                                    FUN_004bbc10(&g_cannonBallSplashModels[variant], SceneX(ball.xPos), SceneY(ball.yPos),
+                                    DrawModelAt(&g_cannonBallSplashModels[variant], SceneX(ball.xPos), SceneY(ball.yPos),
                                                  10, 0, 0, 0, -1, splashTime, 25);
                                 }
-                                if (!(g_gameFlags & GF_UnkPaused)) {
+                                if (!(g_gameFlags & GF_Paused)) {
                                     int slowing = landed / 2 + 1;
                                     ball.xPos += SafeGetAxisAlignedDistance(
-                                        ball.heading, g_unkShotSpeed[ball.shotType] * 4 / 8 / slowing);
+                                        ball.heading, g_shotSpeeds[ball.shotType] * 4 / 8 / slowing);
                                     ball.yPos += SafeGetAxisAlignedDistance(
-                                        ball.heading + s_battleQuarterTurn,
-                                        g_unkShotSpeed[ball.shotType] * 4 / 8 / slowing);
+                                        ball.heading + ANGLE_QUARTER_TURN,
+                                        g_shotSpeeds[ball.shotType] * 4 / 8 / slowing);
                                 }
-                                FUN_004bbc10(ballModel, SceneX(ball.xPos), SceneY(ball.yPos), ball.progress * 2 + 4, 0,
-                                             0, 0, -1, 0, 1250 / ((g_gameFlags & GF_Unknown6 | 0x80) >> 6));
+                                DrawModelAt(ballModel, SceneX(ball.xPos), SceneY(ball.yPos), ball.progress * 2 + 4, 0,
+                                             0, 0, -1, 0, 1250 / ((g_gameFlags & GF_CloseView | 0x80) >> 6));
                                 int fade = -ball.progress * 2;
                                 if (fade < 0) {
                                     fade = 0;
@@ -1015,20 +1019,20 @@ int DoShipBattleCore(int forReal)
                                 }
                                 ballModel->SetOpacity(80 - fade, 0);
                                 if (ball.progress == 0) {
-                                    if (g_gameFlags & GF_UnkPaused) {
+                                    if (g_gameFlags & GF_Paused) {
                                         ball.progress = -1;
                                     }
                                     CannonBallSound& sound = g_cannonBallSounds[side][slot][i];
-                                    FUN_00489040(&sound, sound.handle, -1.0f);
-                                    sound.handle = -1;
-                                    UnkAudio1(BSND_BallSplash,
+                                    QueueStopSound3D(&sound.sound, sound.script, -1.0f);
+                                    sound.script = -1;
+                                    QueuePlaySound3D(S3D_ShipBattle_WaterCannonHit,
                                               NiPoint3((float)SceneX(ball.xPos), (float)SceneY(ball.yPos), 25.0f), -1, -1,
                                               -1, -1, 0, -1.0f, -1);
                                 }
                             } else if (i & 1) {
                                 // A hit: the flash on the ship.
-                                const battleShip& hit = g_battleShips[(1 - side) * BATTLE_SIDE_SLOTS + ball.hitState];
-                                FUN_004bbc10(&g_cannonFlashModel, SceneX(ball.xPos), SceneY(ball.yPos),
+                                const BattleShip& hit = g_battleShips[(1 - side) * BATTLE_SIDE_SLOTS + ball.hitState];
+                                DrawModelAt(&g_cannonFlashModel, SceneX(ball.xPos), SceneY(ball.yPos),
                                              ball.altitude / 100 / 4 + 50, 0, 0, 0, -1, landed * 99,
                                              g_shipTypes[hit.type].size * 40 / 4);
                                 if (landed > 5) {
@@ -1038,18 +1042,18 @@ int DoShipBattleCore(int forReal)
                                 // A hit: the impact, drifting downwind.
                                 if (!paused) {
                                     ball.xPos -= SafeGetAxisAlignedDistance(g_battleWindFromHeading,
-                                                                            g_unkShotSpeed[ball.shotType] * 4 / 8 / 2);
-                                    ball.yPos -= SafeGetAxisAlignedDistance(g_battleWindFromHeading + s_battleQuarterTurn,
-                                                                            g_unkShotSpeed[ball.shotType] * 4 / 8 / 2);
+                                                                            g_shotSpeeds[ball.shotType] * 4 / 8 / 2);
+                                    ball.yPos -= SafeGetAxisAlignedDistance(g_battleWindFromHeading + ANGLE_QUARTER_TURN,
+                                                                            g_shotSpeeds[ball.shotType] * 4 / 8 / 2);
                                 }
                                 int hitType = g_battleShips[(1 - side) * BATTLE_SIDE_SLOTS + ball.hitState].type;
                                 int size = ((hitType / SHIP_KINDS + 3) * (g_shipTypes[hitType].size + 3) + 50) / 4;
                                 SceneModel* impact = &g_cannonHitImpactModels[variant];
                                 if (impact != NULL) {
-                                    impact->m_bUnk25 = true;
-                                    FUN_004bbc10(impact, SceneX(ball.xPos), SceneY(ball.yPos),
-                                                 (ball.altitude / 100 + 150) / 4, ball.heading + s_battleQuarterTurn,
-                                                 s_battleQuarterTurn, 0, -1, landed * 50, size);
+                                    impact->m_bLightsScene = true;
+                                    DrawModelAt(impact, SceneX(ball.xPos), SceneY(ball.yPos),
+                                                 (ball.altitude / 100 + 150) / 4, ball.heading + ANGLE_QUARTER_TURN,
+                                                 ANGLE_QUARTER_TURN, 0, -1, landed * 50, size);
                                 }
                                 if (landed > 50) {
                                     ball.xPos = 0;
@@ -1058,16 +1062,16 @@ int DoShipBattleCore(int forReal)
                         }
 
                         // Low enough to hit the other side's ships.
-                        if (!(g_gameFlags & GF_UnkPaused) && ball.progress < s_ballHitWindow && ball.progress >= 0) {
-                            // What a hit does by shot type: 0 sails, 1 crew, 2 a cannon, 3 the hull, -1 nothing.
+                        if (!(g_gameFlags & GF_Paused) && ball.progress < s_ballHitWindow && ball.progress >= 0) {
+                            // What a hit does (eHitEffect), by shot type: one of five at random.
                             signed char hitEffects[3][5] = {
-                                {0, 1, 2, 2, 3},
-                                {-1, 0, 0, 0, 1},
-                                {-1, 1, 1, 1, 0},
+                                {HIT_Sails, HIT_Crew, HIT_Cannon, HIT_Cannon, HIT_Hull},
+                                {HIT_None, HIT_Sails, HIT_Sails, HIT_Sails, HIT_Crew},
+                                {HIT_None, HIT_Crew, HIT_Crew, HIT_Crew, HIT_Sails},
                             };
                             for (int target = 0; target < BATTLE_SIDE_SLOTS; target++) {
-                                battleShip& hitShip = g_battleShips[(1 - side) * BATTLE_SIDE_SLOTS + target];
-                                battleShip& enemy = g_battleShips[BATTLE_SIDE_SLOTS + target];
+                                BattleShip& hitShip = g_battleShips[(1 - side) * BATTLE_SIDE_SLOTS + target];
+                                BattleShip& enemy = g_battleShips[BATTLE_SIDE_SLOTS + target];
                                 if (!(hitShip.flags & BSF_InBattle)) {
                                     continue;
                                 }
@@ -1080,15 +1084,15 @@ int DoShipBattleCore(int forReal)
                                     continue;
                                 }
                                 bool hitSound = true;
-                                if ((side == 0 || (rand() % 4 <= g_unkBattleHandicap + g_difficulty &&
-                                                   ((g_hintFlags & 1) || g_difficulty > 2))) &&
+                                if ((side == 0 || (rand() % 4 <= g_bPersistentFoe + g_difficulty &&
+                                                   ((g_hintFlags & HF_CapturedShip) || g_difficulty > DIF_Adventurer))) &&
                                     g_boardingCounter == 0) {
                                     switch (hitEffects[ball.shotType][rand() % 5]) {
-                                        case 0: {
+                                        case HIT_Sails: {
                                             int sailHit = ((hitShip.flags & BSF_FullSails) ? 100 : 50) /
                                                           g_shipTypes[hitShip.type].size;
                                             hitShip.sailDamage += rand1(sailHit) + 1;
-                                            if (side == 0 && g_difficulty == 0 && g_unkBattleHandicap == 0) {
+                                            if (side == 0 && g_difficulty == DIF_Apprentice && g_bPersistentFoe == 0) {
                                                 enemy.sailDamage = hitShip.sailDamage + 5;
                                             }
                                             int sail = hitShip.sailDamage;
@@ -1105,7 +1109,7 @@ int DoShipBattleCore(int forReal)
                                             }
                                             g_battleHullModels[1 - side][target]->SetSailDamage(sail);
                                             if (g_currentScaledInputLogTimeSecs > g_lastSailHitSoundTime) {
-                                                UnkAudio1(BSND_SailHit, g_battleSidePositions[1 - side], -1, -1, -1, -1,
+                                                QueuePlaySound3D(S3D_ShipBattle_SailTear, g_battleSidePositions[1 - side], -1, -1, -1, -1,
                                                           0, -1.0f, -1);
                                                 g_lastSailHitSoundTime = (float)g_currentScaledInputLogTimeSecs;
                                             }
@@ -1115,7 +1119,7 @@ int DoShipBattleCore(int forReal)
                                             }
                                             break;
                                         }
-                                        case 1: {
+                                        case HIT_Crew: {
                                             int crewHit;
                                             if (hitShip.upgrades & SU_IronScantlings) {
                                                 crewHit = hitShip.crewCount / 24 + 2;
@@ -1129,12 +1133,19 @@ int DoShipBattleCore(int forReal)
                                             } else if (hitShip.crewCount != 0 && rand() % 3 == 0) {
                                                 BlastOverboard(1 - side, ball.xPos, ball.yPos, 2000, 0, 0);
                                             }
+#ifdef PIRATES_BUGFIX
+                                            // The original updates the hull model's crew; every other crew change
+                                            // (and the crew animation) is on the deck model.
+                                            ShowCrewOnDeck(g_battleDeckModels[1 - side][target], hitShip.crewCount,
+                                                           hitShip.type);
+#else
                                             ShowCrewOnDeck(g_battleHullModels[1 - side][target], hitShip.crewCount,
                                                            hitShip.type);
+#endif
                                             break;
                                         }
-                                        case 2:
-                                            if (g_difficulty != 0 || side == 0) {
+                                        case HIT_Cannon:
+                                            if (g_difficulty != DIF_Apprentice || side == 0) {
                                                 if (hitShip.cannons != 0) {
                                                     hitShip.cannons--;
                                                     if (hitShip.cannons < 0) {
@@ -1150,18 +1161,18 @@ int DoShipBattleCore(int forReal)
                                             }
                                             RumblePad(1.0f, 1.0f, 500);
                                             break;
-                                        case 3: {
+                                        case HIT_Hull: {
                                             g_hullDamageBeforeHit[1 - side][target] = hitShip.hullDamage;
                                             int hullHit = (hitShip.upgrades & SU_IronScantlings) ? 100 : 150;
                                             hitShip.hullDamage += rand1(hullHit) / g_shipTypes[hitShip.type].size + 1;
-                                            if (side == 0 && g_difficulty == 0 && g_unkBattleHandicap == 0) {
+                                            if (side == 0 && g_difficulty == DIF_Apprentice && g_bPersistentFoe == 0) {
                                                 enemy.hullDamage = hitShip.hullDamage + 3;
                                             }
-                                            if (hitShip.hullDamage > 75) {
+                                            if (hitShip.hullDamage > s_blowoutDamage) {
                                                 SceneModel* blowout = g_blowoutModels[rand() % BLOWOUT_EFFECTS];
                                                 TimedEffect* effect = AddTimedEffect(
                                                     &g_timedEffects, blowout, 0, SceneX(ball.xPos), SceneY(ball.yPos), 20,
-                                                    ball.heading + s_battleQuarterTurn, 0, 0, ShipModelSize(hitShip.type),
+                                                    ball.heading + ANGLE_QUARTER_TURN, 0, 0, ShipModelSize(hitShip.type),
                                                     (int)(blowout->GetAnimationDuration(-1) * 1000.0f), 100, -1);
                                                 effect->ageMs = 0.5f;
                                             }
@@ -1172,7 +1183,7 @@ int DoShipBattleCore(int forReal)
                                                 }
                                             }
                                             SceneModel* hitHull = g_battleHullModels[1 - side][target];
-                                            hitHull->SetUnk4c(hitShip.type % SHIP_KINDS != 0);
+                                            hitHull->SetHullShader(hitShip.type % SHIP_KINDS != 0);
                                             int damage = hitShip.hullDamage;
                                             if (damage < 0) {
                                                 damage = 0;
@@ -1190,10 +1201,10 @@ int DoShipBattleCore(int forReal)
                                         }
                                     }
                                 }
-                                FUN_004a60e0(g_battleHullModels[1 - side][target], g_battleHullModels[0][0], 1 - side,
+                                PlayHullHitSounds(g_battleHullModels[1 - side][target], g_battleHullModels[0][0], 1 - side,
                                              target);
                                 if (hitSound && g_currentScaledInputLogTimeSecs > g_lastHitSoundTime) {
-                                    UnkAudio1((hitShip.upgrades & SU_IronScantlings) ? BSND_HullHitIron : BSND_HullHit,
+                                    QueuePlaySound3D((hitShip.upgrades & SU_IronScantlings) ? S3D_ShipBattle_ShipHitScantlings : S3D_ShipBattle_ShipCannonHit,
                                               g_cannonBallModels[side][slot][i]->GetRoot()->GetWorldTranslate(), -1, -1,
                                               -1, -1, 0, -1.0f, -1);
                                     g_lastHitSoundTime = (float)g_currentScaledInputLogTimeSecs;
@@ -1201,41 +1212,41 @@ int DoShipBattleCore(int forReal)
                                 ball.progress = 0;
                                 ball.hitState = target;
                                 CannonBallSound& sound = g_cannonBallSounds[side][slot][i];
-                                FUN_00489040(&sound, sound.handle, -1.0f);
-                                sound.handle = -1;
+                                QueueStopSound3D(&sound.sound, sound.script, -1.0f);
+                                sound.script = -1;
                             }
                         }
                     }
 
                     // Sails being changed; guns being reloaded.
-                    if (ship.hullDamage < s_wreckedDamage) {
-                        if (ship.sailDamage < 100 && side == 0 && BattleShipSailChange(g_battleShips[slot]) != 0) {
-                            battleShip& own = g_battleShips[slot];
-                            if (!(g_gameFlags & GF_UnkPaused)) {
-                                BattleShipSailChange(own)--;
+                    if (ship.hullDamage < WRECK_DAMAGE) {
+                        if (ship.sailDamage < 100 && side == 0 && g_battleShips[slot].sailChangeLeft != 0) {
+                            BattleShip& own = g_battleShips[slot];
+                            if (!(g_gameFlags & GF_Paused)) {
+                                own.sailChangeLeft--;
                             }
                             int spread;
                             if (own.flags & BSF_FullSails) {
-                                spread = BattleShipSailChange(own) * 50 / own.field_54 + 50;
+                                spread = own.sailChangeLeft * 50 / own.sailChangeLength + 50;
                             } else {
-                                spread = 100 - BattleShipSailChange(own) * 50 / own.field_54;
+                                spread = 100 - own.sailChangeLeft * 50 / own.sailChangeLength;
                             }
                             g_battleHullModels[0][slot]->SetSailSpread(spread);
-                            if (BattleShipSailChange(own) == 0) {
-                                own.flags = (eBattleShipFlags)(own.flags ^ BSF_FullSails);
+                            if (own.sailChangeLeft == 0) {
+                                own.flags = own.flags ^ BSF_FullSails;
                             }
                         } else {
                             if (ship.reloadTimeLeft != 0) {
-                                if (!(g_gameFlags & GF_UnkPaused)) {
+                                if (!(g_gameFlags & GF_Paused)) {
                                     ship.reloadTimeLeft--;
                                 }
                                 if (ship.reloadTimeLeft == 0 && side == 0) {
-                                    UnkPlaySound1(0, -1, -1, BSND_Reloaded, -1, -1, -1.0f);
+                                    QueuePlaySound2D(S2D_ShipBattle_CannonReload, -1, -1, -1, NULL, -1.0f, -1);
                                     RumblePad(1.0f, 1.0f, 200);
                                 }
                             }
                             if (ship.sailDamage < 100 && side != 0) {
-                                hull->SetSailSpread(BattleShipSailChange(ship));
+                                hull->SetSailSpread(ship.sailChangeLeft);
                             }
                         }
                     }
@@ -1251,15 +1262,15 @@ int DoShipBattleCore(int forReal)
                         int gunY = ship.yPos / 100;
                         int along = (rand() % 11 - 5) * g_shipTypes[ship.type].size * 10;
                         gunX += SafeGetAxisAlignedDistance(ship.heading, along);
-                        gunY += SafeGetAxisAlignedDistance(ship.heading + s_battleQuarterTurn, along);
+                        gunY += SafeGetAxisAlignedDistance(ship.heading + ANGLE_QUARTER_TURN, along);
                         FireCannon(side, slot, gunX * 100, gunY * 100);
                         int reach = (g_muzzleFlashOffset + g_shipTypes[ship.type].size * 2) * 10;
-                        FUN_004bbc10(&g_cannonFlashModel,
-                                     (SafeGetAxisAlignedDistance(broadside, reach) + gunX) / 4 + g_unkPlayerXMed,
-                                     (SafeGetAxisAlignedDistance(broadside + s_battleQuarterTurn, reach) + gunY) / 4 +
-                                         g_unkPlayerYMed,
-                                     20, g_cannonBalls[index * CANNONBALLS_PER_SHIP].heading - s_battleHalfTurn,
-                                     s_battleQuarterTurn, 0, -1, 100, 70);
+                        DrawModelAt(&g_cannonFlashModel,
+                                     (SafeGetAxisAlignedDistance(broadside, reach) + gunX) / 4 + g_battleOriginXPosMed,
+                                     (SafeGetAxisAlignedDistance(broadside + ANGLE_QUARTER_TURN, reach) + gunY) / 4 +
+                                         g_battleOriginYPosMed,
+                                     20, g_cannonBalls[index * CANNONBALLS_PER_SHIP].heading - ANGLE_HALF_TURN,
+                                     ANGLE_QUARTER_TURN, 0, -1, 100, 70);
                     }
                 }
             }
@@ -1267,17 +1278,17 @@ int DoShipBattleCore(int forReal)
             // Boarding: the ships touch with both crews alive; after s_boardingFrames the crews fight it out.
             {
                 bool touching = ModelsCollide(g_battleHullModels[0][0], g_battleHullModels[1][0]);
-                battleShip& player = g_battleShips[0];
-                battleShip& enemy = g_battleShips[BATTLE_SIDE_SLOTS];
-                if (((shipDistance < 200000 && touching && enemy.crewCount != 0 && player.crewCount != 0) ||
+                BattleShip& player = g_battleShips[0];
+                BattleShip& enemy = g_battleShips[BATTLE_SIDE_SLOTS];
+                if (((shipDistance < s_boardingRange && touching && enemy.crewCount != 0 && player.crewCount != 0) ||
                      g_boardingCounter != 0) &&
-                    enemy.hullDamage < s_wreckedDamage && player.hullDamage < s_wreckedDamage) {
-                    if (!(g_gameFlags & GF_UnkPaused)) {
+                    enemy.hullDamage < WRECK_DAMAGE && player.hullDamage < WRECK_DAMAGE) {
+                    if (!(g_gameFlags & GF_Paused)) {
                         g_boardingCounter++;
                     }
                     if (g_boardingCounter > s_boardingFrames) {
-                        UnkPlaySound1(0, -1, -1, BSND_ShipsCollide, -1, -1, -1.0f);
-                        g_struct1.SetText("The ships collide with a mighty crash!\n");
+                        QueuePlaySound2D(S2D_ShipBattle_Crash, -1, -1, -1, NULL, -1.0f, -1);
+                        g_textFormatter.SetText("The ships collide with a mighty crash!\n");
                         if (g_bRealShipBattle) {
                             if (rand1(player.crewCount * player.maneuverability) >
                                     (g_difficulty / 2 + 4) * enemy.crewCount * enemy.maneuverability &&
@@ -1289,18 +1300,18 @@ int DoShipBattleCore(int forReal)
                             goto surrender;
                         }
                         if (!g_bRealShipBattle) {
-                            g_struct1.AppendText("@NUM Pirates vs. @NUM @NATIONALITY crewmen.\n", player.crewCount,
+                            g_textFormatter.AppendText("@NUM Pirates vs. @NUM @NATIONALITY crewmen.\n", player.crewCount,
                                                  enemy.crewCount, enemy.nation);
                             if (player.crewCount * player.maneuverability > enemy.crewCount * enemy.maneuverability) {
-                                g_struct1.AppendText("After a desperate melee the enemy\nship is taken. ");
+                                g_textFormatter.AppendText("After a desperate melee the enemy\nship is taken. ");
                                 g_shipBattleOutcome = SBO_PlayerCapturedShip;
-                                UnkPlaySound1(0, -1, -1, BSND_EnemyTaken, -1, -1, -1.0f);
+                                QueuePlaySound2D(S2D_ShipBattle_Cheer, -1, -1, -1, NULL, -1.0f, -1);
                             } else {
-                                g_struct1.AppendText("After a desperate melee you are\ncaptured and thrown in prison.\n");
+                                g_textFormatter.AppendText("After a desperate melee you are\ncaptured and thrown in prison.\n");
                                 g_shipBattleOutcome = SBO_MaroonedOrImprisoned;
                             }
-                            g_struct1.AppendText("Play again?\n Arghh, No.\n OK, Sail Ho!\n");
-                            g_battleEndCode = UnkShowMsgOrAskPlayer(0x11c, 0x13a, "snap", 0, (unsigned long)-1, NULL, NULL,
+                            g_textFormatter.AppendText("Play again?\n Arghh, No.\n OK, Sail Ho!\n");
+                            g_battleEndCode = ShowMessageBox(0x11c, 0x13a, "snap", 0, (unsigned long)-1, NULL, NULL,
                                                                     -1, 0, 0) != 1
                                                   ? BEC_Quit
                                                   : BEC_PlayAgain;
@@ -1320,7 +1331,7 @@ int DoShipBattleCore(int forReal)
                 if (debris.x == 0) {
                     continue;
                 }
-                if (!(g_gameFlags & GF_UnkPaused)) {
+                if (!(g_gameFlags & GF_Paused)) {
                     if (debris.height > 0) {
                         debris.height += debris.velocity[2];
                         debris.velocity[2] -= 10;
@@ -1355,15 +1366,15 @@ int DoShipBattleCore(int forReal)
                             debris.height = 0;
                         }
                         if (debris.ticksInWater == 0) {
-                            UnkAudio1(BSND_DebrisSplash,
+                            QueuePlaySound3D(S3D_ShipBattle_WaterHit,
                                       NiPoint3((float)SceneX(debris.x), (float)SceneY(debris.y), 10.0f), -1, -1, -1, -1,
                                       0, -1.0f, -1);
                         }
                         if (++debris.ticksInWater < 53) {
                             int splashTime = debris.ticksInWater * 32;
                             if (splashTime <=
-                                (int)(g_cannonBallSplashModels[i % 3].GetAnimationDuration(-1) * 1000.0f)) {
-                                FUN_004bbc10(&g_cannonBallSplashModels[i % 3], SceneX(debris.x), SceneY(debris.y), 10,
+                                (int)(g_cannonBallSplashModels[i % CANNON_EFFECT_VARIANTS].GetAnimationDuration(-1) * 1000.0f)) {
+                                DrawModelAt(&g_cannonBallSplashModels[i % CANNON_EFFECT_VARIANTS], SceneX(debris.x), SceneY(debris.y), 10,
                                              0, 0, 0, -1, splashTime, 25);
                             }
                         }
@@ -1374,7 +1385,7 @@ int DoShipBattleCore(int forReal)
                         if (GetRoughDistanceFromComponents(debris.x - g_battleShips[0].xPos,
                                                            debris.y - g_battleShips[0].yPos) / 100 < 200) {
                             if (debris.type == DBT_PlayerCrewman || debris.type == DBT_EnemyCrewman) {
-                                UnkAudio1(BSND_CrewmanRescued,
+                                QueuePlaySound3D(S3D_ShipBattle_SaveHuman,
                                           NiPoint3((float)SceneX(debris.x), (float)SceneY(debris.y), 10.0f), -1, -1, -1,
                                           -1, 0, -1.0f, -1);
                                 g_battleShips[0].crewCount++;
@@ -1384,15 +1395,15 @@ int DoShipBattleCore(int forReal)
                                                g_battleShips[0].type);
                             }
                             if (debris.type == DBT_Barrel) {
-                                UnkAudio1(BSND_PlunderPicked,
+                                QueuePlaySound3D(S3D_ShipBattle_BarrelPickup,
                                           NiPoint3((float)SceneX(debris.x), (float)SceneY(debris.y), 10.0f), -1, -1, -1,
                                           -1, 0, -1.0f, -1);
-                                g_player.stock[GT_Gold] += 50;
+                                g_player.stock[GT_Gold] += s_barrelGold;
                                 debris.x = 0;
                             }
                         }
                     }
-                    int animation = debris.height == 0 ? (i & 1) + 1 : 0;
+                    int animation = debris.height == 0 ? (i & 1) + DBA_FloatingOnPlank : DBA_Flying;
                     int length = g_debrisModels[i]->GetAnimationKeyTimeMs(animation, NULL);
                     debris.animationTimeMs += 20;
                     if (length != 0) {
@@ -1401,7 +1412,7 @@ int DoShipBattleCore(int forReal)
                         debris.animationTimeMs = 0;
                     }
                 }
-                int animation = debris.height == 0 ? (i & 1) + 1 : 0;
+                int animation = debris.height == 0 ? (i & 1) + DBA_FloatingOnPlank : DBA_Flying;
                 if (debris.type == DBT_CannonBarrel && debris.height < 0) {
                     g_debrisModels[i]->SetOpacity(debris.height * 80 / 3500 + 80, 0);
                 }
@@ -1409,28 +1420,28 @@ int DoShipBattleCore(int forReal)
                 if ((debris.type == DBT_PlayerCrewman || debris.type == DBT_EnemyCrewman) && debris.height > 0) {
                     heightScale = 5;
                 }
-                FUN_004bbc10(g_debrisModels[i], SceneX(debris.x), SceneY(debris.y),
+                DrawModelAt(g_debrisModels[i], SceneX(debris.x), SceneY(debris.y),
                              (debris.height / 100 * heightScale - 20) / 4, debris.rotation[2], debris.rotation[1],
                              debris.rotation[0], animation, debris.animationTimeMs, 30);
                 if (debris.height > 10) {
-                    FUN_004bbc10(&g_cannonBallShadowModel, SceneX(debris.x), SceneY(debris.y), 10, 0, 0, 0, -1, 0, 12);
+                    DrawModelAt(&g_cannonBallShadowModel, SceneX(debris.x), SceneY(debris.y), 10, 0, 0, 0, -1, 0, 12);
                 }
             }
 
             // The wind veers towards its offset (wider at higher difficulty), the offset wanders.
-            if (!(g_gameFlags & GF_UnkPaused)) {
+            if (!(g_gameFlags & GF_Paused)) {
                 g_windFromHeading += ((g_windOffset * g_difficulty + 0x15555540) * 3 - g_windFromHeading) / 32;
                 if ((g_battleFrame & 31) == 0) {
                     g_windOffset += g_windOffsetChangeRate * 0x2d82d;
                     int change = rand() % 11;
-                    g_windOffsetChangeRate = -(g_windOffsetChangeRate / 16) - g_windOffset / 0xb60b60 / 4 +
+                    g_windOffsetChangeRate = -(g_windOffsetChangeRate / 16) - g_windOffset / ANGLE_DEGREES(1) / 4 +
                                              g_windOffsetChangeRate + change - 5;
                     if (rand() % 4 == 0) {
-                        g_unkWindSpeed = rand() % 3 - 1 + g_unkWindSpeed;
-                        if (g_unkWindSpeed < 4) {
-                            g_unkWindSpeed = 4;
-                        } else if (g_unkWindSpeed > 20) {
-                            g_unkWindSpeed = 20;
+                        g_windSpeed = rand() % 3 - 1 + g_windSpeed;
+                        if (g_windSpeed < 4) {
+                            g_windSpeed = 4;
+                        } else if (g_windSpeed > 20) {
+                            g_windSpeed = 20;
                         }
                     }
                 }
@@ -1454,13 +1465,13 @@ int DoShipBattleCore(int forReal)
                             key = BIN_CmdView;
                             break;
                         case BIN_PadFirst + 3:
-                            key = 0x125;
+                            key = BIN_CmdSteerLeft;
                             break;
                         case BIN_PadFirst + 4:
                             key = BIN_CmdFire;
                             break;
                         case BIN_PadFirst + 5:
-                            key = 0x127;
+                            key = BIN_CmdSteerRight;
                             break;
                         case BIN_PadFirst + 6:
                             key = BIN_CmdGrapeShot;
@@ -1472,9 +1483,9 @@ int DoShipBattleCore(int forReal)
                             key = BIN_CmdRoundShot;
                             break;
                     }
-                    MOUSE_MODE = 0;
+                    g_clickButton = CB_None;
                 } else {
-                    if (MOUSE_MODE == 1) {
+                    if (g_clickButton == CB_Left) {
                         if (g_hoveredBattleButton != -1) {
                             if (g_hoveredBattleButton == BB_Sails) {
                                 key = (g_battleShips[0].flags & BSF_FullSails) ? BIN_CmdBattleSails : BIN_CmdFullSails;
@@ -1483,13 +1494,13 @@ int DoShipBattleCore(int forReal)
                         }
                         int worldX;
                         int worldY;
-                        if (FUN_004ae900(g_clickX, g_clickY, &worldX, &worldY)) {
-                            g_battleShips[0].field_38 =
-                                GetHeadingFromVector(worldX - g_battleShips[0].xPos / 100 / 4 - g_unkPlayerXMed,
-                                                     worldY - g_battleShips[0].yPos / 100 / 4 - g_unkPlayerYMed);
+                        if (ScreenToWorld(g_clickX, g_clickY, &worldX, &worldY)) {
+                            g_battleShips[0].steerHeading =
+                                GetHeadingFromVector(worldX - g_battleShips[0].xPos / 100 / 4 - g_battleOriginXPosMed,
+                                                     worldY - g_battleShips[0].yPos / 100 / 4 - g_battleOriginYPosMed);
                         }
                     }
-                    if (MOUSE_MODE == 2) {
+                    if (g_clickButton == CB_Right) {
                         key = BIN_Fire;
                         goto keys;
                     }
@@ -1502,41 +1513,41 @@ int DoShipBattleCore(int forReal)
                 switch (key) {
                     case BIN_PrevShot:
                     case BIN_PrevShotAlt:
-                        if (!(g_gameFlags & GF_UnkPaused)) {
+                        if (!(g_gameFlags & GF_Paused)) {
                             int shot = g_battleShips[0].selectedShotType;
                             int upgrades = g_battleShips[0].upgrades;
                             if (shot == SHT_Round && (upgrades & SU_GrapeShot)) {
-                                SelectShot(SHT_Grape, BSND_GrapeShot);
+                                SelectShot(SHT_Grape, S2D_ShipBattle_SwitchGrape);
                             } else if (shot == SHT_Round && (upgrades & SU_ChainShot)) {
-                                SelectShot(SHT_Chain, BSND_ChainShot);
+                                SelectShot(SHT_Chain, S2D_ShipBattle_SwitchChain);
                             } else if (shot == SHT_Grape && (upgrades & SU_ChainShot)) {
-                                SelectShot(SHT_Chain, BSND_ChainShot);
+                                SelectShot(SHT_Chain, S2D_ShipBattle_SwitchChain);
                             } else if (shot == SHT_Grape || shot == SHT_Chain) {
-                                SelectShot(SHT_Round, BSND_RoundShot);
+                                SelectShot(SHT_Round, S2D_ShipBattle_SwitchRound);
                             }
                         }
                         break;
                     case BIN_NextShot:
-                        if (!(g_gameFlags & GF_UnkPaused)) {
+                        if (!(g_gameFlags & GF_Paused)) {
                             int shot = g_battleShips[0].selectedShotType;
                             int upgrades = g_battleShips[0].upgrades;
                             if (shot == SHT_Round && (upgrades & SU_ChainShot)) {
-                                SelectShot(SHT_Chain, BSND_ChainShot);
+                                SelectShot(SHT_Chain, S2D_ShipBattle_SwitchChain);
                             } else if (shot == SHT_Round && (upgrades & SU_GrapeShot)) {
-                                SelectShot(SHT_Grape, BSND_GrapeShot);
+                                SelectShot(SHT_Grape, S2D_ShipBattle_SwitchGrape);
                             } else if (shot == SHT_Chain && (upgrades & SU_GrapeShot)) {
-                                SelectShot(SHT_Grape, BSND_GrapeShot);
+                                SelectShot(SHT_Grape, S2D_ShipBattle_SwitchGrape);
                             } else if (shot == SHT_Chain || shot == SHT_Grape) {
-                                SelectShot(SHT_Round, BSND_RoundShot);
+                                SelectShot(SHT_Round, S2D_ShipBattle_SwitchRound);
                             }
                         }
                         break;
                     case BIN_Escape:
-                        FUN_004b21a0(g_pPauseMenu, 9, 0, 0, 1);
+                        g_pPauseMenu->Run(PMP_Options, false, false, true);
                         for (int side = 0; side < BATTLE_SIDES; side++) {
                             for (int slot = 0; slot < BATTLE_MODEL_SLOTS; slot++) {
                                 if (g_battleDeckModels[side][slot] != NULL) {
-                                    const battleShip& ship = g_battleShips[side * BATTLE_SIDE_SLOTS + slot];
+                                    const BattleShip& ship = g_battleShips[side * BATTLE_SIDE_SLOTS + slot];
                                     ShowCrewOnDeck(g_battleDeckModels[side][slot], ship.crewCount, ship.type);
                                 }
                             }
@@ -1544,29 +1555,29 @@ int DoShipBattleCore(int forReal)
                         break;
                     case BIN_Fire:
                     case BIN_CmdFire:
-                        if (!(g_gameFlags & GF_UnkPaused) && g_battleShips[0].cannonsLoaded != 0 &&
-                            g_battleShips[0].hullDamage < s_wreckedDamage && g_battleShips[0].selectedShotType != s_noShot) {
+                        if (!(g_gameFlags & GF_Paused) && g_battleShips[0].cannonsLoaded != 0 &&
+                            g_battleShips[0].hullDamage < WRECK_DAMAGE && g_battleShips[0].selectedShotType != s_noShot) {
                             FireCannon(0, 0, -1, -1);
                             RumblePad(1.0f, 0.4f, 600);
                         }
                         break;
                     case BIN_ZoomIn:
                     case BIN_ZoomInAlt:
-                        g_unkZoomLevel--;
-                        if (g_unkZoomLevel < -13) {
-                            g_unkZoomLevel = -13;
+                        g_zoomLevel--;
+                        if (g_zoomLevel < -13) {
+                            g_zoomLevel = -13;
                         }
                         break;
                     case BIN_ZoomOut:
-                        g_unkZoomLevel++;
-                        if (g_unkZoomLevel > 10) {
-                            g_unkZoomLevel = 10;
+                        g_zoomLevel++;
+                        if (g_zoomLevel > 10) {
+                            g_zoomLevel = 10;
                         }
                         break;
                     case BIN_Pause:
                     case BIN_CmdPause:
-                        g_gameFlags ^= GF_UnkPaused;
-                        if (g_gameFlags & GF_UnkPaused) {
+                        g_gameFlags ^= GF_Paused;
+                        if (g_gameFlags & GF_Paused) {
                             g_audioManager.Pause(true, true);
                         } else {
                             g_audioManager.Resume(true);
@@ -1574,99 +1585,99 @@ int DoShipBattleCore(int forReal)
                         break;
                     case BIN_ChainShot:
                     case BIN_CmdChainShot:
-                        if (!(g_gameFlags & GF_UnkPaused) && (g_battleShips[0].upgrades & SU_ChainShot) &&
+                        if (!(g_gameFlags & GF_Paused) && (g_battleShips[0].upgrades & SU_ChainShot) &&
                             g_battleShips[0].selectedShotType != SHT_Chain) {
-                            SelectShot(SHT_Chain, BSND_ChainShot);
+                            SelectShot(SHT_Chain, S2D_ShipBattle_SwitchChain);
                         }
                         break;
                     case BIN_GrapeShot:
                     case BIN_CmdGrapeShot:
-                        if (!(g_gameFlags & GF_UnkPaused) && (g_battleShips[0].upgrades & SU_GrapeShot) &&
+                        if (!(g_gameFlags & GF_Paused) && (g_battleShips[0].upgrades & SU_GrapeShot) &&
                             g_battleShips[0].selectedShotType != SHT_Grape) {
-                            SelectShot(SHT_Grape, BSND_GrapeShot);
+                            SelectShot(SHT_Grape, S2D_ShipBattle_SwitchGrape);
                         }
                         break;
                     case BIN_Keypad:
-                        g_bKeypadSomething = !g_bKeypadSomething;
+                        g_bKeypadExpanded = !g_bKeypadExpanded;
                         break;
                     case BIN_RoundShot:
                     case BIN_CmdRoundShot:
-                        if (!(g_gameFlags & GF_UnkPaused) && g_battleShips[0].selectedShotType != SHT_Round) {
-                            SelectShot(SHT_Round, BSND_RoundShot);
+                        if (!(g_gameFlags & GF_Paused) && g_battleShips[0].selectedShotType != SHT_Round) {
+                            SelectShot(SHT_Round, S2D_ShipBattle_SwitchRound);
                         }
                         break;
                     case BIN_View:
                     case BIN_CmdView:
-                        if (!(g_gameFlags & GF_UnkPaused) && g_boardingCounter == 0) {
-                            g_gameFlags ^= GF_Unknown6;
+                        if (!(g_gameFlags & GF_Paused) && g_boardingCounter == 0) {
+                            g_gameFlags ^= GF_CloseView;
                             g_chaseCameraHeading = g_battleShips[0].heading;
                             g_boardingCounter = 0;
-                            g_unkZoomLevel = 0;
+                            g_zoomLevel = 0;
                             g_chaseCameraTurnRate = 0;
-                            if (g_gameFlags & GF_Unknown6) {
-                                SetCameraNearFar(g_pCamera, 250.0f, 25000.0f);
+                            if (g_gameFlags & GF_CloseView) {
+                                SetCameraNearFar(g_spCamera, 250.0f, 25000.0f);
                             } else {
-                                SetCameraNearFar(g_pCamera, 1000.0f, 100000.0f);
+                                SetCameraNearFar(g_spCamera, 1000.0f, 100000.0f);
                             }
                         }
                         break;
                     case BIN_CmdFullSails:
-                        if (!(g_gameFlags & GF_UnkPaused) && !(g_battleShips[0].flags & BSF_FullSails) &&
-                            BattleShipSailChange(g_battleShips[0]) == 0) {
-                            UnkAudio1(BSND_FullSails,
+                        if (!(g_gameFlags & GF_Paused) && !(g_battleShips[0].flags & BSF_FullSails) &&
+                            g_battleShips[0].sailChangeLeft == 0) {
+                            QueuePlaySound3D(S3D_ShipBattle_SailUp,
                                       NiPoint3((float)SceneX(g_battleShips[0].xPos), (float)SceneY(g_battleShips[0].yPos),
                                                (float)(int)g_pWater->m_height),
                                       -1, -1, -1, -1, 0, -1.0f, -1);
-                            BattleShipSailChange(g_battleShips[0]) =
+                            g_battleShips[0].sailChangeLeft =
                                 (short)(g_shipTypes[g_battleShips[0].type].size * 1000 / (g_battleShips[0].crewCount + 1));
-                            g_battleShips[0].field_54 = BattleShipSailChange(g_battleShips[0]);
+                            g_battleShips[0].sailChangeLength = g_battleShips[0].sailChangeLeft;
                         }
                         break;
                     case BIN_CmdBattleSails:
-                        if (!(g_gameFlags & GF_UnkPaused) && (g_battleShips[0].flags & BSF_FullSails) &&
-                            BattleShipSailChange(g_battleShips[0]) == 0) {
-                            UnkAudio1(BSND_BattleSails,
+                        if (!(g_gameFlags & GF_Paused) && (g_battleShips[0].flags & BSF_FullSails) &&
+                            g_battleShips[0].sailChangeLeft == 0) {
+                            QueuePlaySound3D(S3D_ShipBattle_SailDown,
                                       NiPoint3((float)SceneX(g_battleShips[0].xPos), (float)SceneY(g_battleShips[0].yPos),
                                                (float)(int)g_pWater->m_height),
                                       -1, -1, -1, -1, 0, -1.0f, -1);
-                            BattleShipSailChange(g_battleShips[0]) =
+                            g_battleShips[0].sailChangeLeft =
                                 (short)(g_shipTypes[g_battleShips[0].type].size * 250 / (g_battleShips[0].crewCount + 1));
-                            g_battleShips[0].field_54 = BattleShipSailChange(g_battleShips[0]);
+                            g_battleShips[0].sailChangeLength = g_battleShips[0].sailChangeLeft;
                         }
                         break;
                     case BIN_PadKeypadOff:
-                        g_bKeypadSomething = 0;
+                        g_bKeypadExpanded = 0;
                         break;
                     case BIN_PadKeypadOn:
-                        g_bKeypadSomething = 1;
+                        g_bKeypadExpanded = 1;
                         break;
                 }
             } while (key != 0 && g_battleEndCode == BEC_Running);
 
             // The frame: the player's ship's sounds, the sea, the present; at most a frame each 31 ms (100 with
-            // GF_Unknown5).
-            FUN_004a5740(g_battleShips[0].speed, g_battleHullModels[0][0]);
-            if (g_gameFlags & GF_UnkPaused) {
-                FUN_004afdb0(0xff000000);
+            // GF_DebugMode).
+            UpdateShipBattleSounds(g_battleShips[0].speed, g_battleHullModels[0][0]);
+            if (g_gameFlags & GF_Paused) {
+                DrawPausedText(0xff000000);
             }
             {
-                char unkA;
-                char unkB;
-                int unkC;
-                FUN_00463cd0(&unkA, &unkB, &unkC, 1);
+                bool townAudible;
+                bool townNear;
+                int townFade;
+                DrawMapCells(&townAudible, &townNear, &townFade, true);
             }
             if (g_shipBattleOutcome == SBO_Undecided) {
-                FUN_004d0cd0(0, 0.0f, 0);
+                RenderFrame(false, 0.0f, NULL);
             }
-            while ((int)(GetElapsedTimeMs() - frameStart) < ((g_gameFlags & GF_Unknown5) ? 100 : 31)) {
+            while ((int)(GetElapsedTimeMs() - frameStart) < ((g_gameFlags & GF_DebugMode) ? s_debugFrameMs : FRAME_MS)) {
                 Sleep(2);
             }
-            if (!(g_gameFlags & GF_UnkPaused)) {
+            if (!(g_gameFlags & GF_Paused)) {
                 g_battleFrame++;
-                g_unkBattleTicks++;
+                g_framesSinceCannonFire++;
             }
-            g_unkBattleTimeOfDay = (g_battleFrame / 4 + 1200) % 2400;
-            FUN_004add70(g_unkBattleTimeOfDay);
+            g_worldTimeOfDay = (g_battleFrame / 4 + 1200) % 2400;
+            SetTimeOfDay(g_worldTimeOfDay);
             if (g_battleEndCode == BEC_PlayAgain && (!g_bRealShipBattle || g_shipBattleOutcome == SBO_Undecided)) {
                 break;
             }
@@ -1678,20 +1689,20 @@ int DoShipBattleCore(int forReal)
 
         // The simulator's "play again": the same battle set up afresh.
         g_pWater->SetHeight(0);
-        FUN_00480cd0();
+        EndBattleScene();
         continue;
 
     leave:
-        if (g_bRealShipBattle && g_shipBattleOutcome == SBO_SunkShip && g_ships[g_unkTargetShipIndex].crewCount >= 10) {
-            FUN_004a5270();
-            g_struct1.SetText("You manage to rescue @NUM seamen from the water. Would you like to add them to your "
+        if (g_bRealShipBattle && g_shipBattleOutcome == SBO_SunkShip && g_ships[g_battleEnemyShip].crewCount >= 10) {
+            StopShipBattleSounds();
+            g_textFormatter.SetText("You manage to rescue @NUM seamen from the water. Would you like to add them to your "
                               "crew?\n Welcome aboard lads.\n We've got enough men.\n",
-                              g_ships[g_unkTargetShipIndex].crewCount / (6 - GetCrewHappiness()) + 5);
+                              g_ships[g_battleEnemyShip].crewCount / (6 - GetCrewHappiness()) + 5);
             WordWrap(32, 0);
         }
-        FUN_00480cd0();
-        g_sinkingShipType = -1;
-        kRegionN = 0;
+        EndBattleScene();
+        g_sinkingShipType = ST_None;
+        g_clickRegionCount = 0;
         g_pWater->SetHeight(0);
         g_spSceneRoot->Update(0.0f, true);
         result = g_battleEndCode;
@@ -1700,39 +1711,38 @@ int DoShipBattleCore(int forReal)
     surrender:
         // The enemy gives up without a fight: the plunder.
         {
-            g_struct1.AppendText("The demoralized crew quickly surrenders. ");
+            g_textFormatter.AppendText("The demoralized crew quickly surrenders. ");
             int shipIndex = g_battleShips[BATTLE_SIDE_SLOTS].shipIndex;
-            const ship& prize = g_ships[shipIndex];
+            const Ship& prize = g_ships[shipIndex];
             switch (prize.stock.normal.gold / 500) {
                 case 0:
-                    g_struct1.AppendText("A modest pile of gold and plunder are yours for the taking!\n");
+                    g_textFormatter.AppendText("A modest pile of gold and plunder are yours for the taking!\n");
                     break;
                 case 1:
-                    g_struct1.AppendText("A healthy haul of gold and plunder are yours for the taking!\n");
+                    g_textFormatter.AppendText("A healthy haul of gold and plunder are yours for the taking!\n");
                     break;
                 default:
-                    g_struct1.AppendText("A king's ransom in gold and plunder are yours for the taking!\n");
+                    g_textFormatter.AppendText("A king's ransom in gold and plunder are yours for the taking!\n");
                     break;
             }
             WordWrap(40, 0);
             if (prize.nation < NAT_Pirate) {
-                bool rich = shipIndex == -1 ? false : prize.stock.normal.gold / 500 >= 2;
-                FUN_00485380(rich + 14, g_battleShips[BATTLE_SIDE_SLOTS].nation, 0);
+                BeginPlunderScene(IsRichPrize(shipIndex) + PS_SURRENDER, g_battleShips[BATTLE_SIDE_SLOTS].nation, false);
             } else {
                 int scene;
-                if (shipIndex == -1 || prize.stock.normal.gold / 500 < 2) {
-                    scene = PlunderSceneLight();
+                if (IsRichPrize(shipIndex)) {
+                    scene = PS_TREASURE_FLEET + PlunderSceneLight();
                 } else {
-                    scene = PlunderSceneLight() + 3;
+                    scene = PS_SHIP + PlunderSceneLight();
                 }
-                FUN_00485380(scene, -1, 0);
+                BeginPlunderScene(scene, -1, false);
             }
-            g_unkMessageBoxAnchor = -0.5f;
-            UnkShowMsgOrAskPlayer(g_windowWidth2 / 16, g_windowHeight2 / 16, aEmpty2, 0, (unsigned long)-1,
-                                  (void*)FUN_004862a0, NULL, -1, 0, 0);
-            FUN_004867b0();
-            g_shipBattleOutcome = SBO_PlayerCapturedShip2;
-            FUN_00480cd0();
+            g_pendingScreenFlash = -0.5f;
+            ShowMessageBox(g_hudWidth / 16, g_hudHeight / 16, g_emptyText, 0, (unsigned long)-1,
+                                  DrawPlunderScene, NULL, -1, 0, 0);
+            EndPlunderScene();
+            g_shipBattleOutcome = SBO_EnemySurrendered;
+            EndBattleScene();
             result = 0;
             break;
         }
@@ -1740,41 +1750,41 @@ int DoShipBattleCore(int forReal)
     melee:
         // The crews fight it out: a duel on deck, or the captive villain's ship is simply taken.
         {
-            FUN_00480cd0();
+            EndBattleScene();
             switch (g_battleShips[BATTLE_SIDE_SLOTS].nation) {
                 case NAT_Spanish:
-                    g_struct1.SetText("Spaniards");
+                    g_textFormatter.SetText("Spaniards");
                     break;
                 case NAT_English:
-                    g_struct1.SetText("Englishmen");
+                    g_textFormatter.SetText("Englishmen");
                     break;
                 case NAT_French:
-                    g_struct1.SetText("Frenchmen");
+                    g_textFormatter.SetText("Frenchmen");
                     break;
                 case NAT_Dutch:
-                    g_struct1.SetText("Dutchmen");
+                    g_textFormatter.SetText("Dutchmen");
                     break;
                 case NAT_Pirate:
-                    g_struct1.SetText("Buccaneers");
+                    g_textFormatter.SetText("Buccaneers");
                     break;
                 case NAT_Indian:
-                    g_struct1.SetText("Indians");
+                    g_textFormatter.SetText("Indians");
                     break;
             }
             int villain = -1;
-            const ship& enemyShip = g_ships[g_battleShips[BATTLE_SIDE_SLOTS].shipIndex];
+            const Ship& enemyShip = g_ships[g_battleShips[BATTLE_SIDE_SLOTS].shipIndex];
             if (enemyShip.flags & SF_HasTopPirate) {
                 villain = enemyShip.stock.topPirate.topPirateOwner;
                 int quest = g_topPirates[villain].villainQuestIndex;
                 if (quest > 0) {
                     g_enemySpecialMove = (eDuelingSkill)g_villainQuests[quest].specialMove;
                     if (g_villainQuests[quest].villain >= V_Mendoza) {
-                        g_struct1.SetText("@EVILNAME's crew", g_evilNames[g_villainQuests[quest].villain - V_Mendoza]);
+                        g_textFormatter.SetText("@EVILNAME's crew", g_evilNames[g_villainQuests[quest].villain - V_Mendoza]);
                     } else if (g_villainQuests[quest].villain >= V_Chatterly) {
-                        g_struct1.SetText("Mr. @NPCNAME's crew",
+                        g_textFormatter.SetText("Mr. @NPCNAME's crew",
                                           g_criminalNames[g_villainQuests[quest].villain - V_Chatterly]);
                     } else {
-                        g_struct1.SetText("@TOP10's crew", g_topPirateNames[villain]);
+                        g_textFormatter.SetText("@TOP10's crew", g_topPirateNames[villain]);
                     }
                 }
             } else if (enemyShip.missionIndex > 0 && g_missions[enemyShip.missionIndex].villainQuestIndex > 0) {
@@ -1786,11 +1796,11 @@ int DoShipBattleCore(int forReal)
             if (g_player.nShips > 1 && villain == -1) {
                 stage = rand() % 2 + 1;
             }
-            duelOutcome outcome;
-            const duelOutcome* fought =
+            DuelOutcome outcome;
+            const DuelOutcome* fought =
                 Duel(stage, &outcome, g_battleShips[0].crewCount, g_battleShips[0].maneuverability,
                      g_battleShips[BATTLE_SIDE_SLOTS].crewCount, g_battleShips[BATTLE_SIDE_SLOTS].maneuverability + 1,
-                     g_battleShips[BATTLE_SIDE_SLOTS].nation, (eVillain)villain, g_unkTargetShipIndex, NULL, NULL);
+                     g_battleShips[BATTLE_SIDE_SLOTS].nation, (eVillain)villain, g_battleEnemyShip, NULL, NULL);
             g_battleShips[0].crewCount = fought->playerCrew;
             g_battleShips[BATTLE_SIDE_SLOTS].crewCount = fought->enemyCrew;
             if (fought->wonLost == DO_Won) {

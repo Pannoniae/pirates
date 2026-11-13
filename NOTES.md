@@ -721,3 +721,2259 @@ file; the write at 2dee4 reads the length word through that pointer without a te
   not only at the native village; the first unit becomes officers (scouts at the village) on difficulty above 0.
 - GetLandTerrainAtCell's `% 16` of a negative cell (u019's note): no caller in u020 passes one (OrderLandUnit tests
   the cell's range first), so nothing to fix here.
+
+## 2026-11-13: sneak/SneakAroundTown (u063); sneak map reads and one write past the map, under PIRATES_BUGFIX
+
+- The map's row y = 0 is never carved into the outside (only y = 47, x = 0 and x = 47 are), and the street
+  generator can turn cells of column 0 / 47 and row 47 into street. So the player starts on row 0, the flood
+  (FloodSneakMap, 89940) stands on edge cells and reads `g_sneakMap[x][-1]` / `[-1][y]` / `[48][y]`; the player can
+  walk off the map (the exit scan, 89e70, deliberately takes row -1 as outside) and its move test, slide test, climb
+  test and hiding test then read the map and g_sneakPatrolCost at cells off the map, further out the further it
+  walks; the guards' ahead test and random turn read the cell before their own bounds tests; the guard's line of
+  sight reads up to 4 cells out. Reads only: in the original they land in the neighbouring arrays and globals, and
+  every result either is rejected by a later bounds test or makes an off-map cell passable. Fix: `SneakMapAt` /
+  `SneakPatrolCostAt` (SneakSupport.cpp) return outside / 0 off the map; the original's reads are in the `#else`.
+  Same behaviour, no reads out of the arrays.
+- A real write: knocking a guard out (89e70, the loop after `g_sneakHints |= 4`) writes `n + 100` into
+  g_sneakPatrolCost for up to 4 cells each way until a building. The map's edge columns are never buildings, so a
+  guard knocked out within 4 cells of x = 0 writes `g_sneakPatrolCost[-1..-3][y]`: 4c2cd8 + 4y and below, which is
+  g_sneakGuardModels[27..31], g_sneakPlayerModel, the exit and camera globals and the town model pointers. A pointer
+  overwritten with 101..104 crashes when drawn or deleted. Fix: the loop stops at the edge.
+- Not fixed: the arresting guard's `heading` (an eDirection for guards) takes a full heading (u061's note). Nothing
+  indexes the direction tables with it after that: the guard update returns early while arresting, the game ends
+  within 100 updates, and the draw (8f160) reads only the player's heading and the guards' guardHeading.
+- Left alone in SneakAroundTown (8c160): the test town (cityIndex -1) is changed to 0 at the start, so the "dragged
+  off to prison" picture, shown only for cityIndex -1, is never shown (`8eb91` reads the argument after `8c1a2`
+  stored 0 there). IntesityMod, RedGreenMod and Ambient are read from sneak.ini into uninitialised locals; a missing
+  key passes garbage to SneakShadows::SetLightLevels. The townsperson models released when g_unkSneak1 is set are
+  never loaded anywhere in u061-u064, and every caller passes 0.
+- SneakAroundTown's `bEscapingPrison` picks jail.nif, pc_sneak_rags.kfm and the jail's torch; the decompiler
+  attributed these to the third argument. The idle-animation lengths are GetAnimationDuration * 1000 inlined
+  (not bc160).
+
+## 2026-11-13: terrain/Terrain and the LandscapeManager texture switches (u104): two bugs under PIRATES_BUGFIX
+
+- `LandscapeManager::LoadLandscapeGlobals` (e80c0): FadingEnabled and NumCausticImages are read into the same
+  local (`[ESP+0x10]`, 0e8149 and 0e816d), and `m_bFadingEnabled` (+0x7a) is set from it after both
+  (0e819c..0e81b3). With CausticImages present, fading follows NumCausticImages. The shipped Landscape.ini
+  (Pak1) has `FadingEnabled = 0` and `NumCausticImages = 32`, so **the shipped game runs with fading on** (the
+  manager's own UnkFading*RenderMode objects). The fix reads NumCausticImages into its own local; with it the
+  modern build draws terrains without fading, which is what the ini asks for but not what players have seen.
+  Whether to keep the fix on is for the lead / user.
+- `Terrain::DetachModels` (ea360, vtable slot 7, also run by the destructor): the surf model is detached through
+  the tree model's parent (0ea379: `[EBP+0xe8]` then `+0x24`), not its own; the other three models use their own.
+  The surf hangs under the terrain node and the tree model under g_pUnkLitNode, so the call detaches nothing, and
+  with a surf model but no tree model it dereferences NULL. The fix asks the surf model's parent.
+- Left alone: `Terrain::~Terrain` (e9170) passes the three canopy map buffers themselves (`[EDI+0xcc]`,
+  `[EDI+0xc8]`, `[EDI+0xd0]`) to BackgroundLoader::CopyBuffer for indices 5, 6, 7, where OnContextLoaded passes
+  their addresses (in index order 0xc8, 0xcc, 0xd0); CopyBuffer then writes a fresh copy's pointer into the first
+  four bytes of each old buffer (and that copy leaks) before DetachModels destroys the buffers. Intent not clear.
+- Left alone: `Terrain::AttachModels` (ea0a0) formats "Error loading caustics file: %s" and returns without
+  showing it (the surf and tree messages are shown); and the LM_SHADER NiIntegersExtraData is made from four
+  uninitialised ints.
+- Left alone: CellWidth / CellHeight swapped in LoadLandscape (u103's note): every [Terrain%d] in the shipped ini
+  has both 64, and nothing in u104 tells which is meant.
+- Engine slots met in u104: NiAVObject +0x48 (`UpdateDownwardPass(0.0f, false)`, AttachModels), +0x60
+  (`Display(camera)`, SDK +0x5c, DrawCanopy), NiNode +0x70 / +0x74 (`AttachChild` / `DetachChild`). No call at
+  +0x4c, and no class of u104 is a scene object.
+
+## 2026-11-13: town/Governor (u005's c730 + u006): SpeakToLeader is one 14 KB function; one bug under PIRATES_BUGFIX
+
+- `SpeakToLeader` (c730..fde5) is one function. Ghidra ended it at d3f5 and made 13 "functions" of the rest
+  (d400 .. fdda, unaligned starts, reached only by jumps; fdda is the epilogue `pop edi .. add esp, 0xb0; ret`);
+  fde8 is the jump table of the war list. The gate compares the claim with Ghidra's c730 only (915 of ~3300
+  instructions), so its verdict and similarity for it mean nothing until the function's bounds are fixed in the
+  Ghidra project (redefine c730 to end at fde5).
+- Fixed: the brig sent to blockade the nearest enemy city (difficulty >= 2): `SpawnShip` returns -1 with no ship
+  slot free, and da9f..dae4 write destinationCity, flags, career, maneuverability and startingCity of
+  `g_ships[-1]` (and call GetCityNearShip(-1)) before `dae1 cmp ebp, -1`. The fix tests first.
+- One stack slot (frame +0x14) holds the count of pleasing deeds the governor praised and later the daughter's
+  gift's result (`e77d` / `f19e`); `f929` tests it to offer the nation's ultimatum / peace errand only when it is 0.
+  So a player praised this visit gets no errand, whether or not the daughter came. Either one variable in the
+  source or an uninitialised one sharing the slot; reproduced as one variable (`rewarded`).
+- Left alone (could be deliberate): a letter of marque the player cannot pay for is set and never shown (`d503`
+  skips the box); a promotion's box is skipped when the player's gold is negative (`d711`); rank 0 with favor >= 3
+  is raised to 1 silently and then promoted to 2 in the same visit (`d3bf`, then the promotion branch); the estate
+  box does not stop the dialog sounds; `DescribeNearbyDeliveryMission`'s text (`f768`) is overwritten unread, as in
+  the mayor's (its side effect, sending out the ship, is what remains).
+- Checked and not bugs: town/TownLeaders' daughter item count clamp (scoreLevel > 9 -> 9, 10 items from 8 kinds)
+  is unreachable: ReceiveGiftFromDaughter's only caller is SpeakToLeader, which clamps the level to 0..5 (`e764`,
+  `f186`). The pirate captain's unshown "My men have gambled away..." with no colony in reach is the same pattern
+  as the mayor's, abbot's and chief's offers: every leader says nothing when he has nothing to offer.
+
+## 2026-11-13: dance/Dance (u009) and dance/DanceSupport; two bugs under PIRATES_BUGFIX
+
+- `Dance` (15860) is one 13.4 KB function, written whole. The gate's only differences are inlining (GetRoot's
+  background-load wait, SceneModel's inline constructor, SetUnk8000, RemoveTimedEffectsOfModel = ab180's walk,
+  GetAnimationKeyTimeMs = bc160, SetBackgroundColor, TurnOnWorldLights, AudioManager::Pause / Resume, the
+  GetElapsedTimeMs static, GetCrewModelNation, rand1) and one call the other way round (the original calls
+  PopWorldLights out of line at 81180; ours inlines BattleSetup.h's inline).
+- Fixed: `PlayDanceCamera` (18dd0): when `new SceneModel` for the camera fails, the original pops a camera it never
+  pushed (`PopCamera`, then again at the end) and reads the null model in the loop (`GetAnimationDuration`). Fix:
+  return false (as if skipped). Out-of-memory only.
+- Fixed: `Dance` creates the governor (82200) and the butler (826a0) as new 0xc0 SceneModels and never deletes them,
+  while it deletes every other model it made (19 deletes at 18b2c..18c1d, none for [esp+0x100] / [esp+0xe0]); two
+  models leak per dance. Fix: delete them with the others.
+- Left alone (reachable only from the developer practice, bNotTrainer 0, which no caller passes): the practice writes
+  the ballroom choice into `g_cityStats[choice].nation`; cancelling its first menu returns without restoring the
+  background colour. Also left: `beatLength` is read uninitialised if the music has fewer than two cues; the unused
+  `AssetStream` local and the discarded `rand()` / `rand() % 6`; the never-drawn HeartBright / smallheart models and
+  the dead `heartPulseCounter`.
+- `GetElapsedTimeMs` (input/Input.cpp, a function static) and land/LandBattle.h's `GetElapsedMs` (g_lastSystemTicksMs)
+  are the same original static (4ed618 / 4ed61c) written twice; in our build they are two clocks.
+
+## 2026-11-13: battle/ShipBattleCore (u055): DoShipBattleCore, the sea battle loop; one bug under PIRATES_BUGFIX
+
+- Written whole (7a040..7fd1c, 24 KB) from the listing; the decompiler loses every argument passed in a register:
+  FUN_004bbc10's size is in EDX at every call (hulls (type / 9 * 7 + 75) / 4, debris 30, splashes 25, ...), the
+  SceneModel constructor's flags in EBX, OrbitCamera's pitch / targetY / heading in EAX / ECX / EDI, kHudPanel's
+  width / height / divisor in EDX / ECX / EAX, ShowCrewOnDeck (78690)'s crew / type in ECX / EAX.
+- Gate: open, sim 0.34 over 6800 instructions. The callee differences are all helpers the original inlined
+  (MeasureTextScaled, GetElapsedTimeMs, GetAnimationKeyTimeMs (bc0d0 + ba7c0), SetCopperPlating (bc5c0),
+  FUN_004bc950 (bf9c0), the inline SceneModel constructor (bdca0), AudioManager::Pause / Resume (985e0 / a14b0 and
+  the String destructor), FUN_0045a120, rand1, Sign, GetRoughDistanceFromComponents, NiPointer::operator=) plus
+  PauseMenu::Run, which menu/PauseMenu.h now gives as an inline (the original calls b21a0). Constant differences:
+  0x31c71c74 / 0xe38e38c are cl folding `0x40000000 - (chain * 4 + 4) * 5 degrees`; 0x190 / 0x270f / 0x384 are on
+  both sides (struct-relative operands on ours).
+- Bug fixed (PIRATES_BUGFIX): each ship's panel sets "Broadside Ready" when the guns are loaded and overwrites it at
+  once with "@NUM guns loaded"; the fix keeps the first.
+- Left alone (read, not bugs or not clear): the effect pool (g_battleEffects) is aged inside the per-ship loop, so
+  once per ship in the battle each frame (twice in a duel of two ships; its 40 / 50 tick lives are tuned to that or
+  not); the muzzle light, the cannon fire and the salvo flash turn with the ship's first cannonball's heading
+  (g_cannonBalls[ship * 24]), not the ball's own; a crew hit updates the crew shown on the hull model, where every
+  other change of the crew goes to the deck model; the hit test walks four target slots but only slots 0 and 1 have
+  models (2 and 3 are never in a battle, so the out-of-range model read is never reached); the "Cannon:@NUM
+  Crew:@NUM ..." text set for each ship is never drawn; a discarded rand() on wrecks (hull 111..399, 1 in 20).
+- u053's BlastOverboard splash test `type == 0 || debris.type == 1`: debris.type was set from type just before, so
+  the two are the same; no bug.
+
+## 2026-11-13: pedia/PediaText (u089), the article page; five bugs under PIRATES_BUGFIX
+
+- The article's text has tags: `<B>` bold (drawn twice a pixel apart), `<C:name>` a colour by name (c7520's list,
+  BLACK .. LPURPLE), `<L:title>` a link, `</...>` closes the last opened. They live on a stack of 10 entries
+  {kind, start, String} at Pedia+0xdf0 (vtable, count at +0xe6c), emptied every frame. A tag's text is drawn when it
+  closes (or at the end of the line, by every open tag from the same x); nested tags are drawn over each other.
+- Fixed: `DrawArticle` (c6070) stops at `i > m_lineCount` (c6170 `JG`), so it reads `m_lines[m_lineCount]`, one past
+  the lines (past the array when the count is the capacity). Fix: `>=`.
+- Fixed: `DrawTaggedText` (c6e90) sets its colour local ([esp+0x18], -1) only when no tag is open on entry (c6ecb);
+  a colour tag that runs onto the next line is drawn with whatever the stack held. Fix: start it at -1 (NORMAL).
+- Fixed: `PushStyle` (c6950) pushes without a bound (c69a7: entry +0xdf4 + 12 * count++); an eleventh open tag
+  writes past the stack. Fix: drop the tag when the stack is full.
+- Fixed (u090's candidate, settled): `LayOutText` (c8aa0) never ends on a word wider than a line (542 units): it
+  pushes an empty line and retries the word. Fix: a word that does not fit on an empty line is put on it anyway.
+- Fixed (u090's candidate): `ReadPicture` (c8fc0) looks for the end of the picture's file name with FindOneOf
+  (",\n") from the text's start, not from the '#'. Fix: from the '#'.
+- Fixed (u087's candidate): `ReadArticle` (c3eb0) seeks to an uninitialised position when neither "title%" nor
+  "title" is in the map. Reachable: `HasArticle` (c5c50) asks ReadArticle about every link title the text names.
+  Fix: no article (empty text).
+- Left alone (u090's candidate): `OpenIndex` sets m_bOpen, not m_bIndexShown; `OpenArticle` sets its own page flag,
+  so m_bIndexShown was probably meant, but both are already true whenever OpenIndex runs (Run sets the index flag and
+  loops while m_bOpen): a dead store, no behaviour.
+- `DrawTaggedText` with no '>' after a '<' would leave the position on the same '<' and DrawArticle would loop; not
+  reachable, since LayOutText stops before an unterminated tag.
+
+## 2026-11-13: the pause menu (u079), and the menu lane's candidates
+
+- Fixed: `PauseMenu::HandleKey` (b2810), the player's page key (F3). The case tests `[menu + 0x40]`, which is
+  `m_buttons[10]` (the Files tab), where the other paths about page 3 (F11 / F12's skip at 0x4b290e / 0x4b2987) test
+  `[menu + 0x24]`, `m_buttons[3]` (the player's tab). With playerEnabled set it even sets the Files tab's enabled byte
+  (0x4b2873), so F3 in a menu opened with the Files tab disabled (10d30 opens it with files 0, player 1) enables the
+  Files tab; with the player's page disabled and the Files tab enabled F3 still opens the player's page. Fix: the
+  player's tab.
+- Left alone: with the menu closed (the sailing loop, 71e00), F11 / F12 open the menu on page `playerEnabled` (the
+  third stack argument, loaded into the page register at 0x4b29ac): page 1, the status page, from the sailing loop.
+- Left alone: the constructor (b1740) does not initialise m_page, m_shownPage, m_open, m_pausedGame, m_pageChanged, m_tabClickTime or
+  m_playerEnabled. The game's operator new (133c78) decides whether that matters; Run sets m_page before Open reads it
+  except with page -1.
+- Fixed (u050's candidate): `PlayIntroTavern` (6fe30) picks the starting city by trying random major cities of the
+  nation until one is not CF_Invisible / CF_UnkIgnored (size and wealth stop mattering after 100 tries); with every one
+  of them flagged the loop never ends. Fix: give up on the flags after 10000 tries. The inner loop (any major city of
+  the nation) is left: it ends whenever the nation owns a major city; the eras' city data were not checked for a
+  nation of the tavern without one.
+- Left alone (u050's candidates): Escape in the name screens empties the name (Enter on an empty name restores it):
+  read as intended. EnterShipName (71120) stores the name even when the game is quitting, so an Escape-emptied name
+  is stored: harmless, the game is ending.
+
+## 2026-11-13: ui/MapScreen ShowMap (u031): no bugs fixed; the two candidates settled
+
+- `IsMapPointUnderPauseMenu` (44770) takes the screen y in ESI and x in EDI (ShowMap 4724d: `MOV ESI,EBX` with EBX
+  the y, EDI the x); u029 had named them the other way. The test is y > 410 (the bottom band of the 640 x 480
+  interface) or near (577, 358) r 125, (460, 396), (419, 428), (473, 350): the zoom / arrow buttons and the filters.
+  Renamed in the body; codegen unchanged.
+- `g_windowWidth2` / `g_windowHeight2` are 640 / 480 here (copied from g_windowWidth3 / Height3, initialised data
+  32637c / 326380 = 640, 480). The event rows (`rowTaken[75]`, 12 units each) are indexed by a y that
+  MapPositionToScreen allows up to h2 * 3 / 2 = 720, row 60: inside. With a taller interface height (> 600) the
+  index would pass the 75 bytes and the `= 1` store could reach the return address: keep it in mind for the
+  widescreen work (PIRATES_MODERN).
+- DrawMapImage's zoom 1 (index -1 into the bitmap table): not reachable. ShowMap's callers pass 6, 4 / 6 (pause
+  menu), 2 / 4 / 6 (city route) and 2..6 rounded up to even (ship route); the in-map zoom stays 2..6.
+- DrawMapImage's first row (the row above `top`): reached on every draw, and harmless as far as the code shows:
+  ShowMap clamps originY to at least 1 (and originX to at least 100), so the seek stays inside the pixels; the window
+  ends one row short of 646 * zoom - 1. A fix would move the last row read one further down, which is inside the file
+  only if CaribbeanMap<zoom>.bmp is 646 * zoom rows tall: not checked (the bitmaps are in the FPKs). Left alone.
+- The labels' angles (maplabel.dta) are degrees: 313600 is +2^32 / 360 and 3137c8 its negative (the facts' name
+  "WorldTextTilt" for 313600 is wrong); 3136d0 is 360 / 2^32. The flags beside the names are turned by the angle.
+- 0x33b40000 (8.38e-8 degrees) is the rotation of every nation flag on the map, as u030 found for the route flag.
+
+## 2026-11-13: sailing u052 (OverworldHud, ShipNavigation, LandingParty); one bug under PIRATES_BUGFIX
+
+- ChooseSailingDirection (750c0), the preferred-direction shortcut: the bounds test of the neighbour cell is
+  `nx >= 0 && ny < 462 && ny >= 0 && ny < 293` (`CMP ECX,0x1ce` with ECX the y, 0753a0; x is never tested against the
+  width). A ship in the last column preferring an eastward direction reads g_landCountMap / g_mapFlags at
+  462 * 293 + y, past the end of the maps. Fixed under PIRATES_BUGFIX (x against MAP_WIDTH); the search and the final
+  choice test both bounds correctly.
+- Left alone: PlaceLandingParty (75850) steps the first member back while the spot ahead is not land, then fails
+  whenever it stepped at all (`backed >= 15`, one step is 15): the backing-up loop only moves member 0 before a
+  `false`, and the later shift by `backed * 1000` is always by 0. Intent (a threshold other than one step?) not
+  clear from the code.
+- The HUD's north-up compass rose is turned by 1 heading unit (0x33b40000, 8.38e-8 degrees), as in the battle compass
+  and the map flags: not 0.
+- The HUD plays the highlight sound when g_hudHoverId changes to 8, 10..13 or 15, and the sailing loop opens pause-menu
+  pages for 8, 11 and 13; nothing in the image sets those values (corrected 2026-11-13, quality pass). The only writes
+  to g_hudHoverId (72568c) are -1 (u052 7420f), 50 + key from DrawKeypad (u051 7403a), 100 + quest (u052 74476) and
+  200 + villain quest (u052 74630): the HUD buttons 8 to 15 are gone and their handlers are dead code.
+
+## 2026-11-13: scene u058 (scene/TownInterior); the scene camera push under PIRATES_BUGFIX
+
+- The scenes start with "no model: PopCamera(), else FUN_004ae5b0(model, name)" and end with PopCamera(). ae5b0
+  (u077) pushes only when the model's root has a NiCamera of that name; PopCamera (ae4f0) decrements the count
+  (4cabe0) with no check and takes and zeroes the slot below it. So with no model (Begin pops, End pops again) or no
+  camera node (End pops what was never pushed) the stack runs below its bottom: out-of-bounds reads and writes of
+  4e8f88[-1]. Fixed once as render/SceneLighting.h's PushSceneCamera (BUGFIX: push the current camera again when
+  nothing was pushed) and used at the scene starts in scene/TownInterior (the tavern / study camera),
+  scene/PirateCaptainEncounter (BeginPirateCaptainScene) and scene/MaroonAndPrison (island, prison, reunion, dig).
+  Same pattern, not changed (their lanes in progress): menu/IntroScene (two sites), town/Governor (139), and
+  town/Tavern after the captain's duel (762: there the pop may be meant to drop the duel's camera; not read).
+  With the shipped assets neither case occurs (new does not fail; the kfm files have the cameras).
+- The camera model used unguarded after its NULL test (both scene files, and the tavern room here): the NULL is a
+  failed operator new; not a bug.
+- `daughterBeauty & 3` indexing three-entry tables (CreateDaughterModel's callers: the tavern, the reunion, the
+  dance): game/GameState's InitializeGameData is the only writer, `rand() % 3`; 3 cannot occur. Not a bug.
+- The island's "@MONTH @NUM" text formatted each month and never shown: left alone (intent not clear).
+- 325858 is the town scene's character table (21 x 0x40: name, six animation ids, a flag at +0x38, the place mask at
+  +0x3c); 325854 (0x01020605) is not part of it. The tavern's shadow direction 326ae8 (g_unkSceneTriple) is three
+  floats (SceneModel copies it to +0x6c at load; the tavern sets (0, 0, -1)); its struct is ints until duel/Duel.cpp
+  is free to change with it.
+
+## 2026-11-13: audio u069; the String copy constructor's body moves into core/String.h
+
+- **The `+operator_delete +0xfffffff8` of every function that posts an `AudioCommand`** (u068 / u071's open list,
+  and the game's inline posts) came from the local command's String destructor. The original calls the command's
+  copy constructor (985e0) out of line to build the by-value argument of `AudioQueue::Post` and has no destructor
+  for the local after it: the copy leaves the source's empty String alone, so `m_chars` is still the shared empty
+  string and the free folds away. Our compile could not see that because `BasicString(const BasicString&)` was
+  defined in String.cpp (the address of the local's String escapes into an unknown function). Proved in
+  `build/tmp/u069/` (StrDtorTest.cpp, Pause alone, with a scratch String.h on the include path): with the body in
+  the header the destructor goes, also with `__declspec(noinline)` kept on it, so the copy constructor stays out of
+  line as in the original (12df0 / f3e30 still `match`). cl 13.10 without /GL does use a visible callee's body to
+  know that a `const&` argument is not written. So the body is now in the class (still `noinline`); String.cpp's
+  explicit instantiations still emit it. gateall: of the 37 functions whose debt line had `+operator_delete`, 31 are
+  now `match` (the other 6 are open for other reasons). Two empty-string objects were never the cause (u071 had
+  ruled that out).
+- 9a010 / 9aa50 are the Audio3DScripts.csv and AudioSoundScapeScripts.csv loaders (audio/AudioDefines.cpp,
+  `LoadAudio3DScripts` / `LoadSoundScapes`), same shape as the 2D one: 244 3D scripts of 0x58 bytes into
+  g_audioSystem +0x730, 15 sound scapes of 0x5c bytes (id, min / max volume, ten {script, type}) into +0x738, names
+  into the lists at +0x75c / +0x760. A sound scape slot's script is looked up with 129d60 (`AudioSystem::FindName`,
+  the list index in EAX: 0..8 are the nine name lists at +0x74c in order) in the 2D list for type 1 ("2D") and the
+  3D list otherwise (`(type != 1) + 3`), so a "SOUNDSCAPE" slot (type 3) is looked up among the 3D scripts. The
+  shipped table has no type-3 slot.
+- `AudioManager::UnloadSoundContexts` (9af70) erases a loaded context not in the keep list and starts again from the
+  first: quadratic, harmless at these sizes.
+- **Bug fixed under PIRATES_BUGFIX:** `AudioManager::LoadDanceCues` (a0c00) compares the .cue file's time with the
+  .wav's when the .cue exists, without testing that the .wav was found: a .cue without its .wav dereferences NULL
+  (+ the time's offset). The fix uses the .cue file as it is when there is no .wav.
+- Settled, not bugs: `StopMusic` (a0a10) indexes the 2D scripts with the command's script unchecked: every poster
+  (u044 63ad4 / 63c20, u060's 88e50 and its callers) passes a constant script id. `LoadAudioDefines` (98b50) leaks
+  its tables when the type lists' header check fails: a one-time leak on a malformed data file at start-up, with
+  the audio system then unusable anyway.
+- The sound classes' vtables are mis-split in build/plan/classes.tsv: Sound2D's vtable starts at 313280 (its
+  scalar deleting destructor 130730 is slot 5; 31328c is only where `CALL [0x71328c]` reads slot 3), Sound3D's at
+  3133c8 (deleting destructor 131aa0 at slot 5; 3133d4 likewise). Both destructors restore 313268 directly: the
+  common base has 6 slots, five `_purecall` (1f090c) and its deleting destructor 131a10. There is no intermediate
+  class, so slots 6 and up are each class's own, and audio/Sound.h's single `Sound` with 48 shared slots is wrong
+  past slot 5 unless every caller of a slot >= 6 holds the derived type (they do so far: the commands are split 2D
+  / 3D).
+
+## 2026-11-13: render/WaterSparkle (u102); the added scene-object virtual at e340e; one bug under PIRATES_BUGFIX
+
+- **e340e (Water::MirrorReflectedScene, e3330) calls the virtual Firaxis added, not UpdateDownwardPass.** The call
+  is `CALL [EDX + 0x4c]` with `(0.0f, false)` on a child object; +0x4c is the added slot 19 (docs/engine_changes.md,
+  change 1), UpdateDownwardPass is +0x48 in both the image and the SDK. It now goes through
+  `UpdateDownwardPassVisible` (render/EngineExtras.h), which for now calls UpdateDownwardPass: the SDK headers the
+  gate and the modern build compile with lack the slot (TODO(engine) there). The gate cannot tell the two apart: our
+  call is at +0x48, the original's at +0x4c, and the gate drops vtable offsets on both sides, so MirrorReflectedScene
+  stays `match` either way. Behaviour differs only for app-culled children (ours updates them too). No other +0x4c
+  call on a scene object in render/Wake or render/Water (their corpora); terrain/Terrain's three
+  UpdateDownwardPass calls (ea1cb, ea265, ea33e) are +0x48 in the original: right as written.
+- The three sparkle curves (WakeFunction, 12 bytes each, `g_sparkleFunctions` 326bc8): e4660 loads
+  "SparkleAlphaFunction" into 326bc8 (ESI at e4993), "SparkleRotationFunction" into 326bd4 (e49e1),
+  "SparkleScaleFunction" into 326be0 (e4a2f); Update (e55f0) samples 326bc8 with Sample into SetAlpha (e5240),
+  326bd4 with Sample into SetRotationDegrees (e5440), 326be0 with SampleNearest times m_battleScale * m_scale into
+  the quad's scale. One array: ShutdownWaterSparkles (e4d30) releases the three images in order.
+- **Fixed:** `LoadWaterSparkleSettings` (e4660), the SparkleTextures loop: after `g_pSparkleTextures[i] =
+  LoadTexture(...)` it tests the array pointer (`MOV EAX,[0x8cac80]; TEST EAX,EAX` at e4893), which is never NULL
+  there, not the texture; a missing animation frame goes unreported and is drawn as no texture. The fix tests the
+  texture, which shows the original's "Could not find Sparkle Texture!" box and stops reading the settings (what the
+  original's error branch does). Only with SparkleTextureAnimation set; the shipped ini was not read.
+- e59f0 is not a reset: it returns at once when the sparkle has a quad, so it builds the quad and the swirl once
+  (`CreateGeometry`; u101 had `Reset`). `Water::Update` inlines e4f70 (`SetActive(false)`: its `m_bActive` test is
+  the only one there), so it calls e59f0 directly; ours calls SetActive (Water::Update open on that).
+- The swirl's preparation in e4660 uses a scene-functor family that lives in u122's range (TraverseScene 114f80,
+  ParticleSystemFunctor::Visit 115270, MoveUpFunctor::Visit 115140); its inline members (MoveUpFunctor's
+  constructor e6480, the composite's Visit e6260, the deleting destructors e4d00 / e64f0 / e6540) and its engine
+  template instances (NiTPointerList e6290 / e6300 / e6320, NiTMap e6360 / e63c0 / e63e0) were emitted here. The
+  swirl model's particle systems get m_bWorldSpace = false and move one node up (with the old parent's properties).
+- 327424 (g_tavernBackgroundColor, all zero) is SetEmittance's diffuse colour as well: more evidence that it is
+  NiColor::BLACK. 317780 is NiColor::WHITE (1, 1, 1, read from the image).
+
+## 2026-11-13: land u021 (land/LandBattleDraw, 35260); three bugs under PIRATES_BUGFIX, the lane's candidates settled
+
+- 35260 is the land battle's frame (`DrawLandBattle`), not a turn function: the plan's `land/LandBattleTurn` is
+  renamed `land/LandBattleDraw` (checks/units.tsv). It calls no +0x4c scene-object virtual (no engine change 1 site).
+- g_landTownX / Y (325528 / 32552c) are 15 / 8 in the image (initialised data): the town's column at the right edge
+  and its row; the gate cell (13, 9) is (townX - 2, townY + 1), which agrees with g_landGateX / Y.
+- **Fixed: OrderLandUnit, the party's sighting test.** `side == 0 && gridX >= g_landTownY - 4` (32fa8: `MOVSX EDX,
+  [unit + 0x10]` (gridX) against `[0x72552c] - 4` (townY)). A column against the row: with 8 the defenders see every
+  party unit from column 4 on (the party is placed near the left edge), where the test reads as "within four columns of
+  the town" (11). The grid is square but the town is not on its diagonal, so the two do not coincide. The fix
+  compares with g_landTownX. **Gameplay:** in the fixed build the defenders see the party later, unless they spot it
+  themselves (HasLineOfSight); battles are likely easier. Flagged for the lead: a bug by the code, a balance change
+  by its effect.
+- **Fixed: OrderLandUnit, a step into rocks.** `unit.destX = unit.x = cellX` (and y) are stored before the
+  GetLandTerrainAtCell test; on rocks only destX goes back to 0, gridX / Y stay, so x / y name the rock cell. x / y
+  are read by UpdateLandBattleSide for the melee high-ground edge (GetGroundHeight at unit.x / y against the enemy's)
+  until the unit moves again. The fix puts x / y back to the unit's cell (gridX * 1000 + g_landOriginX, as
+  AddLandUnit sets them).
+- **Fixed: DrawLandBattle, the keypad's eight cells.** `g_landTerrain[x][y] == LT_Blocked` (362c1) is read before the
+  range tests that follow it, for neighbours off the grid (x or y -1 or 16): up to 16 bytes before the array
+  (g_landCellHeight) or past it. Harmless in effect (the range test sets the same bit) but an out-of-bounds read; the
+  fix tests the range first.
+- Settled, left alone: `g_landSceneryX[i] == g_landTownX && g_landSceneryY[i] == g_landTownY` (35f36) compares world
+  coordinates with cell numbers and is never true; corrected, it still could not be, since the town's cells are
+  LT_BlockedBare and get no scenery (SetUpLandBattle) and scenery sits 71 off the cell's middle. Dead code, kept.
+  The town is drawn once after the loop at ((townX + 1) * 1000 + originX, townY * 1000 + 334 + originY).
+- Settled, left alone: the last two defender units turning native (SetUpLandBattle) at every town, two thirds of the
+  time each, behind `placed > 3`: a deliberate mix (the hints name them "Indian ARCHERS / SCOUTS" without a nation),
+  not a typo for the village test.
+- Oddity, not fixed: the selected unit's block (label, panic word, move squares, targets, keypad, recentring) reads
+  `g_landUnits[0][g_landSelectedUnit]`, while the moves line reads `[g_landActiveSide][...]` and is drawn only on the
+  player's turn. During the defenders' turn g_landSelectedUnit indexes side 1 (SelectNextLandUnit), so the label shows
+  over the party's unit of that index. A fix needs a design choice (show the defender's label, or none: a hidden
+  defender's would give it away), so it is listed, not made.
+- Draw (bbc80) returns the pool copy it drew (or NULL): DrawLandBattle sets the flag texture on that copy
+  (`SetFlagTexture`, bc950, inlined there: the low-detail recursion and bf9c0). The flags are townflag.nif for both
+  sides with the nation code (pirate for the party) and 3 - panic / 25 as the variant.
+- **Fixed (u023, partly written): LandPathStepCost (39f50), the defenders' path cost.** It adds the forest cost
+  (100, cavalry 170, gunmen with a target 55) where `g_featureMap[x * 0x125 + y] == 1` (39fca: `CMP byte ptr
+  [ECX + ESI + 0x76ef10], 1`, ECX = x * 0x125): the world map's feature array, indexed by battle grid cells, so it
+  reads the world map's first 16 x 16 cells, whatever the battle's terrain. The numbers only make sense for forest,
+  and the battle's forest is g_landTerrain == LT_Forest (1), the same compared value; the fix reads g_landTerrain.
+  **Gameplay:** the defenders' paths now go round forest (cavalry more so) as the costs intend; flagged for the lead
+  like the sighting fix. (Value 1 in g_featureMap is MFE_UnkCity2; whether any of those cells has it was not read.)
+
+## 2026-11-13: sneak u064 (DrawSneakTown, 8f160)
+
+- Bug, fixed under PIRATES_BUGFIX (`SneakMapAt`, now in sneak/SneakState.h): DrawSneakTown reads map neighbours
+  past the edge. GenerateSneakMap never makes the bottom row (y = 0) outside, so its block corners (x % 3 == 0) are
+  buildings, and the corner's "is there a building round it" test reads (x + 1, y - 1), (x, y - 2), (x - 1, y - 2)
+  and (x - 2, y - 1): for y = 0 those are cells 46 / 47 of the previous column (90653..906d6), which decides
+  between a house and a courtyard there. The same for the block side's (x, y - 1) at y = 0 and the close camera's
+  look along the street out of a hiding place (up to 4 cells) and round the player (one cell behind; the player can
+  stand in row -1 at an exit). Off the map now reads as outside.
+- Left alone: the "Mansion" label's world point is the constant (-1976, -3976, 100) (8fe95..8fea5), off the town's
+  bottom-left corner while the mansion is drawn at (22000, 22000); the label shows only when that corner is in view.
+  The intended point is not recoverable from the code (the tavern's is its cell corner - (1500, 500)).
+- Left alone: the camera heading's StepTurnRate rate (4c2d34) is stored but never applied; the heading is set to the
+  player's heading + 5/3 degree each frame. The docks' z is the column + 400. Both look deliberate or harmless.
+- Not a bug (u063's candidate): the arresting guard's heading field is never read for drawing; u064 draws an
+  arresting guard facing the player from its own GetHeadingFromVector and pulls it to 1150 from the player.
+- The register arguments read from the asm: StepTurnRate (EAX current, ECX target), FUN_004bbc10 (size in EDX),
+  DrawWorldText (ECX text, EAX colour), IsBoundVisible (EAX camera, ESI bound), NiTArray::AddFirstEmpty (EAX this),
+  GetDirectionFromVector (ESI first, EAX second), SafeGetAxisAlignedDistance (ECX heading, EAX distance).
+
+## 2026-11-13: quest u066 (quest/TreasureMaps) and 923b0; one bug under PIRATES_BUGFIX, the lane's candidates settled
+
+- Fixed (PIRATES_BUGFIX), SpawnDeliveryMission (4eb10): the delivery ship's and each hunter's random upgrades are
+  added with `+=` (`1 << rand() % 8`, maneuverability times): an upgrade drawn twice carries into the next bit, and
+  bit 7 drawn twice sets bit 8, which is no upgrade (eShipUpgrades has eight). The fix ORs. Upgrades are a bit set
+  everywhere else.
+- Not reachable (u065's candidate): RemoveMapQuestAt (91fd0) falls back to quest 0 when no quest's X is at the
+  cell. Its one caller (5cab0, the end of a landing) passes each found quest's own (xPosLo, yPosLo), so a quest
+  always matches (after the first call the found quest's xPosLo is 0 and the call passes 0: the quest still matches
+  itself by its yPosLo). Left as it is.
+- sneak/SneakSupport.cpp (u061) passes GetDirectionFromVector its arguments swapped at all five calls: the original
+  passes dx in ESI (the first parameter, x: confirmed at GiveMapPiece's 946fc and SpawnDeliveryMission, where ESI is
+  the x difference) and dy in EAX, e.g. 89bed..89c41 (ESI = other.x - person.x, EAX = other.y - person.y) and
+  8ac70..8ac80 (ESI = cellX - fromX, EAX = cellY - fromY); the source has (dy, dx), (cellY - fromY, cellX - fromX)
+  and (-dy, -dx). In the original's build the gate cannot see this (register arguments). For the sneak lane.
+- Left alone: GiveMapPiece (93440), when it starts a quest, stores flags = 7 (+ 8 above difficulty 1: the hint bits
+  that hide the nearest city, the odd features, the "Search ..." line and, with 8, the even features) and overwrites
+  them at once with the missing pieces. No other code sets bits 0..4, so the hiding never happens; it reads as hints
+  switched off rather than a mistake. The feature loop's path between features (icons 4 / 5 drawn as 3D models at
+  fractions of the last feature's position) is dead: the last position is only ever -1 or 0. The search of
+  g_oldEventLog for each feature's cell has no use of its result. Four arrays of 17 smart pointers are made and
+  released each round, never filled. A quest started with mode 1 or -1 has its site chosen twice (the recursive
+  call with -1 chooses one, then the caller again).
+- 4e6730 (s_treasureMapIcons) has 30 slots for 25 pictures (22, 23, 27..29 stay empty); the coast pieces 10..21 are
+  loaded but the map draws the coast from the same files by name (FUN_004cddf0 + kHudQuad) instead. 4e67a8 is only
+  ever released.
+
+## 2026-11-13: Duel's frame loop (u011, session 3)
+
+- Bug fixed under PIRATES_BUGFIX: the player's half of the per-fighter loop (1fcc0) reads
+  `g_duelMoveAnims[move & 0xfff][0]` (323730 + (move & 0xfff) * 16) also when no move was asked for (move = -1), i.e.
+  0x323730 + 0xfff0, 64 KB past the 11-row table. The value is then not used (stored only for move != -1 at 1fd69),
+  so the effect is only the stray read. The fix reads the table only for a move.
+- Left alone: at the contact moment the opponent's riposte 0x31 against lunge 1 needs g_difficulty != 0 (20d24), the
+  riposte 0x30 against lunge 7 needs g_difficulty == 0 plus the deck check (20d93); the two ripostes at the queued
+  move's start (2006b, 2011d) both need != 0. Could be a reversed test or tuning.
+- 4c9df4 (GameGlobals' g_bUnkSceneLightsAttached, DuelSetup's g_bSwordsAttached) is read only by the frame render
+  d0cd0: when set, the world root's effects are updated (FUN_00534350) and the byte cleared. It means "the scene's
+  effects changed"; DuelSetup's duplicate name is dropped.
+
+## 2026-11-13: terrain u105 (Terrain's canopy, flattening, shader constants), bugs under PIRATES_BUGFIX
+
+- `ReleaseCanopyCells` (eaf80) computes the first and last canopy column and the first row of the landscape cell, but
+  no last row: the row loop runs while `row <= firstRow` (`eb1a2 CMP EAX,EBP; JBE`, EBP = [ESP+0x20] = the first
+  row, eb04b / eb053). `AddCanopyCells` (eaae0) counts a use of every canopy cell from the first to the last row
+  (`eaf66 CMP EDI,EBP; JBE`, EBP the last row from eaeba). So the canopy cells past a landscape cell's first canopy
+  row are never released: their instances are not returned to the pool and their signed byte counts only grow
+  (after 127 streams of the same area a count wraps to negative, which reads as "no canopy"). The fix computes the
+  last row as AddCanopyCells does.
+- `UpdateCanopyHeights` (eb5b0) skips a sample when `index < 0 || width * height < index` (signed `JL`), so
+  index == width * height reads one byte past canopy map 0. The fix uses `>=`. Left alone in the same function: only
+  the total bounds the index, so a sample past the map's right edge reads the next row's height where
+  CreateCanopyCell (eb1d0) writes zeros; its density stays 0.
+- `DeleteCausticImages` (ebf70) empties `g_causticTextures[0..31]` (`ebfa4 CMP EDI,0x80`) before the `delete[]` that
+  releases every element by the array's count: past the end when NumCausticImages is below 32, and through NULL
+  when no caustics were loaded (the array pointer is read without a test, ebf80). The fix empties count entries
+  when the array exists.
+- `~Terrain` (e9170, u104's candidate): the three canopy map CopyBuffer calls pass `m_canopyMaps[1]`, `[0]`, `[2]`
+  as the out pointer (the other three CopyBuffer calls pass `&buffer`). CopyBuffer (1198f0) stores the file's buffer
+  pointer through it (`*param_3 = ...`), so it writes into the first bytes of the canopy map buffer itself, and
+  through NULL when DetachModels has already emptied the slots. The fix passes the slots' addresses.
+- Settled, left alone: `AttachModels`' LM_SHADER made from four uninitialised ints (ea0a0) is only made when the
+  node has none, and LoadLandscape calls `UpdateShaderConstants` (ea9a0) for every terrain first, which makes and
+  fills it; the uninitialised path is not reached. `AttachModels`' "Error loading caustics file" text is formatted
+  and never shown (no message box call after it): harmless.
+- `PrepareTerrains` (ed490) adds flat spots only at `MFE_TreasureTemple` cells (`ed5c2 CMP AL,0x12; JNZ`) and then
+  switches on the same value for the radius (cases 0x13 / 0x16 / 0x1a / 0x1b of UseLPTextures' table, ed77c): only
+  the default, 500, can be taken. Dead code, kept.
+- `m_spUnkF0` and `m_unkModelE0` of Terrain: nothing in u103..u106 or u121..u124 stores a non-null value there
+  (searched the corpora for `+ 0xf0]` writes); they look unused.
+
+## 2026-11-13: battle/BattleCannon (u054): ship motion, FireCannon, the enemy's AI; two bugs under PIRATES_BUGFIX
+
+- 77500 MoveBattleShip, 77cb0 FireCannon, 78410 CheckBattleShipsOnReef, 78690 ShowCrewOnDeck, 78730
+  RunBattleShipAI, written from the listing. Register arguments the decompiler drops: PlayHelmSound (a62f0) side ECX,
+  slot EAX, old / new helm EDI / ESI; PlayBroadsideSound (a6500) ship EAX; PlayCannonBallSound (a6490) shot EAX,
+  record EBX, NiPointer by value on the stack; GetPointOfSailSpeed heading EAX, wind ECX; IsRichPrize (afe00) ship
+  EAX (u055's surrender inlines the same test); RunBattleShipAI returns its tactic (`[ESP+0x14]`), not the duel
+  outcome the decompiler shows.
+- battleShip +0x14 is the turn rate (heading += turnRate / 2 each frame), not a list; +0x30 is the helm (-2..2),
+  +0x34 the helm as shown. The decision table at 32582c is `signed char [3][3][3]` indexed 9 * sails + 3 * crew +
+  guns from its centre, 325839, which the AI rewrites each turn (board for a pirate above difficulty 0).
+- Bug fixed: RunBattleShipAI's merchant-flagship cover test reads `g_shipTypes[g_battleShips[side + 1].type].type`
+  (79393, `IMUL EDX,[ESP+0x88],0x4a8`), the player's empty slot 2 (zeroed at setup, type 0), where every other term
+  of the same test is the escort, `g_battleShips[side * 4 + 1]`. The test is constant in the original.
+- Bug fixed (u055's candidate): a crew hit calls ShowCrewOnDeck on `g_battleHullModels` (7de23, `[EDX+0x8e669c]`);
+  every other in-battle call and the crew animation (13) use `g_battleDeckModels` (only the sinking clears both).
+  The fix shows the crew on the deck model.
+- u055's other candidates, settled as left alone: the effect pool's ageing per ship (nothing in u054 ages or spawns
+  effects at a rate that shows which was meant; tuning); the muzzle effects turning with ball 0's heading: FireCannon
+  gives ball 0's slot no special role (a broadside's first ball goes to the first free slot), but DoShipBattleCore's
+  salvo flash uses the same `g_cannonBalls[ship * 24].heading` as the broadside's direction, consistently; not
+  clear enough to call a slip.
+- Left alone: CheckBattleShipsOnReef's damage range is `(slot != 0 ? 100 : 110) - hull` where the sailing twin
+  (CheckShipsOnReef) has `(i != 0 ? 10 : 0) + 100`, the reverse; the escape tests' `g_battleShips[side * 4 + 1].type
+  != -1` is always true (setup zeroes the table); FireCannon reads `g_battleShips[(1 - side) * 4 - 1]` when no foe is
+  in the battle (not reached while the loop runs); both sides' aim arcs use the player's gunnery skill; drifting
+  astern moves with `g_windFromHeading`, not the battle's copy; the land-avoidance turn is the clear angle + 10
+  degrees.
+
+## 2026-11-13: battle/BattleSetup (u056): the battle's setup and scene; the world-lights helpers settled
+
+- Written: 7ff00 CreateBattleShipsAndDoBattle, 80a80 BeginBattleScene, 80cd0 EndBattleScene, 80f90
+  GetSinkingShipOpacity, 81100 / 81140 TurnOff / TurnOnWorldLights, 81180 RestoreWorldLights. Not written: 811d0
+  SetUpStudyFloorReflection and 81280 DrawStudyFloorReflection (the study's floor reflection, scene lane).
+- Begin / EndBattleScene inline SetWaterTexScale (2.5 / 1.0) and Water::SetShipBattle (the two sparkles' loop at
+  g_pWater + 0x64); EndBattleScene removes the timed effects attached to each hull's "dummy_fx_ship_sinking_froth"
+  inline (the loop RemoveTimedEffectsPlaying has, keyed on attachedTo). GetSinkingShipOpacity's jump table (4810d8,
+  read from the image): types 0 / 5 x1.5, 1 / 4 x1.4, 3 x1.1, 7 / 8 x1.3, else none.
+- The world-lights helpers: TurnOff / TurnOnWorldLights make no g_bUnkSceneLightsAttached store; RestoreWorldLights
+  (81180) is the pop plus the store. Every inlined PushWorldLightsOff / PushWorldLightsOn in the tree is followed by
+  the store (IntroScene, Dance, Duel, PlunderScene, MaroonAndPrison, TownInterior, PirateCaptainEncounter,
+  VillainQuests, sometimes with other stores scheduled between), and some inlined pops are not (Dance at 205 / 1127 /
+  1259): the pushes include the store, PopWorldLights does not. The callers' own stores after a push are now
+  redundant (harmless) and go when their files are free.
+- Left alone: GetSinkingShipOpacity switches on the raw ship type, so the upper tiers (9..26) get no factor although
+  the factors look per hull kind; the escort (its own or the one found) is a copy of the flagship's battle ship, so it
+  takes the flagship's hull and sail damage, which are written back over its own after the battle; the pirate-hunter
+  reset after the player is sunk checks the escort's career when there is an escort (the original reuses one
+  variable for both); the enemy's placement loop moves in 100 at a time with no bound while land is found.
+
+## 2026-11-13: pedia/PediaScreen (u091): the index page; two bugs under PIRATES_BUGFIX
+
+- cad00 HandleIndexInput, cb470 DrawIndex, cc0c0 ShortenToWidth, cc3c0..cca70 the arrow keys' moves between the
+  index links, ccab0 RefreshSelectedLink, cd150 PediaLink::Clear, cd170 PediaPicture::Reset. The index links are
+  m_links[5 ..]: the letters, then the titles column by column (280 / line height to a column).
+- HandleIndexInput's escape test is after its switch (cb2da: `CMP EAX,1` / `CMP EAX,0x1b` reached only by the
+  default and the cases that break), not a case of it: written so, our compile then lowers the switch as the
+  original does.
+- ccf60 is not a copy of string_trimEndChar: string_trimStartChar then string_trimEndChar, both inlined
+  (`string_trimChar`, core/String). ccfd0 / ccda0 / cd0a0 are `operator+(const String&, char)`,
+  `operator+(char, const String&)` and string_setFromChar, now in core/String with their claims in String.tsv.
+- The `* -0.01` in the inlined MeasureTextScaled / GetHudTextHeight of DrawIndex and ShortenToWidth (cba41, cc370)
+  is the compiler's: `a + (int)(x * 0.01)` computed as `a - (int)(x * -0.01)`; the source adds as LayOutIndex does.
+- c31e0 is `SetUpNameKeyboard` (game/NameKeyboard): 4 row positions (i + 5) / 12 of the height into 4c95a0, 10
+  column positions (i + 2) / 14 of the width into 4c95b0, strcpy of g_playerName's text into 4c9578 and its strlen
+  into 4cac10. No instruction in the corpora reads any of them (searched every asm.txt for 8c9578..8c95d8 and
+  8cac10): a name-entry keyboard whose use is gone.
+- Bug fixed: RefreshSelectedLink (ccab0, OpenIndex) looks the selection's region id up in the new page's links and
+  copies `m_links[i]` with i = -1 when it is not there (ccadd `OR EAX,-1`, then `[ESI+EAX*8+0x6e8]`): a String made
+  from m_bRecordHistory's bytes. A selected title link whose id is past the new page's last link (a page with fewer
+  titles) reaches it. The fix clears the selection.
+- Bug fixed: SetUpNameKeyboard copies the whole player name into the 40-byte buffer (c3254, no bound); the name's
+  limit is a width in pixels (menu/NewGame), not a length. The fix copies 39 characters.
+- Left alone: the arrow keys can select a link index past m_linkCount (a short column's bottom row, the row beside
+  it in a shorter column): m_links keeps the previous page's entries there, so the selection becomes a stale or
+  empty link (inside the array; Enter then opens what it names). "~ No Entries ~" is centred on x 42.
+
+## 2026-11-13: town/Governor gated whole; town/TownMenu (u007); two bugs under PIRATES_BUGFIX
+
+- SpeakToLeader (c730) against the whole function: 3303 of our instructions against 3712. The shortfall is
+  inlining: StopTownDialogSounds (a8020) is inlined at 34 of its 36 sites (three FUN_00489130 each; at four of them,
+  e.g. after cfc0 and d25c, FUN_00489130 itself is inlined too: the audio-manager ready test, the remark, the 0x1f
+  AudioCommand built, copied (985e0) and posted (a14b0): about 60 instructions a site), the wedding
+  music's FUN_00488d90 at e04d, GetRoughDistanceBetweenCities twice. Ours has two boxes more than the original
+  (37 against 35) because cl cross-jumped two identical box-and-stop tails (`e824 jmp e260`, `e872 jmp efdf`).
+  Every call of the original is accounted for by name and count; nothing untranscribed.
+- Bug fixed: the estate box (d85b) is the only one of the governor's 36 boxes not followed by the dialog-sound stop;
+  the governor's speech started by GOVERNOR_ANIM_PAYMENT plays on into what follows.
+- Settled, left alone: the unaffordable letter (d503) is an explicit `gold >= cost` guard (the offer is not made;
+  the prepared text is overwritten); the promotion's `gold >= 0` (d711) is the same test with no cost and only
+  differs for negative gold, which none of the gold spends in the written tree produce (not checked in unwritten
+  units); rank 0 with favour >= 3 taken to rank 2 in one
+  visit (d3bf) is a rule (the letter is free at that favour, the promotion box names the rank reached).
+- 4c7328 is not "wedding seen": the town menu (VisitTown, 120bb) leaves the music alone after the leader's visit while
+  it is set and clears it then (12245); SpeakToLeader sets it when the wedding music starts. Renamed
+  g_bWeddingMusicPlaying.
+- u007 is the town menu (VisitTown 10d30) with its card (ShowTownCard 10c50, the 3D backdrop tm_<n>_menu.nif and the
+  nation's flag over it), the merchant / shipwright entries, DivideLoot and PushTownScreenState (12710). The
+  ShowTownCard argument the menu builds is a bit mask of options not offered (1 the pirate captain at sea, 8 the
+  shipwright of a CF_UnkIgnored city, 0x10 the plunder early in the game or voyage).
+- Bug fixed: VisitTown's Divide the Plunder, when the player sails on (DivideLoot true), jumps back to restock the
+  town (11bd7 `jmp 10f80`) past the option epilogue (12521: Water::SetDetail(saved), the landscape root attached
+  again). The next menu then saves the lowered sea detail (1) as the player's and restores that on leaving.
+- Audio command 0x22 / 0x23 on 4c732c are AudioSystem::PlaySoundGroup / AudioManager::StopSoundGroup (the queue's
+  handlers): the town's ambience by place (9 tavern, 10 merchant, 11 shipwright, 12 a settlement's mayor).
+  4e8eff (g_bUnkAudioDisabled) gates them as AudioManager::m_queueDisabled gates the members; it is probably that
+  member (4e67b0 + 0x274f), not checked.
+- audio/SoundStreams.h includes <mss.h>, whose YES / NO macros broke NiTexture.h in every file that included
+  audio/AudioManager.h before an engine header; SoundStreams.h now undefines them.
+
+## 2026-11-13: SceneModel (u083, render/SceneModel)
+
+- The "inline constructor" and the one at baa30 are one constructor. baa30's body is exactly what the inlined sites
+  do: refcount 0, vtable 6fd14c, m_pRoot / m_spKfm (+0x64) / m_pLowDetail (+0xbc) zeroed, ms_uiObjects++, then
+  Load (bdca0: this ECX, path EAX, flags EBX, the rest on the stack). LTCG inlined it in about 58 functions and
+  kept the copy at baa30 for the 21 that call it (prep/u083/functions.tsv; ten functions do both: Dance, 25ad0,
+  26f50, 3ffc0, 56b20, 57190, DoShipBattleCore, 85380, 86990, SneakAroundTown). Under the gate (no /GL) one
+  declaration cannot match
+  both, so render/SceneModel.h keeps both forms with the same body: the inline (path, flags, parent, ...) for
+  the inlined sites, the out-of-line (parent, path, ..., flags) for baa30's. Flags is 1 (SMF_BACKGROUND) at
+  b9840 and most sites, 0 at the dance / intro cameras. The default constructor (bb500's `new SceneModel`, the
+  static arrays) is the same minus Load.
+- Flag 0x8000 of SceneModel::m_flags: Animate (bbf50) calls UpdateDownwardPass (+0x48) when it is set, otherwise
+  the engine's added visible-only pass (+0x4c, docs/engine_changes.md change 1) and the shadows' nodes. Hence
+  SetUnk8000 (c0870) is SetUpdateCulled: the ballroom, the intro's paper, the maroon / prison rooms set it.
+- m_magic is 'FIRE' (0x46495245) after Reset and 'AXIS' (0x41584953) after Register; Unload does nothing for
+  anything else (a static SceneModel never loaded).
+- 326ae8 (g_unkSceneTriple, game/CityEconomy's UnkSceneTriple) is the default light direction, a NiPoint3: Reset
+  copies it into +0x6c, and Duel's swapped-in value {0, 0x4504d2c9, 0xc4dc853f} is (0, 2125.2f, -1764.2f) as
+  floats. Reset copies it with memcpy until the struct is retyped (duel/Duel.cpp in progress).
+- The text-key effect models (g_effectModels, 326af4) count users with the reference count: LoadTextKeyEffects
+  IncRefCounts a loaded one (but not the first load), RemoveTextKeyEffects removes it when the count is 2 (the map
+  and the lookup) and DecRefCounts otherwise.
+- PlayTextKeyEffect hands AddTimedEffect (ab380) the node's world Euler angles (ToEulerAnglesZXY, radians) cast
+  to int, in the order X, Z, Y; the other callers pass binary angles (2^32 a turn). Probably a bug (the effects get
+  almost no rotation); left alone until ab380 is read.
+
+## 2026-11-13: ui/FxWidgetBase + ui/FxCheckBox (u116); the map's bitmaps and event rows (ui lane)
+
+- The widget coordinate space. The widget manager's constructor (103ca0) makes a GameCamera at (0, -1024, 0) with
+  the frustum (-0.5, 0.5, 0.375, -0.375, 921.6, 1536) and a root FxWidget "FullScreen" at SetPosition(-512, -384,
+  0); FxWidget::SetPosition(x, y, z) stores the translate (x, z, -y) (107250), GetPosition / GetScreenPosition read
+  it back as (x, -z, y). So a widget under the root at (x, y) is at (x, y) of a 1024 x 768 interface. The hit test
+  (104310) maps the window pixel (px, py) to ((px / W - 0.5) * 1024, (1 - py / H - 0.5) * 768) with W, H the
+  backbuffer's size (renderer slots +0x58 / +0x5c = GetBackbufferWidth / Height) and picks along the ray from the
+  camera: resolution-independent, and stretched with the 4:3 frustum like the drawing. Not 640 x 480: those units
+  are the HUD's (DrawHudText, g_windowWidth2 / Height2).
+- The one place that mixes spaces: FxWidget::IsInScrollClip (107fa0), which the hit test applies to every picked
+  widget inside an FxScrollableArea. It compares the pixel position with clip rect + backbuffer size / 2 + the
+  content's screen position, which is in interface units centred on the origin; the two agree only at 1024 x 768.
+  At other resolutions a scrollable area's hits are clipped against a shifted, unscaled rectangle. The clip rect
+  itself starts as (0, W, 0, H) pixels (FxWidget's constructor); what FxScrollableArea (u128) puts there is not
+  read yet, so the fix (scale px, py into interface units, or the rect out of them) waits for that unit. Left alone.
+- Fixed under PIRATES_BUGFIX: FxWidget's constructor, a failed model load, tests ".dds" at `modelPath + strlen(the
+  path passed) - 4` after a .kfm replaced the path with its model's (`LEA EAX,[EDI + EBP*1 - 4]`, EDI the first
+  length): past the end of a shorter model path. FxWidget::SaveBinary strips the .kfm's directory with an
+  overlapping strcpy (memmove in the fix). FxCheckBox's constructor (106c60) calls SetChecked(0), which compares
+  with m_checked before anything set it (CreateObject's checkboxes get it from LoadBinary; the constructed ones
+  compare garbage and can play m_sequence[0], also unset): m_checked = 0 first.
+- Left alone: FxWidget's constructor returns before positioning, updating and attaching to the parent when the
+  model fails to load (the message box is the only sign). SetGeneratedName prints guid.Data4 (an array) with %X: the
+  stack address, not the bytes; the name stays unique through Data1..3. FxCheckBox::OnEvent calls the listener
+  itself and then FxWidget::OnEvent, which calls it again: a checkbox with a listener reports every event twice
+  (the map's filters have none). PostLinkObject ends with an empty loop over the 20 sequences (no body survives).
+- CaribbeanMap2 / 4 / 6.bmp (unpacked/Pak4, Pak2): 2048 x 1290, 4096 x 2580, 6144 x 3870, 8 bits, bottom-up:
+  645 * zoom rows, not 646. DrawMapImage reads 646 rows from file row `height - top` downward, i.e. image rows
+  top - 1 .. top + 644. ShowMap clamps originY to 646 - 646 / zoom, so at the bottom of the map top = 646, 1940,
+  3234 and the last 1, 5, 9 rows (zoom 2, 4, 6) come from before the pixel data (palette and header, or a seek to a
+  negative offset). Fixed under PIRATES_BUGFIX: start at image row top, read the rows the image has, repeat its last
+  row for the rest. The one-row shift alone would have pushed the read one row further out.
+- ShowMap's rowTaken[75] (12-unit rows): bounded under PIRATES_BUGFIX (a text whose row is past 75 is not drawn; the
+  search for a free row stops at the last one). Identical at the 480-unit interface height; matters once
+  PIRATES_MODERN changes g_windowHeight2.
+- u114: FxButton::CreateObject (102b10) allocates 0x290 bytes, but every constructor call (b1840 and the others)
+  allocates 0x294 and stores m_enabled at +0x290: a button loaded from a .nif has no m_enabled, and the pause menu
+  reading it would read past the object. Our CreateObject allocates sizeof(FxButton) (gate: open on 0x290 / 0x294).
+  Probably two definitions of the class in the original. FInterface (the image's name, from the profile records
+  "FInterface::Render" / "FInterface::Update") replaces the invented FxWidgetLibrary; FInterface::OnMouse asks the
+  renderer for the backbuffer size and drops it (the manager's hit test asks again). None of the Fx classes
+  overrides the added scene-object virtual (slot 19): all keep NiNode's 13aef0; all override slot 18 with
+  FxWidget::UpdateDownwardPass (107a10).
+
+## 2026-11-13: sailing u045 (DrawMapCells, 63cd0); PlaceLandingParty's back-up under PIRATES_BUGFIX
+
+- 63cd0 is one function (the whole plan range 63cd0..65b40 with its two jump tables at 65b00 / 65b20): the map cells
+  around the flagship, each cell's DrawMapCellFeatures, and for a city cell its models, labels, fort fire, pirate
+  hunter and the town ambience SailingRender reads (a1 audible, a2 near, a3 the fade, initialised 1000 by it).
+- cityLocation +8 / +0xc are 32-bit binary angles (pier, fort), not eDirection16 bytes: 63cd0 adds 0x8aaaaaaa to the
+  pier heading and passes the fort heading to SafeGetAxisAlignedDistance; InitializeGameData (4220) reads the top byte
+  (`movzx` of +0xb, an unsigned `>> 24`) and stores `((dir << 29) - 0x0f000001) & 0xff000000` as a dword. GameState's
+  gate lost its two constant differences with the retype.
+- city +0x54..+0x85 (field_54 + gap56) is short[25]: the cached ground height of the 5 x 5 building grid, indexed
+  (col + 2) * 5 + row + 2; refreshed when -1, every 128 ticks (staggered by city) or under GF_UnkPaused.
+- Dead code in 63cd0, left as it is: the grid skips |row| < 2 && col + 1 < 2, so its centre (0, 0), the only place
+  that draws the flag there, is never reached; the "moorings" counter (esp+0x54) starts at 0 and is never counted up,
+  so the harbour ship branch (model 4609c8 = g_cityModels[4][2], never loaded) never runs.
+- The fort fire aims at the flagship's position two speeds ahead plus a random lead along its heading on both axes
+  (the y term uses SafeGetAxisAlignedDistance(heading, ...) like the x term); a scatter, left alone.
+- PlaceLandingParty (75850): the back-up loop steps member 0 back 15625 hi at a time, counting 15 per step up to 2000,
+  then moves the others back by count * 1000 hi (the same distance); the test after it is `cmp ebp, 0xf; jge fail`,
+  so any step back fails and the others' move is always 0. Fixed under PIRATES_BUGFIX to fail only at the limit
+  (2000), which is what the loop bound and the others' move are written for.
+
+## 2026-11-13: platform lane: Application's rest, render/TimedEffects, render/ShipShaders (u095); bugs under PIRATES_BUGFIX
+
+- GameApp (vtable 70df44) is 0x58 bytes: +0x10 AccessibilityKeys (fcbe0 builds it in g_app's dynamic initialiser
+  2bb400), +0x34 the instance mutex, +0x38 the web browser path (f40f0, read from HKCR http\shell\open\command; 2b810
+  hands it to ShellExecuteA with http://www.firaxis.com), +0x3c a FileVersion (the four shorts, then the
+  FileVersion string at +0x44 and the "%d.%d.%d.%d (...)" text at +0x48: g_versionText is a copy of it). ~GameApp
+  (d4cb0) is Quit inlined, then the members in reverse: the two strings, the browser string, CloseHandle on the
+  mutex, then the SystemParametersInfo restores, so the mutex and the keys are members with destructors.
+- g_buildVersion (4c9e00, char[800]) had no definition: defined in platform/WinMain.cpp. FormatFileTime's one caller
+  passes it, empty, so appending is right; not a bug.
+- ab380 (AddTimedEffect without a node) forwards its arguments positionally to ab290 with the node 0: the stack
+  arguments are model, x, y, z, three angles, the size, the rate, the sound; the duration is in EDX. The SceneModel
+  note above (PlayTextKeyEffect) passes the size where it names a rate, and the duration last; its forwarder in
+  render/TimedEffects.h keeps that order until render/SceneModel.cpp calls AddTimedEffect.
+- TimedEffect +8 is a node (AnimateTimedEffects, ab440, places the effect under its world transform); the "key" the
+  removal functions compare is that node. TimedEffectList is NiTPointerList<TimedEffect*> plus an override time, not
+  a derived class (only the list's vtable 70bffc is stored; the object is static data: LTCG folded the constructor).
+- Bugs fixed under PIRATES_BUGFIX:
+  - UpdateScreenFlash (ab9e0) deletes the capture and the captured-scene quad at the end of a flash but not the white
+    quad (+0x14); StartScreenFlash makes a new one over it each time. Fixed: deleted with the other.
+  - BinkMovie::ShowFrame (abf10), unstretched path: GetBackBuffer's reference is not released when LockRect fails.
+  - QueueTimedEffectState (ab0d0) reads stateDurationsMs[stateCount - 1], index -1 when no state is queued
+    (states[2] read as a float; never -1.0f, so the fix changes nothing in practice).
+- Left alone: when QueueTimedEffectState's queue is full it drops the
+  first state and then writes at stateCount - 1, replacing the last queued state rather than appending (may be
+  meant). UpdateTimedEffects (ab530) handles a NULL model and then writes through the NULL it placed; every caller
+  passes a model.
+
+## 2026-11-13: core/BackgroundLoader (u124): FFileBackgroundLoader and its file loaders; three bugs under PIRATES_BUGFIX
+
+- The image names the classes in its messages: `FFileBackgroundLoader` (118450..119e10, vtable 3119f8, 0x70 bytes:
+  Thread 0x34, Mutex +0x34, NiTPointerList<BackgroundContext*> queue +0x3c, factory +0x4c, NiTPointerMap<void*,
+  BackgroundContext*> +0x50, NiTPointerMap<void*, void*> buffer -> allocation +0x60), `FFileLoader` (vtable 31202c,
+  0x48: path, buffer, AssetStream +0xc, length +0x3c, state +0x40, handed-out flag +0x44), `FBMPLoader` (312014,
+  0x54), `FTGALoader` (311ffc, 0x5c), `FNIFLoader` (311fe4, 0x50). The terrain lane's 0x70 boundary for the stream
+  controller is right. The loader factory (vtable 311860, one slot, 1192d0; 4 bytes) is made by the controller's
+  constructor (118104) and passed to 118450; 111ef5 and 113ee7 / 113e77 make other one-slot factories (31185c,
+  311864, terrain lane). A context (0x40) is a struct without vtable: queued / loaded flags, NiTArray<FFileLoader*>,
+  NiTArray<char*> of _strdup'd paths, a Mutex, the key.
+- Loader slot 4 (what CopyBuffer records to free for the buffer it hands out) is a folded one-instruction body
+  outside the band: 1dbd60 (`mov eax, [ecx+8]`, m_buffer) for the file / BMP / TGA loaders, 1cce30 (`[ecx+0x48]`,
+  the root node) for the NIF loader. FTGALoader::OnLoaded (11a280) and ~FBMPLoader (11a650) are not functions on
+  record (the corpus shows 11a280 as unreached code of 11a210); both written, 11a650 claimed.
+- Bugs fixed under PIRATES_BUGFIX:
+  - CopyBuffer (1198f0) tests `index <= m_loaders.size` (`cmp [edi+0x10], esi; jc`), so the index one past the
+    last loader reads m_pBase[size], past the array when it is full. GetLoader (119580) tests `size > index`.
+  - FFileLoader::Load (119110): a failed or throwing Read returns without ReleaseMutex on the load mutex (327060);
+    the loader thread keeps owning it, and any other thread's load (GetBuffer's "Attempting load") then waits on it
+    for good. The fix releases it on both error paths.
+  - ~FFileLoader (11a540) frees the buffer, made with operator new[] (133c9d), with scalar operator delete (1f08d6).
+- Left alone: DestroyBuffer (119a90) frees whatever the loader handed out with scalar operator delete, the char
+  buffers (new[]) and the NIF loader's root node alike (no destructor runs for the node). The map holds both kinds;
+  a fix needs the loader's own release, not a different delete.
+
+## 2026-11-13: audio u130, AudioSystem (127000..129b00)
+
+- **Layout.** The class is 4-aligned in the original: the vtable pointer at 0, the driver at +4, and a 64-bit
+  counter (ADD / ADC, AllocSoundMemory 129b00) at +0x290 behind a 4-byte gap. cl gives a class with an `__int64`
+  member 8-byte alignment and pads the vtable pointer to 8, which moved every member by 4; `audio/AudioSystem.h`
+  packs the class to 4 (`#pragma pack(push, 4)`), the offsets are in `checks/layout/Audio.cpp`.
+- **The "pools" at 8ed51c / 8ed54c / 8ed56c are globals, not members.** They lie right after g_audioSystem
+  (4ecd78 + 0x7a4 ...) but the slots reach them by absolute address, never through `this`; the earlier reading that
+  slot 9 uses +0x7d4 was this. 8ed53c between them is a `std::list<std::string>` (Shutdown clears it, 130090).
+- **The driver at +4 is the object u076 named g_pAudioDriver (4ecd7c).** It is AudioSystem::m_driver; the movie
+  code now reads it there. Its slots 7 and 8 are AIL_set_3D_rolloff_factor and AIL_set_3D_doppler_factor (12dc30,
+  12dc50), which names the system's slots 8 and 22 / 23; its slots 0 / 1 open and close the 3D provider with the
+  settings' +8 (m_use3D).
+- **CreateSound2D / 3D / SoundData (1293c0, 129400, 129660) are one function each with 1293e0 / 129420 /
+  129680**: the slot tests IsInitialised and jumps into the aligned second half. The gate sees only the first half,
+  so the three stay open on the pool call and global; behaviour is the same.
+- **Bugs fixed under PIRATES_BUGFIX:**
+  - LoadContext (127f40) adds the context's bit to the loaded mask (`+=`). A context loaded twice would carry into
+    the next bit: the mask then misses the context, ReleaseSoundData marks that context's static sounds for unloading,
+    and once freed they no longer play (AcquireSoundData does not reload static data). The fix ORs the bit. Latent
+    as far as the callers read so far go: PushScene / PopScene unload down to the generic context before loading,
+    no scene maps to the generic context, and the career screen's extra context (0x17) differs from its scene's (21);
+    so the fix changes nothing on the paths known today.
+  - PlayScript2D (1281c0) and PlayScript3D (1285f0) bound the script with `script > count`; script == count reads
+    the row after the table. The fix is `>=` (as u071 did for LoadDanceCues).
+- **Left alone:** PlayScript2D / 3D take a sound from the pool before the bounds test and do not return it when the
+  script is out of range or the sound's Init fails (a pool slot leaks; the pool grows when empty). PlaySoundFile3D
+  opens the raw name and ignores FindSoundFile's result and Open's return (PlaySoundFile2D uses and checks both).
+  LoadContext copies each file name into a 128-byte local nobody reads (kept: it is in the instructions).
+- **The sound classes (pushback on u069's note).** u069 concluded from the destructors restoring 313268 that there is
+  no class between Sound and Sound2D / Sound3D. That does not follow: an intermediate class's vtable store in a
+  destructor is dead (overwritten by the base's) and cl drops it. The audio queue calls the same slots on a
+  `Sound**` that holds either kind (ResumeQueuedSound), which is what a shared intermediate class gives. u133 should
+  decide from the slot contents (do 313280 and 3133c8 agree on what slots 6..48 do?), not from the destructors.
+
+## 2026-11-13: fx lane, u126 render/FEntity and core/Profiler
+
+- **327b28 is NiGeometryGroupManager::ms_pkManager**, not a font object (u050's `g_pUnkFontSource`, ui/FFont.h).
+  FMesh calls its +0x18 with (group, NiGeometryData*, 0, 0) and its +0x24 with (data, 0) returning a bool: with
+  MSVC's reverse ordering of overloads those are the NiGeometryData overloads of AddObjectToGroup and
+  RemoveObjectFromGroup (slots 6 and 9 of the SDK class). Its "Unk1(2, 0)" (slot 1) is CreateGroup, so a font's
+  +0x64 is an NiGeometryGroup*. The renderer's initialisation makes another group the same way into 4cad5c
+  (`g_pMeshGeometryGroup`, render/FEntity.h). Not changed in ui/FFont.h: its callers (menu/PauseMenu, menu/NewGame,
+  platform/WinMain) are in progress.
+- **31778c is copied as 16 bytes (0, 0, 0, 1)** by FEntity's constructor, so it is NiColorA::BLACK; u102's names row
+  calls it NiColor::BLACK (the first 12 bytes agree, so both readings give the same values).
+- **Bugs fixed under PIRATES_BUGFIX:**
+  - FEntity's saved material colours (120bd0) are allocated with `operator new[]` (133c9d) and freed with scalar
+    `operator delete` (1f08d6) in Init (120490) and the destructor (1203b0). Harmless with this CRT for a type
+    without a destructor; the fix uses `delete[]`.
+  - Profiler::Destroy (120050) deletes the profiler and leaves the pointer: the next profiled section (any
+    `Profiler::Get()` after the renderer's shutdown) would use freed memory. The fix clears it.
+- **Left alone:** FEntity::Init does not empty the light list (+0x54) before CollectLights, so an entity re-initialised
+  with another mesh keeps raw pointers to the old clone's lights (freed when the old root goes). Nothing read so far
+  reads the list; whoever does (u127's range?) decides whether it is a bug. FEntity's destructor calls ReleaseRoot,
+  which dereferences the root, so an FEntity never initialised cannot be deleted; and m_pMesh is not set by the
+  constructor. The renderer always loads right after constructing.
+
+## 2026-11-13: fx lane, u115 render/FAnimation
+
+- **Bugs fixed under PIRATES_BUGFIX:**
+  - FAnimation::StopAll (105920) fetches the .kfm's event codes and then calls Stop with the loop index
+    (`mov ecx, esi`), not with `codes[i]`. It stops everything only when the codes are 0..n-1 (the widgets' .kfm
+    files may well be numbered so; not checked). The fix stops `codes[i]`.
+  - FAnimation::ReleaseCaches (104c40, renderer shutdown) reports each .kf still in the sequence cache and then
+    `delete`s it (`call [vtable]` with 1) while the cache's NiPointer and the loop's own still hold it: the loop's
+    release and the cache's deletion then touch freed memory (and can free it twice). Only with leaked sequences at
+    shutdown. The fix leaves the freeing to the references.
+- **Left alone:** FAnimation::ReleaseCachedSequences (104fa0) calls DecRefCount on a cached sequence whose count is
+  not 2, besides the release of its own reference: one reference fewer than holders for every unloading animation
+  whose .kf another animation still uses. Whether a matching extra reference is taken elsewhere (LoadSequences hands
+  the cache map a smart pointer by value) was not traced; a fix needs that first.
+- **Calls to engine functions Gamebryo 1.2.2 lacks** (for the port), 12 sites: `NiKFMTool::GetEventCodes` (104fcb,
+  1054be, 105945), `GetTransType` (106282), `GetTransDuration` (106297), `GetNumTransTextKeyPairs` (1057c4,
+  1062b0), `GetTransTextKeyPair` (1057ed, 1062d1), `StreamFile` (1053fe); `NiControllerManager::SetGlobalTransform`
+  (10548d); `NiTimeController::FindHighestPriority` (106b4b). checks/lanes/fx.md says what each is used for.
+
+## 2026-11-13: scenemodel lane (u084): PlayTextKeyEffect's angles under PIRATES_BUGFIX
+
+- **The ab380 call in PlayTextKeyEffect (b9c20) was already right** against the listing (b9ea9..b9f00) and the
+  callee (ab380 forwards to ab290 with the duration in EDX): stack (model, x, y, z, angle, angle, angle, size, 100,
+  -1), duration m_duration * 1000 in EDX. The `FUN_004ab380` forwarder in render/TimedEffects.h (rate / sound /
+  duration order) had no callers; removed.
+- **Bug, fixed under PIRATES_BUGFIX:** the three angles are `ToEulerAnglesZXY`'s radians cast to int, pushed X, Z, Y.
+  The effect is drawn by FUN_004bbc10, which builds `MakeEulerRotation(H(a0), H(a1), H(a2))` with H = binary angle
+  (2^32 a turn) to radians. MakeEulerRotation (dadc0, read in u097's decomp) is Gamebryo's Rz(a0) Rx(a1) Ry(a2)
+  (m21 = -sin a1, m01 = cos a1 sin a0, m20 = sin a2 cos a1: the clockwise convention of NiMatrix3::Make?Rotation), the
+  same product ToEulerAnglesZXY decomposes. So a radian value as a binary angle is under 1e-9 of a turn: the effects a
+  text key plays at a node (mast break, ship explosion, ...) never turn with the node. The fix passes the binary
+  angles in the order Z, X, Y. **This changes how those effects are oriented** in the modern build (they now take the
+  node's world rotation); whether the effect assets were authored for the unrotated case is not known.
+
+## 2026-11-13: menu lane, u081 / u082 / u080 (menu/OptionsMenu, menu/LoadSaveMenu)
+
+- **The options page's resolutions are 4:3 only.** BuildModeList (b2df0) lists the NiDX9Renderer's adapter modes
+  (its NiDX9AdapterDesc's mode list, one ModeDesc per size and format) that are D3DFMT_X8R8G8B8, at least 640 wide and
+  with `height * 100 / width == 75` in unsigned integer arithmetic: 640x480, 800x600, 1024x768, 1152x864, 1280x960,
+  1400x1050, 1600x1200, 1920x1440 and so on; 1280x1024 (80), 16:10 (62) and 16:9 (56) never appear. The list is made
+  each time the options page opens (InitOptionsPage, b3590, from RunOptionsPage's entry) and freed when it closes,
+  not once at start-up. The resolution row is a slider of count - 1 steps; the step matching g_windowWidth /
+  g_windowHeight is selected (none matches a window size outside the list: the slider then stays at step 0 and the
+  applied mode index keeps its old value). Letting go of the slider on another mode calls SetResolution(width,
+  height) after a message box and keeps it only when "Yes" is answered within 10 seconds.
+- **Bugs fixed under PIRATES_BUGFIX:**
+  - RunOptionsPage (b4760) frees the mode table with scalar `operator delete` (1f08d6); BuildModeList made it with
+    `operator new[]` (133c9d). Harmless for a POD array with this CRT; the fix uses `delete[]`.
+  - ShowOptionRows (b3640) calls the widget's SetEnabled(false) (vtable +0x88) for every shown row that is a check
+    box or IsOptionDisabled, without testing for a widget: rows 14 (3D sound driver) and 18 (sails and flags) have
+    none, so the audio list without a usable 3D provider, or the main list without custom sails or flags, calls
+    through NULL. The fix skips rows without a widget.
+  - RunLoadGamePage (b6070) skips empty slots with `cursor <= 19 && !slots[cursor].used`: for the Cancel line (19)
+    it reads the byte past the 19 slots (the start of the sprintf buffer that follows them on the stack). The cursor
+    ends on Cancel either way; the fix stops at 19 without the read.
+- **Left alone:** RunOptionsPage applies every row's widget (ApplyOptionRows over the whole list) once per row drawn,
+  so each frame applies the list as many times as it has rows; harmless repetition. The save page lists slot 15 by
+  its save name even when it is empty (the others say "Empty Slot"). The load page's confirmation box is placed at
+  `g_windowHeight2 / 4 | 1` where every other box uses `/ 4 + 1`. ApplyOptionRows' resolution box has two identical
+  argument computations behind a test of the pause menu's m_open (one branch in the source is likely).
+- **Quit from the options page** saves the game as "quit" when the Files tab is enabled; otherwise it copies the last
+  automatic save ("arrival" or "battle", by 3226f0, now commented in game/GameGlobals.h with eAutoSave) to "quit".
+
+## 2026-11-13: the trade screen (u099 town/TradeScreen, with dfec0..e08cf from u100's range)
+
+- **What it is:** `TradeScreen` (0xe8 bytes, the IDA database's `shopData`) is new'ed by VisitMerchant and by
+  ShowCapturedLootScreen; its constructor (dcf20) opens and runs the screen and copies stock / prices back, its
+  destructor (dd090) closes it. Buttons are FxWidgets (23 slots; buy 0..5, sell 6..11, keep / sink check boxes 20 /
+  21), the listener is a 12-byte FxWidgetListener (vtable 70f1bc). The tooltip is an FxText (vtable 711048,
+  ctor 114090 in u122's range; ui/FxText.h). Mode 2 / 3 (plunder backdrops PS_SHIP / PS_RAMPARTS) are never passed.
+- **FxButton is 0x290 bytes:** the trade screen's buttons are `new(0x290)` with FxButton's vtable 7116a0; the pause
+  menu's are `new(0x294)` with the same vtable and a bool at +0x290 (AddPauseMenuButton, b1840). The pause menu's is
+  a subclass that adds `m_enabled` (vtables folded by the linker). ui/FxWidgets.h still gives FxButton the bool, so
+  CreateTradeButton allocates 0x294.
+- **Bugs fixed under PIRATES_BUGFIX:**
+  - Draw (de1e0) sizes the highlight bar of rows 18 / 19 from `+0xd4 + (row - 18) * 4`: row 19 ("Take All!", width
+    at +0xd0) reads "Keep her"'s width (+0xd8), which only a prize sets; the constructor never initialises +0xd4..
+    +0xdc, so looting without a prize draws Take All's bar at a garbage width. Row 21 ("Sink her", +0xdc) also reads
+    +0xd8. The fix uses each label's own width.
+  - NextRow (e01e0): down from the cannons row in loot mode with nothing to take goes to `(prize == -1) + 20`, i.e.
+    row 21 (the sink check box) when there is no prize. Enter there posts key 0x215, SetKeepPrize (e00d0), which
+    dereferences the missing check box (button 20 is NULL: `[0 + 0x290]`). The up direction and the Take All row
+    already go to the food row without a prize; the fix does the same.
+  - IsFleetSpeedReduced (e0460): each fleet ship's crew capacity is `g_shipTypes[g_ships[prize].type].maxCrew` (the
+    prize's type, [EBP + 0x54], in all four unrolled copies) while the triple hammocks test reads that ship's own
+    upgrades. The fix uses the ship's own type.
+- **Left alone:** the button-name table (3263d0) misses a comma after "TRADE_BUTTON_TO_TRADER_CANNON", so names from
+  slot 12 on are the next slot's (names are only registered); IsFleetSpeedReduced's redistribution loop runs
+  `-spare` times right after returning when spare < 0 (never runs; it would decrement `crew[nShips]`); its overflow
+  `extra = crew - capacity` replaces rather than adds; DumpCargoToFit (e0700) loops forever if nothing can be given
+  back while the holds are over (loot prices are 0, so not reached in practice); GetSellAllValue counts goods 2..5
+  only when the luxuries' price is non-zero; the constructor awards a loot's gold from the caller's stock[0] (and
+  zeroes it) but keeps it in m_stock[0], which is copied back to the caller at the end. Nothing here touches the
+  monthly shop stock (the "third"): VisitMerchant applies the screen's stock deltas to the city.
+
+## 2026-11-13: land lane, u023 land/LandBattleLoop (was LandBattleInput) and u075 land/LandBattleGrid
+
+- **Bugs fixed under PIRATES_BUGFIX:**
+  - RunLandBattle (38e30), key 'a' (advance): the case reads `g_landUnits[activeSide][selected].facing` before the
+    order's `selected != -1` test (`39405`), so with no unit selected it reads `g_landUnits[0][-1]`, the 0x14c bytes
+    before the array. The value is thrown away by the test; the fix leaves the case when nothing is selected.
+  - LandGroundDecals::Build (a97f0): the per-cell clear of the layer's "shown" bit goes through a pointer that steps
+    `0x22` bytes per column and not at all per row (`0a9a69`: `[ESP + 0x2c]`, advanced only at `0a9cd9`), i.e.
+    `m_cellLayers[x][x]`, the diagonal, for every y; the set that follows uses the walking pointer (`[x][y]`). The
+    diagonal cells x < 15 end with the bit clear while their squares are built and visible. SetUpLandGround turns
+    every move / attack square on and off after Build, which brings the bits of the layers SetCell is used on back
+    in line, so nothing visible changes. The fix clears `[x][y]`.
+  - Build: MakeCellPositions / MakeCellUVs allocate with `operator new[]` (133c9d); Build frees the three arrays with
+    the scalar `operator delete` (1f08d6). Harmless for these PODs with this CRT (as Water::RenderReflection); the fix
+    uses `delete[]`.
+- **Not bugs / left alone:** RunLandBattle returns its duelOutcome with `enemyCrew` uninitialised (copied from a stack
+  slot nothing writes); both callers read only wonLost and playerCrew. The Shift key adds 0x8000000 to every key but
+  'P', 'W', 'Q', '!', 'T' and to no key (0), which matches no case. The edge scrolling compares kCursorX / kCursorY
+  (the interface's units) with g_windowWidth2 / g_windowHeight2 - 3 and moves the camera's y with the cursor's x (the
+  battle camera looks along x). OpenLandBattleScene's music is script 0xa5 through an inlined PlayMusic.
+- **Engine code in u075's range** (not transcribed): aad20 NiTexturingProperty::SetBaseFilterMode (this in EDI, mode
+  in EBX); aae40 / aae80 / aaee0 the GetRTTI of NiVertexColorProperty / NiZBufferProperty / NiAlphaProperty; aae50 /
+  aae90 their Type() (9, 11); aaec0 a shared scalar deleting destructor of NiObjectNET-derived classes with trivial
+  destructors (19 callers); aaef0 a `return 0` virtual (NiGeometryData::GetBlockAllocationSize's slot neighbour).
+- ScreenToWorld (ae900, HudDraw) takes a fifth argument in EDI, the height out (u078's reading): the land battle
+  passes a local's address (the scene is picked first), the sea battle and u044 NULL.
+
+## 2026-11-13: hud lane, u078 render/HudDraw: three bugs under PIRATES_BUGFIX
+
+- **SetNumLock (b0560), Windows 9x branch:** turning Num Lock off does `keys[VK_NUMLOCK] &= 1` (`AND AL,1` at b05b7),
+  which keeps the toggle bit it means to clear (and clears the down bit); turning on ORs 1. The fix clears bit 0.
+- **SetNumLock, the SendInput branch:** the two INPUT records' `time` and `dwExtraInfo` are never written (only type,
+  wVk, wScan and dwFlags are stored, b05d3..b060a); a nonzero `time` is taken as the event's timestamp. The fix zeroes
+  the records first. Left alone: it sends `!on + 1` events, so switching on sends the key-down only.
+- **RefreshPlayerSkin (af760):** the "ship_playercolor_*" texture is compared with PlayerColorTex (4e8fb0) and then
+  replaced by PlayerFlagTex (`MOV ECX,[0x8e8fb4]` at af7a8): the colour part would get the flag. The fix sets
+  PlayerColorTex. No code stores 4e8fb0 (its only references are af760 and af8c0), so the branch does not run in the
+  shipped game.
+- Left alone: SimplifyForSlowMachine (afd20) reads the root's texturing property without the NULL test it makes for
+  the node part; the character models it is given are loaded. StripEnvironmentMaps (afb90) reads the geometry's
+  texturing property without a NULL test (env-mapped geometry has one). RefreshPlayerSkin reads the sail emblems'
+  decal map 0 without a NULL test. DrawHudText sets the rotation twice for a cached text with an angle.
+
+## 2026-11-13: render/Renderer (u113): the renderer set-up, widescreen and alt-tab facts, one bug
+
+- Fixed under PIRATES_BUGFIX: GetSupportedShaderVersions (1002f0), with no device yet, loads D3D9.dll, makes an
+  IDirect3D9 with Direct3DCreate9(32), reads adapter 0's caps and frees the library without releasing the object
+  (no `call [eax+8]` on that path; ChooseDeviceDesc 1009f0, which does the same, releases it on every path). The fix
+  releases it before FreeLibrary. Callers before the renderer exists: AreShadersSupported from LoadConfigFile.
+- The device (CreateRenderer 100080 -> NiDX9Renderer::Create, 14 arguments): back buffer width x height as given
+  (Config.ini's window size, any aspect), USE_STENCIL | USE_MULTITHREADED, plus USE_FULLSCREEN when full screen;
+  adapter 0 (the argument is 0 for a window, else 1 + adapter); device window = focus window = hWnd; DEVDESC_HAL_HWVERTEX
+  when adapter 0 has D3DDEVCAPS_HWTRANSFORMANDLIGHT, else DEVDESC_HAL_SWVERTEX (six Intel device ids are listed but
+  get software vertex processing like any other adapter without T&L); X8R8G8B8 back buffer, D24S8 depth; PRESENT_
+  INTERVAL_ONE (vsync); SWAPEFFECT_DISCARD; FBMODE_LOCKABLE (InitEngine passes true); 2 back buffers; REFRESHRATE_
+  DEFAULT. No mode enumeration in u113: the options screen's 4:3 filter (BuildModeList b2df0, u080) reads the
+  engine's adapter mode list (renderer +0x280, NiDX9AdapterDesc). No TestCooperativeLevel / Reset in u113.
+- GameCamera (ff360) gives every game camera a frustum from a field of view across the frustum's diagonal and a fixed
+  4:3 aspect: SetCameraFov(fov, 4/3) (ff510) splits tan(fov / 2) by atan(3/4) into half-width 0.8 tan, half-height
+  0.6 tan. 45 degrees gives 36.7 by 27.9 degrees. The eight other SetCameraFov callers pass `g_bWidescreen ? 16/9 :
+  4/3`; g_bWidescreen (4cac36) is in .bss and no instruction in .text stores it (all nine references are reads), so
+  the 16:9 path is dormant in the shipped game.
+- No game code in u113 touches the engine's changed layouts (NiDX9Renderer past 0x604, the texture manager's flag,
+  NiGeometryBufferData +0x30). It reads NiDX9Renderer::m_pkD3DDevice9 (+0x60, unchanged) through
+  NiRenderer::ms_pkRenderer (327c30, not g_spRenderer 4ea08c, which u063's names row had), and
+  NiDX9SourceTextureData::m_uiFormattedSize (+0x50, protected in the SDK) in ListSourceTextures; LoadNif and
+  BackgroundLoadOnExit decrement a node's reference count without the delete test. Both are in render/EngineExtras.h.
+  No +0x4c call in the range; the shifted scene-object slots it uses are NiNode::DetachChild (+0x74 in 100f02, 101d62,
+  101ee2) and NiCamera::Click (+0x70 in 101130), called by name.
+
+## 2026-11-13: duel lane, u011 Duel (1b1d0) complete; one bug, one candidate left
+
+- Fixed under PIRATES_BUGFIX: Duel's HUD without crews (the names under the advantage bar) keeps the opponent's name left of the screen's
+  middle with `if (x + width > w / 2 - 8) x = w / 2 - width + 8`: the test bounds the name's right edge at 8 left of
+  the middle, the correction puts it 8 across, under the player's name (whose clamp is `x = w / 2 + 8`). The fix
+  uses `- 8`. Cosmetic.
+- Not fixed, for a decision: at contact (20ce1..20dc5) the defender's riposte turns into the hit 0x31 against lunge 1
+  only with `g_difficulty != 0` (20d24) and into 0x30 against lunge 7 only with `g_difficulty == 0` (20d93), plus the
+  deck checks the queued conversion (2006b) uses. The queued conversion that is the player's only way into moves 3 /
+  5 needs `g_difficulty != 0` for both, so the player's riposte against lunge 7 can never turn at contact; the AI's
+  (which picks 3 / 5 at any difficulty) turns against lunge 7 only at the lowest difficulty and against lunge 1 only
+  above it. One of the two tests is almost certainly reversed (probably the `== 0`), but which one was meant is not
+  provable from the code and either fix changes play.
+- Duel's result is the crews' fight / push-back variable (1 won, -1 lost, 0 none): pOutcome->wonLost is stored from
+  it at 24c2b, after the destructors (the original returns the struct by value; ours stores before them).
+- Camera: the decks and the tavern pose the camera model's "Camera All" animations (0x4b0.. by the view's deck
+  position, eased by a seventh a frame); the fountain and the ramparts orbit (OrbitCameraAlt) with the heading eased
+  by StepTurnRate; g_duelUnk70 != -1 is a 360-degree turn round the fighters (2 or 4 degrees a frame) during which
+  both fighters run at speed 1.
+
+## 2026-11-13: screens lane, u025..u028 (the pause menu's log, fleet and career pages, GetFamePoints)
+
+- The log page (3cde0) takes six arguments at both callers (the pause menu and ShowMap) and reads five: the sixth
+  (ShowMap's fading colour) is passed and never read, here or in ShowLogbookPage (3ca20), which gets the other four
+  after a 0 backdrop.
+- The career page (3ffc0) replays achievements on a click: the promotion (BeginTownScene with the rank and the city's
+  nation set to the clicked ones and put back after), Montalban's and the pirates' duels (FUN_00425ad0, the duel's
+  win scene, with stages built as Duel builds them), the rescue, the dig, the wedding, the lost city. The pirate and
+  treasure replays pick the pirate from the region under the cursor (the last hover), not from the input.
+  A click on a rank region with the nation's rank below 2 plays sound 3 and leaves the page (`break` out of the page
+  loop, 438f1); the regions exist only for ranks 2 and up, so it cannot happen. Left alone.
+- The career page's romance loop and GetFamePoints look at the 44 major cities only; the wealth points are worked out
+  again for every city in the career page (the loop over the worth sits inside the loop over the cities), with the
+  same result as GetFamePoints' single pass.
+- A dead loop at the career page's start (400a3..400be) computes a level from the crew's morale and drops it.
+- The fleet page's keys: Enter, '.' and 'r' act on the selected ship as its three buttons do, but 'r' does not work
+  on the flagship (selected < 1) although its rename button does; Down plays menu sound 5, Up the highlight sound.
+
+## 2026-11-13: terrain u106 (terrain/TerrainShader): bugs, the packer map's key, RegisterPackingFunction
+
+- **Fixed (PIRATES_BUGFIX), efcf0 FadingShaderCell::CreateGeometry**: the blend layers BuildLayers (ee9c0) makes with
+  array new (133c9d, the same allocator the function's NiPoint3 arrays come from, which it frees with 1f08dc) are
+  freed with scalar operator delete (1f08d6). Harmless with this CRT (float arrays carry no cookie); the fix uses
+  delete[].
+- **Fixed (PIRATES_BUGFIX), ee650 FadingFixedFunctionCell::AddQuad**: a quad collects at most five surface types over
+  its four corners. A sixth falls through to the store with the type slot and the sample index left from the last
+  type stored (ee7b3: EBX = [esp+0x30], EDI unchanged): at a new corner that writes this corner's weight at the old
+  sample index into the old type's slot. The fix leaves the sixth type out.
+- **The packer map is keyed by vertex arrays, not normals.** NiObject is 12 bytes in the SDK (compiled probe), so
+  NiGeometryData's m_pkVertex is at +0x20 and m_pkNormal at +0x24; the image's PackEntry (1c7e30) passes [data+0x20]
+  for SHADERPARAM_NI_POSITION and [data+0x24] for NI_NORMAL. ea8f0 (removal), efcc0 (insertion) and ef100 (lookup when
+  m_eInput is POSITION) all use +0x20. u105's `g_pLandscapeByNormals` / `GetNormals()` is now
+  `g_pLandscapeByVertices` / `GetVertices()`.
+- **RegisterPackingFunction is in the 1.1.2 eval SDK**, header and library: `NiD3DShaderDeclaration.h` declares it and
+  `Lib/VC71/ReleaseLib/NiDX9Renderer.lib` defines `?RegisterPackingFunction@NiD3DShaderDeclaration@@SAP6AIAAVPackingParameters@1@@ZW4ShaderParameterType@1@IP6AI0@Z@Z`
+  (its first linker member lists it). docs/engine_changes.md change 8 says the SDK lacks it; what differs in the image
+  is the InitializePackingFunctions call at its start (not checked against the SDK body). Only the m_eInput member is
+  missing from both SDKs.
+- Oddities left: ef100 divides a position's x by the landscape's Y scale (+0x88) and y by its X scale (+0x84);
+  efcf0 reads the shader choice's _UC flag (+0x10c) before testing the choice for NULL, and would read past a base
+  TerrainShaderChoice (0x10c bytes) made by ShaderCell::CreateGeometry (11cf40); in the fading path CreateTerrainShaders
+  has always made the _UC one first. ee9c0 opens a new blend layer for every four types without a limit; past ten
+  layers there is no TTerrain shader and the attach fails.
+
+## 2026-11-13: u060, the game's audio calls (audio/GameAudio) and how often they are inlined
+
+- 88840..89210 are wrappers over g_audioManager: test the audio system (virtual slot 6), remark "The audio manager has
+  not been properly initialized yet" with a stray 0 vararg, then queue (the member inlined for 9, 0xb, 0x14, 0x19,
+  0x1a, 0x24; called for PlaySound3D 9f930, PlayOrResume3D 9fb80, PlayMusic a0560, PlayMusicIfIdle a08b0; a direct
+  post for 0x15, 0x1e..0x21, which have no member).
+- 888e0's arguments: script, volume, pan on the stack with fadeIn as the fourth stack slot; unk4 in ECX, unk5 in ESI,
+  the handle in EAX (DoShipBattleCore 7c212: ESI = FUN_004a6680(type), ECX = -1, pushes 0x4e, 0x50, -1, -1.0f). Its
+  remark "%d, %d, %d, %d, %p, %f, %d" prints script, volume, pan, unk4, handle, fadeIn, unk5: the order taken.
+- 0x1e / 0x1f vs 0x20 / 0x21: the dispatcher's cases are the same code (slot 23, Stop(true), on Sound2D 130e30 and
+  Sound3D 132530 alike), but a24b0 and a29c0 pass 8c8238 / 8c822c (2D) to 890c0 / 89130 and 8c824c..8c8264 (the reef
+  and other 3D sounds) to 891a0 / 89210: 2D and 3D variants.
+- Inlining counts (calls.tsv and a byte scan for the post's `mov [esp+x], 0x1f`): 89130 has 225 call sites in 41
+  functions and at most 9 inline copies; StopTownDialogSounds (a8020) has 8 call sites in 3 functions and is inline at
+  34 of SpeakToLeader's 36; 88d90 has 14 call sites in 8 functions (inline at VisitTown's nine, PlayMusic inlined
+  into those too: a0560's only callers are 88d90 and the dispatcher); 88df0 has 2. So StopTownDialogSounds,
+  QueuePlayMusic, QueuePlayMusicIfIdle are inline in the header and ReleaseSound2D is not.
+- game/CityQueries.cpp passed 0x3f800000 as the fade (a float parameter): ours faded over 1065353216 s; now 1.0f.
+
+## 2026-11-13: gamesound lane, u072 (audio/AudioControl): the scene music, the sailing and sneak sounds
+
+- a2d50 `UpdateSailingSounds(model, shipSpeed)` (two stack arguments; the decompiler's leading float10 is not one,
+  game/MonthlyUpdate passed a 0.0 for it): the listener position and direction are locals set only when the model and
+  g_spCamera are not NULL, then read unconditionally by the surf (GetSurfDistance), the ship wind and script 0x16.
+  Fixed under PIRATES_BUGFIX (zero-initialised). Every caller seen (u041, u043, MonthlyUpdate) passes a model.
+- 0x7260b8 is an int global (22000), not a constant: the ship wind's seek offset is (int)(it * speed) - 22000.
+- 0x70bd54 is a table of three {index, script, unk} rows ({0, 55, 1}, {1, 56, 1}, {2, 57, 1}) posted with command
+  0x17 (the music player's m_unk18 / m_unk1C) when the sneak game starts and cleared (0x18) when it ends.
+- "PlayerX" / "PlayerY" in the listings (414304 / 414308) are g_ships[0].xPosHi / yPosHi.
+- Command 0x29 (AudioManager::SetSound2DPitch) is posted with what is plainly a volume: 0.0 after starting the wind
+  and the surf, then the surf's level (percent * 0.01) from GetSurfDistance; 0x30 (SeekSound3DWithPitch) likewise
+  with the speed level 0.25..1. The slot the dispatcher calls may be the sound's volume, not its pitch (the audio
+  lane's sound classes decide).
+- Left alone: StartPirateHunterMusic (a3b20) places sound 0x1a at the hunter's xPosHi / yPosHi as they are, where
+  every other 3D position is hi / 1000; the timers g_surfTimer, g_sneakGuardTimer, g_sneakMusicTimer add
+  GetElapsedTimeMs() (ms since its first call) each frame as if it were a frame time, so they pass their limits on
+  the next frame.
+
+## 2026-11-13: scene lane, the wedding / lost city (u034's 4f150, 4fa40), u057 scene/CrewModels
+
+- **CreateCrewModel (82a00) reads past g_bCrewModelHasPirateNation.** The table (325fd8) has 8 entries, by kind 0..7;
+  the foreigner (kind 8) and the annoying captain (kind 9) index 325fe0 / 325fe1, which hold 0 in the image, so both
+  are clamped to the colonial nations (there is no cpt_grd_p_tavern.kfm). Fixed under PIRATES_BUGFIX (kinds past the
+  table count as having no pirate model), which keeps the image's result without depending on what follows the table.
+- **DrawTownScene (84bd0) clears the wrong slot of the static character table.** When a cue's step animation has no
+  length, it stores 0 to g_townSceneCharacters[ch].animations[0] (085030: `[character * 0x40 + 0x325878]`) and then
+  measures animations[cue.animation] again (085036), which the store did not touch; the study's closing step two
+  blocks later clears animations[cue.animation] with the same intent. The store wipes the character's step-0
+  animation for the rest of the session. Fixed under PIRATES_BUGFIX (the cue's own step).
+- Settled, not bugs: BeginPlunderScene's `"sefd"[specialist]` for the surrendering captain: both callers
+  (battle/BattleCannon, battle/ShipBattleCore) pass the nation only when it is below NAT_Pirate. CreateMayorModel's
+  `"sefd"[nation]` is reached from CreateCrewModel with the nation clamped to 0..3 (kind 5 has no pirate model).
+- Left alone, oddities of the crewman tables (81560): in s_tavernTextures and s_dividePlunderTextures every second
+  model's plain texture is spelt "crew_N_dds" (crew_7, crew_4, crew_6a, crew_6b, crew_3a), so those models never get
+  their "_tav" textures although the archives have them (unpacked/index.tsv); systematic enough to be deliberate.
+  The plunder, treasure, dig, lost-city and sneak crewmen roll a crew_3a variant that only the tavern path applies
+  (crew_3a_var1.dds exists). The tavern's crew_2a variant is rand() % 4, and crew_2a_var3_tav.dds does not exist.
+  CreateCrewModel's foreigner for city -1 is "myster_stran_0.kfm" (1..5 exist).
+- **u084 render/SceneModelSetup, bugs fixed under PIRATES_BUGFIX:**
+  - SceneModel::Load (bdca0) reads the last four characters of the path as its extension (bdcdf: `[esi+ebp-4]` after
+    strlen) whatever the length: a text label (any path that is not a known extension is drawn as text, bde20) of
+    under four characters reads bytes before the string. The fix sends such paths to LoadText, which is what they are.
+  - SceneModel::ApplyShipOptions (bc5c0) with copper plating on and no source texture on the playercolor decal appends
+    "_copper" / ".dds" to an uninitialised 260-byte buffer (bc696..bc6d9 run without the strcpy of bc645). The result
+    is not used, but the strcat can run off the stack. The fix returns before it.
+  - ReleaseSceneModels (bb2d0) calls Unload on the model of every load left in g_pSceneModelLoads; a load whose model
+    gave it up has none (m_pModel NULL, which also passes the `<= &g_endOfStaticData` test). The fix skips it (lead's
+    report from u083; not reproduced).
+- **Oddities left alone (u084):** SetWarColours and SetShipNation only ever OR their flags into m_flags (both war flags,
+  or several nations, can be set; ApplyLoadFlags then picks the first in its order) for a model still loading.
+  Load passes its flags argument to LoadQuad as the corner alpha flags (HQF_*), so SMF_BACKGROUND on a quad halves the
+  alpha of its bottom-left corner; the baa30 form defaults flags to SMF_BACKGROUND. DressPlayerModel and
+  ApplyShipOptions use the source texture of a map without checking it (the models always have one). LoadAnimations
+  frees GetEventCodes's array with scalar delete (1f08d6); whether NiKFMTool allocates it with new[] is not checked.
+
+## 2026-11-13: the inline-visibility pass; three gate fixes
+
+Details per helper in checks/lanes/inline.md.
+
+- Moved into headers (the original inlines them at most sites): GetRoughDistanceFromComponents (12810), rand1
+  (12950), Sign (12f70), GetRoughDistanceBetweenCities (5d50), GetElapsedTimeMs (2c4b0: one inline with its local
+  static in game/GameGlobals.h; Input.cpp's copy, GameGlobals' GetElapsedMs with the static and guard as globals
+  4ed618 / 4ed61c, and MovieAndGamepad's file-static copy were all this one function), MeasureTextScaled (aef70) and
+  GetHudTextHeight (aefd0) (written from u078's asm), AudioManager::Pause / Resume (98570 / 98670) /
+  PlayMusicIfIdle (a08b0), SetBackgroundColor (100920), String::GetBuffer / ReleaseBuffer (f3050 / f30a0) and
+  String::Clear (12f90). About 55 functions changed verdict, none for the worse.
+- String::Clear is inlined where it is called directly and called out of line from the inlined operator= (Assign) in
+  the original: 66 out-of-line sites, most of them inside an inlined Assign. Plain inline Clear made cl stop inlining
+  operator= at 27 callers; Assign now calls `ClearOutOfLine` (noinline, mapped to the same rva). GetBuffer has
+  SetLength inlined in the original while SetLength is out of line at 92 of 98 sites: `SetLengthInline` is the body
+  both use.
+- Not kept: a `__forceinline` String destructor (even), `~String() { Free(); }` (about 100 worse), a `__forceinline`
+  String copy assignment (7 better, 13 worse). Five functions that only the last would fix are in
+  checks/known_different.tsv (inlined).
+- Gate (tools/gate/tucheck.py): a CRT thunk (`_CIfmod`, `_CxxThrowException`) is keyed by its import name on our
+  side too; an immediate counts on both sides unless it is itself an address (the original's side had dropped the
+  constants of every instruction that addresses a global absolutely); our jump tables and index bytes are tokens
+  as fnmap makes them, not disassembled; a claimed function that is inline in a header with no out-of-line copy in
+  its owner's object is emitted by compiling the file again with its address taken (`<file>.keep.cpp`). Old and new
+  tucheck back to back on one tree: 24 functions better, none worse, no debt item added.
+- Tree totals (gateall; claims 879 -> 1519 over the same hours, most of the change is the other lanes' work): at the
+  start identical 61, match 471, inlined 64, open 265; at the end identical 122, match 914, inlined 93, open 346.
+
+## 2026-11-13: hud lane, u077 render/SceneLighting: oddities left alone
+
+- SetTimeOfDay (add70) sets "Scene" light 0's dimmer twice (with its colours at adf56, and again at adffa where the
+  clouds' light, g_pSkyDome +0x20, gets the other three colours): the clouds' light never gets the scene dimmer.
+  Looks like a copy slip, but it changes the look of the clouds, so it stays as it is (no PIRATES_BUGFIX).
+- SetLightShaderConstants (adc20) reads the "Fog" directional light (EDI, passed from add70) without a NULL test
+  when there is an ambient light.
+- UpdateFogShaderConstants (ad820) hands "f4FogColor" an uninitialised NiColorA when the scene root has no fog
+  property (InitEngine always gives it one).
+- PlaceCamera / PlaceCameraTenths (ad0c0 / ad3d0) share the last-placed globals (3260d4.., 4cabb0..), so a call of
+  one after the other skips parts that compare equal though the units differ (tenths vs. whole).
+- GetDXVersionViaDxDiag / GetDirectXVersion (ace40 / ad050) are the DirectX SDK sample's GetDXVer.cpp code.
+
+## 2026-11-13: audio lane, u131 (SharedSoundData, AudioSystem's tail): the sound class hierarchy, two delete fixes
+
+- **The sound classes have an intermediate class.** 313268 (6 slots: five `_purecall` and the deleting destructor
+  131a10) is the root, `SoundObject`; `Sound` (slots 6..47, its vtable dropped by the compiler) sits between it and
+  Sound2D (313280, 59 slots) / Sound3D (3133c8, 67 slots). Evidence: (1) the fade code 130670 (`SoundFade::Update`)
+  is one function, called by Sound2D slot 13 (131690, fade at this+0x38) and Sound3D slot 13 (133100, fade at
+  this+0x88), and it calls slots 7, 8, 9 and 17 through the `Sound*` at the fade's +0x1c, which is either kind: a
+  type with those slots common to both must exist, and the 6-slot root does not have them. (2) The two vtables agree
+  slot by slot on what the function does from 6 to 47 (sizes differ only where the 3D fields are past 0x80: slot 1
+  `mov al,[ecx+0x78]` vs `[ecx+0xc4]`, slot 30 stores +0x34 vs +0x84, ...). (3) The destructors restoring 313268
+  decide nothing: the Sound2D constructor in the pool (12ba00) stores only 313280, so the compiler does drop dead
+  vtable stores, and an intermediate store just before the root's would be one. The shared addresses at slots 18, 31,
+  32 (and 12, 57, 58 in the 1db... band) are identical-code folding, not shared members; they decide nothing either.
+- **SoundData is SharedSoundData** (the image's error text "SharedSoundData object is already initialized", 12c910);
+  renamed across the tree. Its +8..+0x11b is a `SoundMemory` (SetMemory copies 0x45 dwords): the 32 variants' data
+  and sizes, the variant count, sound id, ref count, unload flag, load type. Slot 4 is `GetData(variant)`, not a Load:
+  AudioSystem::AcquireSoundData's "offset" is a variant index.
+- The driver's six callbacks are four end callbacks and Miles' allocator: 12a690 / 12a6e0 are what the driver's
+  AIL_mem_use_malloc / free stubs (12f4a0 / 12f4c0) call (renamed AllocMilesMemory / FreeMilesMemory).
+- Sound slot 30 is a volume scale (stores +0x34 / +0x84, multiplied into the volume at 131070), not a pitch:
+  SoundGroup sets it to volume times its level. u071's `SetPitch` callers in AudioManager.cpp now call
+  `SetVolumeScale`; the "pitch" in their names is to be checked by the next reader of those posters.
+- PIRATES_BUGFIX: `AudioSystem::FreeNameLists` (129b50) frees each name (`new char[32]` in the loaders) with scalar
+  delete; `FreeMilesMemory` (12a6e0) frees AllocMilesMemory's `operator new` block with `delete[]`. Both are
+  mismatched deletes; the fixes use the matching form. Harmless with this CRT, undefined behaviour in general.
+
+## 2026-11-13: landscape lane, u123 terrain/LandscapeStreaming (FLandscapeStreamController)
+
+- The controller (0x180) is complete: its destructor (115680) and constructor (1180f0) address every member. Seven
+  Mutexes (0xbc control mode / position, 0xc4 "require", 0xd0..0xf0 one per queue), five NiTPointerLists (cells to
+  attach / to unload, landscapes whose maps loaded / to unload, attached cells), a pool NiTArray of 12-byte
+  StreamedCell entries (0x148), a queue of cell contexts (0x160, under the base's mutex) and a map landscape ->
+  CellLoadContext (0x170; 0x24 bytes: requested keys, key -> cell map, the BackgroundContext). Cell keys are
+  column << 16 | row.
+- 115640 is a second copy of the background loader's remark wrapper, with its own group pointer (3265a0; u124's is
+  3265a4, both to "BackgroundLoader"): a file static in the controller's file (OutputStreamRemarksF).
+- PIRATES_BUGFIX: `NewStreamedCell` (117e90) reinitialises a free pool entry and goes on scanning instead of
+  returning it (asm 117eb0..117ec7: no branch out), so every call marks all free entries in use and appends a new
+  one: the pool only grows. The fix returns the entry.
+- PIRATES_BUGFIX: `Recalculate` (1163c0) drops a landscape's entries from the unload and loaded queues when its maps
+  go, without clearing m_bInUse (Update's map unloading, which would, then finds none): the entries leak. The fix
+  clears it.
+- PIRATES_BUGFIX: `Update`'s slow-update report: without unloading it passes four numbers to a five-number format
+  (the map pass count is missing); with unloading it measures map streaming from the end of the cell unloading
+  instead of the map unloading. Remarks only.
+- Left: Update releases the unload-cells mutex twice on its main path (the second ReleaseMutex fails, not owned);
+  the destructor takes g_landscapeMutex and never releases it, and GetStreamController's pointer is never cleared
+  (the manager is deleted once, at exit: DestroyWorldScene from WinMain); IsNearLastPosition compares the squared
+  distance with RECALC_RADIUS unsquared (a tuning question).
+
+## 2026-11-13: hud lane, PaintSkyGradient (ad8f0)
+
+- PIRATES_BUGFIX: `PaintSkyGradient` stores every pixel as a 4-byte `unsigned int` (asm ad9a0..adad6: `MOV [ESI],ECX;
+  ADD ESI,[EBP+0x48]`), keeping the fourth byte with the mask 0xffffff at 24 bits per pixel. The last pixel of
+  level 0 then reads and writes one byte past it: past the allocation when the texture has one mip level. The fix
+  copies `GetPixelStride()` bytes of the colour (the same bytes for every in-bounds pixel).
+- Left: it tests neither the texture (SetSkyColors passes a DynamicCast result) nor the pixel data after
+  LoadPixelDataFromFile; formats other than RGB are left unpainted without bumping the revision.
+
+## 2026-11-13: lighting lane, u097 render/Sky (SkyDome, SpyGlass) and core/Angles
+
+- `UnkSkyDome` is `SkyDome` (d94f0, 0x28): SkyBox plus its own far plane (100000), a node of clouds on the sky's root
+  and a point light affecting only them. CreateClouds (d9850) clones one of domecloud1..5.nif per node, every
+  10..14 degrees round z, tilted 0..-9 degrees about x, and names each node `"%5d"` of `-(rand() % 1500)`:
+  MoveClouds (d9af0) reads the name back with `atof` as the cloud's speed (thousandths of a degree per unit of
+  time). The name is the only place the speed is kept.
+- `UnkSkyObject` is `SpyGlass` (d9bf0, 0x5c), the sailing telescope: "SpyGlass.nif" on the interface root; its
+  "Stencil" part writes 1 to the stencil (alpha blend ZERO/ONE, test GREATEREQUAL 128, no depth), its "Rendered" part
+  draws the 256 x 256 lens texture where the stencil is 1. Render (d9f90) draws either the world (u093's d1240,
+  with g_spCamera swapped for the glass's camera and the screen id's 0xfa0 bits cleared) or a copy of a model
+  (SetViewedModel daa10, used by u018's message box) into the texture.
+- PIRATES_BUGFIX, `SpyGlass::RenderViewedModel` (daa70): every call news a NiPointLight (`push 0x11c`, inline
+  constructor) and attaches it to the copy's root (`call [edx+0x70]` at dab62), and nothing detaches it. The message
+  box (2fc70) calls SetViewedModel every frame, so Render draws the copy every frame and the copy gains a light a
+  frame for as long as the message shows. The fix names the light and moves the one already there.
+- PIRATES_BUGFIX, `GetAxisAlignedDistance` (953d0): the sine table has 256 entries (CreateSinTable 95390 fills
+  i = 0..255 at 4c6cb0) and the interpolation reads entry index + 1, so the last 1/256 of the quarter turn reads the
+  int after the table (`MOV EAX,[EAX*4 + 0x8c6cb4]`). The fix uses 65535 there (the table's step makes entry 256
+  sin(1.5769) = 0.99998).
+- Left alone: GetAxisAlignedDistance's second-quarter branch (heading bit 30) computes `65535 - sin + step` (one
+  minus the sine, not the cosine). SafeGetAxisAlignedDistance folds the heading first, so it never gets there; the
+  direct callers (u021, u022, u040, u041, u045, u052 and others) may. Changing it would change movement wherever
+  they pass such headings: listed, not fixed.
+- Left alone: SpyGlass starts with `m_fov = 45` though PlaceCamera compares it with a field of view in heading units
+  (only a field of view of exactly 45 / 2^32 of a turn would be skipped).
+
+## 2026-11-13: world lane, u044 / u048 / u016 (sailing/SailingRender, WorldClock, WorldLocations, GameModels)
+
+No bug fixed under PIRATES_BUGFIX in these units; what was read and left alone:
+
+- **SailingRender (612b0)**: "Press keypad '5' to attack @NATIONALITY @SHIPTYPE" is formatted into g_strBuffer and
+  overwritten by the debug "@NUM/@NUM" (g_baseWorldRate, g_unkShipIndex1) right after, never drawn; likewise the
+  "Crew:@NUM Cannon:@NUM ..." and "Wind: @NUM" / "Full Sails" texts. The ship nearest the cursor's world point is
+  computed and not used. A pirate hunter's warning shot aims at a fleet ship with the x lead taken from the flagship's
+  heading and speed (`g_ships[0]`, fixed addresses at 629de) and the y lead from the target's; a top pirate's shot
+  puts its random y spread along sin(heading) like the x spread. The telescope's ship-mode height has a branch for
+  distances under 1000 after clamping to at least 2000 (dead), and a landing-party field of view inside the ship
+  branch (dead). `cameraDistance |= 1` before the speech size persists for the next ships of the frame.
+  "'We're @NUM days out of @CITYNAME.'" clamps the days to 2..99 (the decompiler drops the clamp; 62600).
+- The +0x4c scene-object virtual: no call site in these units. 4c9df4 (g_bUpdateEffects) is not touched by them.
+- **InitializeWorld (6c8d0)**: the map feature pass skips cells with a land count of 9 (6d1f9) and then places
+  treasure temples (MFE_TreasureTemple, a flat spot, an old-event-log entry) only on cells with a land count of 9
+  (6d29e): that branch never runs. Fixing it would add features and shift every later rand() of the generator, so it
+  is left for the lead. The place generator rejects positions where `x - y + g_windowHeight2 < g_windowWidth2 / 2`
+  (6cfe8): the world depends on the window's size if g_windowWidth2 / g_windowHeight2 are not the fixed interface
+  size. ProbeLand's byte is read signed (MOVSX) and its bits 0..8 counted, so bit 7 counts twice; ours casts to
+  signed char to keep that. Without piratemap*.dta the maps are made from the landscape and written to assets/data
+  (with a text dump whose lines end "\n\r").
+- **LoadGameModels (29610)**: loads 4cdbd8 and the landmark model 4dd280 from the same fx_dolphin_splash.nif; 4cd5d8
+  (g_shipDamageSmokeModel) was a second name for g_burningSmokeModels[1] (now a TODO(handoff) macro). sailing/Dolphins.h
+  declares 4dd280 as g_dolphinSplashModel, which is g_landmarkModels[12]: two objects for one address in the modern
+  build until merged.
+
+## 2026-11-13: trade lane, u096 town/Shipwright (+ d5910..d65ff of u095)
+
+Fixed under PIRATES_BUGFIX (none changes play; the first is the only one a player can see):
+
+- **Run, the repair (d7be8 / d7c04)**: after setting the shown ship's hull and sail damage to 0, the fleet model is
+  given `g_ships[8]`'s hull and sail damage (fixed addresses 8165fa / 8165f8: the first ship outside the fleet, most
+  likely a loop index left at FLEET_SIZE). The ship shown is cloned again from that model, so after a repair it shows
+  another ship's damage until the screen is reopened. The fix gives it the repaired ship's (0).
+- **SelectShip (d85b1)**: before touching the previous ship's button `m_buttons[3 + ship]` it tests `m_buttons[ship]`
+  (+0x30 against +0x3c), an action button's slot. Not reachable as written (the ship buttons are all made by
+  UpdateButtons before any SelectShip), fixed to test the slot it uses.
+- **UpdateButtons (d87ef)**: a button made again (a ship button whose slot's ship changed) is `delete`d through its
+  smart pointer (vtable slot 0 with 1) while the manager's root still holds it as a child, then the pointer is
+  released (decrementing the freed object's count). The sale path clears the ship buttons first (FxWidget::Detach), so
+  the path does not run in practice; the fix detaches it the same way.
+
+Left alone, read:
+
+- The exit button (button 11) is placed with what GetShipwrightButtonPlace left in UpdateButtons' x / y / scale for
+  button 10, scaled by 1.6 a second time: off the right edge of the screen. The exit used is the message box's
+  Continue button (click region 11). Ours keeps the three variables outside the loop, which makes that defined.
+- The listener's Enter compares the previous active button with `ship + button - 3` (d5a09) where Leave compares
+  `ship` with `button - 3`; probably meant `ship + 3`. Only reached when an Enter comes without the Leave before it.
+- An upgrade needs more gold than the price (`>`), a repair as much (`>=`). The repair highlight quad starts 30
+  units above its text; the sale and upgrade quads do not. Button names use the raw ship type (every type from 8 is
+  "buttonTreasureGalleon:<slot>"), the models type % 9.
+- scene/PlunderScene.cpp (scene lane, in progress): `UnkSceneTriple` is three floats now (game/CityEconomy.h), and
+  PLUNDER_SHADOW_X / Y / Z are `int`s holding float bit patterns (0x44a6e000 ...), so the aggregate initialiser
+  converts the integers (1.15e9 ...) instead of 1335.0f, -591.0f, -4044.0f. The shipwright writes its light as floats.
+
+## 2026-11-13: fonts lane, u117 ui/FFont (FFont, FFontText)
+
+The font is a texture of glyphs plus a .fnt: count n, n UTF-16 characters, the texture width and height and the line
+height it was made at, n + 1 glyphs of 0x18 bytes (u, v, width, width in u, baseline, overhang; the last glyph is the
+space). The .fnt is made from the image (cff30, under g_bCreateFNT) by ReadGlyphs 109970: glyphs are runs of columns
+between all-magenta (0x00ff00ff) columns, rows of glyphs between all-magenta rows; a yellow (0x00ffff00) pixel in a
+glyph's column gives its baseline, a magenta pixel with green 1..0x7f its overhang. A text (FFontText, 0x44) is one
+NiTriShape of quads in the plane y = 0 (x right, z up), built in texture pixels: one texel per unit. Text colours by
+`<COLOR:r,g,b,a>` (0..255 each) and `<REVERTCOLOR>`. `g_pUnkFontSource` (327b28) is NiGeometryGroupManager::
+ms_pkManager: a loaded font's +0x64 is CreateGroup(DYNAMIC) and every text's data is added to it.
+
+Fixed under PIRATES_BUGFIX:
+
+- **~FFont (108223)**: m_path is made with `new char[]` (108670 / 108360, 133c9d) and freed with scalar `operator
+  delete` (1f08d6); the fix uses `delete[]`.
+- **BuildFontText (1091d1)**: an appended text (FFontText::Append, the widget text's per-character add) starts after
+  the previous text's trailing spaces, each `m_glyphs[32].width + spacing` wide: index 32 is the 33rd character of the
+  font's list, not the space (the space is the last glyph, m_glyphs[count]), a code-as-index slip. The fix uses the
+  space's glyph. The character lists the game makes its fonts with (CreateFontFiles cff30, strings 30e6e8 /
+  30e5e0) start at '!', so m_glyphs[32] is 'A': each trailing space counts as an 'A' wide.
+- **ParseMarkup (10a1c2)**: the digits of each `<COLOR:` number are copied into a 16-byte stack buffer without a
+  bound; a number of 16 or more digits overruns it. The fix stops storing at 15 digits (the tag length still counts
+  them all, as the original does).
+
+Left alone: ~FFont clears m_pkGeometryGroup without destroying the group; BuildFontText with no alignment flag starts
+at position.x inside a shape that is then moved to position (the text lands at 2x; every caller passes a flag);
+MeasureText / BuildFontText dereference a NULL glyph if the font lacks both the character and '?'; ReadGlyphs builds
+the "Not all rows are same size" message and shows it nowhere.
+
+## 2026-11-13: ui lane, u018 ui/MessageBox (and u039, the plan's battle/BattleReset)
+
+PIRATES_BUGFIX in ShowMessageBox (30190):
+
+- The box copies g_strBuffer (4096 bytes) with an unbounded strcpy into a 1024-byte stack buffer to restore it on
+  closing (the copy at [esp + 0x2f0]; the next local is at +0x6f0), and each frame into a second one (from +0x6f0, at
+  most 0x7c4 bytes up to the saved registers) around the scene callback. A text over 1023 characters overruns the
+  first. The fix makes both buffers sizeof(g_strBuffer).
+- The text's lines go into a 64-pointer array (`rep stosd` of 63 dwords after the first, at [esp + 0xf0]) with no
+  bound; a 65th line writes past it. The fix stops at 64 lines.
+
+Left alone, read:
+
+- A box's option list ends at the text's last '\n' once an option has been seen: a last option line without a
+  trailing '\n' is not split off (the "last character" case only applies while no option has been seen).
+- town/TownMenu.cpp passes UpdateLeaderScene (874e0, which takes the animation as its argument) as the box's scene
+  callback, which the box calls with no argument: the animation is whatever the stack holds. DrawLeaderScene (the
+  same with g_leaderSceneAnimation) looks like the intended callback. The town lane's call; the cast that keeps it
+  compiling is marked in that file's call only by the type name (MessageBoxSceneFn).
+- CreateSpecialItemModel / CreatePortraitModel load an uninitialised path for an index outside their switch (no
+  caller passes one). SetMessagePicture's villain portraits for 30..39 and 40.. overlap (20 + i, 15 + i: 50..59 and
+  55..).
+- DrawContinueButton's hover box is centred on (x, y) while the button is drawn with its corner there.
+
+u039 (sailing/MapShips, MapShots, Dolphins), left alone:
+
+- GetShipModel returns &g_shotModels[0] (the round shot's model) when all 20 slots are held this frame.
+- UpdateMapShots: a shot that hit a ship and lands on open water draws the splash at frame * 50 ms (the flight
+  included) where every other effect uses the time since landing; its end is tested against the impact model's
+  length. Shots are tested against g_ships[0..3] only; `rand1(5 - difficulty) <= index` damages the later fleet ships
+  more often than the flagship.
+
+## 2026-11-13: sealife lane, u067 sailing/SeaLife, u135 (engine), the static initialisers
+
+- u067 is the dolphins and gulls (parrot.kfm) that UpdateSeaLife (96410, from the sailing loop) spawns from the
+  Ini.ini settings (MaxDolphinz / DolphinzFreq / DolphinzStartAt, MaxGullz / GullzFreq / GullzEndAt): a class
+  hierarchy without RTTI (vtables 30ab18 base, 30ab28 dolphin, 30ab38 gull: deleting destructor, Start, Update, and a
+  slot called before removal that nothing overrides) kept in a singly linked list with an empty head node (g_seaLife,
+  4cab4c / 4cab50, made by the initialiser 2bab70). It is not sailing/Dolphins (5a160, three records, its own model
+  copies): the game has two dolphin systems.
+- **PIRATES_BUGFIX, SeaDolphin::Start (96770)**: nothing sets m_splashStartMs (+0x58) before Update reads it
+  (`if (m_splashStartMs != 0)` with sinceSplash = now - it): the object comes from operator new uninitialised, so a new
+  dolphin draws fx_dolphin_splash.nif at an uninitialised position for as long as the garbage gives a time at or below
+  1690 ms (until the clock passes it, when it is above now) or resets it at once (fresh heap memory is often 0, then
+  nothing happens). The constructor and Start write every other field
+  Update reads before its first use. The fix sets it to 0 in Start.
+- Left alone: SeaLifeList::Remove (963a0) reads the node after the last when the creature is not in the list (it
+  always is); DestroyWorldScene's ReleaseSeaLife frees the nodes but neither the creatures nor the models, and leaves
+  the list without its head (only at exit); the gull's m_heading is written and never read; SDS_LeapSlow (21) leaves
+  the dolphin where it is for its 2.85 s.
+- 97ca0 (NiPoint3::operator+) and 97cf0 (NiPoint3::Cross) are engine copies placed in u067's range, called from the
+  engine (17c1f0, 183390, 185b70). 97420 is a lone `ret` that the linker folded for the base class's empty virtuals
+  and some 30 engine functions.
+- u135 (133b70..13539a) is not game code: MSS_auto_cleanup from mss.lib (133b70: `atexit(AIL_shutdown)`; mss.h's
+  AIL_startup macro calls it), NiAVObject members that the libmatch did not pair because of the added scene-object
+  slot (Update, AttachParent, CullShow, UpdateDownwardPass, UpdateSelectedDownwardPass, UpdateRigidDownwardPass,
+  UpdateProperties, UpdateEffects, the deleting destructor) and two pointer-list deleting destructors. Names rows in
+  checks/names/u135.tsv; render/EngineTail.h is gone.
+- checks/static_init.tsv: the CRT initialiser table read entry by entry. The finding for the modern build: most
+  SceneModel globals were arrays in the original (SceneModel[46] at 4cba18, [68] at 4d1058, [66] at 4d4358, [32] at
+  4dc980, ...), each constructed by one loop; our headers declare slices of them as separate globals. g_landmarkModels
+  has 32 elements, not 31, and sailing/Dolphins' g_dolphinSplashModel (4dd280) is its element 12.
+- (u133) PIRATES_BUGFIX: `AudioError` (12ff60) formats its message and then passes the result to `AudioReport` as
+  the format string; a '%' in the text (file names are among the arguments) would be taken as a conversion. The fix
+  passes it as "%s". `MusicPlayer::SetVolume` (12fd80) returns at once for a volume of 0 or below, before its clamp
+  (whose `< 0` branch is therefore dead): left as is (could be meant as "0 = leave the music as it is").
+
+## 2026-11-13: screens lane, u038 ui/RetirementScreen (57190) and the career page's loose ends
+
+- **The career page tests the last loaded sound context, not the audio scene.** 3ffc0 reads `[8e8ee0 - 4]` with
+  `8e8edc` as the begin: with AudioManager at 8e67b0, the queue (0x2718 bytes) at +4, the mutex (8 bytes) at 8e8ecc
+  and the driver name at 8e8ed4, that vector is m_loadedContexts (8e8ed8: begin 8e8edc, end 8e8ee0); m_scenes is
+  8e8ee8 (begin 8e8eec, end 8e8ef0, the vector the inlined PushScene / PopScene use, push_back with ESI = 8e8ee8). So
+  the test is `m_loadedContexts.back() == SC_Sailing` (3): at sea the page stops the sailing sounds, plays its own
+  music and starts the sailing sounds again; the eAudioScene values (sailing 2, duels 3 + location) were right.
+  `AudioManager::GetScene` became `GetLastLoadedContext`.
+- **Fixed (PIRATES_BUGFIX), career page 3ffc0, pirate and treasure replays**: the pirate is found by matching the
+  listed index against `lastHover - 9` (or `- 18`), the region under the cursor in this frame, not the click's region.
+  When the two differ the wrong pirate's duel or dig plays; with no region under the cursor (-1) the search runs off
+  the list and reads `g_topPirates[10]` / `g_topPirateNames[10]`, one past the arrays. The fix takes the input's
+  region. Changes play only in that edge case.
+- **Fixed (PIRATES_BUGFIX), fleet page 3e550, the 'r' key**: it is turned into the selected ship's rename click only
+  for `selected >= 1`, the test of the Enter and '.' keys (make flagship, abandon, which the flagship has no buttons
+  for); the flagship has a rename button and region. The fix lets 'r' rename the flagship. Changes play (a key works
+  that did not).
+- The log page's sixth argument: no stack argument past the fifth is read in 3cde0 or in ShowLogbookPage (3ca20, whose
+  highest argument read is its fifth). ShowMap's fade colour is dead in the original.
+- **The retirement screen (57190)**: SortTopPirates, the world lights on, screen 0x400; the record (ComputeChampionRecord,
+  44 bytes) and g_marriageCityIndex (the first of the 44 cities with CF_MarriedDaughter); the menu fonts reloaded
+  (LoadMenuFonts inlined); each frame the music idle-queued (script 7), the account (FormatRetirementText, wrapped at
+  72), the 19 professions with the one retired to in the title font, the nations' ranks (insignia, or xMark for no rank
+  or a letter of marque), Montalban, relatives, lost cities, pirates defeated and treasures found (three to a row, the
+  regions by pirate, not by place in the list as on the career page), the wife (only when married), the fame points on
+  famepointsframe.dds and an Exit button (button_continueExit.kfm, its animation 7 while hovered). Clicks replay the
+  scenes as the career page does; the promotion replay keeps the current rank (the career page sets the one clicked)
+  and swaps the audio scenes: an inlined PopScene, PushScene(AS_Mansion) out of line, then an inlined PopScene and
+  PushScene(AS_Carib) (written PopScene(AS_Carib) first: the inlined pops fold the scene's context test, so the popped
+  scene is not visible). Exit (region 32) and Escape play menu sound 3 and leave; then AddChampion(record,
+  g_playerName), FreeMenuFonts, the lights and screen popped, the music stopped.
+- Read and left: the select sound's test `input != -1 && input > 0x200 && input != ' '` has a dead third term; the
+  promotion replay on a nation without a rank plays sound 3 and stays (the career page leaves the page there).
+
+### 2026-11-13: sailing lane (u051 PlayCareer, u041 MoveLandingParty, u040)
+
+- (u051) 71e00 is `PlayCareer(int quickStart)`: the career's start (start city, the 20-row table of starting ship /
+  crew / cannons / gold by nation + era * 4, war with Spain, warm-up ticks) and then the sailing screen's frame loop
+  until g_bQuitting; the main menu (2b810) calls it with 1 for the quick start and before a load, 0 after the
+  new-career menus. A frame lasts at least 31 ms (GetElapsedTimeMs; Sleep(2) steps). GetInput was inline in the
+  original here (and at ~20 other sites, out of line at 9): its body is now in input/Input.h. LeaveSailingScreen is
+  __forceinline in sailing/SailingLoop.h (inline in PlayCareer, MoveLandingParty, CityQueries; cl 13.10 would not
+  inline a plain `inline` into a function as large as MoveLandingParty).
+- (u051) PIRATES_BUGFIX: the attack prompt ('a' / numpad 5) lists the ships in view near the flagship in a local
+  int[32] without a bound (ships 8..255 can qualify); the fix stops at 32. Does not change play below 32 ships.
+- (u040) PIRATES_BUGFIX: UpdateCrewAndCargoAllocation's capacity pass replaces the overflow carried from earlier ships
+  with the current ship's (`overflow = crew - capacity`) instead of adding to it, so those men vanish (g_player.crew
+  is then summed from the ships). Fixed to add. Changes play slightly: a fleet with more than one over-capacity ship
+  (crew requirement above capacity, from heavy damage) keeps its men.
+- (u040) PIRATES_BUGFIX (portability): ReturnToMapAtCity (5c070) walks 24 directions as g_dirToXOffset[0..23],
+  relying on g_dir16ToXOffset following the 8-entry table in memory (and the Y tables likewise). The fix reads the
+  16-direction tables explicitly; same result where the layout holds.
+- Left alone: MoveLandingParty's step back for a party that has just landed loops while the ground is at or below
+  the sea and the surface is one of g_unkLandingSurfaceTypes (not IsLandingPartyOnLand's test); the "turn about"
+  answer of the shore prompt runs the whole step again (tail recursion in ours, a jump in the original);
+  PlayCareer calls rand() once and drops the result before the start-city roll; UpdateCrewAndCargoAllocation calls
+  rand() and drops the result before its second "Insufficient Crew" notice; g_unkHudClickAction / g_unkHudClickShip
+  (map click actions 1 and 4) have no writer in the game.
+
+## 2026-11-13: audit of the game-side sound calls' arguments (town lane, after u060's scripted reorder)
+
+Every source call of QueuePlaySound2D, QueuePlayOrResume2D, QueuePlayMusic, QueuePlayMusicIfIdle, QueueStopMusic,
+QueueSetMusicVolume, QueueStopSound2D / 3D (223 calls in 41 files) compared with the original's call in the same
+function: `build/u060/audit_audio.py` pairs them by order and resolves each argument backwards from the call
+(output `build/u060/audit_all.txt`); `build/u060/cmdsites.py <fn> <type> 0 0 --fields` decodes the inlined music
+commands (AudioCommand fields: +8 script, +0xc unk7, +0x10 volume, +0x14 pan, +0x18 unk4, +0x1c unk5, +0x20 unk9,
++0x28 fade, +0x38 unk8; derived from 88d90 -> a0560's prologue and stores). Callee layouts from the prologues:
+888e0 is handle EAX, unk4 ECX, unk5 ESI, stack (script, volume, pan, fadeIn); the others are all-stack in their
+declared order. Result: the script's reorder of UnkPlaySound1 is right at every site (every non-default handle,
+volume and unk5 checked); the two fixes it made are right (the cannonball stop passes &record.sound / record.script:
+7d903 pushes 4c7408 + 12i and [4c740c + 12i]; CityQueries' QueueStopMusic(41, 1.0f): 5fa05 pushes 0x3f800000 to a
+float). Two transcription errors found, neither the script's: town/TownMenu.cpp VisitTown's arrival music had unk5
+and unk7 swapped (10f21 stores unk5 = 1, unk7 = 0), duel/DuelIntro.cpp ResumeDuelMusic's fade was 1.0f (a6d9b and
+SceneSounds' copy push 0). Order-pairing differences in the output (ApproachTown, ChooseSignupOptions, OptionsMenu,
+PlayMenuSound) are branch layout, read and right. Calls the facts table misses (Ghidra's second chunks: PauseMenu
+b1350, DoShipBattle 5e984's 0x55) were read by hand.
+
+## 2026-11-13: town/TownScene, the leader's scene (86990..87850)
+
+- The trade screen and VisitMerchant pass UpdateLeaderScene (874e0) to the message box as **onFrame** (ff9a pushes
+  0 for drawScene, 0x4874e0 for onFrame), so its argument is the highlighted option: -1 idle, 0 / 1 the trade
+  animations. The leaders' boxes pass DrawLeaderScene (ae00, no argument) as drawScene. TownMenu.cpp had it in the
+  drawScene slot; fixed.
+- 87200 takes bBackdropOnly in AL and the time in ECX; its second branch is OrbitCamera inlined (heading 0xe0000000,
+  pitch 10 degrees; the merchant's 30, as a call). Its EAX (PlaceCamera's) is what 874e0 / ae00 return: no result.
+- 325fdd (0) and 325fde (1) are data bools never written: the mayor's nation is clamped to 0..3, the merchant's to
+  0..4 ("sefdp"). The person's model and the player's (4caae8 / 4caaec) and the backdrop texture (4e66ec) share their
+  addresses with the plunder scene's statics; the two scenes never overlap, so ours keeps separate file statics.
+- Left alone: a merchant scene reads g_cityStats[cityIndex] without the -1 test the flags have; the village and
+  mission music for animations 101 and 60 needs the merchant flag, under which those animations cannot be asked for
+  (merchant requests other than 0 / 1 are dropped): dead conditions.
+
+## 2026-11-13: fx lane, u120 render/FTrail and u129 render/AnimTagHandler
+
+- **The anim tag handler is dead code in the shipped game.** g_pAnimTagHandler (4cad1c) has eight reads (FAnimation,
+  each behind `!= NULL`) and no write: a scan of every section for the address finds only those eight, and no vtable
+  holds 124b10 / 124d90 / 124de0 or anything else of the class. FAnimTagHandler is an interface (slot 0
+  HandleTag(animation, sequence, sequence time, String tag) with the String built in place on the stack and passed by
+  value, slot 1 NewCache, slot 2 DeleteCache) with no implementation linked in. So it understands no tags; the text
+  keys the game acts on are read by SceneModel::PlayTextKeyEffect (b9c20) and the timed effects. Nothing in u129
+  touches the angles PlayTextKeyEffect passes (the 2026-11-13 scenemodel entry stays as it is).
+- **FAnimation::ReleaseCachedSequences' extra DecRefCount (104fa0) is unreachable.** Traced: LoadSequences puts the
+  .kf's sequence in ms_pSequences and gives each FAnimation a Clone (COPY_EXACT) of it, never the cached object, and
+  AddSequences hands the manager the clones. So a cached sequence is held by the cache alone (count 1); the GetAt in
+  ReleaseCachedSequences makes it 2, the first animation to unload that .kfm removes it (the others keep playing their
+  clones, and the next load of that .kf reads the file again), and the `else DecRefCount()` branch never runs. Left
+  as it is; it would be an over-release only if something else held a cached sequence.
+- **FTrail** (the sword trail, was SwordTrail; 0x60): an NiTriStrips with no strip arrays (0 strips, NULL lengths and
+  lists) whose triangle count Update sets directly to 2 per segment, while each segment has 12 vertices (6 bottom /
+  top pairs, Catmull-Rom smoothed) and SetData is given 12 per segment. So the triangle count covers one sixth of the
+  vertices handed over; what is drawn depends on how the renderer draws a strips object without strips (not read:
+  NiDX9Renderer's strips path, and possibly the added NiGeometryBufferData start index). The vertex arrays are
+  allocated as m_maxVertices elements of 12 vertices each (12 times what NiTriStrips is told), harmless. The texturing
+  property's apply mode is 3 (APPLY_HILIGHT in the 1.1.2 enum, a PS2 mode). Not changed.
+- **Bug fixed under PIRATES_BUGFIX:** FTrail's per-pair ages (110a60) are allocated with `operator new[]` (133c9d) and
+  freed with scalar `operator delete` (1f08d6) in the destructor and SetLifetime (ReleaseGeometry, inline in both).
+  Harmless with this CRT for float; the fix uses `delete[]`.
+- **FInterfaceAccumulator** (u129's 124540..124aa0, the interface's sorter): g_interfaceClipRect is a RECT (left, top,
+  right, bottom); RegisterObject keeps a copy per object collected, and FinishAccumulating draws each object with
+  D3DRS_SCISSORTESTENABLE on and that rectangle as the scissor rectangle (off when right is 0), then turns the
+  scissor test off. The widgets set the rectangle (its units not read here); relevant to widescreen. Its Sort override
+  (slot 16, 124770) is not a function in the Ghidra project (Ghidra put it at the end of FinishAccumulating's
+  listing), so the gate cannot compare it.
+
+## 2026-11-13: lighting lane, u118 render/FShadowManager and the advanced lighting (u066's tail)
+
+- The shadow manager's class name is the image's: its Render keeps a profile record named "FShadowManager::Render"
+  (string at 311684). The shadows are stencil volumes: each SceneModelShadow draws its volume into the stencil
+  buffer (10d3e0, u119's range), then one screen polygon (four corners at depth 0.01) with stencil LESSEQUAL 1,
+  alpha blending, no depth test or write and a material of the shadow colour darkens what they marked. A volume is
+  rebuilt when the camera changed, the geometry is skinned, or any axis of the geometry's world rotation has turned
+  by a degree or more since the volume was built (HasTurned, 10b980: column dot products against cos(1 degree)).
+- The renderer's virtual calls here, identified by the image's NiDX9Renderer vtable (2c7430): +0x40 slot 16
+  1c0d30 SetRenderTarget, +0x74 slot 29 1c26c0 SetBackgroundColor(const NiColor&) (cl puts the NiColorA overload,
+  declared second, first), +0xbc slot 47 1c6be0 BeginPaint, +0xc0 slot 48 1c1090 EndPaint, +0xc4 slot 49 1c6c70
+  SetCameraData. The SDK's slots: the renderer did not gain any. The accumulator's +0x34 / +0x38 (on the renderer's
+  m_spAccum, +0xc) are StartAccumulating / FinishAccumulating.
+- `BlurRenderedTexture` (10bc90, name ours): a rendered texture copied with IDirect3DDevice9::StretchRect (+0x88)
+  into one 2^n times smaller and back, linear filtering both ways. It reaches the render target's surface
+  (NiDX9RenderTarget::m_pkRenderTarget, +0xc, protected in the SDK) through render/EngineExtras.h.
+- The texture manager's "white texture" flag (engine change 6) is not set anywhere in this code: the shadow pass
+  draws untextured geometry through the stencil and the material colour, and nothing here writes
+  NiDX9TextureManager +0x10, NiDX9Renderer past 0x604 or NiGeometryBufferData +0x30.
+- The advanced lighting (g_bEnableAdvLighting): RenderFrame makes it on first use (inline constructor, then Init
+  95510) and calls RenderWorldGlow (955d0) when the screen id is negative, else RenderReflectiveGlow (95850) while
+  any scene model with cotton sails has put its geometry list in m_pReflectiveLists. RenderWorldGlow draws the world
+  (d1240) into a 512 x 512 texture with the shadow colour (0, 0, 0, ShadowDarkness), blurs it, darkens the screen by
+  a black quad at DarkAmount and adds the texture at AddAmount. It sets DrawWorldBlur (95a10) as the second
+  texture's draw function but never renders the second texture, so 95a10 never runs.
+- PIRATES_BUGFIX, `AdvancedLighting::DrawWorldBlur` (95a10): three quads are made (offset +1 and -1 at alpha 0x40,
+  in place at 0x80) but the second quad is drawn through the first one's register (`MOV ECX,EDI` before CullShow at
+  95bfa) and the third quad's set-up and draw go through the second's and the first's (95c57..95c8c), so the first
+  is drawn three times and the third is never made additive or drawn. Its twin DrawReflectiveBlur (95dc0) does the
+  same with offsets 2 and sets up and draws each quad. No visible change: the function never runs (above).
+- PIRATES_BUGFIX, `QuadMeshBuilder::Create` (10c1d0): for a builder of type 2 (neither list nor strips) it stores
+  and returns a pointer it never set (the default case returns the stack slot of the uvSets argument,
+  `MOV EAX,[ESP+0x3c]` at 10c481). The fix returns NULL. Whether any type-2 builder reaches Create is not known
+  (u125 / u126 make them); the arrays it allocated first leak either way (left).
+
+## 2026-11-13: scenemodel lane (u085): ship model parts, bugs under PIRATES_BUGFIX
+
+- **SceneModel +0x4c is m_bHullShader** (was m_bUnk4c): ShowHullDamage (c03c0) attaches the ship hull shader
+  (g_shaderChoices[SHADER_CHOICE_SHIP_HULL], AttachHullShader c0120) to the hull geometry again after swapping the
+  "ship_hull_damage%03d.dds" decal when it is set; SetHullShader (bcd00, was SetUnk4c) clears it for ship type 0 and the
+  trade screen's prize. +0x8c is m_pSails (was m_pReflective): SortParts (bf130) collects the "sail*" geometry there;
+  with cotton sails it goes to the advanced lighting.
+- **Flags:** 0x2 is ResetParticles (c0a40: NiParticleSystemController::m_bReset, +0x88, on every controller under the
+  object), 0x4000 SetLocalParticles (c0940 / c08b0: NiParticleSystem::m_bWorldSpace, +0xcc, false), 0x20000 the clones'
+  own geometry data (CopyGeometryData c0680). Offsets from compiling the SDK headers (build/tmp/u085/p*.cpp).
+- **PlayEffectAtNode (c0b10), fixed under PIRATES_BUGFIX:** the angles given to AddTimedEffect are ToEulerAnglesZXY's
+  radians cast to int, in the order Z, X, Y (pushes read at c0b7c..c0bc8: ftol of Y, X, Z, then the position z, y, x).
+  The order is the one MakeEulerRotation wants (see the u084 entry on PlayTextKeyEffect, which pushed X, Z, Y); the
+  values are under 1e-9 of a turn. The fix passes binary angles (RadiansToHeading, now in render/SceneModel.h for both).
+  **Changes looks:** the duel's sword-hit sparks (fx_dummy_sword_hit_thrust) and the duel win scenes' effects now take
+  the node's world rotation. The two effect paths agree with the fix.
+- **MergeParts (bf070), fixed:** the loop takes RemoveAtAndFill(i) and then advances i, so the part moved into slot i is
+  skipped: half of each other list stays where it was. The battle merges a sinking hull's lists into list 0. Nothing in
+  the tree reads m_parts yet, so what the lists change on screen is not known (flag: may change looks).
+- **SortParts (bf130), fixed:** a "L:<digit>" of 4..9 in a geometry's UserPropBuffer indexes past m_parts[4] (into
+  m_pAnimations and on); the fix puts it in the default list 1. Whether any asset has one is not known.
+- **MatchName (bf440), fixed:** with a '*' the suffix is compared from name + strlen(name) - strlen(suffix), before the
+  start of a name shorter than the suffix (a read out of bounds).
+- Left alone: SetLightSet compares strncmp(.., "setNN", 5), so set numbers of 100 and more match by their first two
+  digits; AttachHullShader calls _stricmp(name, "hull:0") and drops the result; the "saill*" sail pattern (sic).
+
+## 2026-11-13: u092 (the interface textures, PiratesTextFormatter, BenchmarkSystem) and the study floor reflection
+
+- **The game's text formatter is a subclass** (`PiratesTextFormatter`, core/TextFormat.h; no class name in the image):
+  `g_struct1` (4e9f58) is built by the static initialiser 2bb360, which runs TextFormatter's constructor (f5780,
+  vtable 70db70) and then stores vtable 70db80. 70db80 has four slots, the base's four overridden: ce080
+  (GetLanguageCode: "_" + the base's code upper-cased, "_ENU" for Canadian English: the language file suffix every
+  caller wanted, which is why it was taken for a separate GetLanguageFileSuffix), ce3d0 (OnTextFormatted), ce640
+  (GetStringTableName: none for US English), ce5c0 (SelectDefaultLanguage). ce670, called by the atexit thunk 2bf060,
+  is ~TextFormatter (base vtable, Reset, the strings and arrays): TextFormatter has no virtual destructor.
+- **Talk Like a Pirate Day:** ce5c0 sets 4cac15 (`g_bTalkLikeAPirateDay`, the database's g_bUnkFencingSword) on
+  19 September when the language is one of the English numbers 6..11, and clears g_bCanadian. ce3d0 then swaps 32
+  words and phrases for pirate ones (s_plainWords 4e9ed8 -> s_pirateWords 4e9e58, whole words, string_findWord) in
+  every formatted text, and puts "Shiver me timbers! " / "Arrr! " / "Avast! " / "Ahoy! " (by a hash of the text, three
+  texts in seven) before the first word of texts of 32 characters or more whose first word starts within 10. In
+  Canadian English (not on that day) texts over 20 characters get ", eh?" after their last word when it ends past
+  index 10. Duel reads the flag for the fencing instructor's sword.
+- **render/InterfaceTexture** (cd340..cddf0): LoadInterfaceTexture (cddf0) is the interface's texture by name.
+  Left alone: DecodePcx's bounds of the opaque pixels (4c95e0..4c95ec) are written and never read, and are computed
+  from per-row arrays it allocates without initialising (only row 0 is zeroed), with the last opaque column taken as
+  x + 254 (the run counter is 255 after `while (run--)`); dead output, no effect. CreatePcxTexture ignores LoadPcx's
+  result: a missing or malformed .pcx would reuse the last image's size and its freed pixels (use after free, double
+  delete[]); every .pcx the game loads is in the archives (shiplog.pcx is not, but PauseMenu's only use of it passes
+  backdrop 2, which never loads the image). DecodePcx also assumes runs and lines that end on the width (bytesPerLine
+  is not read) and trusts the run counts. CreateTgaTexture copies the path into a 256-byte buffer unchecked (game
+  paths only). CreateSnapshotTexture leaks its RenderTexture when the render texture cannot be made (it returns
+  empty.dds then).
+- **BenchmarkSystem (ce730):** pixel shaders below 1.0: g_bIsSlowMachine, water and object detail 0. Otherwise it
+  loads the four governors' studies (ts_f/e/s/d_gov.nif) and ground.nif, gives the studies the TownSneakZPass shader,
+  precaches them, sets the town sneak's eight-light shader constants, shows "Performing profile...", then times 16
+  frames that each add one more of 16 copies (a 4 x 4 grid at a tenth of their size, drawn with the TownSneakZPass
+  and TownSneakEightLight passes and the shadow manager) and 16 more frames of two passes each from a low slanting
+  view; it shows the time and, when it is over 5000 ms, sets g_bIsSlowMachine, water detail 1 and object detail 0.
+  It passes 1.0471976 (pi / 3) to SetCameraFov, which takes degrees: about one degree from 10000 units up, which
+  does frame the 4 x 4 grid (about 140 x 100 units), so it is left alone.
+- **Crew tavern textures, fixed under PIRATES_BUGFIX (changes looks):** in s_tavernTextures (325dc0) and
+  s_dividePlunderTextures (325e60) the image spells every second model's plain texture "crew_N_dds" (crew_7, crew_4,
+  crew_6a, crew_6b, crew_3a; checked in the image's bytes with build/prep/u099/dumpdata.py). The models' .nif files
+  name "crew_7.dds" etc. (tavern_crew_7.kfm -> crew_7.nif), and crew_N_tav.dds exist in the archives, so half the
+  tavern and plunder-division crewmen never get their tavern-lit textures. The fix spells ".dds"
+  (CREW_SECOND_TEXTURE in scene/CrewModels.cpp): those crewmen will look tavern-lit like the others.
+
+## 2026-11-13: terrain u121 (FLandscape, its shadow map, the shadow projector, FPropertyOverrideAccumulator)
+
+- **FLandscape::LoadFileData (112330), fixed under PIRATES_BUGFIX:** after reading the four maps it takes the
+  landscape's width and height from the last map's NiPixelData without a test, so a blend map that does not load
+  (the function shows a message box and goes on to return 13) dereferences NULL first. The fix reads the sizes only
+  when the pixels are there. Reached only with direct loading (InitLandscape's `direct`), which the shipped
+  LoadLandscape does not use.
+- **LandscapeShadowMap::CreateCellTexture (113880), fixed under PIRATES_BUGFIX:** the cell's first pixel column is
+  `(cellWidth * resolution - 1) * resolution * column` (rows the same): the instructions multiply the cell's size in
+  pixels by the resolution again (1138c7..1138ed). Cells start (cellWidth - 1) samples apart, `resolution` pixels each
+  (the map is width * resolution pixels wide, 113d90), so the fix is `(cellWidth - 1) * resolution * column`. With
+  resolution 1 both agree; Landscape.ini ships ShadowResolution 4 with ShadowMaps 0, so the shadow maps are off and
+  nothing changes in the shipped game; switched on, the original reads the wrong pixels and, for cells far enough
+  out, copies a negative length.
+- Not bugs, left: InterpolateHeight (113010) reads one sample past the map only at the exact far corner (x == W,
+  y == -H): no clamp of the next column; LoadFileData's message box has the text and the caption swapped ("Error
+  loading file!" as the text); UnloadMaps does not clear m_heights / m_normals / m_blendMap after DestroyBuffer
+  (OnContextLoaded sets them again before use).
+- **u103's note on LoadLandscapeTexture was wrong:** it does not return when the slot is filled; it always loads
+  the file and replaces the slot's base texture (only an empty slot gets its property, name and map first). So in
+  LoadTerrainTextures the last terrain's texture for an id wins, not the first.
+- **The +0x60 map is the blend map, one dword per sample** (GetTerrainCode reads it as the terrain code, the cells'
+  GetSampleBlend as the weights); +0x58 is the terrain map, read only with direct loading (the background loader is
+  given files 0 height, 1 normal, 2 blend, 4 shadow; no 3).
+- The landscape's +0xa1 is not "streamed" but its opposite: with it set InitLandscape reads the maps now
+  (LoadFileData), SetShadowMap loads the shadow map now, LoadCell attaches the cell itself, and the maps are freed
+  with delete[] instead of DestroyBuffer. Renamed m_bDirect.
+- (u086) **SetOpacity (c2200), fixed:** the opacity is percent * 0.01 and then clamped to 0..100 (0x42c80000 at
+  c2249), so a percentage over 100 gives a material alpha over 1 and keeps the root's alpha property; the fix clamps at
+  1.0 (the alpha property is then taken off). Only callers passing more than 100 see a difference.
+- (u086) **ShowBoundingBox (c1480), fixed:** when the root's collision object has no NiBoxBV the function goes on with
+  the SceneModel pointer as the box (EBP = the argument at c14d7) and draws lines from its fields; the fix returns. Its
+  only caller (SetCollisionBox) sets a box just before, so the original path is not reached.
+- (u086) SceneModel +ac / +b0 / +b4 are the projected-texture function's (c1ac0, not written): placed flag and the x / y
+  it was placed at; SetOpacity owns only +a8.
+
+## 2026-11-13: landscape lane, unit 2 (the terrain cells, terrain/FLandscapeCells)
+
+Bugs fixed under PIRATES_BUGFIX:
+- 118a40 `GetSampleBlend` and 118b90 `GetSampleTypes`: the loop over the five surface type bytes tests the next
+  byte after counting the fifth (asm 118ae8 / 118c05: the byte at count + 1 is read before the bound test), one byte
+  past the caller's 5-byte array. Harmless in effect (the count check ends the loop), but a read out of bounds.
+- 11be10 `FixedFunctionCell::RemoveFromBatches`: the inner loop over a batch reads and clears the entry at the
+  child's index (EDI) instead of its own counter (ECX): a geometry is only removed when it sits at the same index, and
+  the read goes past the batch when the node has more children.
+- 11d720 / 11da20 `ShaderCell::AddToBatches` / `RemoveFromBatches`: once the key (the geometry's shader map count)
+  is in g_pCellGeometryByType, both loop back to the same lookup with nothing changed (11d93c / 11d975 jump to
+  11d858; 11dbc1 / 11dba9 to 11db1a): a hang. The fix leaves the geometry out (add) or stops after the one batch
+  (remove). Both are reached only for a landscape with m_bUnkA2, which LandscapeManager never sets.
+- 11cf40 `ShaderCell::CreateGeometry` frees the new[]-made layers with scalar delete (as u106's efcf0).
+- 118c90 `GetSampleType` gives GetSampleTypes the landscape's coordinates where it takes the cell's; reached only
+  without a terrain map, which its one caller (CreateLayers) excludes.
+- 11ba60 `FixedFunctionCell::AddQuad`: the sixth-type store, as u106's ee650.
+
+Left alone: 11a830 constructs a temporary LandscapeSurfaceTypeMap (`LandscapeSurfaceTypeMap();` in the body, a
+Java-style "call" of the other constructor) and destroys it at once; the table being built is empty anyway.
+
+Found for u126 (not written yet): 11f580 clears 64 of its 256 uint type counters (`REP STOSD` of 0x40 dwords), so
+types from 0x40 up start from stack garbage when the blend-texture cell picks a quadrant's dominant type.
+
+Engine: no write to NiGeometryBufferData +0x30 in the cells' Build: they make their geometry with
+QuadMeshBuilder::Create (NiTriShape / NiTriStrips constructors) and touch only the model data's colours. No
+scene-object class, no slot 19 override.
+
+## 2026-11-13: the modern build, first measurement (build lane)
+
+The tree had never been through the modern compiler. Measured per file, no unity (tools/modern/scan.py; details and
+the error classes in checks/lanes/build.md): Win32 86 of 163 files compile, x64 6. Nearly all of it is two shared
+lines: audio/AudioDriver.h's `H3DSAMPLE` (Miles 9.3 has no 3D providers or 3D sample type: 68 Win32 files fail on
+that alone) and, on x64 only, game/GameTypes.h's size check of `stringp` (holds a String). With the three Miles 6.6
+types masked, 154 of 163 Win32 files compile and link to 536 unresolved symbols (324 data, 201 functions of which
+161 sit in the 9 files that do not compile, 11 engine).
+
+- The engine's headers were on IncludePath, so the game's /W4 applied to them (about 5,000 warnings a platform);
+  they are on ExternalIncludePath now, with external warnings off.
+- game/GameGlobals.cpp is generated (tools/modern/gen_globals.py) from the header and the gog image: initial values
+  are the image's bytes at the global's address. The CRC table's dynamic initialiser (2bb8c0) constructs
+  g_assetNameCrc with EAX = 0xedb88320 (the reflected CRC-32 polynomial) and registers its destructor with atexit.
+- Eight GameGlobals.h names share an address with another (g_pCamera / g_spCamera and five more g_p / g_sp pairs,
+  g_pFlagModel / g_cityFlagModel). In the matching analysis that was harmless; in the modern build each name is its
+  own object, so the generator leaves them undefined until each pair is one name.
+- x64 pointer truncation is rare in the transcribed code (two casts); the save structures (playerData, ship, city)
+  hold no pointers and pass their size checks on x64.
+
+Later the same night (lead's decisions, checks/lanes/build.md):
+- The raw / smart-pointer twins are one variable each, the smart-pointer one (g_spCamera, g_spSceneRoot for the old
+  g_pUnkWaterArg at 4e9fe8, g_spBattleModelParent, ...); no site assigned through a raw name. g_pFlagModel and
+  g_cityFlagModel (46097c) are g_cityFlagModel. g_unkSailingSoundState and g_prevTownMusicVariant (4c81fc, both in
+  the names tables) are g_prevTownMusicVariant: AudioControl's reset of it to -1 sits beside g_townMusicVariant = -1.
+- g_remarkWriter (3264d4) holds 4f8bc0 in the image, OutputRemarkToDebugger: defined so in core/Remarks.cpp.
+- g_duelAnims (322aa8) is 100 rows of 0x21 bytes (name[32], flags); row 100 at 32378c is other data. The generator
+  takes the count from ROW_COUNTS; arrays the headers leave unbounded are otherwise sized up to the next labelled
+  address, which was right for the eight others (g_battleButtons: {7, 1142, 772}, {-1}).
+- The globals generator now covers every header's externs; sizes come from the modern x86 compiler (a probe object),
+  so struct tables (ShipType, CityStats, LandUnitType, DuelStageEffect with its string pointers, LandFormationSlot)
+  get their image values field by field.
+- Duplicate file-scope constants were all constants, not globals: same-directory ones (scene SCREEN_ID_LOW_MASK /
+  MODEL_WHITE / QUARTER_TURN, town s_tavernMinRecruits, sailing s_hudHoverQuest / s_hudHoverVillain) moved to a
+  header so the unity build compiles; the cross-directory pairs (s_topPirateCount 10 vs 9, s_montalbanGold 5000 vs
+  100000, s_landingPartySize, s_mapQuestCount, s_hiPerMed) are separate static constants and do not collide.
+
+## 2026-11-13: lighting lane, the shadow volumes (u119's 10d070..10edf3, SceneModelShadow)
+
+- How the shadows work: SceneModelShadow::Render (10d3e0) turns the world light direction (+0x14) into the
+  geometry's model space (`m_direction * worldRotate`, +0x20). A dirty shadow sorts the triangles: normal . light
+  < 0 goes to the cap, the others toggle their three edges in a list (10dec0), which leaves the silhouette. The volume
+  (10d9c0) is the cap plus one triangle per silhouette edge to a single far point (the first edge's first vertex +
+  light * 1e9), a NiTriShapeDynamicData reused while it is large enough, bound radius 1e9. It is drawn twice: CCW
+  with stencil INCREMENT, CW with DECREMENT (z-pass); FShadowManager's screen polygon then darkens stencil >= 1.
+- Bug fixed under PIRATES_BUGFIX: the destructor (10d2f0) frees the face normals / indices and the deformed
+  vertices / normals, all new[]'d, with the scalar delete (BuildFaceNormals / BuildStripFaces do the same with their
+  temporary arrays). Harmless with MSVC (the element types have trivial destructors); no visible change.
+- Bug fixed under PIRATES_BUGFIX: the silhouette's vertex indices are read as signed shorts (BuildVolume's
+  `movsx`), so a geometry with more than 32767 vertices would index before its vertex array. No visible change for
+  the shipped models (none that large is known).
+- Left alone: the constructor reads the skin instance through the node cast to NiTriBasedGeom without a NULL check
+  (SceneModel::AddShadows passes any NiGeometry: a particle system flagged CastShadow would crash); only the first
+  strip of a NiTriStrips casts a shadow (BuildStripFaces reads GetStripLengths()[0]); a skinned NiTriStrips would
+  run FindStripSilhouette with no faces built (m_faceCount is never set); m_edgeCount is not initialised before the
+  first build. All need geometry the shipped models apparently do not have.
+- +0x04 (2.0 from the constructor, 0.5 from SceneModel::AddShadows) has no reader in the shadow code, the shadow
+  manager or the scene models: m_unused04.
+- render/SneakLighting (u098), written the same day. Left alone: AttachSneakShader compares "plane" over 4 characters
+  (so anything named "plan..." is skipped, like the glows); RenderLitPass fetches a building's root once more after
+  SetModelLights and drops it (a no-op once the model is loaded; not transcribed); AddStaticModel without shaders reads
+  the root's texturing property even when the root is NULL; SneakShadows +0x04 (9e6, 3000 squared) is written by the
+  constructor and not read in u098 (SetModelLights adds 3000 to the radius and squares it itself).
+
+## 2026-11-13: audio lane u132 (audio/AudioDriver, the SharedSoundData members)
+
+- **The unit is two things:** 12c980..12d4a0 are SharedSoundData's slots 2..12 with MakeSoundFileName,
+  CountSoundVariants and LoadSoundVariants (into audio/SharedSoundData.cpp); 12d4b0..12f570 is the Miles driver
+  (vtable 313068, 53 slots; base 313150, slots 3..52 pure except 39) in the new audio/AudioDriver.cpp / .h, which
+  replaces audio/SoundStreams.h. Five driver slots are not functions in the Ghidra project (12dc10, 12de50, 12e9d0,
+  12ec90, 12f340); read with capstone.
+- **133c9d is `operator new[]`** (a `jmp` to operator new at 133c78), not scalar new. u131's PIRATES_BUGFIX in
+  FreeMilesMemory (12a6e0) was wrong: AllocMilesMemory (12a690) allocates with new[] and delete[] is the matching
+  form. AllocMilesMemory is now `new unsigned char[]` and the fix is gone.
+- **PIRATES_BUGFIX, Enumerate3DProviders (12d5e0):** the "opened" flag of provider i is stored at
+  g_3DProviderUsable[count] after the count was incremented (12d66d), i.e. at i + 1; the readers (b3614, b52c4) read
+  [i]. So the options page judged each provider by the one before it, provider 0 always unusable, and the tail clear
+  (memset from [count]) erases the last one's flag; a 64th provider writes its flag into g_3DProviders[0]. Changes
+  what the options page offers.
+- **PIRATES_BUGFIX, AudioDriver::GetSample / GetSample3D** (inlined in every voice slot): `index <= count`, one past
+  the array. Latent (voice indexes come from AllocVoice, always < count).
+- **PIRATES_BUGFIX, FreeStreams / Free3DStreams (12f060 / 12f0b0):** arrays from new[] freed with scalar delete.
+- **PIRATES_BUGFIX, SharedSoundData::LoadSoundVariants (12cf90):** with a negative variant it reads every
+  "name-NNN.ext" there is into the 32-entry SoundMemory arrays, unbounded; the fix stops at SOUND_VARIANT_COUNT.
+  Not fixed (same kind, data-dependent): Init's streamed path writes size[variant] with a random variant below
+  CountSoundVariants, also unbounded.
+- **Behaviour worth knowing (not changed):** every 3D position goes to Miles with z = 0 (`push 0` for Z and a dead
+  store of z into the argument slot, 12d730 / 12d750 / 12e92d): sounds are placed on the plane of the listener's
+  x / y while the listener gets its real z. SetPosition3D also hands 2D samples and streams' samples to
+  AIL_set_3D_position as 3D objects (6.6's m3d.cpp reads an H3D from them). The 3D-stream voice type is dead
+  (CountVoices never sets m_stream3DCount); its Open passes the HPROVIDER as an HDIGDRIVER. FreeStreams does not
+  close open streams. Play registers the end callback after starting the voice. SetCone's outer volume is passed
+  raw (F32 in 6.6) while the angles are converted from int; nothing calls SetCone. Slot 12 (listener velocity) and
+  the five 3D getters call no Miles function.
+- MSS 6.6a's mss.h made `AIL_startup()` call `MSS_auto_cleanup()` (133b70: atexit of an AIL_shutdown thunk); 6.6g's
+  header has that commented out and neither 6.6g's nor 9.3's lib has the function, so AudioDriver::Init registers
+  the atexit itself.
+- s_soundFileName (4ca640) is 128 bytes (g_3DProviderUsable follows at 4ca6c0); Init copies FindSoundFile's result
+  (up to 256) into it unchecked. g_soundFilePath (4ca540) is 256 bytes, not MAX_PATH.
+- The menu's g_known3DSoundProviders (4e8fc4) is an array of five `String`, built by the static initialiser 2badd0:
+  "DirectSound3D Hardware Support", "Dolby Surround", "Creative Labs EAX (TM)", "Miles Fast 2D Positional Audio", "".
+  menu/OptionsMenu.h declares it `const char*[5]` (same size, wrong type); left for the menu lane.
+
+## 2026-11-13: the frame render (u093, render/FrameRender)
+
+The frame's pass order and engine dependencies are in checks/lanes/framerender.md. Evidence for what changed:
+
+- **Bug, fixed under PIRATES_BUGFIX: SwitchNearestLights (d0650) overruns its table.** The table is a 0x200-byte
+  stack array of {int, NiLight*} (64 entries, `sub esp, 0x210`, `lea edi, [esp + 0x20]`, `add edi, 8` per light) and
+  the loop over the scene root's effect list has no bound: a 65th light writes past it into the caller's frame. The
+  fix stops collecting at 64 (the sneaking town, its only user, has far fewer lights).
+- **Bug, fixed under PIRATES_BUGFIX: DrawSceneModelLayer (d0ab0) uses a model the lookup did not find.** The model is
+  the out-parameter of the inlined NiTPointerMap::GetAt of g_sceneModelsByRoot (726ba4); on a miss it keeps the
+  previous child's model, and on the first child it is EDI as loaded from `[esp + 0x14]`, the child count. The fix
+  skips a child that is not a listed model's root.
+- **Bug, fixed under PIRATES_BUGFIX: ParseColorText (d02e0) scans for its commas with no end test** (`inc esi; cmp
+  byte ptr [esi], 0x2c; jnz` twice): a value with fewer than two commas reads and then writes a 0 past its end. The
+  fix stops at the end; a missing part reads 0 (atof of an empty string).
+- **Engine addition: a static filter-mapping setter at 1bf9e0** (one of docs/engine_changes.md's unread "related"
+  functions): `mov eax, [esp+4]; lea ecx, [eax*12 + 0x728d08]` and three dword stores from the stack, i.e.
+  `ms_akD3DFilterMapping[mode] = settings` with the FilterSettings by value. GetD3DFilterMode (1bf9b0) reads the same
+  table. Only caller: d05f0 (SetTrilinearFiltering, from LoadConfigFile). render/EngineExtras.h's SetD3DFilterMode.
+- d0cd0's first byte (4cab6d), which makes the frame only Sleep(20), is BinkMovie::ShowFrame's "frames left" flag,
+  now `g_bMovieHasMoreFrames` (platform/MovieAndGamepad.h); 4cac44 (g_unkMessageBoxAnchor) is a pending screen-flash
+  duration: the frame takes a value above 0 as its second argument and zeroes it.
+- The game's texture accumulator (vtable 30dfa0, d1240 builds it with NiTextureAccumulator's constructor and its own
+  vtable store) overrides only RegisterObject (slot 15, dae80): NiTextureAccumulator::InsertObject with the hash key
+  base texture + decal 0 texture * sizeof(NiTexture) (`imul eax, eax, 0x38`) and without the base class's alpha test
+  (14b840 sends blended geometry to the back-to-front list; dae80 never does).
+
+## 2026-11-13: engine lane: what port.patch now gives the game, and 1.2.2 loads every shipped NIF / KF / KFM
+
+checks/lanes/engine.md has the detail; the facts worth finding by grep:
+- **1.2.2's NiStream loads all 11,039 shipped model files** (1,249 .nif, 8,610 .kf, 1,180 .kfm; x64 and x86; test
+  tests/engine/nifload.py): every block parses to exactly the end of its file, so Firaxis's engine wrote no extra
+  field in any block. Versions: 10.1.0.0 9,652, 10.0.1.0 200, 4.2.2.0 5, 4.2.1.0 2. The .kf files load into 1.2.2's
+  interpolator NiControllerSequence through its old-animation conversion.
+- **The game needs NiOldParticle** (NiParticleSystemController and its modifiers: 26 effect NIFs; the image links
+  1.1.2's NiOldParticle.lib). tools/gamebryo/port.py now builds it; `props` lists it.
+- **The shipped .kfm files are trivial**: all "Version 1.0" ASCII, DEFAULTPATHS 1 with NULL paths, no transitions,
+  no layer groups. The KFM transition queries (GetTransType etc.) always answer "no transition".
+- **No shipped NiTriStripsData has more than one strip** (5,638), and the game builds its own with 0 or 1: engine
+  change 7 (the start index) cannot change what is drawn. The trail and the wake (0 strips) draw non-indexed on both
+  engines.
+- **Change 3's hook is dead**: its only call is on the renderer's default shader, always NiD3DDefaultShader (empty
+  body). Not ported. Changes 5 (white texture, caps) and 6 (texture manager flag) are dormant; not ported.
+- **The game's animation code is written to 1.1.2's controller model** (sequences as arrays of NiTimeControllers
+  with priorities; FAnimation::GetSequenceTime / SetSequencePhase, SceneModelAnimation's constructor). 1.2.2's
+  sequences hold interpolators and controllers have no priority, so `FindHighestPriority`, `GetPriority`,
+  `GetManagerUpdate`, `GetCount` / `GetControllerAt` / `GetObjectNameAt(i)` are a game-side PIRATES_MODERN port, not
+  engine additions. The KFM members, `SetGlobalTransform`, `SetCumulativeAnimations`, `Blend` / `StopBlend`
+  (1.2.2's BlendFromPose, by its own header's word) are in the patch.
+- EngineExtras.h's `DropReferenceKeepObject` reached the count at offset 4: wrong on x64 (8). The engine member
+  replaces it under PIRATES_MODERN.
+- The first sample run of the load test reported 9 link-phase access violations that never recurred (four more
+  sample runs, two full runs): unexplained; the files are listed in engine.md.
+
+## 2026-11-13: audio lane u133 / u134 (MusicPlayer::Play, Sound2D, Sound3D, SoundScapeInstance)
+
+- **Sound2D and Sound3D share slots 6..46 only.** From slot 47 the tables differ (Sound2D 47 is SetPan, Sound3D 47 its
+  volume update). 44..46 take the class's own params / settings struct through `void*` (Sound2D's GetSettings
+  copies 13 dwords at +0x24, Sound3D's 0x21). `Sound`'s slots are now pure (it has no vtable in the image).
+- **Bug fixed (PIRATES_BUGFIX), Sound3DLess (1337b0):** the comparator the 3D voice stealer sorts with calls
+  `GetPosition` on a NULL listener: `XOR EBP,EBP; CALL [g_audioSystem vtable + 0x38]` (GetListener, result
+  dropped); `MOV EDX,[EBP]; XOR ECX,ECX; CALL [EDX+0x20]`. Any time the 3D voices run out (Sound3D::Open ->
+  StealVoice3D, 12a1b0 calls it directly at 12a201) this dereferences address 0. The fix uses the listener
+  GetListener returns (it makes one on first use).
+- **Bug fixed (PIRATES_BUGFIX), Sound3D::Init (131f90):** it tests `m_soundDefines[soundId].compressed` (refusing
+  MP3 defines for 3D) with no range check, and PlaySoundFile3D gives its sound id -2: a read 0x98 bytes before the
+  table, whose garbage byte can refuse the sound (which then leaks from the pool). The fix reads the define through
+  GetSoundDefine and treats "no define" as not compressed.
+- Settled, not a bug: MusicPlayer::SetVolume ignoring volumes <= 0. The options screen's music slider sets the
+  VC_Music channel (OptionsMenu ApplyVolumeSlider), which the sounds' mix volume multiplies in; SetVolume is reached
+  only by Play's same-track branch and command SetMusicVolume (the sailing town ambience).
+- Gate: FadeIn 131730 (Sound2D), GetPitch 1332a0, GetCone 1335c0 and AddFlags 133770 (Sound3D) are functions of
+  their own (vtable slots) that the Ghidra facts merged into the function before; the gate reports "no function at
+  rva" for their claims until the facts have those starts.
+
+## 2026-11-13: scenemodel lane, the projected texture (c1ac0) and the sword trails' list
+
+- **SceneModel::DrawProjected (c1ac0)**: the land battle's ground marks (the movement arrow "XLandBattleArrow.dds",
+  size 45; the fire targets "lb_target.dds", 45 or 60). Takes a free copy with its own geometry (GetFreeInstance(1)),
+  Attach(100); returns at once (marked drawn) when the copy is already at (x, y) unless the flag in AL. The
+  "ProjectedPlane" NiTriStrips of Projected.nif gets 81 vertices from the table at 326248 (81 signed (column + 1,
+  row) byte pairs, a 9 x 9 grid in strip order), each at the terrain's height (FLandscape::GetHeight at the sample,
+  less m_waterLevel * the terrain's ZScale) around the heightmap sample at or below (x, y) (truncation by __ftol2
+  of (x / m_worldDivisorX - xPos) / m_scaleX); bound centre 0, radius 6 rows. The root goes to that sample * the
+  world divisors, z 30. The base map's texture transform (made with translate 0, rotate 0, scale 1, centre 0.5,
+  MAX_TRANSFORM when there is none): centre 0.5 +/- (w * 0.125 * 0.5) / w (always 1/16; NaN if a texture fails to
+  load, w is then 0), translate 0.2 * (x - root x) / m_scaleX (and y), rotate heading * 2pi / 2^32 (double
+  constant 3136a8), scale 2.35 - size * 0.01 * 1.35 clamped to [1, 2.35]; UpdateProperties on the strips. Only the
+  vertices are rewritten when the root's x or y changes.
+- **Bug fixed (PIRATES_BUGFIX)**: FindTerrainAt's -1 (no terrain holds (x, y)) indexes m_terrains / m_configs at -1.
+  The fix draws nothing there (and clears m_bProjected). The land battle's marks are on the battle's terrain, so
+  no visible change is expected.
+- **The sword trails' list** (was UnkNodeList, now TrailList in render/FTrail.h; g_pTrailList 4c97cc): an
+  NiTArray<FTrail*> (10, growth 10; vtable 311994, deleting destructor 114060) and an NiNode the frame draws
+  (SCREEN_DRAW_NODE_LIST). Add (c2f00) removes the trail first, appends it (NiTArray::Add inlined: SetSize f5670 /
+  SetAt f5720) and attaches its geometry; Remove (c3000) detaches the geometry (NiNode slot at +0x74, past the
+  added virtual) and RemoveAtAndFill's the trail after a search up to the allocated size; Update (113fe0, once a
+  frame) runs FTrail::Update on each of the effective size and takes off a faded one, releasing its geometry. A
+  trail moved into the removed slot is updated one frame late (harmless: Update works from its own last time).
+  FTrail::Start (c2f70) switches a trail on (the duel, before Add).
+- **SceneModel +0xb8** is written only by Reset (-1): every other `[reg + 0xb8]` read in the corpora is on an NiNode
+  (its child array), a terrain, the stream controller or a stack slot. Named m_unusedB8.
+- **SMF_NO_SORTER (0x40000)**: LoadCharacterModel (af680) sets it for a model loading in the background instead of
+  calling SetNoSorterAll(root, true) at once; ApplyLoadFlags (bae36) does that call once the root is in.
+
+## 2026-11-13: the audio port (AudioDriver under PIRATES_MODERN, Miles 9.3)
+
+Handoff, the call-by-call list and the by-ear checklist: `checks/lanes/audioport.md`. Facts it rests on, from the
+6.6g source (`milessrc/src`) and the 9.3b SDK source (`D:\vault\milesss-v9.3b\win\sdk\src\sdk`, used for 9.3's
+side only):
+
+- **The default 3D provider shares the digital driver's voices.** "Miles Fast 2D Positional Audio" (mssbase.cpp,
+  the first of the game's preferred list, and what an empty Config.ini `3DAudioDriver` gets) takes an HSAMPLE of
+  the primary digital driver for each 3D sample (`AIL_allocate_sample_handle(dig)`, mssbase.cpp 914; `dig =
+  AIL_primary_digital_driver`, 1909), and forwards start / stop / resume / end / status / offset / loop count to
+  it. So with 6.6's default pool (DIG_MIXER_CHANNELS 64) CountVoices gets 64 3D, 0 2D, 10 streams: 32 3D, 22 2D.
+  9.3's default pool is also 64 and its 3D voices are HSAMPLEs of the same driver, so the modern build gets the
+  same counts without `AIL_set_preference` (the original sets no preference). med2 raised the pool because its
+  old provider had a pool of its own; Pirates!'s default did not. A hardware provider (EAX, DS3D) had its own
+  pool (64 3D, 54 2D); the modern build has nothing to choose there.
+- **Fast 2D's 3D model against 9.3's.** Same falloff (`min / (min + rolloff * (d - min))`, mssbase.cpp 317;
+  9.3 SS_default_falloff_function_callback), same max-distance mute on by default (`mute_at_max = 1`; 9.3
+  DIG_3D_MUTE_AT_MAX YES), same default distances (200 / 1), same `pow(volume, 10/6)` volume curve, same doppler
+  inputs (distance factor used only there). Different: Fast 2D splits the level left / right linearly by
+  `acos(dot(up x face, dir)) / pi` and takes 3 dB off behind the listener; 9.3 pans by speaker positions with
+  constant power. Fast 2D registers no cone function: cones did nothing in 6.6. Its 3D sample file is mono PCM
+  .wav only (M3D_set_3D_sample_data), and setting it resets distances, volume, orientation and velocity but keeps
+  the position.
+- **2D handles given to AIL_set_3D_position** (SetSamplePosition3D, SetStreamPosition3D and the stream helpers):
+  6.6g's AIL_API_set_3D_position reads the handle as an `H3D` descriptor (m3d.cpp 1046): `actual` is the
+  sample's "HSAM" tag, `owner` its HDIGDRIVER used as a provider index into RIB's provider list. Not a 3D object,
+  so it gets no position (or the read faults; 6.6a not checked). In 9.3 `AIL_set_sample_3D_position` on an
+  HSAMPLE turns it into a 3D sound (m3d.cpp 637, `is_3D = TRUE` until the next init), which would make 2D
+  sounds and streamed 3D sounds positional. The modern build makes no call for them.
+- **End callbacks keep their meaning in 9.3.** AIL_register_EOS_callback: called when the mixer finds the sample
+  done (wavefile.cpp 11235 / 12464) and from AIL_end_sample on the caller's thread (7831), as in 6.6 (6.6's
+  provider registered its 3D callback as the HSAMPLE's EOS, mssbase.cpp 585). Stream callback: called from the
+  background service timer once the last buffer has played (mssstrm.cpp 221). Both under Miles's mutex. No
+  polling is needed.
+- **AIL_set_redist_directory in 9.3** is relative to the Miles DLL's directory unless absolute (rib.cpp 2152), and
+  that directory is searched too; the modern build gets 9.3's plugins in `miles\` next to the exe.
+- **9.3's AIL_shutdown is guarded** (`AIL_didaninit`, mssdbg.c 344), so the original's atexit shutdown after the
+  driver's own is harmless.
+
+## 2026-11-13: engineport lane: the 1.1.2 controller model on 1.2.2 (checks/lanes/engineport.md)
+
+- **1.1.2's controller time and 1.2.2's sequence time are the same quantity.** Image: `NiControllerSequence::
+  PerformAnimation` (0x16ff00) sets the offset to -time on the first update and calls each highest-priority,
+  manager-updated controller's Update(offset + time); `NiTimeController::ComputeScaledTime` (0x1528d0) stores that
+  input as m_fLastTime and accumulates (delta * frequency) into m_fWeightedLastTime, scaled = weighted + phase.
+  1.2.2's `NiControllerSequence::Update` / `ComputeScaledTime` do the same with one frequency, phase and last time per
+  sequence; Deactivate's offset update is the same formula in both (0x16e810). So FAnimation's per-controller
+  SetFrequency / SetPhase map onto the sequence's, and GetSequenceTime (1.1.2's inline GetLastTime written out) onto
+  `GetLastTime()`. Only the stale-time case differs (every controller outranked).
+- **GetSequenceTime is unreachable now**: Activate calls it only when FAnimation::Load's second argument is set, and
+  both callers (FxWidgetBase) pass 0.
+- **1.2.2 keeps the old .kf's controllers.** Its loader of pre-10.1.0.104 sequences (`LinkObject` / `PostLinkObject`
+  -> `AddNameControllerPair` -> `ConvertOldNameControllerPair`) makes one interpolator slot per controller interpolator
+  and stores the controller in the slot; `GetControllerAt` returns it until `StoreTargets` binds the sequence to a
+  manager. SceneModelAnimation never binds its sequences, so it can keep driving the controllers itself. The loader
+  also overwrites every controller's cycle type, frequency and phase with the first controller's (REVERSE -> LOOP);
+  SceneModelAnimation's m_cycleType (the last controller's in 1.1.2) can differ for a .kf that mixes cycle types.
+  Not measured.
+- **1.1.2's Blend(time, ratio, first)** (image: NiAlphaController 0x181c80 read in full: save the target's value
+  when first, force, Update(time), value = ratio * new + (1 - ratio) * saved, bump the material's revision;
+  NiKeyframeController 0x1802d0: the same per transform part, only for parts with keys, rotation by Slerp after
+  negating the saved quaternion when the dot product is negative, |scale|). Base 0x152750 calls one virtual and
+  discards it; NiVisController's and NiPSysEmitterCtlr's slot is a bare `ret 0xc` (0x1b0030). Slot 24 of the
+  controller vtables (0x2c4cb8, 0x2c4e00). Ported as an engine member (engineport.md).
+- **Controller classes in the 8,610 shipped .kf** (header block-type tables, build/tmp/engineport/kftypes.py):
+  NiKeyframeController, NiVisController, NiAlphaController, NiMaterialColorController, NiTextureTransformController,
+  NiLightColorController, NiPSysEmitterCtlr and five NiPSysEmitter*Ctlr float controllers; all single-interpolator in
+  1.2.2.
+- **D3D9 linked statically in the modern build** (user via the lead): the engine's `IsD3D9Create` and the game's two
+  LoadLibrary sites (Renderer.cpp) call `Direct3DCreate9` from d3d9.lib, so DXVK's d3d9.dll beside the exe is bound
+  by the loader before anything could load the system one.
+
+## 2026-11-13: landscape lane, the blend-texture cell (u126's 11f090..11ffcf) and u122
+
+- **Render modes 1 and 3 are never used by the game**: LandscapeManager::LoadLandscape passes only LRM_FixedFunction or
+  LRM_Shader to InitLandscape (its only caller). Mode 3 (113e60, vtable 311864 -> 113e90) makes the BlendTextureCell
+  (vtable 312970, 0x88); mode 1 (113ed0, vtable 31185c -> 113f00) the cell of vtable 312d20 (1252c0, 0x64, u129).
+  FLandscape +0x10 (m_meshType, was m_unk10) is the eQuadMeshType those cells build (LandscapeManager passes 1,
+  strips); the 312d20 cell switches on it too, with 2 = FTerrainTriShape.
+- **Fixed under PIRATES_BUGFIX** (all on the unused mode 3 path):
+  - BlendTextureCell::GetDominantType (11f580): `memset(counts, 0, 256)` over `unsigned int counts[256]` clears 64
+    counts (REP STOSD, ECX 0x40); the surface types are characters ('A'.. are past 64), so their counts start from
+    stack garbage.
+  - The TerrainAlpha01..15 table (4ca4f8) holds raw NiSourceTexture pointers with no reference: the texture dies with
+    the last shader map using it (a cell unloaded) and later cells attach a freed texture. The fix takes a reference.
+  - The cell's layer records (0x10) and their builders (0x38, with QuadMeshBuilder's arrays) are never freed: the
+    destructor only empties the array (inline NiTArray::SetSize(0)).
+- **Fixed under PIRATES_BUGFIX, gameplay-visible**: DistanceToSegment2D (114da0, LandscapeManager's surf-line
+  distance e85c0). Its projection is `(p.x - s.x) * (e.x - s.x) + (p.y - s.x) * s.y * e.y` (asm 114e25..114e49:
+  FLD [+0x20] s.y, FMUL [+0x28] e.y, times (p.y - s.x)), not divided by the length squared and compared with 0 and
+  1 as a fraction; and a segment shorter than 0.005 returns 0 for every point. The fix projects properly and measures
+  to a zero-length segment's start. The original's distances are mostly to the nearer end point.
+- **Left alone**: IntersectSegments2D (114ae0)'s nearly-parallel branch tests a1.x / (b1.x - b0.x) against
+  a1.y / (b1.y - b0.y) (not a parameter along b), and when a0 passes it writes *hit = a0 and returns false (a1 returns
+  true). Wake (e1510) only uses true results. BlendLayerBuilder::Create (11fd80) calls CreateColors(false) and never
+  fills the colours its vertex colour property reads.
+- The blend-texture and fixed-function cells' vtables share five bodies (11b0d0, 11bd20, 11be10, 11b780, 11fba0):
+  written once as FLandscapeCell::SetLayerShadows / AddLayerToBatches / RemoveLayersFromBatches / FillHeightVertices /
+  FillNormalsFromMap, the two classes' overrides call them. The blend cell does not derive from FixedFunctionCell:
+  its destructor goes straight from vtable 312970 to 311fbc.
+- **FTerrainTriShape** (vtable 312d70, NiTriShape-derived, 0xd4, ctor 126e60): does **not** override slot 19 (it holds
+  1340b0 as NiTriShape does). It overrides slot 1 (GetRTTI, 126ff0) and slot 28 (126f70, RenderImmediate; the SDK's
+  slot 27, one further for the added virtual). **126f70 writes NiGeometryBufferData +0x30**: before
+  NiTriShape::RenderImmediate it clamps the current level (+0xce) below the level count (+0xcd), sets the data's
+  triangle count (NiTriShapeData +0x3c) from the level's entry and `m_spModelData->m_pkBuffData + 0x30` to the
+  level's first dword, the index of its first triangle (126e60 fills the 12-byte levels: {start, vertices, triangles},
+  level 0 {0, n*n, 2(n-1)^2}, each next one on a grid of (sqrt(previous vertices) - 1) / 2 + 1 starting after the
+  previous level's triangles * 3 indices). So the added dword is the base index into a shared index buffer, the
+  setter engine change 7 was missing. Not transcribed yet.
+- Engine access: NiParticleSystem::FindMinBeginKeyTimeRecursive is protected in the SDK and 1.2.2; the game calls it
+  (ParticleSystemFunctor 115270). render/EngineExtras.h's NiParticleSystemAccess reaches it.
+- Tree fixes: render/Renderer.cpp's DestroyRenderer released a duplicate global (g_spUnkEntityModel, game/GameGlobals.cpp)
+  instead of the selection cursor's model (4ea52c, now g_spSelectionCursor in render/FEntity), and called a stub
+  singleton for 4ca53c, which is the Profiler (core/Profiler.h).
+
+## 2026-11-13: the logic oracle, first behaviour test against the original (checks/lanes/oracle.md)
+
+- **Two processes compared by data.** `tools/oracle/dump.py` runs the GOG exe under a ctypes debugger
+  (`tools/oracle/dbg.py`, WOW64 contexts, int3 breakpoints, no GUI), skips the movies and the inactive-window wait by
+  force-returning, jumps from the main menu (2b825) to the new-game InitializeWorld call (2bdca), and dumps the
+  regions of `tools/oracle/regions.py` before and after. `tests/logic/` builds the transcribed InitializeWorld
+  headless (x86, `/FORCE:UNRESOLVED`, generated variable definitions, 8 stubs) and runs it from the original's entry
+  state. `tests/logic/run.py worldgen`: three seeds in 19 s from clean. README there.
+- **Random state**: msvcr71's rand state is per thread (`_tiddata + 0x14`). Pinned by writing the seed at the game
+  thread's first rand after the entry (break at rand + 5, EAX = _tiddata) and replacing the k-th srand argument
+  with seed + k + 1 (InitializeWorld reseeds from timeGetTime twice, in MarkRandomSettlement / MarkRandomMission).
+  Our side links msvcr71's LCG with the same rule. The state after the scenario agrees (same number of draws:
+  ~165,000 per world).
+- **Result**: 24 of 28 regions identical for seeds 1-3, including every place's position, kind, nation, size and
+  name. The rest is one transcription error: InitializeWorld's era / coast / shore loops run over CITY_COUNT, the
+  original's over the 44 major cities (bound 8610e8); with MAJOR_CITY_COUNT all 28 match (patch in
+  tests/logic/patches/, src/ not changed).
+- **Found on the way** (lane file has the evidence): TextFormatter::LoadTokens leaves TextVariable::values
+  uninitialised (the original zeroes it, f58fe); the AssetIndex constructor's first and third arguments reach Mount's
+  two ScanArchives calls swapped (d4b00 -> fc0b0), so InitEngine's index also scans the drive root (2.1 M entries);
+  g_emptysStr needs its characters right after it (EmptyChars is &g_emptysStr + 1); g_remarkWriter has no definition.
+
+## 2026-11-13 (later): oracle fixes in src/, the monthly scenario, the standing check (checks/lanes/oracle.md)
+
+- **Fixed** (each against the listing): InitializeWorld's three city loops over MAJOR_CITY_COUNT; TextVariable's
+  constructor zeroes `values` (f58fe); AssetIndex's constructor parameters are (sourceDir, virtualRoot, dir, ...):
+  the original forwards its 1st argument to Mount's unguarded ScanArchives (the source) and its 3rd to the guarded
+  one (the copy destination), Mount and the callers were right; the shared empty string is one object,
+  `g_emptyStringBlock` in core/String.cpp (header + terminator), and g_emptysStr / g_emptyStr are gone.
+- **Monthly scenario**: the debugger calls OnNewMonth (60480) on the game thread from the career's start state
+  (PlayCareer after the warm-up, 72474), 24 times, the clock advanced a month before each; ShowMessageBox forced to 0.
+  Our side loads the same start state. 20 seeds x 24 months identical in all 27 compared regions and the random
+  state; a .data diff around every month shows nothing written outside them. A deliberate mutation is caught.
+- **Standing check**: `python tests/logic/run.py --all --seeds 20`: all identical (worldgen and monthly), about
+  140 s. Struct layouts now come from GameTypes.h (tools/oracle/layouts.py), rvas from tools/oracle/symbols.py,
+  renames through tests/logic/sync_names.py; operator new poisons by default.
+- **Evening**: monthly variants (repairs, desertion, starving: start-state edits written into the original's memory)
+  20 x 24 months identical; the tests now load the original's whole .data image (610 plain-data globals) before the
+  regions. Land battle stepped from the debugger (StartLandTurn / SetUpLandBattle called on the game thread, the
+  troop placement screen answered Escape, 600 frames of RunLandBattle's frame with scripted orders and clock, ground
+  heights and animation lengths recorded and replayed): two fixes in src/ (RunLandUnitAI aims at the target's last
+  seen place, 33445; GetAxisAlignedDistance's read past g_sinTable is the audio delay histogram's first count in the
+  original, now 0: open question for sound-on play), 18 of 20 seeds identical; 13 and 15 localised to the firing
+  cycle, not fixed (checks/lanes/oracle.md). OrderLandUnit reads Ctrl from the live keyboard: pinned on both sides.
+- **Desktop**: the original never shows on or touches the user's desktop: windowed device (checked at CreateDevice),
+  windows off-screen and never activated, no display-mode / Num Lock / focus / cursor calls. A desktop of its own is
+  not an option: Direct3D 9 cannot create a device there ("Unable to initialize DirectX").
+
+## 2026-11-13: gap sweep (checks/lanes/gaps.md)
+
+- `tools/plan/gaps.py` lists the game band's functions that are neither claimed nor identified; 206 at the start,
+  29 left (all the terrain follow-on worker's). `checks/extra_functions.tsv` adds 13 function starts Ghidra had run
+  into their neighbours (fnmap.Image reads it); `checks/names/gaps.tsv` identifies the engine / library / compiler
+  code of the band.
+- PIRATES_BUGFIX in ShowGamepadReconnectScreen (f0560, platform/Gamepad.cpp): the screen starts each player as
+  "connected = missing, done = not connected" (0f05a2..0f05d4: SETNZ into the missing flag, SETZ into the done
+  flag), so the player whose pad was pulled counts as answered at once and the other is told to reconnect; the fix
+  starts missing = not connected, done = false. Player 2's reconnect message formats g_playerGamepadPorts[0]
+  (0f09d0: `MOV EDX, [0x8caba8]`); the fix passes [1]. Unreachable on the PC (no pad removal is ever reported).
+- The screen-state stack (3268f0) and the world-lights stack (326810) are static objects of a stack class with a
+  virtual destructor (vtables 30c160 / 308c68), not plain arrays; the source keeps the globals (same behaviour).
+
+## 2026-11-13: the original's bug fixes in three classes; gameplay fixes switchable per fix
+
+User decisions (docs/features/DECISIONS.md, STYLE.md "Bugs in the original"): invisible fixes and fixes to what is
+seen or heard stay always-on `PIRATES_BUGFIX`; fixes that change play are on by default with one `Config.ini` key
+each (`[Fixes]` group, `eGameplayFix` / `IsFixEnabled` in game/GameGlobals.h, keys and load / write in
+platform/WinMain.cpp under PIRATES_MODERN; a missing key is written back at load so the file lists them all).
+
+- Moved from PIRATES_BUGFIX to IsFixEnabled (gameplay): LandBattleSighting (OrderLandUnit's column vs the town's
+  row), LandBattleRockStep (OrderLandUnit's x / y left in the rock cell: the melee high-ground edge),
+  DefenderPathCost (LandPathStepCost), MerchantEscort (RunBattleShipAI), FleeingTraderHeading (MoveShip),
+  ShipUpgradeRoll (SpawnDeliveryMission, carrier and hunters), CrewOverflow (UpdateCrewAndCargoAllocation),
+  FleetSpeedCapacity (IsFleetSpeedReduced), ClosestVillainQuest (GetClosestVillainQuestInfo), SurfDistance
+  (DistanceToSegment2D), LandingPartyBackUp (PlaceLandingParty).
+- New, gameplay: TreasureTemples (InitializeWorld lets land-count-9 cells through the feature pass's skip, so the
+  temple branch can run; the landmark branch needs 4 or less and is unchanged, but the temples' rand() calls shift
+  the rest of the generator); AxisDistance (GetAxisAlignedDistance folds a second-quarter angle to 0x3fffffff - a,
+  as SafeGetAxisAlignedDistance folds the heading, instead of the original's 65535 - sin(a)).
+- New, always on (sound): the three timers in audio/AudioControl.cpp (g_surfTimer, g_sneakGuardTimer,
+  g_sneakMusicTimer) add the time since their own last update (a per-timer stamp set when the sounds start) instead
+  of GetElapsedTimeMs. g_sneakGuardSteps feeds only AreGuardsNear, which feeds only the sneak music state.
+- Kept always on though they touch numbers: GetAxisAlignedDistance's last-step read past the sine table (the
+  original's value there is whatever int follows the table, which the modern build does not reproduce anyway);
+  MoveShip's top-pirate port roll (the fix keeps the original's rolls and result wherever the original ends);
+  ChooseSailingDirection's x bound (only past the map's east edge); GetDirectionOfOffset's ninth pass (it matches
+  only the offset (0, 2), which no caller passes).
+- SurfDistance: DistanceToSegment2D's only caller is LandscapeManager::GetSurfDistance, whose only caller is the
+  surf sound's volume (UpdateSailingSounds). By its effect it is a sound fix; it is a gameplay fix because the user
+  listed it so.
+
+## 2026-11-13: landscape lane unit 4: render mode 1 (VertexChannelCell, FTerrainTriShape), FxText, terrain quality
+
+Render mode 1 (u129 1252c0..126ff0, u122 113ed0 / 113f00) is written in terrain/FLandscapeCells as
+`VertexChannelCell` / `LRM_VertexChannels`: a shader cell that puts the surface weights in the vertex colour (four)
+and in texture coordinate sets 1.. (two each), the shader map of each weight being its surface type's texture; the
+shader is "%s%dB%s%d" from two strings (4cad34 / 4cad38) that nothing in the image writes, so the name would print
+"(null)". Whole cells share their texture coordinates and index lists through a cache by size (4ca4f4). With the
+landscape's mesh type 2 the geometry is `FTerrainTriShape` (the image's RTTI name): one index list holding levels of
+detail 1, 2, 4.. samples apart (counted into 4cad78 by FillIndices, read by CreateGeometry), whose RenderImmediate
+sets the triangle count and NiGeometryBufferData +0x30 (engine change 7) to the level's; the level (+0xce) is only
+ever clamped, never set, so it is always 0 and its start index 0.
+
+**Reachability**: none of it runs in the shipped game. FLandscape::InitLandscape's only caller is
+LandscapeManager::LoadLandscape (e6ac0), which sets each terrain's render mode itself (0 or 2) before the call and
+passes mesh type 1 (strips); mode 1's CreateCell (113f00) is reached only through its vtable (31185c), made by
+GetVertexChannelRenderMode (113ed0), which only InitLandscape's case 1 calls. FTerrainTriShape needs mesh type 2.
+So the engine-change-7 start index has no writer that runs: render/EngineExtras.h's SetGeometryStartIndex does
+nothing under PIRATES_MODERN (1.2.2 draws from index 0, the only value ever written).
+
+Fixed under PIRATES_BUGFIX (all in unreachable code, no visible change): DestroyVertexChannelCellGlobals (1254f0)
+frees each cache entry's arrays but not the entry; CreateGeometry (125590) frees the new[]'d weight layers with
+scalar delete; FillVertices (125bf0) scales y by m_scaleX (125c7c `fmul [ecx+0x34]`; FillHeightVertices uses
+m_scaleY); FTerrainTriShape has no destructor (vtable 312d70 slot 0 is NiTriShape's 151930), so every shape leaks
+its level table.
+
+Left alone: FTerrainTriShape's level table is allocated 16 times larger than needed (byte 3265e0 = 16, no other
+reader); FillIndices' height-based diagonals (FLandscape +0xa6, now m_bDiagonalsByHeight) are never switched on.
+FxText::LoadBinary (1147a0) reads a font path of the stored length into a 512-byte stack buffer without a bound
+(the game's own .nif data only). FxText::SetBackground with FTF_MIDDLE makes the pane two line heights tall (from
++h to -h).
+
+## 2026-11-13: packaging: Miles 9.3's plugin search, D3DX's compiler, DXVK 3.x (checks/lanes/packaging.md)
+
+- **Miles 9.3 plugin search** (milesss-v9.3b rib.cpp 2124..2191, wavefile.cpp 4053): `*.mix`, `*.asi`, `*.flt` by
+  one FindFirstFile each (no recursion) in the Miles DLL's directory, then in the redist directory, which a relative
+  path puts under the DLL's directory (`IS_X86` is defined on Win64 too: rrCore.h defines `__RADX86__` with
+  `__RADX64__`); AIL_set_redist_directory appends the separator. So the original's 6.6 plugins in the game folder's
+  `Miles\win32` are never scanned by our mss64.dll; ours went to `miles9\` anyway, because `miles` is that same
+  folder (case-insensitive) and an uninstall should be "delete miles9\".
+- **D3DX9_43 loads `d3dcompiler_43.dll` by name** (string in the x64 DLL, not an import) to compile HLSL, i.e. the
+  game's .fx effects. Not part of Windows: shipped, and the vcxproj copies it.
+- **DXVK 3.x needs a Vulkan 1.4 driver** (DXVK wiki, Driver-support); 2.x needed 1.3. DXVK's d3d9.dll does not import
+  vulkan-1.dll (loads it at run time), so without Vulkan `Direct3DCreate9` fails and the game shows its own message
+  rather than a loader error.
+- **The original's start-up writes** (platform/Application.cpp): RegisterSaveFileAssociation writes
+  HKCR\.pirates_savegame and HKCR\pirates_savegame\shell\open\command = `<GetModuleFileName> /FXSLOAD="%1"`, and only
+  when the exe's version resource has major < 1: never for the original (1.0.2.0), every start for ours (no version
+  resource). CreateShortcut writes `Saves.lnk`, `Config.lnk`, `KeyMap.lnk` into the current directory (the game
+  folder, not the Start menu), only when absent. Both are off in the modern build unless Config.ini asks.
+- **d3d9x64.dll** (user: rename DXVK so the original keeps working): x64 imports Direct3D 9 from `d3d9x64.dll` through
+  an import library made from `third_party/d3d9x64/d3d9x64.def`. Only `Direct3DCreate9` is called (game and
+  `NiDX9Renderer.lib`); no engine library or `d3dx9.lib` has `/DEFAULTLIB:d3d9`. DXVK 3.1.1 keys nothing on its own
+  file name. Side effect: **D3DCompiler_43 loads `d3d9.dll` by name** (GetModuleHandle, else LoadLibrary) for
+  `Direct3DShaderValidatorCreate9` when validating compiled shaders, so the system d3d9 can join DXVK in the process;
+  D3DX9_43 only looks for an already loaded `d3d9.dll` (DebugSetMute). Details: checks/lanes/packaging.md.
+
+## 2026-11-13: alt-tab and window modes (checks/lanes/alttab.md)
+
+- **NiDX9Renderer 1.2.2's Recreate re-creates every NiRenderedTexture itself** (`m_kRenderedTextures`,
+  NiDX9Renderer.cpp 823..933) and calls the reset notifications before and after `Reset`. Every render target the
+  game makes is an NiRenderedTexture, so the Bink frame surface (BinkMovie, D3DPOOL_DEFAULT) was the only game-owned
+  object a Reset could fail on; it now goes through `AddResetNotificationFunc`. The movie loop never calls into the
+  engine except for subtitles, so ShowFrame triggers LostDeviceRestore itself (a ClearBuffer).
+- **LostDeviceRestore is protected** in 1.2.2; ClearBuffer, SwapBuffers, BeginFrame are the public ways to reach it.
+- **WM_ACTIVATE alone** (the original) pauses the game when its own message box takes activation and, on a restore
+  from the taskbar, arrives with the minimised flag set; the modern build follows WM_ACTIVATEAPP plus WM_SIZE.
+- **Mouse coordinates** are window pixels throughout the game (Input.cpp FilterInputMessage divides by
+  g_windowWidth); a borderless window larger than the back buffer is handled by scaling the message's lParam once,
+  in PiratesApp::HandleMessage, before anything reads it.
+
+## 2026-11-13: x64 reaches the main menu (build lane)
+
+pirates64.exe runs from WinMain to the main menu's frame loop (checks/lanes/build.md has the crash table). Findings
+that are facts about the original:
+- **NiFile's create callback is the game's from the start.** NiFile::GetFile (fcad0) is `jmp [326594]` and 326594
+  holds fcaa0 (AssetFile::Create) in the image; AssetMissing (fca80, 0 when the file exists) is called directly by
+  the engine at 539ee6, 54b30c, 561ec7, 5c8932 (constant-folded NiFile::Access). Every engine load goes through the
+  asset index. docs/engine_changes.md 9.
+- **g_mainThreadId (4e8fdc) = GetCurrentThreadId()**, by the static initialiser 2baf40; nothing else writes it.
+- The image's __xc initialiser table is 466 entries at 317004..31774c (tools/modern/initializers.py).
+- Gamebryo 1.2.2's NiTPointerAllocator<unsigned int> pools hold 4-byte elements; on x64 the lists' NiPointer
+  elements are 8: port.patch moves the pools to size_t (same type on x86).
+
+## 2026-11-13: widescreen (checks/lanes/widescreen.md)
+
+The design's 12 groups are in, under PIRATES_MODERN (render/Widescreen.h is the one helper). Facts found on the way:
+- **The HUD text's size does not depend on the window** (DrawHudText's raster size and node scale cancel), as the
+  design said; the height measurements (GetHudTextHeight and its copies) mix W with 480 / H and are what is off.
+- **FxScrollableArea is never made**, so g_interfaceClipRect stays 0 and the widgets never set a scissor rectangle:
+  nothing in the scissor path depends on the screen's shape.
+- **The snapshot textures ("SNAP", "SNAPALL", "SNAPWITHMENUS") are rendered**, not copied: DrawScene into a 1024 x
+  1024 target with the current cameras, so a wide frustum is squeezed into the square and comes out right when drawn
+  across the whole screen. "SHOT" copies the back buffer (TakeScreenShot), also the whole screen.
+- **The mouse reaches FilterInputMessage in back-buffer pixels** (the alt-tab lane's ScaleMouseToBackBuffer);
+  the widescreen remap is applied on top, in FilterInputMessage and in FInterface::OnMouse after ScreenToClient.
+- Bars beside paintings and past an authored set's cap are a device Clear with rectangles after DrawScene, not HUD
+  quads: HUD quads drawn every frame would pile up in RenderFrame's keep-HUD frames.
+
+## 2026-11-13: three bugs of the original fixed (career page, artifact odds, sneak sounds); a quest rename
+
+- **"(Married)" never shows on the career page** (always on, ui/CareerScreen.cpp, both the page and its hover).
+  ShowCareerScreen (3ffc0) tests `GF_Married && g_cities[best].field_0 & 8` (asm: `test byte ptr [edi+85bf70], 8` at
+  41852 and `[ebx+85bf70]` at 4212b, stride 0x94). A capstone sweep of .text for every operand at g_cities + i*0x94
+  (field 0) finds only those two reads plus InitializeGameData (4220, the zeroing `mov edi, 85bf70`) and
+  LoadOrSaveGameCore (14a0, `push 85bf70`): nothing sets the bit. The proposal (town/Governor.cpp) sets
+  `GF_Married` and `g_cityStats[city].flags |= CF_MarriedDaughter` (also 8), and RetirementScreen finds the wife by
+  that flag: the career page read the same bit from the wrong array. The page's daughter is the best romance (beauty
+  + hearts), and "(Married)" is drawn under her, so the fix tests her city's CF_MarriedDaughter: the label shows
+  when the best romance is the wife. City::romanceFlags stays (it is saved), unused by the fix.
+- **The Indian artifact's monthly odds go to the English cities** (gameplay fix `ArtifactVillages`,
+  game/MonthlyUpdate.cpp OnNewMonth). The original (60480) loops CityRecords: `type == 1` takes
+  `12 / (specialItems[10] + 1) + difficulty`, `type == 6` the same with item 11, the rest `difficulty + 6`; that is
+  the rand1 odds of clearing CF_Cooldown. Type 1 is CT_EnglishCity, the village is 5. Item 10 is the shrunken head /
+  shaman stick (MessageBox: shrunken_head.nif), which the pedia says "will impress the native chiefs", paired with
+  item 11 (golden cross / relic) for the Jesuits, type 6. CF_Cooldown is set by TownLeaders (the leaderless
+  places' one-time offers) and by Missions when a relic, seedlings or immigrants are lost (the seedlings start from
+  an Indian village). In the original a village clears it at 1 in (6 + difficulty) a month whatever the player
+  carries. With the fix, as the Jesuit missions do: 1 in (12 + d) without an artifact (slower than vanilla), 1 in
+  (6 + d) with specialItems[10] = 1, 1 in (4 + d) with 2; the second roll, 1 in (4 + d), is unchanged. English
+  cities go from 1 in (12 / (n + 1) + d) to the default 1 in (6 + d). Not checked: whether an English city ever
+  carries CF_Cooldown at all. rand1 is called the same number of times either way.
+  The oracle builds without PIRATES_MODERN, so it runs the original branch.
+- **Five sneak keys play the neighbouring row's sound** (always on, audio/SoundNames.cpp PlaySoundByName, 9b080).
+  The original's ids: SNEAK_FOOT_WALK_GUARD 0xbc, SNEAK_FOOT_RUN_GUARD 0xbd, SNEAK_BONK_GRUNT 0xb9,
+  SNEAK_GUARD_FALL 0xba, SNEAK_GUARD_FALL_FACE 0xbb. Pak7 audio3dscripts.csv (id = row - 1, LoadAudio3DScripts
+  numbers by row): 185 Town_GuardFall, 186 Town_GuardFallFace, 187 Town_SneakWalkGuard, 188 Town_SneakRunGuard,
+  189 Town_BonkGrunt. So the walk played the run, the run the grunt, the grunt the fall, the fall the face-down
+  fall, the face-down fall the guard's walk: the code's numbering is an older table order (BonkGrunt after
+  BonkSwoosh). The other thirteen keys match their rows. Each now plays the script of its own name (all five
+  unambiguous).
+- Rename (no behaviour): quest/Missions' RemoveExcessGoodsFoodAndCannon is RemoveExcessLuxuriesFoodAndCannon and
+  `s_<villain>Goods` are `s_<villain>Luxuries` (the CargoStock swap; checks/rename/fixes-quest.tsv).
+
+## 2026-11-13: globals audit (tools/modern/audit_globals.py, checks/globals_audit.tsv)
+
+Every data symbol of every source, compiled for x86 by the modern compiler (/Od), against the gog image's bytes at
+its address; checked differences in checks/globals_audit.tsv. The image's .data holds objects already constructed
+(vtables, String's empty-buffer pointer, NiTArray grow-bys): VC7.1 with LTCG made inline constructors static data.
+- g_duelAnims (322aa8): 97 rows, not 100 (rows 97..99 were g_duelMoveAnims' bytes); names written as strings and
+  flags as DAF_* by the generator (FIELD_FLAGS).
+- g_shipWakePitchRange: already 22000 (generated); nothing left to fix.
+- g_dolphinSplashModel (4dd280) is g_landmarkModels[LANDMARK_MODEL_DOLPHIN_SPLASH]: ours was a second model that
+  nothing loaded, so the dolphins' splash drew an empty model. Dolphins draws the landmark slot.
+- g_topPiratePortraits (4d4658) is g_questIcons[QI_FirstTopPirate]: ours was never loaded, so the top-ten page drew
+  no portraits. ShowTopTenPirates draws the quest icons.
+- g_pWheelScrollbar (4e9d18) is g_pedia.m_spScrollbar (+0xd30, layout-checked): ours was never set, so the mouse
+  wheel did not scroll a pedia article. PauseMenuListener reads the member.
+- g_bPassingTime (4e8eff) is g_audioManager.m_queueDisabled (+0x274f; noted before as "merge when convenient"):
+  PassTime set a separate char, so sounds were still queued while time passed. PassTime and the three readers use
+  the member.
+- g_duelTimeStep (3268ec) is g_timedEffects.overrideMs (+0x10; Duel's store `mov [7268ec], eax` at 41e979): ours
+  stored a separate int, so the duel's effects did not take the duel's time step. Duel writes the member.
+- g_lightDirection (-1, 2, -2), g_sandColor, g_sandWetColor: defined without their image values (an engine value
+  class); the generator writes constructor arguments for NiPoint2/3, NiColor(A) (VALUE_CLASSES).
+- g_sparkleFunctions: m_scale 1.0 in each of the three (zero in ours until Load).
+- OptionsMenu's s_displayModeCount, s_appliedDisplayMode, s_chosenDisplayMode: -1 in the image (0 in ours; when the
+  window's size is none of the modes the original keeps -1).
+- LogScreen's s_logScroll: -1. FLandscapeCells' g_bCloneCellTextures: 1.
+- gen_globals.py read "// added" in a header comment as rva 0xadded (a hex word); an rva now needs a digit.
+
+## 2026-11-13: game/GameTypes.h without pack(1); MapQuest's landmark arrays
+
+- The header was the IDA export's `#pragma pack(push, 1)` with every alignment gap spelled out (`_pad_XX`). Removed
+  both: every struct's sizeof and member offsets are the same under default packing (cl 13.10 offset table before
+  and after, build/tmp_layout/). No struct in it is packed in the original. game/SaveGame.h's OldPlayerData is byte
+  arrays and needs no pack either. audio/AudioSystem.h keeps pack(4) (vtable pointer padding, see audio u130 above).
+- **Transcription error (layout only, no behaviour change):** MapQuest's `unused08` / `unused48` were the rest of
+  `landmarkXPosLo` / `landmarkYPosLo`, int[15] each. ChooseMapQuestSite stores its n-th landmark through an index
+  (91c83: `(quest*82 + n + 1) * 4 + g_mapQuests`); the game places one, so only [0] is ever read.
+- The other unused ranges, by an absolute and a register-relative scan of every listing (build/prep/*/asm.txt): no
+  instruction addresses PlayerData +0..2, +0x62..0xa3, +0xc8..0xd7, Ship +0x98..0x45b, DeliveryMission +6..0xb,
+  SneakTownsperson +0xc..0x1b; renamed `reservedNN`. MapQuest +0x118..0x147 is zeroed by ChooseMapQuestSite and
+  never read (`unused118`).
+
+## 2026-11-13: x64 to sailing (build lane)
+
+- FNIFLoader::Load (11a340) gives the loaded scene back with `dec dword ptr [eax+4]` (51a3c7), not a release:
+  the scene survives with no owner until the caller's smart pointer takes it. Our DecRefCount deleted it.
+- The original's static initialisers also call TlsAlloc() for g_threadSlot (2bb840), set g_cursorX / g_cursorY
+  to half the interface size (2ba770, 2ba780), fill g_known3DSoundProviders with "DirectSound3D Hardware Support",
+  "Dolby Surround", "Creative Labs EAX (TM)", "Miles Fast 2D Positional Audio" and "" (2badd0), make
+  g_dialogFrameTexture "TBB.dds" (2baa50), and register 20 remark groups (RegisterRemarkGroup, the result
+  stored and never read).
+- Gamebryo 1.2.2 converts a 10.1 .kf's controlled blocks to interpolators; the particle emitter controllers with
+  NiPSysEmitterCtlrData come out of it with neither controller nor interpolator (fx_candle_flame's lighting_dim).
+  The modern build leaves those slots out; the effects do not animate until the engine port converts them.
+  **Wrong; corrected in the next entry.**
+
+## 2026-11-13: the 10.1 particle emitter controllers on 1.2.2 (no engine gap; a double-emission bug in the port)
+
+- 1.2.2 converts NiPSysEmitterCtlr + NiPSysEmitterCtlrData itself (`NiPSysEmitterCtlr::LinkObject`, file version
+  < 10.1.0.104): birth-rate keys into a NiFloatInterpolator, emitter-active keys into a NiBoolInterpolator. The 10.1
+  active keys are NiVisKeys (time + bool, no key-type field: the image's NiPSysEmitterCtlrData::LoadBinary 0x1b81f0
+  reads them with NiVisKey::LoadBinary); 1.2.2 reads the same bytes as STEPKEY NiBoolKeys. The image's
+  NiPSysEmitterCtlr::Update (0x1b0510) walks NiVisKey::GenInterp step keys the same way 1.2.2's walks the bool keys
+  (first update only records the time; start / stop key pairs; birth rate at the midpoint).
+- Measured (tests/engine/nifload.cpp `--bind`, `--emit`, `--drive`; x64 and x86 the same): all 9,859 .nif / .kf, 525,599
+  interpolator controllers, none left without an interpolator; 1,073 emitter controllers in 68 files (52 .nif, 16 .kf),
+  all with both interpolators, keys identical to their data block's, 21 samples each equal to the raw keys.
+- What crashed in the intro tavern (build.md rows 7, 8) were **empty slots**: 1.2.2's old-pair conversion
+  (`NiControllerSequence::PostLinkObject` -> `ConvertOldNameControllerPair`) adds one slot per interpolator of a
+  controller, the arrays are sized to the pairs, so a sequence with emitter controllers (two interpolators) runs out
+  and `ReallocateArrays` grows it by 12. 37 empty slots in the 16 .kf; the emitter in two adjacent slots (179).
+- The skip in SceneModelAnimation kept the emitter twice. Sequences with a NiPSysModifierCtlr are cloned per instance
+  (the copy constructor clones each entry), so each emitter had two clones, both emitting: twice the birth rate
+  (`--drive` over fx_candle_flame.nif + lighting_bright: "P SS flame02" 18.5/s x 1.633 s = 30 particles kept once,
+  60 kept twice; extinguish_from_dim 11 / 22). Fixed in render/SceneModel.cpp (PIRATES_MODERN): a slot whose
+  controller is the previous slot's is skipped; the ID-tag fallback for a NULL name is gone (no non-empty slot lacks
+  an interpolator). No engine change; port.patch untouched.
+- Not done (flagged): sizing the old-pair arrays to the interpolator count in the engine would remove the empty slots,
+  but the game code would still need the one-entry-per-controller rule, so it buys nothing now.

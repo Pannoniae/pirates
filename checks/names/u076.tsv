@@ -25,7 +25,7 @@ acda0	func	UpdateGamepadRumble	body: per player, rumble interpolated from/to ove
 f5670	func	?SetSize@?$NiTArray@PAVSubtitle@@@@QAEXI@Z	engine NiTArray::SetSize (one body for every NiTArray<T*>)	struct2_resize
 f5720	func	?SetAt@?$NiTArray@PAVSubtitle@@@@QAEXIABQAVSubtitle@@@Z	engine NiTArray::SetAt (one body for every NiTArray<T*>)	struct2_4FBA30
 135de0	func	?Clear@NiCamera@@QAEXI@Z	engine NiCamera::Clear	NiCamera::Clear
-aefd0	func	GetHudTextHeight	body: font (EAX, default WorldLabelManager) line height scaled by g_unkDisplayedMessage and the window size	FUN_004aefd0
+aefd0	func	GetHudTextHeight	body: font (EAX, default g_pDefaultFont) line height scaled by g_hudTextSize and the window size	FUN_004aefd0
 1002d0	func	GetD3DDevice	body: kRendererPtr ? renderer->m_pD3DDevice (+0x60) : NULL	FUN_005002d0
 98450	func	GetMovieVolume	body: 0 when the audio system's slot 6 says off, else from the volume settings; only caller PlayBikMovie	FUN_00498450
 313648	data	s_maxFrameSeconds	data: double 0.2 (the shared constant the frame clamp reads)	DAT_00713648
@@ -42,7 +42,7 @@ aefd0	func	GetHudTextHeight	body: font (EAX, default WorldLabelManager) line hei
 4c84dc	data	g_activeGamepadPort	body: g_playerGamepadPorts[0] copied each frame; port 0 of RumbleGamepads	DUEL_DEV_8CA4DC
 4c84e0	data	g_previousGamepads	body: copy of g_gamepads at the end of UpdateGamepads	g_gamepads2
 4cab70	data	g_rumbleRamps	body: two 0x1c-byte rumble ramps, one per player; pemf read them as a camera shake	DAT_008cab70
-4cab6d	data	s_bMovieHasMoreFrames	body: FrameNum < Frames after the last shown frame; file static	CHAR_00h_008cab6d
+4cab6d	data	g_bMovieHasMoreFrames	body: FrameNum < Frames after the last shown frame; RenderFrame (d0cd0) sleeps while it is set	CHAR_00h_008cab6d
 4ed620	data	s_movieDirectSound	body: Miles' DirectSound object handed to Bink; file static	DAT_008ed620
 4ecd7c	data	g_pAudioDriver	body: object with vtable 313068 whose slot 3 calls AIL_get_DirectSound_info	DAT_008ecd7c
 4ea008	data	g_pInterfaceRoot	guess: node updated before the interface camera draws (ac2b0, d1130); parent of the HUD sprites	INT_008ea008
@@ -50,5 +50,5 @@ aefd0	func	GetHudTextHeight	body: font (EAX, default WorldLabelManager) line hei
 4ee1a8	data	?$S1@?7??UpdateGamepads@@YAX_N@Z@4IA	body: the guard of s_bGamepadsOpened	INT_008ee1a8
 ce080	func	GetLanguageFileSuffix	scene/TownScenery.h's name (another worker's); body: "_" + language code upper-cased	FUN_004ce080
 2e440	func	GetInput	input/Input.h's name (u017); body: GetRawInput through the key bindings	GetInputWithMap1
-46c360	data	g_mouseButtons	input/Input.h's name (u017); cleared with MOUSE_MODE by FlushInput	INT_0086c360
+46c360	data	g_mouseButtons	input/Input.h's name (u017); cleared with g_clickButton by FlushInput	INT_0086c360
 129c0	func	??H@YA?AV?$BasicString@D@@PBDABV0@@Z	u008's string_concatCS: String operator+(const char*, const String&) (core.md)	FUN_004129c0

@@ -293,3 +293,80 @@ platform/MovieAndGamepad.cpp); audio/AudioDefines.h `CsvTable_GetInt`; scene/Pir
 
 Merge the remaining "For game/GameGlobals.h" blocks into GameGlobals.h (none conflict with it now), then apply the
 GameTypes.h field corrections, then turn the `TextFile_*` / `IniFile_*` / `string_*` families into members.
+
+## u124 core/BackgroundLoader (+ u125 identified, TextFormat leftovers, TextFile members), 2026-11-13
+
+**State** (`python tools/gate/tucheck.py src/core/BackgroundLoader.cpp`): 38 claimed: 7 identical, 20 match,
+1 inlined, 10 open. Written but not claimable: FTGALoader::OnLoaded (11a280: no function on record; the corpus shows
+it as unreached code of 11a210). FFileLoader::Load's catch block and tails (1191fc, 119246, 11926f) are part of Load.
+core/TextFormat: Reset (f74e0) and ClearVariables (f7630) written, both match.
+
+Open, all explained:
+- 1193c0 ~FFileBackgroundLoader: ours calls ~BackgroundContext and the queue's RemoveAll out of line; the original
+  inlines both (and deletes each context without a null test).
+- 119ca0 GetContext, 119580 GetLoader, 1196c0 IsContextFinished, 119880 IsContextLoaded, 119ae0 DestroyLoaders,
+  1198f0 CopyBuffer: the original calls Mutex::Lock out of line (fad90) in these; core/Thread.h has it inline, as
+  most callers in the original have it. CopyBuffer also: Thread::Pause's ExitIfCurrent is inline in the original.
+- 119e10 Run: SetPriority(0) and ExitIfCurrent inline in the original.
+- 119110 FFileLoader::Load: the catch block calls SetState out of line (ours inlines it); the success path's
+  ReleaseMutex is in the part Ghidra split off (119246).
+- 11a040 FBMPLoader::OnLoaded: the palette loop's addressing (-0xfffffffe); same behaviour.
+
+**What u124 is** (79 corpus functions): 40 the background loader (FFileBackgroundLoader, the image's name from its
+messages) and its file loaders (FFileLoader, FBMPLoader, FTGALoader, FNIFLoader, also image names) plus the
+one-slot loader factory (FFileLoaderFactory, provisional). 26 engine code: 24 template instantiations (the loader's
+list / map / array destructors, AddTail 11a480; the stream controller's member templates 1186e0..118900; 11abb0 /
+11abf0 the blend table's NiTMap) and NiSortAdjustNode's 118e80 / 118ec0. 13 game code of other units, not written:
+118940 (FLandscapeStreamController's deleting destructor, u123) and the terrain cluster 118960..118d30,
+11a7e0..11ab30 (the base class of the terrain render modes' cell classes, vtable 311fbc, its slot functions
+118a40 / 118b90 / 118c20 / 118c90 / 118d00, ShutdownUnkStringMap 118d30, and the 4-bit blend table FLandscape
+loads, 11a830 / 11a960). The terrain lane is active (it moved to `FFileBackgroundLoader` in LandscapeTypes.h while
+I wrote this), so those stay theirs; checks/units.tsv says so.
+**u125 is not a string map**: it is the virtual members of those cell classes (vtables 30fd80, 30fdd4, 312790,
+312860; their constructors and destructors are u106's, terrain/TerrainShader). Its engine code: 11bfc0
+(NiTMapBase::GetAt), 11c040 / 11c200 / 11c1e0 (NiTArray<NiGeometryPtr> SetSize / destructor / deleting
+destructor, shared with NiPSysMeshEmitter), 11bf30 / 11bf80 / 11c000 (a NiTMap's constructor and deleting
+destructors, vtables 3127d4 / 3127f0), 11c1b0 / 11dcd0 (NiTArray<T*> deleting destructors), 11dc70 / 11dd00 (NiTMap
+deleting destructors), 11dcb0 / 11dd40 / 11dd60 (SetValue / NewItem / DeleteItem of a map with a {byte, short}
+value); 11c390 / 11c3d0 / 11c3f0 are a small game class (vtable 312848: vtable + NiPointer, base dtor 155340).
+units.tsv: u125 -> terrain/TerrainShader. core/StringMap.h (provisional, u125's placeholders) is included by nobody.
+
+**Layouts settled** (NOTES.md 2026-11-13 core/BackgroundLoader): FFileBackgroundLoader 0x70 (the terrain lane's 0x70
+boundary holds), BackgroundContext 0x40, FFileLoader 0x48 (AssetStream member at +0xc), FBMPLoader 0x54, FTGALoader
+0x5c (TgaHeader unpacked at +0x48), FNIFLoader 0x50, FFileLoaderFactory 4 (vtable 311860).
+
+**The consolidation's eight template functions**: f7730 / f7750 / f7780 / fa470 / fa4a0 are deleting destructors of
+NiTArray<StringCacheSlot> / <String*> / <TextVariable*> / <IniGroup*> / <IniKey*>; f7b60, f7b90, fa440 are not
+destructors: NiTArray<String*>::RemoveAt and SetAtGrow (TextFormatter's names / strings) and NiTArray<IniKey*>::Add.
+Rows in checks/names/u124.tsv.
+
+**Header changes outside my own**: core/Thread.h: `Mutex::Lock(DWORD milliseconds)` (StartLoadingContext's try-lock)
+and `Thread::Pause(DWORD)` (the inline wait with a stop check the original uses with 20 and 35 ms; Idle is Pause(1),
+still identical). core/TextFile.h: the `TextFile_*` family are TextFileStream members now (DetectEncoding, LoadText,
+ReadLine*, WriteLine*, ReadChar*, UnreadChar); callers in core/CsvTable, core/IniFile, game/NameTables updated,
+claims and checks/names/u110.tsv renamed. Gate after: TextFile open 10 -> 6, CsvTable 3 -> 2, IniFile 5 -> 2,
+NameTables 5 -> 4. terrain/LandscapeStreaming.h: the stale `OutputBackgroundLoaderRemarksF(char*, ...)` removed (the
+real one takes the level first, core/BackgroundLoader.h). core/TextFormat.h: Reset's comment. buildcheck: every file
+these touch compiles; the tree's failures are other lanes' renames in flight (WordWrap, QueuePlaySound2D, FFont).
+
+**Forwarders left** (TODO(handoff)): core/TextFile.h `TextFile_ReadLineNarrow` (pedia/PediaIndex.cpp),
+`TextFile_ReadLine` / `TextFile_ReadLineWide` (terrain/Terrain.cpp); core/BackgroundLoader.h `GetFile` with the
+`BackgroundFile` / `UnkBackgroundImageInfo` view (terrain/Terrain.cpp reads a canopy map's FBMPLoader through it:
+it should call GetLoader, cast to FBMPLoader and read m_pInfo->biWidth / biHeight).
+
+**Skipped**: `IniFile_*` (platform/WinMain.cpp 61 uses, terrain/LandscapeConfig.cpp 59, render/WaterSparkle.cpp 36,
+render/Wake.cpp 12, sneak/SneakAroundTown.cpp 11: all in progress) and `string_*` (36 files, most of them other
+lanes' in-progress files: duel/Duel, platform/MovieAndGamepad, pedia/*, menu/NewGame, town/TownMenu ...).
+
+**Bugs** (NOTES.md): fixed CopyBuffer's `index <= count` (reads one past the loaders), FFileLoader::Load keeping the
+load mutex on a failed or throwing read, ~FFileLoader's scalar delete of a new[] buffer. Left: DestroyBuffer frees
+char buffers and the NIF root node alike with scalar delete (needs a per-loader release).
+
+**Not written in my units**: 118d30 `ShutdownUnkStringMap` (declared in core/BackgroundLoader.h by another worker;
+render/Renderer.cpp calls it, so the modern link needs it): a map at 4cad3c whose values are deleted virtually, 1254f0,
+4cad50, the NiRefObject at 4ea524. It belongs with the terrain cluster above; whoever writes it should move the
+declaration to that header.
+
+**Next in this lane**: the GameGlobals.h / GameTypes.h items from the consolidation's list; `IniFile_*` and
+`string_*` into members once their heavy users are no longer in progress (the TextFile change is the pattern:
+script the body rewrite, keep forwarders for in-progress files).

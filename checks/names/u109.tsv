@@ -25,9 +25,9 @@ f5db0	func	?GetStringTableName@TextFormatter@@UAEXHPAV?$BasicString@D@@@Z	slot 2
 f5ef0	func	?GetLanguageCode@TextFormatter@@UAE?AV?$BasicString@D@@XZ	slot 0; nld/enu/eng...	FUN_004f5ef0
 f5fe0	func	?HasStringTable@TextFormatter@@QAE_NH@Z	body	FUN_004f5fe0
 f6040	func	?FindVariable@TextFormatter@@QAEHPBD@Z	body	struct1_GetVariableIndex
-f6090	func	?SetText@TextFormatter@@QAAPBDPBDZZ	pemf/pvp SetText / AddText0; object was in ESI	struct1_setF
-f60b0	func	?AppendText@TextFormatter@@QAAPBDPBDZZ	pemf AddText1	struct1_appendF
-f60d0	func	?FormatV@TextFormatter@@QAEPBDPBDPAD_N@Z	body	struct1_vsformat
+f6090	func	?SetText@TextFormatter@@QAAPADPBDZZ	pemf/pvp SetText / AddText0; object was in ESI	struct1_setF
+f60b0	func	?AppendText@TextFormatter@@QAAPADPBDZZ	pemf AddText1	struct1_appendF
+f60d0	func	?FormatV@TextFormatter@@QAEPADPBDPAD_N@Z	body	struct1_vsformat
 f61a0	func	?ExpandTokens@TextFormatter@@QAEXPAPAV?$BasicString@D@@0PAD@Z	body	struct1_formatCore
 f6f40	func	?Translate@TextFormatter@@QAEXPAPAV?$BasicString@D@@0@Z	body: hash*33, lookup in g_pStringTable	FUN_004f6f40
 f6fa0	func	?ResolvePlaceholders@TextFormatter@@QAEXPAPAV?$BasicString@D@@0@Z	body	FUN_004f6fa0

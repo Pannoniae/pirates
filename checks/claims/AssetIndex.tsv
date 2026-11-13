@@ -38,7 +38,7 @@
 ?AssetExists@@YA_NPBD@Z	f4ed0	behaviour read against asm
 ?ReadAssetFile@@YAPAKPBDW4eFileFlags@@@Z	f4f50	behaviour read against asm
 ?CopyAssetFile@@YAHPBD0_N@Z	f50b0	behaviour read against asm
-?MountAssetIndex@@YAPAUAssetIndex@@II@Z	f5290	behaviour read against asm
+?MountAssetIndex@@YAPAUAssetIndex@@PBD0@Z	f5290	behaviour read against asm
 ?UnmountAssetIndex@@YAXPAUAssetIndex@@@Z	f5330	behaviour read against asm
 ?UnmountAllAssetIndexes@@YAX_N@Z	f53b0	behaviour read against asm
 ?FindAsset@@YAPAUAssetEntry@@PBDPAPAVFpkArchive@@@Z	f5480	behaviour read against asm
@@ -65,3 +65,6 @@
 ??1AssetStream@@UAE@XZ	12d10	was FUN_00412d10
 ??_GAssetStream@@UAEPAXI@Z	12d50	was FUN_00412d50
 ??_GMutex@@UAEPAXI@Z	fad60	was FUN_004fad60
+??0AssetIndex@@QAE@PBD000PAPAVThread@@@Z	d4b00	u095's range
+??_GAssetIndex@@QAEPAXI@Z	d4aa0	u095's range; the deleting destructor (f5330 calls it)
+?ShutdownAssetIndexes@@YAXXZ	d4a30	u095's range

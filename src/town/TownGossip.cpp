@@ -1,8 +1,10 @@
 #include "town/TownGossip.h"
+#include "town/Tavern.h"
 
 #include <NiLight.h>
 #include <stdlib.h>
 
+#include "audio/GameAudio.h"
 #include "core/TextFormat.h"
 #include "game/CityQueries.h"
 #include "game/EventLog.h"
@@ -12,13 +14,16 @@
 #include "platform/MovieAndGamepad.h"
 #include "quest/Missions.h"
 #include "quest/VillainQuests.h"
-#include "render/EffectManager.h"
+#include "render/FrameRender.h"
 #include "render/HudDraw.h"
-#include "render/ShipModelParts.h"
+#include "render/ModelNodes.h"
+#include "render/ModelParts.h"
+#include "render/SceneModel.h"
+#include "render/TimedEffects.h"
+#include "render/Widescreen.h"
 #include "scene/PlunderScene.h"
-#include "town/TownScene.h"
+#include "scene/TownInterior.h"
 #include "ui/FFont.h"
-#include "ui/Fonts.h"
 
 // A city within this rough distance counts as nearby for gossip.
 static const int s_gossipNearbyDistance = 154;
@@ -27,25 +32,39 @@ static const int s_gossipDaysPerMonth = 30;
 static const int s_gossipMinCargoTons = 10;
 // Added to the distance when weighing a price against the trip, so that a near city does not win on distance alone.
 static const int s_gossipPriceDistanceBias = 200;
-static const int s_gossipUpgradeCount = 8;
 
-static const int s_tavernMinRecruits = 3;
-static const int s_tavernHudTextLeft = 1;
-static const int s_tavernHoverSoundId = 0x36;
+// The lantern's and the candle's change between dim and bright takes this long.
 static const int s_tavernFxFadeMs = 250;
 static const float s_tavernLightDim = 1.0f;
 static const float s_tavernLightBright = 4.0f;
-// The prompt's text size in percent; at the bottom of the screen it is also scaled with the window width.
+// The prompt's text size in percent; at the bottom of the screen it is also scaled with the window width (against
+// the interface's design width).
 static const int s_tavernPromptSize = 100;
 static const int s_tavernPromptTop = 8;
 static const int s_tavernPromptBottomMargin = 12;
 
-// The "Menu" input map gives characters as they are and other keys as 0x100 + virtual key.
-static const int s_tavernKeyLeft = 0x100 + VK_LEFT;
-static const int s_tavernKeyRight = 0x100 + VK_RIGHT;
-static const int s_tavernKeySelect = 0x100 + VK_CLEAR;
+// The "Menu" input map's keys (input/Input.h: characters as they are, other keys INPUT_KEY_VIRTUAL + the key).
+static const int s_tavernKeyLeft = INPUT_KEY_VIRTUAL + VK_LEFT;
+static const int s_tavernKeyRight = INPUT_KEY_VIRTUAL + VK_RIGHT;
+static const int s_tavernKeySelect = INPUT_KEY_VIRTUAL + VK_CLEAR;
 static const int s_tavernKeyEnter = '\r';
-static const int s_tavernKeyEscape = 27;
+static const int s_tavernKeyEscape = '\x1b';
+
+// The animations of the lantern's and the candle's effects (fx_tav_e_lantern.kfm, fx_candle_flame.kfm).
+enum eTavernLanternState {
+    LANTERN_DIM = 0,
+    LANTERN_BRIGHTENING = 1,
+    LANTERN_BRIGHT = 2,
+    LANTERN_DIMMING = 3,
+};
+enum eTavernCandleState {
+    CANDLE_DIM = 1,
+    CANDLE_BRIGHTENING = 2,
+    CANDLE_BRIGHT = 3,
+    CANDLE_DIMMING = 4,
+};
+// QueueTimedEffectState's duration: until the next state is queued.
+static const int s_tavernFxHold = -1;
 
 // Per tavern slot: the index of the lantern and candle dummies by the person (-1: none) and their light.
 static const int s_tavernLanternIndex[TAVERN_SLOT_COUNT] = { 1, -1, 4, 5 };
@@ -68,15 +87,9 @@ static int RoughDistanceFromDeltas(int dx, int dy)
     return (dx + dy * 2) / 2;
 }
 
-int GetRoughDistanceBetweenCities(int cityIndex1, int cityIndex2)
-{
-    return RoughDistanceFromDeltas(g_cityStats[cityIndex2].xPosLo - g_cityStats[cityIndex1].xPosLo,
-                                   g_cityStats[cityIndex2].yPosLo - g_cityStats[cityIndex1].yPosLo);
-}
-
 int GetRoughDistanceToCity(int cityIndex, int shipIndex)
 {
-    const ship& s = g_ships[shipIndex];
+    const Ship& s = g_ships[shipIndex];
     int distanceMed = RoughDistanceFromDeltas(s.xPosHi / 1000 - g_cityStats[cityIndex].xPosLo * 1000,
                                               s.yPosHi / 1000 - g_cityStats[cityIndex].yPosLo * 1000);
     return distanceMed / 1000;
@@ -91,20 +104,20 @@ int GetRoughDistanceBetweenShips(int shipIndex1, int shipIndex2)
 
 int CommentAboutNearbyVillainQuests(int cityIndex)
 {
-    int missionIndex = GetClosestCityMission(cityIndex, BMT_VillainRoaming, (eMissionType)-1);
+    int missionIndex = GetClosestCityMission(cityIndex, BMT_VillainRoaming, MT_Any);
     if (missionIndex <= 0) {
         return 0;
     }
     int shipIndex = g_missions[missionIndex].ship;
     if (cityIndex > MAJOR_CITY_COUNT) {
-        cityIndex = GetClosestCity(g_cityStats[cityIndex].xPosLo, g_cityStats[cityIndex].yPosLo, ALL_NATIONS, 9999,
-                                   CF_Invisible | CF_UnkIgnored | CF_UnkWithoutPort);
+        cityIndex = GetClosestCity(g_cityStats[cityIndex].xPosLo, g_cityStats[cityIndex].yPosLo, ALL_NATIONS, ANY_DISTANCE,
+                                   CF_Invisible | CF_NoHarbour | CF_Inland);
     }
-    const ship& villainShip = g_ships[shipIndex];
+    const Ship& villainShip = g_ships[shipIndex];
     if (villainShip.type < 0) {
         return 0;
     }
-    if (villainShip.flags & SF_Unknown9) {
+    if (villainShip.flags & SF_Docked) {
         return 0;
     }
     int loggedCity;
@@ -112,7 +125,7 @@ int CommentAboutNearbyVillainQuests(int cityIndex)
         int daysAgo = (g_elapsedGameTicks - villainShip.createdTime) * s_gossipDaysPerMonth / TICKS_PER_MONTH + 2;
         int villain = g_villainQuests[g_missions[missionIndex].villainQuestIndex].villain;
         const char* format;
-        const stringp* name;
+        const NameRecord* name;
         if (villain >= V_Mendoza) {
             name = &g_evilNames[villain - V_Mendoza];
             format = "The evil @EVILNAME is on his way to @CITYNAME, he set sail from @CITYNAME @NUM days ago.\n";
@@ -123,7 +136,7 @@ int CommentAboutNearbyVillainQuests(int cityIndex)
             name = &g_topPirateNames[villain];
             format = "The evil @TOP10 is on his way to @CITYNAME, he set sail from @CITYNAME @NUM days ago.\n";
         }
-        g_struct1.AppendText((char*)format, *name, g_cityNames[cityIndex],
+        g_textFormatter.AppendText(format, *name, g_cityNames[cityIndex],
                         g_cityNames[villainShip.startingCity], daysAgo);
         loggedCity = villainShip.startingCity;
     } else {
@@ -133,7 +146,7 @@ int CommentAboutNearbyVillainQuests(int cityIndex)
         int daysAgo = (g_elapsedGameTicks - villainShip.createdTime) * s_gossipDaysPerMonth / TICKS_PER_MONTH + 2;
         int villain = g_villainQuests[g_missions[missionIndex].villainQuestIndex].villain;
         const char* format;
-        const stringp* name;
+        const NameRecord* name;
         if (villain >= V_Mendoza) {
             name = &g_evilNames[villain - V_Mendoza];
             format = "The evil @EVILNAME was seen in @CITYNAME, but set sail @NUM days ago in the direction of "
@@ -147,11 +160,11 @@ int CommentAboutNearbyVillainQuests(int cityIndex)
             format = "The evil @TOP10 was seen in @CITYNAME, but set sail @NUM days ago in the direction of "
                      "@CITYNAME.\n";
         }
-        g_struct1.AppendText((char*)format, *name, g_cityNames[cityIndex], daysAgo,
+        g_textFormatter.AppendText(format, *name, g_cityNames[cityIndex], daysAgo,
                         g_cityNames[villainShip.destinationCity]);
         loggedCity = villainShip.destinationCity;
     }
-    g_struct1.AppendText(" Hmmmm, I'll note that in my log.\n");
+    g_textFormatter.AppendText(" Hmmmm, I'll note that in my log.\n");
     int questIndex = g_missions[missionIndex].villainQuestIndex;
     AddLogEvent(LE_VillainSeenInCity, loggedCity, g_villainQuests[questIndex].villain, 0);
     if (questIndex > 0) {
@@ -163,7 +176,7 @@ int CommentAboutNearbyVillainQuests(int cityIndex)
 // The upgrade a city's shipwright offers, fixed per city for the game.
 static int GossipUpgradeOfferedIn(int cityIndex)
 {
-    return (g_cities[cityIndex].daughterBeauty + cityIndex) % s_gossipUpgradeCount;
+    return (g_cities[cityIndex].daughterBeauty + cityIndex) % SHIP_UPGRADE_COUNT;
 }
 
 int CommentAboutDaughterOrUpgradeOrGoods(int cityIndex)
@@ -224,14 +237,14 @@ int CommentAboutDaughterOrUpgradeOrGoods(int cityIndex)
                         break;
                 }
             }
-            g_struct1.SetText((char*)format, good, g_cityNames[bestCity], g_cities[bestCity].goodPrices[good]);
+            g_textFormatter.SetText(format, good, g_cityNames[bestCity], g_cities[bestCity].goodPrices[good]);
             return 1;
         }
         case 1: {
             int bestDistance = s_gossipNearbyDistance;
             for (int i = 0; i < MAJOR_CITY_COUNT; ++i) {
                 if (g_player.favorWithNations[g_cityStats[i].nation] >= 0 && cityIndex != i &&
-                    !(g_cityStats[i].flags & (CF_Invisible | CF_UnkIgnored))) {
+                    !(g_cityStats[i].flags & (CF_Invisible | CF_NoHarbour))) {
                     g_curUpgradeOffered = GossipUpgradeOfferedIn(i);
                     if (!(g_ships[0].upgrades & (1 << g_curUpgradeOffered))) {
                         int distance = GetRoughDistanceBetweenCities(i, cityIndex);
@@ -245,9 +258,9 @@ int CommentAboutDaughterOrUpgradeOrGoods(int cityIndex)
             if (bestCity == -1) {
                 break;
             }
-            g_struct1.SetText("'The shipwright in @CITYNAME can upgrade your ship with @UPGRADE if you like. ",
+            g_textFormatter.SetText("'The shipwright in @CITYNAME can upgrade your ship with @UPGRADE if you like. ",
                          g_cityNames[bestCity], GossipUpgradeOfferedIn(bestCity));
-            g_struct1.AppendText("Your ship will @UPGRADED.'\n", GossipUpgradeOfferedIn(bestCity));
+            g_textFormatter.AppendText("Your ship will @UPGRADED.'\n", GossipUpgradeOfferedIn(bestCity));
             return 1;
         }
         case 2: {
@@ -268,19 +281,19 @@ int CommentAboutDaughterOrUpgradeOrGoods(int cityIndex)
             }
             if (g_cities[bestCity].romanceProgress != RP_None) {
                 if (bestCity == cityIndex) {
-                    g_struct1.SetText("'I hear you've been introduced to the governor's daughter. Ain't she a real beauty!'");
+                    g_textFormatter.SetText("'I hear you've been introduced to the governor's daughter. Ain't she a real beauty!'");
                     return 1;
                 }
-                g_struct1.SetText("'I hear you've been introduced to the governor of @CITYNAME's daughter? Ain't she a real "
+                g_textFormatter.SetText("'I hear you've been introduced to the governor of @CITYNAME's daughter? Ain't she a real "
                              "beauty!'",
                              g_cityNames[bestCity]);
                 return 1;
             }
             if (bestCity == cityIndex) {
-                g_struct1.SetText("'Have you been introduced to the governor's daughter? They say she's a real beauty.'");
+                g_textFormatter.SetText("'Have you been introduced to the governor's daughter? They say she's a real beauty.'");
                 return 1;
             }
-            g_struct1.SetText("'Have you been introduced to the governor of @CITYNAME's daughter? They say she's a real "
+            g_textFormatter.SetText("'Have you been introduced to the governor of @CITYNAME's daughter? They say she's a real "
                          "beauty.'",
                          g_cityNames[bestCity]);
             return 1;
@@ -293,7 +306,7 @@ bool CanTalkToPersonInBar(int slot)
 {
     switch (slot) {
         case TS_Recruits:
-            return g_curRecruitableMen >= s_tavernMinRecruits;
+            return g_curRecruitableMen >= TAVERN_MIN_RECRUITS;
         case TS_MysteriousTraveler:
             return !(g_talkedToInTavern & TP_MysteriousTraveler);
         case TS_Barmaid:
@@ -307,19 +320,19 @@ bool CanTalkToPersonInBar(int slot)
 
 int HandleTavernMenuInput(int selected, int* pHovered)
 {
-    int cursorX = kCursorX;
-    int cursorY = kCursorY;
+    int cursorX = g_cursorX;
+    int cursorY = g_cursorY;
     *pHovered = selected;
     if (cursorX != g_tavernMenuCursorX || cursorY != g_tavernMenuCursorY) {
-        *pHovered = FUN_0042c6f0(cursorX, cursorY);
+        *pHovered = HitTestClickRegions(cursorX, cursorY);
         g_tavernMenuCursorX = cursorX;
         g_tavernMenuCursorY = cursorY;
     }
-    if (MOUSE_MODE != 0 && *pHovered != -1) {
-        MOUSE_MODE = 0;
+    if (g_clickButton != 0 && *pHovered != -1) {
+        g_clickButton = 0;
         return TC_Person + *pHovered;
     }
-    int key = GetInputWithMap1("Menu");
+    int key = GetInput("Menu");
     if (g_bQuitting) {
         return TC_Leave;
     }
@@ -372,12 +385,12 @@ int HandleTavernMenuInput(int selected, int* pHovered)
 static SceneModel* TavernSceneModel()
 {
     switch (g_townSceneModelChoice) {
-        case 0:
+        case TOWN_SCENE_TAVERN:
             return g_townSceneModel0;
-        case 1:
+        case TOWN_SCENE_MANSION:
             return g_townSceneModel1;
         default:
-            return 0;
+            return NULL;
     }
 }
 
@@ -395,35 +408,35 @@ void HighlightTavernPerson(int previous, int current)
     SceneModel* lantern = g_fxLanternTemplate;
     SceneModel* candle = g_fxCandleTemplate;
     if (previous != -1) {
-        void* fx = FUN_004c1210("fx_lantern", s_tavernLanternIndex[previous], lantern, TavernSceneModel());
+        TimedEffect* fx = FindDummyEffect("fx_lantern", s_tavernLanternIndex[previous], lantern, TavernSceneModel());
         if (fx) {
-            FUN_004ab0d0(fx, 3, s_tavernFxFadeMs);
-            FUN_004ab0d0(fx, 0, -1);
+            QueueTimedEffectState(fx, LANTERN_DIMMING, s_tavernFxFadeMs);
+            QueueTimedEffectState(fx, LANTERN_DIM, s_tavernFxHold);
         }
-        fx = FUN_004c1210("fx_candle", s_tavernCandleIndex[previous], candle, TavernSceneModel());
+        fx = FindDummyEffect("fx_candle", s_tavernCandleIndex[previous], candle, TavernSceneModel());
         if (fx) {
-            FUN_004ab0d0(fx, 4, s_tavernFxFadeMs);
-            FUN_004ab0d0(fx, 1, -1);
+            QueueTimedEffectState(fx, CANDLE_DIMMING, s_tavernFxFadeMs);
+            QueueTimedEffectState(fx, CANDLE_DIM, s_tavernFxHold);
         }
         NiLight* light =
-            static_cast<NiLight*>(FUN_004baaa0(TavernSceneModel())->GetObjectByName(s_tavernLightNames[previous]));
+            static_cast<NiLight*>(TavernSceneModel()->GetRoot()->GetObjectByName(s_tavernLightNames[previous]));
         if (light) {
             light->SetDimmer(s_tavernLightDim);
         }
     }
     if (current != -1) {
-        void* fx = FUN_004c1210("fx_lantern", s_tavernLanternIndex[current], lantern, TavernSceneModel());
+        TimedEffect* fx = FindDummyEffect("fx_lantern", s_tavernLanternIndex[current], lantern, TavernSceneModel());
         if (fx) {
-            FUN_004ab0d0(fx, 1, s_tavernFxFadeMs);
-            FUN_004ab0d0(fx, 2, -1);
+            QueueTimedEffectState(fx, LANTERN_BRIGHTENING, s_tavernFxFadeMs);
+            QueueTimedEffectState(fx, LANTERN_BRIGHT, s_tavernFxHold);
         }
-        fx = FUN_004c1210("fx_candle", s_tavernCandleIndex[current], candle, TavernSceneModel());
+        fx = FindDummyEffect("fx_candle", s_tavernCandleIndex[current], candle, TavernSceneModel());
         if (fx) {
-            FUN_004ab0d0(fx, 2, s_tavernFxFadeMs);
-            FUN_004ab0d0(fx, 3, -1);
+            QueueTimedEffectState(fx, CANDLE_BRIGHTENING, s_tavernFxFadeMs);
+            QueueTimedEffectState(fx, CANDLE_BRIGHT, s_tavernFxHold);
         }
         NiLight* light =
-            static_cast<NiLight*>(FUN_004baaa0(TavernSceneModel())->GetObjectByName(s_tavernLightNames[current]));
+            static_cast<NiLight*>(TavernSceneModel()->GetRoot()->GetObjectByName(s_tavernLightNames[current]));
         if (light) {
             light->SetDimmer(s_tavernLightBright);
         }
@@ -439,25 +452,34 @@ int ChooseTavernPerson(int command)
     int result;
     do {
         int hovered = -1;
-        FUN_00484bd0();
-        g_unkDisplayedMessage = s_tavernPromptSize;
+        DrawTownScene();
+        g_hudTextSize = s_tavernPromptSize;
         int y;
-        if (g_gameFlags & GF_Unknown24) {
-            int scale = g_windowWidth * s_tavernPromptSize / 1024;
-            g_pCurrentFont = WorldLabelManager;
-            float textHeight = (float)FUN_005096b0(g_strBuffer, (int)WorldLabelManager);
-            int height = (int)((textHeight * g_windowHeight3 / g_windowHeight + 2.0f) * scale * 0.01f);
-            y = g_windowHeight2 - (height & 0xfffe) - s_tavernPromptBottomMargin;
+        if (g_gameFlags & GF_InTownScene) {
+#ifdef PIRATES_MODERN
+            // Widescreen: the interface's size in pixels (GetHudTextHeight); vanilla's window width and height
+            // disagree on any shape but 4:3.
+            int scale = GetInterfacePixelWidth() * s_tavernPromptSize / DESIGN_WIDTH;
+            g_pCurrentFont = g_pDefaultFont;
+            float textHeight = MeasureTextHeight(g_strBuffer, g_pDefaultFont);
+            int height = (int)((textHeight * g_interfaceHeight / GetInterfacePixelHeight() + 2.0f) * scale * 0.01f);
+#else
+            int scale = g_windowWidth * s_tavernPromptSize / DESIGN_WIDTH;
+            g_pCurrentFont = g_pDefaultFont;
+            float textHeight = MeasureTextHeight(g_strBuffer, g_pDefaultFont);
+            int height = (int)((textHeight * g_interfaceHeight / g_windowHeight + 2.0f) * scale * 0.01f);
+#endif
+            y = g_hudHeight - (height & 0xfffe) - s_tavernPromptBottomMargin;
         } else {
             y = s_tavernPromptTop;
         }
-        DrawHudText(0, (int)g_strBuffer, g_windowWidth2 / 8, y, s_tavernPromptSize, -1, s_tavernHudTextLeft, -1, 0);
+        DrawHudText(NULL, g_strBuffer, g_hudWidth / 8, y, s_tavernPromptSize, -1, HUD_ALIGN_LEFT, -1, 0);
         result = HandleTavernMenuInput(selected, &hovered);
         if (hovered >= 0 && hovered < TAVERN_SLOT_COUNT) {
             if (!CanTalkToPersonInBar(hovered)) {
                 hovered = -1;
             } else if (selected != hovered) {
-                FUN_004889c0(&g_menuHighlightSound, s_tavernHoverSoundId, -1, -1, -1, -1.0f, -1);
+                QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
             }
         }
         HighlightTavernPerson(selected, hovered);
@@ -466,7 +488,7 @@ int ChooseTavernPerson(int command)
         if (hovered != -1) {
             g_tavernHighlightMask = 1 << hovered;
         }
-        FUN_004d0cd0(0, 0.0f, 0);
+        RenderFrame(false, 0.0f, NULL);
     } while (result == TC_None);
     return result;
 }

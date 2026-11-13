@@ -1,6 +1,7 @@
 #ifndef CORE_INIFILE_H
 #define CORE_INIFILE_H
 
+#include <NiColor.h>
 #include <NiTArray.h>
 
 #include "core/FileStream.h"
@@ -8,7 +9,7 @@
 #include "game/GameTypes.h"
 
 // Ini files: [group] lines and key = value lines; a .pse file is the same text, encrypted (every character one up,
-// string_shiftUp).
+// String::Encrypt).
 
 struct IniKey {
     String name;
@@ -24,28 +25,35 @@ struct IniGroup {
     NiTArray<IniKey*> keys;
 };
 
+// SetInt / SetFloat / SetString change a key of the current group that exists; PutInt / PutFloat / PutString add it
+// when it does not. A key keeps its text and its int and float readings of it.
 struct IniFile {
     ~IniFile();
 
-    NiTArray<IniGroup*> groups;
-    IniGroup* current;
+    bool Load(const char* path);
+    bool Parse(const char* path);
+    bool SetGroup(const char* name);
+    bool AddGroup(const char* name);
+    bool GetInt(const char* key, int* value);
+    bool GetFloat(const char* key, float* value);
+    bool GetText(const char* key, char* buffer);
+    bool GetString(const char* key, String* value);
+    bool SetInt(const char* key, const int* value);
+    bool SetFloat(const char* key, const float* value);
+    bool SetString(const char* key, const char* value);
+    bool PutInt(const char* key, const int* value);
+    bool PutFloat(const char* key, const float* value);
+    bool PutString(const char* key, const char* value);
+    bool Save(const char* path, bool encrypt);
+
+    IniKey* CurrentKey(int index) { return m_current->keys.GetAt(index); }
+
+    NiTArray<IniGroup*> m_groups;
+    IniGroup* m_current;
 };
 
-bool IniFile_Load(IniFile* ini, const char* path);
-bool IniFile_Parse(IniFile* ini, const char* path);
-bool IniFile_SetGroup(IniFile* ini, const char* name);
-bool IniFile_AddGroup(IniFile* ini, const char* name);
-bool IniFile_GetInt(IniFile* ini, const char* key, int* value);
-bool IniFile_GetFloat(IniFile* ini, const char* key, float* value);
-bool IniFile_GetText(IniFile* ini, const char* key, char* buffer);
-bool IniFile_GetString(IniFile* ini, const char* key, String* value);
-bool IniFile_SetInt(IniFile* ini, const char* key, const int* value);
-bool IniFile_SetFloat(IniFile* ini, const char* key, const float* value);
-bool IniFile_SetString(IniFile* ini, const char* key, const char* value);
-bool IniFile_PutInt(IniFile* ini, const char* key, const int* value);
-bool IniFile_PutFloat(IniFile* ini, const char* key, const float* value);
-bool IniFile_PutString(IniFile* ini, const char* key, const char* value);
-bool IniFile_Save(IniFile* ini, const char* path, bool encrypt);
+// Reads an ini value "r,g,b" (0..255 each) into a colour (0..1 each); the commas in text are overwritten.
+void ParseColorText(char* text, NiColor* color);
 
 // A file in the current directory under a fresh temporary name, deleted when closed.
 class TempFile : public FileStream {

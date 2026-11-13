@@ -1,5 +1,6 @@
 #include "core/CsvTable.h"
 
+#include <windows.h>
 #include <mmsystem.h>
 #include <stdlib.h>
 #include <string.h>
@@ -30,7 +31,7 @@ CsvTable::~CsvTable() {
 
 bool CsvTable::Load(const char* path) {
     TextFileStream file;
-    if (file.OpenText(path, FM_Read, (eFileFlags)0, 0) != 0) {
+    if (file.OpenText(path, FM_Read, FF_None, 0) != 0) {
         return false;
     }
 
@@ -40,7 +41,7 @@ bool CsvTable::Load(const char* path) {
     String cell("");
     while (in.Seek(0, FILE_CURRENT) < in.GetLength()) {
         char c;
-        if (!TextFile_ReadCharNarrow(&file, &c)) {
+        if (!file.ReadCharNarrow(&c)) {
             continue;
         }
         if (c == ',') {
@@ -51,7 +52,7 @@ bool CsvTable::Load(const char* path) {
             column++;
         } else if (c == '\n' || c == '\r') {
             char next;
-            if (TextFile_ReadCharNarrow(&file, &next)) {
+            if (file.ReadCharNarrow(&next)) {
 #ifdef PIRATES_BUGFIX
                 // The test is meant for the character after the line break: as written it tests the break itself,
                 // so the first character of every row after a lone CR or LF is dropped.
@@ -59,7 +60,7 @@ bool CsvTable::Load(const char* path) {
 #else
                 if (c != '\n' && c != '\r') {
 #endif
-                    TextFile_UnreadChar(&file, next);
+                    file.UnreadChar(next);
                 }
                 if (strcmp(cell.m_chars, "") != 0) {
                     Set(row, column, cell.m_chars);
@@ -70,19 +71,19 @@ bool CsvTable::Load(const char* path) {
             }
         } else if (c == '"') {
             do {
-                if (!TextFile_ReadCharNarrow(&file, &c)) {
+                if (!file.ReadCharNarrow(&c)) {
                     break;
                 }
                 if (c == '"') {
                     char next;
-                    if (!TextFile_ReadCharNarrow(&file, &next)) {
+                    if (!file.ReadCharNarrow(&next)) {
                         break;
                     }
                     if (next == '"') {
                         cell.AppendChar('"');
                         c = '\0';
                     } else {
-                        TextFile_UnreadChar(&file, next);
+                        file.UnreadChar(next);
                     }
                 } else {
                     cell.AppendChar(c);
@@ -110,12 +111,8 @@ bool CsvTable::Set(int row, int column, const char* text) {
 int CueList::LoadCueFile(const char* path) {
     AssetStream file;
     int result = CLR_NotCueFile;
-    if (points != NULL) {
-        delete[] points;
-        points = NULL;
-    }
-    count = 0;
-    if (file.Open(path, FM_Read, (eFileFlags)0, CUE_FILE_BUFFER_SIZE) != 0) {
+    Free();
+    if (file.Open(path, FM_Read, FF_None, CUE_FILE_BUFFER_SIZE) != 0) {
         result = CLR_OpenFailed;
     } else {
         DWORD magic;
@@ -139,21 +136,13 @@ int CueList::LoadCueFile(const char* path) {
             result = CLR_BadFile;
         }
     }
-    if (points != NULL) {
-        delete[] points;
-        points = NULL;
-    }
-    count = 0;
+    Free();
     return result;
 }
 
 int CueList::LoadWaveCues(char* path) {
     int result;
-    if (points != NULL) {
-        delete[] points;
-        points = NULL;
-    }
-    count = 0;
+    Free();
     HMMIO file = mmioOpenA(path, NULL, 0);
     if (file == NULL) {
         result = CLR_OpenFailed;
@@ -214,11 +203,7 @@ int CueList::LoadWaveCues(char* path) {
             return CLR_Ok;
         }
     }
-    if (points != NULL) {
-        delete[] points;
-        points = NULL;
-    }
-    count = 0;
+    Free();
     return result;
 }
 

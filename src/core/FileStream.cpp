@@ -11,6 +11,8 @@
 #include "game/GameGlobals.h"
 
 static const char* s_fileIoRemarksGroup = "FileIO";
+// Registered when the program starts, as the original's static initialiser does (the id is not used).
+static const char* s_fileIoRemarksGroupId = RegisterRemarkGroup(s_fileIoRemarksGroup);
 static String s_userGameDirectory;
 
 static bool OutputFileIoRemarksF(int level, const char* format, ...) {
@@ -268,7 +270,7 @@ String GetUserGameDirectory() {
             CreateDirectoryA(s_userGameDirectory.m_chars, NULL);
             GetCurrentDirectoryA(MAX_PATH, gameFolder.GetBuffer(MAX_PATH));
             gameFolder.ReleaseBuffer();
-            string_trimEndChar(&gameFolder, '\\');
+            gameFolder.TrimEnd('\\');
             int slash = gameFolder.ReverseFind('\\');
             if (slash >= 0) {
                 gameFolder = gameFolder.Mid(slash + 1, gameFolder.Length() - (slash + 1));
@@ -298,6 +300,161 @@ BufferedStream::~BufferedStream() {
 
 void BufferedStream::Flush() {
     FlushBuffer();
+}
+
+// Where a seek may land: from m_position on, and when reading not past the last byte.
+DWORD BufferedStream::ClampPosition(LONG distance, DWORD method, DWORD position) {
+    DWORD first = m_position;
+    bool reading = m_stream->GetMode() == FM_Read;
+    DWORD last = m_length + first - 1;
+    if (distance == 0 && method == FILE_CURRENT) {
+        return position;
+    }
+    switch (method) {
+    case FILE_BEGIN:
+        if (distance <= 0) {
+            return first;
+        }
+        if (reading && (DWORD)distance > last) {
+            return last;
+        }
+        return distance;
+    case FILE_CURRENT:
+        if (distance > 0) {
+            if (reading && distance + position > last) {
+                return last;
+            }
+        } else if ((DWORD)-distance > position) {
+            return first;
+        }
+        return distance + position;
+    case FILE_END:
+        if (distance >= 0) {
+            return last;
+        }
+        if (reading && (DWORD)-distance > last) {
+            return first;
+        }
+        return last + distance;
+    }
+    return position;
+}
+
+void* BufferedStream::AllocateBuffer() {
+    if (m_buffer != NULL) {
+        delete[] m_buffer;
+        m_buffer = NULL;
+    }
+    if (m_bufferSize != 0) {
+        m_buffer = new unsigned char[m_bufferSize];
+    }
+    return m_buffer;
+}
+
+void BufferedStream::FlushBuffer() {
+    eFileMode mode = m_stream->GetMode();
+    if (mode == FM_ReadWrite) {
+        return;
+    }
+    if (mode == FM_Read) {
+        m_filled = 0;
+        m_index = 0;
+        return;
+    }
+    DWORD count = m_index;
+    if (count > 0) {
+        WriteFile(m_stream->GetHandle(), m_buffer, count, &count, NULL);
+    }
+    m_index = 0;
+}
+
+DWORD BufferedStream::Read(void* dest, DWORD count) {
+    DWORD done = 0;
+    if (count > 0) {
+        DWORD available = m_filled < m_index ? 0 : m_filled - m_index;
+        if (count > available) {
+            if (available > 0) {
+                memcpy(dest, m_buffer + m_index, available);
+                dest = (unsigned char*)dest + available;
+                done = available;
+                count -= available;
+                FlushBuffer();
+            }
+            if (m_index != 0 && m_filled >= m_index) {
+                FlushBuffer();
+            }
+            if (count == 0) {
+                return done;
+            }
+            if (m_filled == 0) {
+                if (count > (DWORD)m_bufferSize) {
+                    DWORD direct = m_stream->ReadUnbuffered(dest, count);
+                    dest = (unsigned char*)dest + direct;
+                    done += direct;
+                    count -= direct;
+                }
+                if (count == 0) {
+                    return done;
+                }
+                m_filled = m_stream->ReadUnbuffered(m_buffer, m_bufferSize);
+                if (m_filled < count) {
+                    count = m_filled;
+                }
+            }
+        }
+        if (count != 0) {
+            memcpy(dest, m_buffer + m_index, count);
+            m_index += count;
+        }
+    }
+    return done + count;
+}
+
+DWORD BufferedStream::Write(const void* data, DWORD count) {
+    DWORD done = 0;
+    if (count > 0) {
+        DWORD room = m_bufferSize - m_index;
+        if (count > room) {
+            if (room > 0) {
+                memcpy(m_buffer + m_index, data, room);
+                data = (const unsigned char*)data + room;
+                count -= room;
+                done = room;
+                m_index = m_bufferSize;
+            }
+            FlushBuffer();
+            if (count >= (DWORD)m_bufferSize) {
+                BOOL written = WriteFile(m_stream->GetHandle(), data, count, &count, NULL);
+                return (written ? count : 0) + done;
+            }
+        }
+        memcpy(m_buffer + m_index, data, count);
+        m_index += count;
+    }
+    return done + count;
+}
+
+DWORD BufferedStream::Seek(LONG distance, DWORD method) {
+    FileStream* stream = m_stream;
+    DWORD filePosition = SetFilePointer(stream->GetHandle(), 0, NULL, FILE_CURRENT);
+    if (filePosition == INVALID_SET_FILE_POINTER) {
+        filePosition = stream->GetLength();
+    }
+    DWORD position = filePosition - m_filled + m_index;
+    DWORD target = ClampPosition(distance, method, position);
+    if (target != position) {
+        int inBuffer = m_filled - filePosition + target;
+        if (inBuffer >= 0 && (DWORD)inBuffer < m_filled) {
+            m_index = inBuffer;
+            return target;
+        }
+        FlushBuffer();
+        stream = m_stream;
+        if (SetFilePointer(stream->GetHandle(), target, NULL, FILE_BEGIN) == INVALID_SET_FILE_POINTER) {
+            stream->GetLength();
+        }
+    }
+    return target;
 }
 
 void FileStream::SetPath(const char* path) {

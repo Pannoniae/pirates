@@ -7,6 +7,7 @@
 #include "core/String.h"
 #include "game/GameTypes.h"
 
+class FFont;
 class NiNode;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -61,9 +62,9 @@ public:
 };
 
 enum eSubtitlePhase {
-    SP_None = 0,
-    SP_FadeIn = 1,
-    SP_FadeOut = 2,
+    SUB_None = 0,
+    SUB_FadeIn = 1,
+    SUB_FadeOut = 2,
 };
 
 class MovieSubtitles {
@@ -85,7 +86,7 @@ public:
     bool m_bStarted;
     int m_phase;  // eSubtitlePhase
     NiTArray<Subtitle*> m_lines;
-    void* m_font;
+    FFont* m_font;  // NULL: the default font
     int m_current;  // index into m_lines, -1 after the last
     int m_textScale;
     unsigned int m_colour;
@@ -101,8 +102,8 @@ struct IUnknown;
 class BinkMovie {
 public:
     BinkMovie()
-        : m_bink(NULL), m_bStretch(false), m_bYuvSurface(false), m_surface(NULL), m_texture(NULL), m_unk10(NULL),
-          m_unk14(NULL), m_bLinearFilter(true) {
+        : m_bink(NULL), m_bStretch(false), m_bYuvSurface(false), m_surface(NULL), m_texture(NULL), m_pUnused10(NULL),
+          m_pUnused14(NULL), m_bLinearFilter(true) {
     }
     ~BinkMovie() {
         Close();
@@ -112,6 +113,14 @@ public:
     bool Open(const char* path, float volume);
     bool ShowFrame();
     void Close();
+#ifdef PIRATES_MODERN
+    // The renderer's reset notification while a movie is open: the frame surface is in the default pool, which a
+    // device Reset fails on unless it is released first; it is made again after the Reset.
+    static bool OnDeviceReset(bool beforeReset, void* movie);
+    // The frame surface again, as Open makes it (an offscreen surface, else a dynamic texture's) in the format Open
+    // settled on. False with neither.
+    bool CreateFrameSurface();
+#endif
 
     BINK* m_bink;
     bool m_bStretch;       // the device can stretch the frame from a surface to the back buffer
@@ -119,8 +128,9 @@ public:
     bool m_bLinearFilter;  // cleared when a filtered stretch fails
     IDirect3DSurface9* m_surface;
     IDirect3DTexture9* m_texture;
-    IUnknown* m_unk10;
-    IUnknown* m_unk14;
+    // Released by Close and set by nothing.
+    IUnknown* m_pUnused10;
+    IUnknown* m_pUnused14;
     MovieSubtitles m_subtitles;
 };
 
@@ -128,46 +138,35 @@ public:
 class CursorHider {
 public:
     CursorHider() : m_hideCount(0) {
+        Hide();
+    }
+    // One that does not hide the cursor until Hide (RenderFrame's, which hides it only in some states).
+    enum Deferred { DEFERRED };
+    explicit CursorHider(Deferred) : m_hideCount(0) {
+    }
+    ~CursorHider();
+
+    void Hide() {
         do {
             ++m_hideCount;
         } while (ShowCursor(FALSE) >= 0);
     }
-    ~CursorHider();
+    // Undoes every ShowCursor(FALSE) of Hide.
+    void Show() {
+        for (unsigned int i = 0; i < m_hideCount; i++) {
+            ShowCursor(TRUE);
+        }
+        m_hideCount = 0;
+    }
 
     unsigned int m_hideCount;
 };
 
+// While a Bink movie has frames left to show (its last ShowFrame); the frame loop (RenderFrame) only sleeps
+// meanwhile.
+extern bool g_bMovieHasMoreFrames;
 // Plays the movie to its end, or until "Menu" or the window losing focus (false then). Every caller passes 1 for
 // volume, which is not read (the movie plays at GetMovieVolume).
 bool PlayBikMovie(const char* path, float volume);
-// TODO(handoff): remove when menu/IntroScene.cpp is updated
-inline bool PlayBikMovie(const char* path) {
-    return PlayBikMovie(path, 1.0f);
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// For game/GameGlobals.h (after consolidation):
-extern bool g_bAppActive;                          // 326b3c
-extern double g_inputLogTimeStamps[64];            // 4c8290
-extern int g_inputLogTimerCounter;                 // 4c84b8
-extern int g_gameFrameCount;                       // 4cab68
-extern unsigned int g_gamepadTimeMs;               // 4c84d4
-extern unsigned int g_gamepadPrevTimeMs;           // 4c84d8
-extern int g_activeGamepadPort;                    // 4c84dc
-extern gamepads g_previousGamepads;                // 4c84e0
-extern int g_playerGamepadPorts[2];                // 4caba8
-extern GamepadRumbleRamp g_rumbleRamps[2];         // 4cab70
-extern NiCameraPtr kUiCamera;                      // 4e9fe0 (as platform/WinMain.h has it)
-extern NiNode* g_pInterfaceRoot;                   // 4ea008
-
-// For audio/AudioDefines.h (after consolidation):
-// The movie volume, 0..1, from the sound settings; 0 with the sound off.
-float GetMovieVolume();                            // 98450
-
-// Releases the input device at shutdown (its address in ESI).
-int FUN_004ab230(void** device);
-
-// Queues a state change on an attached effect (the effect in ESI).
-void FUN_004ab0d0(void* effect, int state, int durationMs);
 
 #endif

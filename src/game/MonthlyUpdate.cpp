@@ -1,7 +1,11 @@
 #include "game/MonthlyUpdate.h"
 
 #include "audio/AudioControl.h"
+#include "audio/AudioScripts.h"
+#include "audio/GameAudio.h"
+#include "core/Angles.h"
 #include "core/TextFormat.h"
+#include "core/TextWrap.h"
 #include "game/CityEconomy.h"
 #include "game/CityQueries.h"
 #include "game/CrewAllocation.h"
@@ -13,38 +17,23 @@
 #include "quest/DeliveryMissions.h"
 #include "sailing/FleetAndLandmarks.h"
 #include "sailing/MoveShip.h"
-#include "town/TownScene.h"
 #include "ui/MessageBox.h"
 
 #include <stdlib.h>
 #include <string.h>
 
-static const int s_shipCount = sizeof(g_ships) / sizeof(g_ships[0]);
-static const int s_topPirateCount = sizeof(g_topPirates) / sizeof(g_topPirates[0]);
-static const int s_deliveryMissionCount = sizeof(g_deliveryMissions) / sizeof(g_deliveryMissions[0]);
-static const int s_landingPartySize = sizeof(g_landingParty.unkXPosHi) / sizeof(g_landingParty.unkXPosHi[0]);
-static const int s_nationStride = 8;    // g_warPeace is [nation][nation], eight wide
+static const int s_landingPartySize = sizeof(g_landingParty.xPosHi) / sizeof(g_landingParty.xPosHi[0]);
 static const int s_europeanNationCount = NAT_Pirate;
-static const int s_noNation = -1;
-static const int s_hiddenOrNoPort = CF_Invisible | CF_UnkWithoutPort;
 
 // A random city near the player is one within this rough distance, unless 99 draws found none.
 static const int s_nearbyCityDistance = 154;
 static const int s_nearbyCityTries = 99;
 
-// The city location types that the native artifacts make friendlier.
-static const int s_locTypeIndianVillage = 1;
-static const int s_locTypeMission = 6;
-
-static const int s_hiPerMed = 1000;
-static const int s_headingHalfTurn = (int)0x80000000;
-static const int s_headingThreeQuarterTurn = (int)0xc0000000;
-
 static void MarkDeliveryMissionShip(int missionIndex, int cityIndex)
 {
     g_missions[missionIndex].city = cityIndex;
-    ship& carrier = g_ships[g_missions[missionIndex].ship];
-    carrier.flags = (eShipFlags)(carrier.flags | SF_UnkShipDescribedHasDeliveryMission);
+    Ship& carrier = g_ships[g_missions[missionIndex].ship];
+    carrier.flags = carrier.flags | SF_MissionUnseen;
 }
 
 void SpawnDeliveryMissionsNearPlayer()
@@ -52,7 +41,7 @@ void SpawnDeliveryMissionsNearPlayer()
     int citiesPerNation[NAT_Pirate + 1] = { 0 };
     for (int i = 0; i < MAJOR_CITY_COUNT; ++i) {
         char nation = g_cityStats[i].nation;
-        if (nation != -1) {
+        if (nation != NAT_None) {
             ++citiesPerNation[nation];
         }
     }
@@ -67,21 +56,21 @@ void SpawnDeliveryMissionsNearPlayer()
             continue;
         }
         if ((g_cityStats[cityIndex].flags & CF_HasPort)
-            && !(g_cityStats[cityIndex].flags & (CF_Invisible | CF_UnkIgnored | CF_UnkRecentNews))) {
+            && !(g_cityStats[cityIndex].flags & (CF_Invisible | CF_NoHarbour | CF_HadMonthlyEvent))) {
             break;
         }
     }
 
-    cityStats& city = g_cityStats[cityIndex];
-    city.flags = (eCityFlags)(city.flags | CF_UnkRecentNews);
+    CityStats& city = g_cityStats[cityIndex];
+    city.flags = city.flags | CF_HadMonthlyEvent;
     if (rand1(city.wealthLevel) > city.garrisonLevel * 5 && citiesPerNation[city.nation] > 2) {
-        int attacker = FUN_0044ea50(city.nation);
+        int attacker = PickNationAtWarWith(city.nation);
         if (attacker < s_europeanNationCount) {
-            int fromCity = GetClosestCity(city.xPosLo, city.yPosLo, 1 << attacker, 9999,
-                                          CF_Invisible | CF_UnkIgnored | CF_UnkWithoutPort);
+            int fromCity = GetClosestCity(city.xPosLo, city.yPosLo, 1 << attacker, ANY_DISTANCE,
+                                          CF_Unreachable);
             if (fromCity != -1 && g_cityStats[fromCity].garrisonLevel > city.garrisonLevel * 2) {
                 eShipType invader = g_cityStats[fromCity].nation != NAT_Spanish ? ST_Frigate : ST_WarGalleon;
-                int mission = SpawnDeliveryMission(fromCity, cityIndex, invader, (eNation)s_noNation,
+                int mission = SpawnDeliveryMission(fromCity, cityIndex, invader, NAT_None,
                                                    MT_NationAttacksTown);
                 if (mission != -1) {
                     MarkDeliveryMissionShip(mission, cityIndex);
@@ -96,7 +85,7 @@ void SpawnDeliveryMissionsNearPlayer()
     switch (rand() % 5) {
     case 0: {
         char nation = city.nation;
-        fromCity = GetClosestCityEx(city.xPosLo, city.yPosLo, 1 << nation, 9999, CT_Settlement, s_hiddenOrNoPort);
+        fromCity = GetClosestCityEx(city.xPosLo, city.yPosLo, 1 << nation, ANY_DISTANCE, CT_Settlement, CF_HiddenOrInland);
         if (fromCity == -1) {
             fromCity = C_Europe2;
         }
@@ -106,7 +95,7 @@ void SpawnDeliveryMissionsNearPlayer()
     }
     case 1: {
         char nation = city.nation;
-        fromCity = GetClosestCityEx(city.xPosLo, city.yPosLo, 1 << nation, 9999, CT_Settlement, s_hiddenOrNoPort);
+        fromCity = GetClosestCityEx(city.xPosLo, city.yPosLo, 1 << nation, ANY_DISTANCE, CT_Settlement, CF_HiddenOrInland);
         if (fromCity == -1) {
             fromCity = C_Europe2;
         }
@@ -115,7 +104,7 @@ void SpawnDeliveryMissionsNearPlayer()
         break;
     }
     case 2:
-        fromCity = GetClosestCityEx(city.xPosLo, city.yPosLo, NM_Indian, 9999, ANY_CITY_TYPE, s_hiddenOrNoPort);
+        fromCity = GetClosestCityEx(city.xPosLo, city.yPosLo, NM_Indian, ANY_DISTANCE, ANY_CITY_TYPE, CF_HiddenOrInland);
         if (fromCity == -1) {
             fromCity = C_Europe2;
         }
@@ -124,7 +113,7 @@ void SpawnDeliveryMissionsNearPlayer()
         break;
     case 3: {
         char nation = city.nation;
-        fromCity = GetClosestCityEx(city.xPosLo, city.yPosLo, 1 << nation, 9999, CT_Settlement, s_hiddenOrNoPort);
+        fromCity = GetClosestCityEx(city.xPosLo, city.yPosLo, 1 << nation, ANY_DISTANCE, CT_Settlement, CF_HiddenOrInland);
         if (fromCity == -1) {
             fromCity = C_Europe2;
         }
@@ -133,7 +122,7 @@ void SpawnDeliveryMissionsNearPlayer()
         break;
     }
     default:
-        fromCity = GetClosestCityEx(city.xPosLo, city.yPosLo, NM_Pirate, 9999, ANY_CITY_TYPE, s_hiddenOrNoPort);
+        fromCity = GetClosestCityEx(city.xPosLo, city.yPosLo, NM_Pirate, ANY_DISTANCE, ANY_CITY_TYPE, CF_HiddenOrInland);
         if (fromCity == -1) {
             fromCity = C_Europe2;
         }
@@ -141,7 +130,7 @@ void SpawnDeliveryMissionsNearPlayer()
         shipType = rand() % 2 != 0 ? ST_Sloop : ST_Brigantine;
         break;
     }
-    int mission = SpawnDeliveryMission(fromCity, cityIndex, shipType, (eNation)s_noNation, missionType);
+    int mission = SpawnDeliveryMission(fromCity, cityIndex, shipType, NAT_None, missionType);
     if (mission != -1) {
         MarkDeliveryMissionShip(mission, cityIndex);
     }
@@ -149,61 +138,61 @@ void SpawnDeliveryMissionsNearPlayer()
 
 void OnNewMonth()
 {
-    g_elapsedYears = g_elapsedGameTicks / TC_TicksPerYear;
+    g_elapsedYears = g_elapsedGameTicks / (12 * TICKS_PER_MONTH);
 
     int treasureShips = 0;
-    for (int i = 0; i < s_shipCount; ++i) {
-        if (g_ships[i].type != -1 && (g_ships[i].flags & SF_UnkTreasureFleet)) {
+    for (int i = 0; i < SHIP_COUNT; ++i) {
+        if (g_ships[i].type != ST_None && (g_ships[i].flags & SF_TreasureFleet)) {
             ++treasureShips;
         }
     }
     if (treasureShips == 0) {
         g_treasureShipCity = -1;
     }
-    if (g_treasureShipCity == -1 && g_elapsedGameTicks / TC_TicksPerMonth % 12 == MON_February) {
+    if (g_treasureShipCity == -1 && g_elapsedGameTicks / TICKS_PER_MONTH % 12 == MON_February) {
         SpawnTreasureFleet();
     }
 
-    // The second lieutenant complains first (GF_Unknown9 records it); if he has reason to come back the
+    // The second lieutenant complains first (GF_CrewComplained records it); if he has reason to come back the
     // month after, he leaves with one of the fleet's ships.
     int shipIndex = rand1(FLEET_SIZE - ((g_player.specialists & SP_Quartermaster) ? 1 : 4)) + 1;
     if ((GetCrewHappiness() == 0
-         || (g_player.stock[GT_Food] == 0 && (g_gameFlags & GF_Unknown9) && g_ships[shipIndex].type != -1))
-        && g_player.monthsAtSea > 1 && !(g_gameFlags & (GF_InLandingParty | GF_UnkTimePassingRapidly))
+         || (g_player.stock[GT_Food] == 0 && (g_gameFlags & GF_CrewComplained) && g_ships[shipIndex].type != ST_None))
+        && g_player.monthsAtSea > 1 && !(g_gameFlags & (GF_InLandingParty | GF_PassingTime))
         && g_player.crew > 10) {
-        UnkPlaySound1(0, -1, -1, 0x54, -1, -1, -1.0f);
-        g_struct1.SetText("Your second lieutenant approaches you on the quarterdeck. ");
-        if ((g_gameFlags & GF_Unknown9) && g_ships[shipIndex].type != -1) {
-            g_struct1.AppendText("'Captain, we've been sailing for @NUM long months. I'm taking the '@SHIPNAME' and "
+        QueuePlaySound2D(S2D_Sailing_Unhappy, -1, -1, -1, NULL, -1.0f, -1);
+        g_textFormatter.SetText("Your second lieutenant approaches you on the quarterdeck. ");
+        if ((g_gameFlags & GF_CrewComplained) && g_ships[shipIndex].type != ST_None) {
+            g_textFormatter.AppendText("'Captain, we've been sailing for @NUM long months. I'm taking the '@SHIPNAME' and "
                             "heading back to port with some of the boys.' 'Good riddance, you slackers', you reply.\n",
                             (int)g_player.monthsAtSea, g_playerShipNames[shipIndex]);
         } else {
-            g_struct1.AppendText("'Captain, we've been sailing over @NUM months with only @NUM gold pieces to show for "
+            g_textFormatter.AppendText("'Captain, we've been sailing over @NUM months with only @NUM gold pieces to show for "
                             "it. Perhaps we should return to port and divide up the plunder.'\n",
                             (int)g_player.monthsAtSea, g_player.stock[GT_Gold]);
         }
         WordWrap(32, 0);
-        UnkShowMsgOrAskPlayer(g_windowWidth2 / 20, g_windowHeight2 / 4 + 1, "snap", 0, (unsigned long)-1, 0, 0, -1,
+        ShowMessageBox(g_hudWidth / 20, g_hudHeight / 4 + 1, "snap", 0, (unsigned long)-1, 0, 0, -1,
                               0, 0);
-        if ((g_gameFlags & GF_Unknown9) && g_ships[shipIndex].type != -1) {
-            for (int slot = FLEET_SIZE; slot < s_shipCount; ++slot) {
-                if (g_ships[slot].type == -1) {
-                    ship& deserter = g_ships[slot];
+        if ((g_gameFlags & GF_CrewComplained) && g_ships[shipIndex].type != ST_None) {
+            for (int slot = FLEET_SIZE; slot < SHIP_COUNT; ++slot) {
+                if (g_ships[slot].type == ST_None) {
+                    Ship& deserter = g_ships[slot];
                     deserter = g_ships[shipIndex];
                     deserter.career = CAR_NothingSpecial;
                     deserter.nation = NAT_Pirate;
-                    int haven = GetClosestCityEx(g_playerXPosLo, g_playerYPosLo, NM_Pirate, 9999, ANY_CITY_TYPE,
-                                                 s_hiddenOrNoPort);
+                    int haven = GetClosestCityEx(g_playerXPosLo, g_playerYPosLo, NM_Pirate, ANY_DISTANCE, ANY_CITY_TYPE,
+                                                 CF_HiddenOrInland);
                     deserter.destinationCity = (short)haven;
                     deserter.startingCity = (short)haven;
                     deserter.crewCount = (short)(g_player.crew / 4);
                     deserter.stock.normal.gold = (short)(g_player.stock[GT_Gold] / 8);
-                    deserter.flags = (eShipFlags)(deserter.flags & ~SF_UnkMission1);
-                    g_gameFlags |= GF_UnkTimePassingRapidly;
+                    deserter.flags = deserter.flags & ~SF_Persistent;
+                    g_gameFlags |= GF_PassingTime;
                     for (int step = 0; step < 100; ++step) {
                         MoveShip(slot);
                     }
-                    g_gameFlags &= ~GF_UnkTimePassingRapidly;
+                    g_gameFlags &= ~GF_PassingTime;
                     break;
                 }
             }
@@ -212,15 +201,15 @@ void OnNewMonth()
             UpdateCrewAndCargoAllocation(0, 1);
             g_player.weariness -= 3;
             g_player.stock[GT_Gold] -= g_player.stock[GT_Gold] / 8;
-            g_gameFlags &= ~GF_Unknown9;
+            g_gameFlags &= ~GF_CrewComplained;
         } else {
-            g_gameFlags |= GF_Unknown9;
+            g_gameFlags |= GF_CrewComplained;
         }
     } else {
-        g_gameFlags &= ~GF_Unknown9;
+        g_gameFlags &= ~GF_CrewComplained;
     }
 
-    if (kTick != 0) {
+    if (g_sailingFrameCount != 0) {
         ++g_player.weariness;
         ++g_player.monthsAtSea;
     }
@@ -243,18 +232,18 @@ void OnNewMonth()
     if (tenths < 0) {
         g_nFoodTenthTonsExtra = 0;
         g_player.stock[GT_Food] = 0;
-        if (!(g_gameFlags & GF_UnkTimePassingRapidly)) {
-            g_struct1.SetText("Captain, the men are starving.");
+        if (!(g_gameFlags & GF_PassingTime)) {
+            g_textFormatter.SetText("Captain, the men are starving.");
             --g_player.morale;
             ++g_player.weariness;
             WordWrap(32, 0);
             strcpy(g_noticeText, g_strBuffer);
             g_transientMessageLife = 100;
-            UnkPlaySound1(0, -1, -1, 0x3f, -1, -1, -1.0f);
-            g_gameFlags |= GF_Unknown9;
+            QueuePlaySound2D(S2D_Generic_Starving, -1, -1, -1, NULL, -1.0f, -1);
+            g_gameFlags |= GF_CrewComplained;
         }
     } else {
-        g_struct1.SetText(monthsOfFood > 3 ? "@NUM months food." : "Captain, we only have food for @NUM months.",
+        g_textFormatter.SetText(monthsOfFood > 3 ? "@NUM months food." : "Captain, we only have food for @NUM months.",
                      monthsOfFood);
     }
 
@@ -270,8 +259,8 @@ void OnNewMonth()
     }
 
     // Four times in five, a delivery that has no ship takes effect on its own.
-    for (int i = 0; i < s_deliveryMissionCount; ++i) {
-        deliveryMission& delivery = g_deliveryMissions[i];
+    for (int i = 0; i < DELIVERY_MISSION_COUNT; ++i) {
+        DeliveryMission& delivery = g_deliveryMissions[i];
         if (delivery.type <= 0 || rand() % 5 == 0 || delivery.ship != -1) {
             continue;
         }
@@ -314,7 +303,7 @@ void OnNewMonth()
                        > s_nearbyCityDistance) {
                 continue;
             }
-            if (!(g_cityStats[cityIndex].flags & (CF_Invisible | CF_UnkIgnored))) {
+            if (!(g_cityStats[cityIndex].flags & (CF_Invisible | CF_NoHarbour))) {
                 break;
             }
         }
@@ -326,10 +315,10 @@ void OnNewMonth()
             step = (favor >= 0) - 1;
         }
         g_cities[cityIndex].playerFavor = favor - step;
-        g_cityStats[cityIndex].flags = (eCityFlags)(g_cityStats[cityIndex].flags & ~(CF_DetailsKnown | CF_Unknown7));
+        g_cityStats[cityIndex].flags = g_cityStats[cityIndex].flags & ~(CF_DetailsKnown | CF_TravelerSoldMap);
     }
 
-    for (int i = 1; i < s_topPirateCount; ++i) {
+    for (int i = 1; i < TOP_PIRATE_COUNT; ++i) {
         if (g_topPirates[i].goldPlundered != 0) {
             while (rand() % 13 > i + 1) {
                 ++g_topPirates[i].shipsCaptured;
@@ -338,22 +327,32 @@ void OnNewMonth()
         }
     }
 
-    UpdateAllCityAveragesAndGoodStatsAndReduceAnger(kTick != 0 ? 0 : -1);
+    UpdateAllCityAveragesAndGoodStatsAndReduceAnger(g_sailingFrameCount != 0 ? 0 : -1);
 
     for (int i = 0; i < MAJOR_CITY_COUNT; ++i) {
         if (rand() % 2 == 0) {
-            g_cityStats[i].flags = (eCityFlags)(g_cityStats[i].flags & ~CF_UnkHoldsGrudgeSpawedPirateHunter);
+            g_cityStats[i].flags = g_cityStats[i].flags & ~CF_SentPirateHunter;
         }
-        g_cityStats[i].flags = (eCityFlags)(g_cityStats[i].flags & ~CF_UnkRecentNews);
+        g_cityStats[i].flags = g_cityStats[i].flags & ~CF_HadMonthlyEvent;
     }
 
     for (int i = 0; i < CITY_COUNT; ++i) {
         int odds;
         switch (g_cityStats[i].type) {
-        case s_locTypeIndianVillage:
+        // The Indian artifact was meant for Indian villages; the original tests CT_EnglishCity.
+        case CT_EnglishCity:
+#ifdef PIRATES_MODERN
+        // Gameplay fix: the original gives the Indian artifact's odds to the English cities (slow without it) and
+        // the villages the default; the fix gives them to the villages and the English cities the default.
+        case CT_IndianVillage:
+            if (IsFixEnabled(FIX_ArtifactVillages) != (g_cityStats[i].type == CT_IndianVillage)) {
+                odds = g_difficulty + 6;
+                break;
+            }
+#endif
             odds = 12 / (g_player.specialItems[IT_IndianArtifact] + 1) + g_difficulty;
             break;
-        case s_locTypeMission:
+        case CT_JesuitMission:
             odds = 12 / (g_player.specialItems[IT_JesuitArtifact] + 1) + g_difficulty;
             break;
         default:
@@ -361,10 +360,10 @@ void OnNewMonth()
             break;
         }
         if (rand1(odds) == 0) {
-            g_cityStats[i].flags = (eCityFlags)(g_cityStats[i].flags & ~CF_VisitedRecently);
+            g_cityStats[i].flags = g_cityStats[i].flags & ~CF_Cooldown;
         }
         if (rand1(g_difficulty + 4) == 0) {
-            g_cityStats[i].flags = (eCityFlags)(g_cityStats[i].flags & ~CF_VisitedRecently);
+            g_cityStats[i].flags = g_cityStats[i].flags & ~CF_Cooldown;
         }
     }
 
@@ -377,38 +376,38 @@ void OnNewMonth()
         int warsA = 0;
         int warsB = 0;
         for (int j = 0; j < s_europeanNationCount; ++j) {
-            if (g_warPeace[a * s_nationStride + j] == WP_War) {
+            if (g_warPeace[a * NATION_SLOTS + j] == WP_War) {
                 ++warsA;
             }
-            if (g_warPeace[b * s_nationStride + j] == WP_War) {
+            if (g_warPeace[b * NATION_SLOTS + j] == WP_War) {
                 ++warsB;
             }
         }
         int pair = b << 4 | a;
-        eWarPeace relation = g_warPeace[a * s_nationStride + b];
+        eWarPeace relation = g_warPeace[a * NATION_SLOTS + b];
         if (relation == WP_PeaceTreaty) {
             AddLogEvent(LE_PeaceTreatyCanceled, pair, 0, 0);
-            g_warPeace[b * s_nationStride + a] = WP_Neutral;
-            g_warPeace[a * s_nationStride + b] = WP_Neutral;
+            g_warPeace[b * NATION_SLOTS + a] = WP_Neutral;
+            g_warPeace[a * NATION_SLOTS + b] = WP_Neutral;
         } else if (relation == WP_Neutral) {
             if (warsA + warsB >= 4) {
                 AddLogEvent(LE_PeaceTreatySigned, pair, 0, 0);
-                g_warPeace[b * s_nationStride + a] = WP_PeaceTreaty;
-                g_warPeace[a * s_nationStride + b] = WP_PeaceTreaty;
+                g_warPeace[b * NATION_SLOTS + a] = WP_PeaceTreaty;
+                g_warPeace[a * NATION_SLOTS + b] = WP_PeaceTreaty;
             } else {
                 AddLogEvent(LE_WarDeclared, pair, 0, 0);
-                g_warPeace[b * s_nationStride + a] = WP_War;
-                g_warPeace[a * s_nationStride + b] = WP_War;
+                g_warPeace[b * NATION_SLOTS + a] = WP_War;
+                g_warPeace[a * NATION_SLOTS + b] = WP_War;
             }
         } else if (relation == WP_War && warsA > 1 && warsB > 1) {
             AddLogEvent(LE_TruceDeclared, pair, 0, 0);
-            g_warPeace[b * s_nationStride + a] = WP_Neutral;
-            g_warPeace[a * s_nationStride + b] = WP_Neutral;
+            g_warPeace[b * NATION_SLOTS + a] = WP_Neutral;
+            g_warPeace[a * NATION_SLOTS + b] = WP_Neutral;
         }
     }
 }
 
-// Map limits, in medium units (s_hiPerMed high units each).
+// Map limits, in medium units.
 static const int s_seaCornerXMed = 215000;
 static const int s_seaCornerYMed = 270000;
 static const int s_seaEdgeXMed = 451200;
@@ -430,44 +429,44 @@ bool CheckIfOffTheMap(int xPosMed, int yPosMed, bool bForceLandingParty, bool bT
         bInLandingParty = (g_gameFlags & GF_InLandingParty) != 0;
     }
     if (!bInLandingParty) {
-        ship& flagship = g_ships[0];
+        Ship& flagship = g_ships[0];
         if (yPosMed > s_seaCornerYMed && xPosMed > s_seaCornerXMed) {
             if (bTurnAroundAndNotifyUser) {
-                flagship.heading = s_headingHalfTurn;
-                if (abs(s_seaCornerXMed * s_hiPerMed - flagship.xPosHi)
-                    < abs(s_seaCornerYMed * s_hiPerMed - flagship.yPosHi)) {
-                    flagship.xPosHi = xPosMed * s_hiPerMed;
-                    if (flagship.xPosHi >= s_seaCornerXMed * s_hiPerMed) {
-                        flagship.xPosHi = s_seaCornerXMed * s_hiPerMed;
+                flagship.heading = ANGLE_HALF_TURN;
+                if (abs(s_seaCornerXMed * HI_PER_MED - flagship.xPosHi)
+                    < abs(s_seaCornerYMed * HI_PER_MED - flagship.yPosHi)) {
+                    flagship.xPosHi = xPosMed * HI_PER_MED;
+                    if (flagship.xPosHi >= s_seaCornerXMed * HI_PER_MED) {
+                        flagship.xPosHi = s_seaCornerXMed * HI_PER_MED;
                     }
                 } else {
-                    flagship.yPosHi = yPosMed * s_hiPerMed;
-                    if (flagship.yPosHi >= s_seaCornerYMed * s_hiPerMed) {
-                        flagship.yPosHi = s_seaCornerYMed * s_hiPerMed;
+                    flagship.yPosHi = yPosMed * HI_PER_MED;
+                    if (flagship.yPosHi >= s_seaCornerYMed * HI_PER_MED) {
+                        flagship.yPosHi = s_seaCornerYMed * HI_PER_MED;
                     }
                 }
             }
         } else if (xPosMed > s_seaEdgeXMed) {
             if (bTurnAroundAndNotifyUser) {
-                flagship.xPosHi = xPosMed * s_hiPerMed;
-                flagship.heading = s_headingThreeQuarterTurn;
-                if (flagship.xPosHi >= s_seaEdgeXMed * s_hiPerMed) {
-                    flagship.xPosHi = s_seaEdgeXMed * s_hiPerMed;
+                flagship.xPosHi = xPosMed * HI_PER_MED;
+                flagship.heading = ANGLE_THREE_QUARTER_TURN;
+                if (flagship.xPosHi >= s_seaEdgeXMed * HI_PER_MED) {
+                    flagship.xPosHi = s_seaEdgeXMed * HI_PER_MED;
                 }
             }
         } else if (xPosMed > s_seaNotchXMed && yPosMed < s_seaNotchYMed) {
             if (bTurnAroundAndNotifyUser) {
-                if (abs(s_seaNotchXMed * s_hiPerMed - flagship.xPosHi)
-                    < abs(s_seaNotchYMed * s_hiPerMed - flagship.yPosHi)) {
-                    flagship.xPosHi = xPosMed * s_hiPerMed;
-                    if (flagship.xPosHi >= s_seaNotchXMed * s_hiPerMed) {
-                        flagship.xPosHi = s_seaNotchXMed * s_hiPerMed;
+                if (abs(s_seaNotchXMed * HI_PER_MED - flagship.xPosHi)
+                    < abs(s_seaNotchYMed * HI_PER_MED - flagship.yPosHi)) {
+                    flagship.xPosHi = xPosMed * HI_PER_MED;
+                    if (flagship.xPosHi >= s_seaNotchXMed * HI_PER_MED) {
+                        flagship.xPosHi = s_seaNotchXMed * HI_PER_MED;
                     }
-                    flagship.heading = s_headingThreeQuarterTurn;
+                    flagship.heading = ANGLE_THREE_QUARTER_TURN;
                 } else {
-                    flagship.yPosHi = yPosMed * s_hiPerMed;
-                    if (flagship.yPosHi <= s_seaNotchYMed * s_hiPerMed) {
-                        flagship.yPosHi = s_seaNotchYMed * s_hiPerMed;
+                    flagship.yPosHi = yPosMed * HI_PER_MED;
+                    if (flagship.yPosHi <= s_seaNotchYMed * HI_PER_MED) {
+                        flagship.yPosHi = s_seaNotchYMed * HI_PER_MED;
                     }
                     flagship.heading = 0;
                 }
@@ -476,10 +475,10 @@ bool CheckIfOffTheMap(int xPosMed, int yPosMed, bool bForceLandingParty, bool bT
             return false;
         }
         if (bTurnAroundAndNotifyUser) {
-            g_struct1.SetText("You have strayed too far from the action. You turn around and set sail for "
+            g_textFormatter.SetText("You have strayed too far from the action. You turn around and set sail for "
                                      "the heart of the Caribbean!\n");
             WordWrap(48, 0);
-            UnkShowMsgOrAskPlayer(g_windowWidth2 / 6, g_windowHeight2 / 16, "SNAP", 0, (unsigned long)-1, 0, 0, -1, 0,
+            ShowMessageBox(g_hudWidth / 6, g_hudHeight / 16, "SNAP", 0, (unsigned long)-1, 0, 0, -1, 0,
                                   0);
         }
         return true;
@@ -490,21 +489,21 @@ bool CheckIfOffTheMap(int xPosMed, int yPosMed, bool bForceLandingParty, bool bT
     }
     if (bTurnAroundAndNotifyUser) {
         for (int i = 0; i < s_landingPartySize; ++i) {
-            g_landingParty.unkXPosHi[i] =
-                ClampInt(g_landingParty.unkXPosHi[i], s_landMinMed * s_hiPerMed, s_landMaxXMed * s_hiPerMed);
-            g_landingParty.unkYPosHi[i] =
-                ClampInt(g_landingParty.unkYPosHi[i], s_landMinMed * s_hiPerMed, s_landMaxYMed * s_hiPerMed);
-            g_landingParty.field_80[i] += s_headingHalfTurn;
-            g_landingParty.field_E0[i] = g_landingParty.unkXPosHi[i];
-            g_landingParty.field_100[i] = g_landingParty.unkYPosHi[i];
-            g_landingParty.field_A0[i] = 0;
+            g_landingParty.xPosHi[i] =
+                ClampInt(g_landingParty.xPosHi[i], s_landMinMed * HI_PER_MED, s_landMaxXMed * HI_PER_MED);
+            g_landingParty.yPosHi[i] =
+                ClampInt(g_landingParty.yPosHi[i], s_landMinMed * HI_PER_MED, s_landMaxYMed * HI_PER_MED);
+            g_landingParty.heading[i] += ANGLE_HALF_TURN;
+            g_landingParty.destXPosHi[i] = g_landingParty.xPosHi[i];
+            g_landingParty.destYPosHi[i] = g_landingParty.yPosHi[i];
+            g_landingParty.animation[i] = 0;
         }
-        FUN_004a2d50(0.0, g_unkLandingPartyObjects[g_landingParty.field_0[0]], -1);
+        UpdateSailingSounds(g_landingPartyModels[g_landingParty.memberKind[0]], -1);
     }
     if (bTurnAroundAndNotifyUser) {
-        g_struct1.SetText("You have strayed too far from the action. You turn around and walk further inland.\n");
+        g_textFormatter.SetText("You have strayed too far from the action. You turn around and walk further inland.\n");
         WordWrap(48, 0);
-        UnkShowMsgOrAskPlayer(g_windowWidth2 / 6, g_windowHeight2 / 16, "SNAP", 0, (unsigned long)-1, 0, 0, -1, 0, 0);
+        ShowMessageBox(g_hudWidth / 6, g_hudHeight / 16, "SNAP", 0, (unsigned long)-1, 0, 0, -1, 0, 0);
     }
     return true;
 }

@@ -14,7 +14,7 @@ f8250	proto	FUN_004f8250	body: one pushed argument, the text file (reads the who
 f84d0	proto	FUN_004f84d0	body: text file in ESI, pushed &line: ReadLine (narrow); header has (unsigned int)	FUN_004f84d0
 f85e0	proto	FUN_004f85e0	body: pushed text file and &wideLine: ReadLine (UTF-16); header has (short, int)	FUN_004f85e0
 fe190	proto	FUN_004fe190	body: byte count in EAX, pack in EDI, pack entry in ESI, destination pushed; header types pack entry and destination as int	FUN_004fe190
-ce190	proto	FUN_004ce190	body: pushed &line (a string, read through [arg]) and the name record to fill: (string**, stringp*); header has (char*, int)	FUN_004ce190
+ce190	proto	FUN_004ce190	body: pushed &line (a string, read through [arg]) and the name record to fill: (string**, NameRecord*); header has (char*, int)	FUN_004ce190
 	field	ArchiveEntry.position	body: the text file Open stores [entry+0x14] as the text start when the file comes from an archive; FUN_004f8250 and slot 7 (seek) read it next to +0x18 (length); missing from game/ShipSpawn.h, read through a cast in NameArchiveEntryPosition until added	
 f0dc0	proto	stream_close	declared in NameTables.cpp: core/FileStream.h (being rewritten as class FileStream) no longer declares it; called on the asset stream after its vtable is reset to stream_vtbl_1	stream_close
 f10f0	proto	stream_read	declared in NameTables.cpp for the same reason	stream_read

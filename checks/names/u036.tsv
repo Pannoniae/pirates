@@ -23,6 +23,6 @@
 bef50	func	?ClearLitNode@SceneModel@@QAEXPAVNiNode@@@Z	body: model in edi, node in ebx: +0x58 = 0, DetachAffectedNode of each of the model's lights (+0x88); the reverse of SetLitNode	FUN_004bef50
 bcd90	func	DressPlayerModel	prior (pemf): dresses the player's model, PC_%s_%c.dds by outfit and nation, Player_head_%s.dds; model in ebx, (rank, nation, aging)	UnkSetUpPlayerNicelyDressedModel
 87fd0	func	TruncateTextToWidth	body: measures g_strBuffer in the font (second argument) and drops characters before an ellipsis until it fits the first argument	FUN_00487fd0
-b24a0	func	DrawPauseMenuBackdrop	body: kHudQuad of the 1024 x 768 backdrop and the "@PAUSEMENU" title	FUN_004b24a0
+b24a0	func	DrawPauseMenuBackdrop	body: DrawHudQuad of the 1024 x 768 backdrop and the "@PAUSEMENU" title	FUN_004b24a0
 b2760	func	GetPauseMenuInput	body: pause menu in edi; "Menu" input map through FUN_004b2810	FUN_004b2760
 c1150	proto	void FUN_004c1150(SceneModel* model, const char* dummyName, SceneModel* effect)	body: effect in eax (tested), model and name on the stack; FUN_004ab180 at each dummy_<name>_NN	FUN_004c1150

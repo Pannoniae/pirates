@@ -7,8 +7,7 @@
 #include "game/GameTypes.h"
 
 class FFont;
-class PauseMenu;
-struct KfmButton;
+class FxButton;
 
 // The sign-up sheet of a new career: the player's name, then the difficulty ("Experience"), the special skill and
 // the start date. Each choice is a click region whose id is its item number; the cursor is an item number too.
@@ -29,14 +28,14 @@ const int SIGNUP_ERA_YEARS = 20;
 // The pause menu button id of the sheet's Continue button.
 const int SIGNUP_CONTINUE_BUTTON = 15;
 
-extern int g_signupCursor;                    // 325748: the item under the cursor or the keys, -1 for none
-extern bool g_signupChoicesEnabled;           // 32574c: false: the sheet asks for the name only
-extern const char* g_signupBoxOffTexture;     // 325750
-extern const char* g_signupBoxOnTexture;      // 325754
-extern const char* g_signupPortraits[SIGNUP_CHOICE_COUNT][SIGNUP_CHOICE_COUNT];  // 325758: [difficulty][skill]
-extern KfmButton* g_pSignupContinueButton;    // 4ca9f4
-extern FFont* g_pSignupFont;                  // 4ca9f8: "signupfont_48pt.fnt"
-extern NiTexturePtr g_spSignUpBackground;     // 4e64dc: "signUp_BG.dds"
+extern int g_signupCursor;                    // the item under the cursor or the keys, -1 for none
+extern bool g_signupChoicesEnabled;           // false: the sheet asks for the name only
+extern const char* g_signupBoxOffTexture;
+extern const char* g_signupBoxOnTexture;
+extern const char* g_signupPortraits[SIGNUP_CHOICE_COUNT][SIGNUP_CHOICE_COUNT];  // [difficulty][skill]
+extern FxButton* g_pSignupContinueButton;
+extern FFont* g_pSignupFont;                  // "signupfont_48pt.fnt"
+extern NiTexturePtr g_spSignUpBackground;     // "signUp_BG.dds"
 
 // The text under the sheet: what the item under the cursor means, or how to finish the name.
 void DrawSignupHint(int item, bool enteringName);
@@ -58,16 +57,5 @@ void BeginSignupSheet();
 void EndSignupSheet();
 // The whole sheet: name, choices, then g_eraStartYear becomes the start year.
 void RunSignupSheet();
-
-// For game/GameGlobals.h (after consolidation):
-extern int g_screenId;                    // 3263bc
-extern void* WorldLabelManager;           // 4c9dd8: the default font
-extern void* g_pCurrentFont;              // 4c9de0
-extern int g_menuSelectSound;             // 4c8270
-extern int g_menuHighlightSound;          // 4c8278
-// For ui/StatusScreen.h's names (after consolidation): the menu fonts that LoadMenuFont loads; [2] draws the
-// player's name on the sheet.
-extern void* g_fonts[3];                  // 4c9568
-extern PauseMenu* g_pPauseMenu;           // 4cabe8
 
 #endif

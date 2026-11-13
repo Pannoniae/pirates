@@ -39,7 +39,8 @@ from peimg import PE
 import capstone
 
 A, B = 'retail05', 'gog'
-PAD = {b'\xcc', b'\x90', b'\x8b\xff', b'\x8d\x49\x00', b'\x8d\x40\x00', b'\x8d\x64\x24\x00',
+GAME_BAND_END = 0x134a90        # gog: the game's own code is below this rva; libraries above
+PAD ={b'\xcc', b'\x90', b'\x8b\xff', b'\x8d\x49\x00', b'\x8d\x40\x00', b'\x8d\x64\x24\x00',
        b'\x8d\x9b\x00\x00\x00\x00', b'\x8d\xa4\x24\x00\x00\x00\x00', b'\x8d\x80\x00\x00\x00\x00',
        b'\x8d\x89\x00\x00\x00\x00', b'\x8d\xb6\x00\x00\x00\x00', b'\x8d\xbf\x00\x00\x00\x00',
        b'\x8b\xc0', b'\x8d\x7f\x00', b'\x8d\x76\x00', b'\x8d\x5b\x00', b'\x8d\x52\x00'}
@@ -83,6 +84,19 @@ class Image:
                     self.known.add(e)
                     cover(e, int(r[1], 16))
         self.starts = set(self.known)
+        # Ghidra made "functions" out of pieces of big functions it could not follow (jump targets after an
+        # unrecovered switch): 30 in gog's game band, 13 of them cutting the 14 KB SpeakToLeader (c730..fde5) into
+        # a fake unit. The game's functions are all 16-aligned, so outside the mapper an unaligned start in the
+        # game band is not a function; the aligned ones are listed by hand in checks/not_functions.tsv.
+        if not pad and target == 'gog':
+            self.starts = set(s for s in self.starts if s >= GAME_BAND_END or not s & 0xf)
+            nf = os.path.join(paths.ROOT, 'checks', 'not_functions.tsv')
+            if os.path.exists(nf):
+                self.starts.difference_update(int(r[0], 16) for r in rows(nf))
+            # and the reverse: starts Ghidra ran into the function before them (checks/extra_functions.tsv)
+            xf = os.path.join(paths.ROOT, 'checks', 'extra_functions.tsv')
+            if os.path.exists(xf):
+                self.starts.update(int(r[0], 16) for r in rows(xf))
         # Functions are 16-aligned and separated by int3; padding inside a function is nop-like
         # (lea, mov edi,edi). So an aligned address that follows int3, in bytes no known function
         # covers, starts a function nothing calls directly. Inside a known body the same bytes

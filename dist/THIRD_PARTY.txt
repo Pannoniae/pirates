@@ -1,0 +1,18 @@
+Third-party components in this package
+======================================
+
+DXVK {DXVK_VERSION} (d3d9x64.dll: DXVK's x64 d3d9.dll, renamed)
+    https://github.com/doitsujin/dxvk
+    zlib/libpng licence; the full text is in pirates64_license_dxvk.txt.
+
+Linked middleware
+-----------------
+The game is built with the following middleware. Their runtime files are included as listed; no claim about
+their licensing is made here.
+
+    Miles Sound System 9.3, RAD Game Tools      mss64.dll, mss64midi.dll, miles9\
+    Bink Video, RAD Game Tools                  binkw64.dll
+    Gamebryo, Emergent Game Technologies        linked into pirates64.exe
+    D3DX 9 (June 2010), Microsoft               D3DX9_43.dll, D3DCompiler_43.dll
+
+Sid Meier's Pirates! and its game data are the property of their owners and are not part of this package.

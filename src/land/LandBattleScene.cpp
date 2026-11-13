@@ -8,99 +8,114 @@
 
 #include <NiMain.h>
 
+#include "audio/GameAudio.h"
+#include "audio/AudioScripts.h"
+#include "core/Angles.h"
 #include "game/GameGlobals.h"
 #include "game/ShipSpawn.h"
 #include "input/Input.h"
 #include "land/LandBattleGrid.h"
-#include "land/LandBattleInput.h"
+#include "land/LandBattleLoop.h"
 #include "land/LandBattleSetup.h"
 #include "platform/MovieAndGamepad.h"
-#include "render/BackgroundObjects.h"
 #include "render/HudDraw.h"
+#include "render/ModelParts.h"
 #include "render/Renderer.h"
 #include "render/SceneLighting.h"
-#include "render/ShipModelParts.h"
 #include "render/Sky.h"
 #include "render/Water.h"
 #include "terrain/LandscapeConfig.h"
 #include "terrain/Terrain.h"
-#include "town/TownScene.h"
 
-static const int s_landBumpSound = 0xab;           // a player's unit walks into rocks or a cell it cannot take
 static const int s_landVolleyMs = 5000;
 static const float s_landStickThreshold = 0.35f;
 static const int s_landArrowSize = 45;
-static const unsigned int s_landTownFlagModelFlags = 0x20000;
 static const int s_landMaxPlacementFailures = 1000;
+static const int s_landNoonTime = 1200;
+static const int s_landMenPerGarrisonLevel = 20;
+// Targeting: melee units count an enemy in forest, or one steadier than they are (melee and panic steps), as this
+// much further; an enemy only last seen counts as further, and is forgotten nearer than the forget range.
+static const int s_landSteadierPenalty = 3 * LAND_CELL_SIZE;
+static const int s_landRetreatColumn = 4;          // a defender with nothing to fight walks back to here
 
 void OrderLandUnit(int side, int index, int direction)
 {
     ClearLandMoveSquares();
-    if (g_landActiveSide == 0 && g_landSelectedUnit != -1 && g_landUnits[0][g_landSelectedUnit].destX > 0) {
+    if (g_landActiveSide == LAND_SIDE_PARTY && g_landSelectedUnit != LAND_NO_UNIT
+        && g_landUnits[0][g_landSelectedUnit].destX > 0) {
         return;
     }
     LandUnit& unit = g_landUnits[side][index];
-    if (side == 0) {
-        g_cameraTargetX = unit.figureX[0];
-        g_cameraTargetY = unit.figureY[0];
+    if (side == LAND_SIDE_PARTY) {
+        g_cameraAimX = unit.figureX[0];
+        g_cameraAimY = unit.figureY[0];
     } else if (unit.flags & (LUF_Visible | LUF_Charging)) {
-        if (!(unit.flags & (LUF_Firing | LUF_Charging)) || unit.target == -1) {
-            g_cameraTargetX = (unit.figureX[0] + g_landCameraX) / 2;
-            g_cameraTargetY = (unit.figureY[0] + g_landCameraY) / 2;
+        if (!(unit.flags & (LUF_Firing | LUF_Charging)) || unit.target == LAND_NO_UNIT) {
+            g_cameraAimX = (unit.figureX[0] + g_landCameraX) / 2;
+            g_cameraAimY = (unit.figureY[0] + g_landCameraY) / 2;
         } else {
             const LandUnit& target = g_landUnits[1 - side][unit.target];
-            g_cameraTargetX = (target.figureX[0] + unit.figureX[0]) / 2;
-            g_cameraTargetY = (target.figureY[0] + unit.figureY[0]) / 2;
+            g_cameraAimX = (target.figureX[0] + unit.figureX[0]) / 2;
+            g_cameraAimY = (target.figureY[0] + unit.figureY[0]) / 2;
         }
     }
-    unit.flags &= ~LUF_Unk80;
+    unit.flags &= ~LUF_Holding;
 
-    if (direction == -1) {
+    if (direction == LAND_ORDER_FIRE) {
         unit.flags |= LUF_Firing;
         for (int f = 0; f < LAND_FIGURES_PER_UNIT; f++) {
             unit.figureReload[f] = rand1(g_landUnitTypes[unit.type].reload * 10);
             unit.flags &= ~(LUF_FigureFired << f);
         }
-        g_landSelectedUnit = -1;
-        g_landCombatResolveTime = GetElapsedMs() + s_landVolleyMs;
+        g_landSelectedUnit = LAND_NO_UNIT;
+        g_landCombatResolveTime = GetElapsedTimeMs() + s_landVolleyMs;
         unit.flags |= LUF_Done;
         unit.movesLeft = 0;
         return;
     }
-    if (side == 0 && GetAsyncKeyState(VK_CONTROL)) {
+    if (side == LAND_SIDE_PARTY && GetAsyncKeyState(VK_CONTROL)) {
         unit.facing = direction;
-        unit.figureHeading[0] = direction << 29;
-        unit.heading = direction << 29;
-        g_landSelectedUnit = -1;
+        unit.figureHeading[0] = DirectionToHeading(direction);
+        unit.heading = DirectionToHeading(direction);
+        g_landSelectedUnit = LAND_NO_UNIT;
         return;
     }
 
     int x = unit.gridX + g_dirToXOffset[direction];
     int y = unit.gridY + g_dirToYOffset[direction];
-    if (FindLandUnitAt(x, y, -1) == -1 && x >= 0 && x < LAND_GRID_SIZE && y >= 0 && y < LAND_GRID_SIZE) {
+    if (FindLandUnitAt(x, y, LAND_ANY_SIDE) == LAND_NO_UNIT && x >= 0 && x < LAND_GRID_SIZE && y >= 0
+        && y < LAND_GRID_SIZE) {
         int cellX = x * LAND_CELL_SIZE + g_landOriginX;
         int cellY = y * LAND_CELL_SIZE + g_landOriginY;
         unit.destX = unit.x = cellX;
         unit.destY = unit.y = cellY;
         if (GetLandTerrainAtCell(x, y) == LT_Blocked) {
-            if (side == 0) {
-                UnkPlaySound1(0, -1, -1, s_landBumpSound, -1, -1, -1.0f);
+#ifdef PIRATES_MODERN
+            // Gameplay fix: the original leaves x / y in the rock cell while the unit stays in its own, so its next
+            // melee takes the high ground from the rocks; the fix puts them back in the unit's cell.
+            if (IsFixEnabled(FIX_LandBattleRockStep)) {
+                unit.x = unit.gridX * LAND_CELL_SIZE + g_landOriginX;
+                unit.y = unit.gridY * LAND_CELL_SIZE + g_landOriginY;
+            }
+#endif
+            if (side == LAND_SIDE_PARTY) {
+                QueuePlaySound2D(S2D_LandBattle_UnitPositionSelected, -1, -1, -1, NULL, -1.0f, -1);
             }
             unit.destX = 0;
-            if (side == 0) {
+            if (side == LAND_SIDE_PARTY) {
                 return;
             }
             unit.movesLeft = 0;
-            unit.stepCounter = -99;
+            unit.stepCounter = LAND_STEPS_DONE;
             unit.flags |= LUF_Done;
             return;
         }
         unit.gridX = x;
         unit.gridY = y;
         unit.facing = direction;
-        if (side == 0) {
-            g_cameraTargetX = cellX;
-            g_cameraTargetY = cellY;
+        if (side == LAND_SIDE_PARTY) {
+            g_cameraAimX = cellX;
+            g_cameraAimY = cellY;
         }
         // Forest ends the move, except for the natives.
         if (GetLandTerrain(cellX, cellY) != LT_Forest || unit.type == LUT_NativeArchers
@@ -112,12 +127,12 @@ void OrderLandUnit(int side, int index, int direction)
             }
         } else {
             unit.movesLeft = 0;
-            unit.stepCounter = -99;
+            unit.stepCounter = LAND_STEPS_DONE;
             unit.flags |= LUF_Done;
         }
     } else {
         int enemyIndex = FindLandUnitAt(x, y, 1 - side);
-        if (enemyIndex != -1 && !(g_landUnits[1 - side][enemyIndex].flags & (LUF_Charging | LUF_Engaged))) {
+        if (enemyIndex != LAND_NO_UNIT && !(g_landUnits[1 - side][enemyIndex].flags & (LUF_Charging | LUF_Engaged))) {
             LandUnit& enemy = g_landUnits[1 - side][enemyIndex];
             unit.destX = enemy.x;
             unit.destY = enemy.y;
@@ -135,15 +150,15 @@ void OrderLandUnit(int side, int index, int direction)
             unit.stepCounter--;
             g_landCombatResolveTime = 0;
             unit.movesLeft -= 2 - (GetLandTerrain(enemy.x, enemy.y) != LT_Forest);
-            if (side == 0) {
-                g_cameraTargetX = unit.destX;
-                g_cameraTargetY = unit.destY;
+            if (side == LAND_SIDE_PARTY) {
+                g_cameraAimX = unit.destX;
+                g_cameraAimY = unit.destY;
             }
-        } else if (side == 0) {
-            UnkPlaySound1(0, -1, -1, s_landBumpSound, -1, -1, -1.0f);
+        } else if (side == LAND_SIDE_PARTY) {
+            QueuePlaySound2D(S2D_LandBattle_UnitPositionSelected, -1, -1, -1, NULL, -1.0f, -1);
         } else {
             unit.movesLeft = 0;
-            unit.stepCounter = -99;
+            unit.stepCounter = LAND_STEPS_DONE;
             unit.flags |= LUF_Done;
         }
     }
@@ -155,11 +170,19 @@ void OrderLandUnit(int side, int index, int direction)
         unit.flags &= ~LUF_StayVisible;
     }
     unit.flags &= ~LUF_UnderFire;
-    if (side == 0 && unit.gridX >= g_landTownY - 4) {
+#ifdef PIRATES_MODERN
+    // Gameplay fix: the original compares the column with the town's row (8), so the party is seen from column 4 on;
+    // the fix sees it from four columns before the town (11).
+    if (side == LAND_SIDE_PARTY
+        && unit.gridX >= (IsFixEnabled(FIX_LandBattleSighting) ? g_landTownX : g_landTownY) - 4) {
+#else
+    if (side == LAND_SIDE_PARTY && unit.gridX >= g_landTownY - 4) {
+#endif
         unit.flags |= LUF_Visible | LUF_StayVisible;
     }
-    if (g_landActiveSide == 1 || (g_landActiveSide == 0 && g_landSelectedUnit != -1 && unit.movesLeft <= 0)) {
-        g_landSelectedUnit = -1;
+    if (g_landActiveSide == LAND_SIDE_DEFENDERS
+        || (g_landActiveSide == LAND_SIDE_PARTY && g_landSelectedUnit != LAND_NO_UNIT && unit.movesLeft <= 0)) {
+        g_landSelectedUnit = LAND_NO_UNIT;
     }
     ClearLandMoveSquares();
 }
@@ -170,18 +193,18 @@ void RunLandUnitAI(int side, int index)
     if (unit.movesLeft <= 0 || unit.panic >= LAND_ROUTED) {
         unit.flags |= LUF_Done;
         unit.movesLeft = 0;
-        g_landSelectedUnit = -1;
+        g_landSelectedUnit = LAND_NO_UNIT;
         return;
     }
 
     // The target: the nearest enemy in sight (melee units shun the ones in forest and the ones steadier than they
     // are), else the nearest one last seen.
     unsigned int seen = 0;
-    unit.targetDistance = 0x7fff;
-    unit.target = -1;
+    unit.targetDistance = LAND_FAR;
+    unit.target = LAND_NO_UNIT;
     for (int i = 0; i < LAND_UNITS_PER_SIDE; i++) {
         LandUnit& enemy = g_landUnits[1 - side][i];
-        if (enemy.type == -1 || enemy.liveFigures == 0 || enemy.panic >= LAND_ROUTED) {
+        if (enemy.type == LUT_None || enemy.liveFigures == 0 || enemy.panic >= LAND_ROUTED) {
             continue;
         }
         int enemyX = enemy.figureX[0];
@@ -201,12 +224,14 @@ void RunLandUnitAI(int side, int index)
                     distance /= 2;
                 }
                 char melee = g_landUnitTypes[unit.type].melee;
-                if (melee >= 5 && GetLandTerrain(enemy.lastSeenX, enemy.lastSeenY) == LT_Forest && distance > 1000) {
-                    distance += 3000;
+                if (melee >= s_landStrongMelee && GetLandTerrain(enemy.lastSeenX, enemy.lastSeenY) == LT_Forest
+                    && distance > LAND_CELL_SIZE) {
+                    distance += s_landForestPenalty;
                 }
                 if (range == 0
-                    && enemy.panic / 25 + melee < g_landUnitTypes[enemy.type].melee + unit.panic / 25) {
-                    distance += 3000;
+                    && enemy.panic / LAND_PANIC_STEP + melee
+                           < g_landUnitTypes[enemy.type].melee + unit.panic / LAND_PANIC_STEP) {
+                    distance += s_landSteadierPenalty;
                 }
                 if (distance < unit.targetDistance) {
                     unit.target = i;
@@ -218,21 +243,21 @@ void RunLandUnitAI(int side, int index)
         if (enemy.lastSeenX != 0) {
             int distance = GetRoughDistanceFromComponents(enemy.lastSeenX - unit.figureX[0],
                                                           enemy.lastSeenY - unit.figureY[0])
-                           + 2000;
+                           + s_landLastSeenPenalty;
             if (distance < unit.targetDistance) {
                 unit.target = i;
                 unit.targetDistance = distance;
             }
-            if (distance < 3000) {
+            if (distance < s_landLastSeenForget) {
                 enemy.lastSeenX = 0;
             }
         }
     }
-    // Computed and not used (u022 does the same).
+    // Computed and not used (as in UpdateLandBattleSide).
     int nearestFriend = 0xffffff;
     for (int i = 0; i < LAND_UNITS_PER_SIDE; i++) {
         const LandUnit& other = g_landUnits[side][i];
-        if (other.type != -1 && other.liveFigures != 0 && other.panic < LAND_ROUTED && i != index) {
+        if (other.type != LUT_None && other.liveFigures != 0 && other.panic < LAND_ROUTED && i != index) {
             int distance = GetRoughDistanceFromComponents(other.figureX[0] - unit.figureX[0],
                                                           other.figureY[0] - unit.figureY[0]);
             if (distance < nearestFriend) {
@@ -241,24 +266,25 @@ void RunLandUnitAI(int side, int index)
         }
     }
 
-    if (unit.target == -1) {
-        if (unit.gridX > 4) {
-            OrderLandUnit(side, index, 6);
+    if (unit.target == LAND_NO_UNIT) {
+        if (unit.gridX > s_landRetreatColumn) {
+            OrderLandUnit(side, index, DIR_W);
         }
-        unit.stepCounter = -99;
+        unit.stepCounter = LAND_STEPS_DONE;
         unit.movesLeft = 0;
         return;
     }
 
+    // Heading and distance to where the target was last seen (it is the target's position when it is in sight).
     const LandUnit& enemy = g_landUnits[1 - side][unit.target];
-    int dx = enemy.figureX[0] - unit.figureX[0];
-    int dy = enemy.figureY[0] - unit.figureY[0];
+    int dx = enemy.lastSeenX - unit.figureX[0];
+    int dy = enemy.lastSeenY - unit.figureY[0];
     int heading = GetHeadingFromVector(dx, dy);
     unit.targetDistance = GetRoughDistanceFromComponents(dx, dy);
     char range = g_landUnitTypes[unit.type].range;
     const LandUnitType& enemyType = g_landUnitTypes[enemy.type];
     unit.destX = 0;
-    if (unit.targetDistance < range * 1000 + 500 && (seen & (1 << unit.target))
+    if (unit.targetDistance < range * LAND_CELL_SIZE + LAND_CELL_SIZE / 2 && (seen & (1 << unit.target))
         && (enemyType.range <= range || g_landUnitTypes[unit.type].melee <= enemyType.melee
             || unit.panic > enemy.panic + 20)) {
         // In range and seen: stand and fire, unless outranged by a weaker, steadier enemy.
@@ -280,23 +306,23 @@ void RunLandUnitAI(int side, int index)
         }
         // Cavalry does not ride into forest at shooters that can reach it.
         if (unit.type == LUT_Cavalry && g_landTerrain[enemy.gridX][enemy.gridY] == LT_Forest
-            && enemy.type != LUT_Gunmen && unit.targetDistance < (enemyType.range + 2) * 1000) {
+            && enemy.type != LUT_Gunmen && unit.targetDistance < (enemyType.range + 2) * LAND_CELL_SIZE) {
             unit.destX = 0;
             unit.aiGoalX = 0;
         }
     }
 
     if (unit.destX == 0) {
-        if (abs(heading - unit.figureHeading[0]) > 0x15555555) {
+        if (abs(heading - unit.figureHeading[0]) > ANGLE_DEGREES(30)) {
             unit.figureHeading[0] = heading;
         }
-        OrderLandUnit(side, index, -1);
+        OrderLandUnit(side, index, LAND_ORDER_FIRE);
         return;
     }
     int direction = GetLandPathDirection(unit.gridX, unit.gridY, unit.aiGoalX, unit.aiGoalY);
     unit.destX = 0;
-    if (side != 0 && direction == -1) {
-        unit.stepCounter = -99;
+    if (side != LAND_SIDE_PARTY && direction == LAND_NO_DIRECTION) {
+        unit.stepCounter = LAND_STEPS_DONE;
         unit.movesLeft = 0;
     }
     OrderLandUnit(side, index, direction);
@@ -314,22 +340,22 @@ void ClearLandMoveSquares()
 
 void SelectNextLandUnit(bool force)
 {
-    if ((g_gameFlags & GF_UnkPaused) || g_landBattleOutcome != 0) {
+    if ((g_gameFlags & GF_Paused) || g_landBattleOutcome != 0) {
         return;
     }
-    if (!force && g_landActiveSide == 0 && g_landSelectedUnit != -1
+    if (!force && g_landActiveSide == LAND_SIDE_PARTY && g_landSelectedUnit != LAND_NO_UNIT
         && g_landUnits[0][g_landSelectedUnit].movesLeft > 0) {
         return;
     }
-    g_landMessageTimer = -1;
+    g_landMessageTimer = LAND_NO_MESSAGE;
     g_landSelectedUnit = g_landNextUnit;
-    g_landFireTargetIndex = -1;
+    g_landFireTargetIndex = LAND_NO_UNIT;
     ClearLandMoveSquares();
     int side = g_landActiveSide;
     LandUnit& unit = g_landUnits[side][g_landSelectedUnit];
     if ((unit.panic < LAND_ROUTED && !(unit.flags & (LUF_Firing | LUF_Engaged))) || unit.movesLeft <= 0) {
         if (unit.movesLeft > 0) {
-            if (side != 0) {
+            if (side != LAND_SIDE_PARTY) {
                 RunLandUnitAI(side, g_landSelectedUnit);
             }
             return;
@@ -342,13 +368,13 @@ void SelectNextLandUnit(bool force)
         if (!(candidate.flags & LUF_Done) && candidate.movesLeft > 0 && candidate.figures > 0
             && candidate.panic < LAND_ROUTED) {
             g_landSelectedUnit = next;
-            if (side != 0) {
+            if (side != LAND_SIDE_PARTY) {
                 RunLandUnitAI(side, next);
                 return;
             }
-            if (next != -1) {
-                g_cameraTargetX = g_landUnits[side][next].figureX[0];
-                g_cameraTargetY = g_landUnits[side][next].figureY[0];
+            if (next != LAND_NO_UNIT) {
+                g_cameraAimX = g_landUnits[side][next].figureX[0];
+                g_cameraAimY = g_landUnits[side][next].figureY[0];
             }
             return;
         }
@@ -364,50 +390,52 @@ void DrawLandGamepadArrow()
     int offsetX = 0;
     int offsetY = 0;
     int direction = 0;
+    // The arrow lies half a cell out from the unit, pointing a quarter turn short of the direction's heading.
     if (stickX > s_landStickThreshold) {
-        offsetY = -500;
+        offsetY = -LAND_CELL_SIZE / 2;
         if (stickY > s_landStickThreshold) {
-            heading = 0x20000000;
-            offsetX = 500;
-            direction = 3;
+            heading = ANGLE_EIGHTH_TURN;
+            offsetX = LAND_CELL_SIZE / 2;
+            direction = DIR_SE;
         } else if (stickY < -s_landStickThreshold) {
-            heading = 0x60000000;
-            offsetX = -500;
-            direction = 5;
+            heading = ANGLE_QUARTER_TURN + ANGLE_EIGHTH_TURN;
+            offsetX = -LAND_CELL_SIZE / 2;
+            direction = DIR_SW;
         } else {
-            heading = 0x40000000;
-            direction = 4;
+            heading = ANGLE_QUARTER_TURN;
+            direction = DIR_S;
         }
     } else if (stickX < -s_landStickThreshold) {
-        offsetY = 500;
+        offsetY = LAND_CELL_SIZE / 2;
         if (stickY > s_landStickThreshold) {
-            heading = 0xe0000000;
-            offsetX = 500;
-            direction = 1;
+            heading = ANGLE_THREE_QUARTER_TURN + ANGLE_EIGHTH_TURN;
+            offsetX = LAND_CELL_SIZE / 2;
+            direction = DIR_NE;
         } else if (stickY < -s_landStickThreshold) {
-            heading = 0xa0000000;
-            offsetX = -500;
-            direction = 7;
+            heading = ANGLE_HALF_TURN + ANGLE_EIGHTH_TURN;
+            offsetX = -LAND_CELL_SIZE / 2;
+            direction = DIR_NW;
         } else {
-            heading = 0xc0000000;
-            direction = 0;
+            heading = ANGLE_THREE_QUARTER_TURN;
+            direction = DIR_N;
         }
     } else if (stickY > s_landStickThreshold) {
         heading = 0;
-        offsetX = 500;
-        direction = 2;
+        offsetX = LAND_CELL_SIZE / 2;
+        direction = DIR_E;
     } else if (stickY < -s_landStickThreshold) {
-        heading = 0x80000000;
-        offsetX = -500;
-        direction = 6;
+        heading = ANGLE_HALF_TURN;
+        offsetX = -LAND_CELL_SIZE / 2;
+        direction = DIR_W;
     }
     if (fabs(stickX) + fabs(stickY) >= s_landStickThreshold) {
         const LandUnit& unit = g_landUnits[g_landPlayerSide][g_landSelectedUnit];
-        if (FindLandUnitAt(unit.gridX + g_dirToXOffset[direction], unit.gridY + g_dirToYOffset[direction], -1)
-            == -1) {
+        if (FindLandUnitAt(unit.gridX + g_dirToXOffset[direction], unit.gridY + g_dirToYOffset[direction],
+                           LAND_ANY_SIDE) == LAND_NO_UNIT) {
             const LandUnit& selected = g_landUnits[g_landActiveSide][g_landSelectedUnit];
-            FUN_004c1ac0(g_landProjectedModel, selected.figureX[0] + offsetX, selected.figureY[0] + offsetY,
-                         heading + 0x40000000, s_landArrowSize, "XLandBattleArrow.dds", false);
+            g_landProjectedModel->DrawProjected(selected.figureX[0] + offsetX, selected.figureY[0] + offsetY,
+                                                heading + ANGLE_QUARTER_TURN, s_landArrowSize, "XLandBattleArrow.dds",
+                                                false);
         }
     }
 }
@@ -448,9 +476,9 @@ void GenerateLandTerrain()
                     g_landTerrain[LAND_GATE_GRID_X][LAND_GATE_GRID_Y] = LT_Open;
                 }
             }
-            if ((int)g_pUnkCameraController->GetGroundHeight(
-                    true, (float)((g_landGridOriginX + gx - 8) * LAND_CELL_SIZE),
-                    (float)((g_landGridOriginY + gy - 8) * LAND_CELL_SIZE), true)
+            if ((int)g_pLandscapeManager->GetGroundHeight(
+                    true, (float)((g_landGridOriginX + gx - LAND_GRID_SIZE / 2) * LAND_CELL_SIZE),
+                    (float)((g_landGridOriginY + gy - LAND_GRID_SIZE / 2) * LAND_CELL_SIZE), true)
                 <= 0) {
                 g_landTerrain[gx][gy] = LT_BlockedBare;
             }
@@ -461,83 +489,84 @@ void GenerateLandTerrain()
 void SetUpLandBattle(int city)
 {
     WaitCursor waitCursor;
-    FUN_0043a240();
+    OpenLandBattleScene();
     g_landSavedGameFlags = g_gameFlags;
-    g_spUnkTimeOfDay = FUN_00500600("landbattle_light.nif");
+    g_spTimeOfDay = LoadNif("landbattle_light.nif");
     g_landShowGrid = g_difficulty == 0;
     g_landNativeVillage = city == LAND_NATIVE_VILLAGE;
     g_landReachedGate = false;
-    g_timeOfDay = 1200;
-    FUN_004add70(1200);
+    g_timeOfDay = s_landNoonTime;
+    SetTimeOfDay(s_landNoonTime);
     g_landWaterWasShown = g_pWater->m_bShown;
-    g_landOriginX = (g_landGridOriginX - 8) * LAND_CELL_SIZE;
-    g_landOriginY = (g_landGridOriginY - 8) * LAND_CELL_SIZE;
-    g_bUnkSceneLightsAttached = 1;
+    g_landOriginX = (g_landGridOriginX - LAND_GRID_SIZE / 2) * LAND_CELL_SIZE;
+    g_landOriginY = (g_landGridOriginY - LAND_GRID_SIZE / 2) * LAND_CELL_SIZE;
+    g_bUpdateEffects = 1;
     g_pWater->Show();
 
-    LandscapeManager* landscape = g_pUnkCameraController;
-    landscape->m_unk10 = landscape->m_unk14;
+    LandscapeManager* landscape = g_pLandscapeManager;
+    landscape->m_unused10 = landscape->m_unused10Default;
     g_landGateX = (g_landTownX + g_landGridOriginX - 10) * LAND_CELL_SIZE;
     g_landGateY = (g_landTownY + g_landGridOriginY - 7) * LAND_CELL_SIZE;
     landscape->m_framesSinceStreaming = 10;
     landscape->m_bForceStreaming = true;
     if (g_gameFlags & GF_InLandingParty) {
-        FUN_004e8ea0(landscape);
+        landscape->RestoreNavTextures();
     }
     int townX = (g_landTownX + 1) * LAND_CELL_SIZE + g_landOriginX;
     int townY = g_landTownY * LAND_CELL_SIZE + 334 + g_landOriginY;
-    float townZ = (float)(int)g_pUnkCameraController->GetGroundHeight(true, (float)townX, (float)townY, true);
-    FUN_004ed370(g_pUnkCameraController, false, (float)townX, (float)townY, townZ, 2000.0f);
+    float townZ = (float)(int)g_pLandscapeManager->GetGroundHeight(true, (float)townX, (float)townY, true);
+    g_pLandscapeManager->AddFeature(false, (float)townX, (float)townY, townZ, 2000.0f);
     if (g_landNativeVillage) {
-        FUN_004ed370(g_pUnkCameraController, false, (float)(g_landTownX * LAND_CELL_SIZE + g_landOriginX),
-                     ((float)g_landTownY - 2.75f) * 1000.0f + (float)g_landOriginY - 666.0f, townZ, 1000.0f);
+        g_pLandscapeManager->AddFeature(false, (float)(g_landTownX * LAND_CELL_SIZE + g_landOriginX),
+                                           ((float)g_landTownY - 2.75f) * 1000.0f + (float)g_landOriginY - 666.0f,
+                                           townZ, 1000.0f);
     }
-    FUN_004e8860(g_pUnkCameraController);
-    g_pUnkCameraController->UpdateStreaming(g_landGridOriginX * LAND_CELL_SIZE, g_landGridOriginY * LAND_CELL_SIZE);
-    landscape = g_pUnkCameraController;
+    g_pLandscapeManager->UseLBTextures();
+    g_pLandscapeManager->UpdateStreaming(g_landGridOriginX * LAND_CELL_SIZE, g_landGridOriginY * LAND_CELL_SIZE);
+    landscape = g_pLandscapeManager;
     for (int i = 0; i < landscape->m_terrainCount; i++) {
-        FUN_004e9740(&landscape->m_terrains[i], true);
+        landscape->m_terrains[i].SetCanopyHidden(true);
     }
-    SetCameraNearFar(g_pCamera, 500.0f, 50000.0f);
+    SetCameraNearFar(g_spCamera, 500.0f, 50000.0f);
 
     g_landUnitModels[LUT_Swordsmen][0] =
-        new SceneModel("land_battle_crew_1.kfm", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("land_battle_crew_1.kfm", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
     g_landUnitModels[LUT_Swordsmen][1] =
-        new SceneModel("land_battle_crew_2.kfm", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("land_battle_crew_2.kfm", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
     g_landUnitModels[LUT_Swordsmen][2] =
-        new SceneModel("land_battle_crew_3.kfm", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("land_battle_crew_3.kfm", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
     g_landUnitModels[LUT_Gunmen][0] =
-        new SceneModel("land_battle_crew_4.kfm", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("land_battle_crew_4.kfm", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
     g_landUnitModels[LUT_Gunmen][1] =
-        new SceneModel("land_battle_crew_6.kfm", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("land_battle_crew_6.kfm", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
     g_landUnitModels[LUT_Gunmen][2] =
-        new SceneModel("land_battle_crew_7.kfm", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("land_battle_crew_7.kfm", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
     g_landUnitModels[LUT_Soldiers][0] =
-        new SceneModel("musk_s.kfm", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("musk_s.kfm", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
     g_landUnitModels[LUT_Cavalry][0] =
-        new SceneModel("cav_s.kfm", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("cav_s.kfm", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
     g_landUnitModels[LUT_Artillery][0] =
-        new SceneModel("art_s.kfm", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("art_s.kfm", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
     g_landUnitModels[LUT_NativeArchers][0] =
-        new SceneModel("indian_archer.kfm", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("indian_archer.kfm", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
     g_landUnitModels[LUT_NativeScouts][0] =
-        new SceneModel("indian_scout.kfm", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("indian_scout.kfm", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
     g_landUnitModels[LUT_Officers][0] =
-        new SceneModel("land_battle_cpt_grd_s.kfm", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("land_battle_cpt_grd_s.kfm", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
     // The captain: one model and four copies, each in its own clothes.
     g_landUnitModels[LUT_Captain][0] =
-        FUN_004af680(g_pUnkSceneNode3, "land_battle_pc.kfm", 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0, 0);
+        LoadCharacterModel(g_spActorRoot, "land_battle_pc.kfm", 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0, 0);
     g_landUnitModels[LUT_Captain][1] = g_landUnitModels[LUT_Captain][0]->Clone(0);
     g_landUnitModels[LUT_Captain][2] = g_landUnitModels[LUT_Captain][1]->Clone(0);
     g_landUnitModels[LUT_Captain][3] = g_landUnitModels[LUT_Captain][2]->Clone(0);
     g_landUnitModels[LUT_Captain][4] = g_landUnitModels[LUT_Captain][3]->Clone(0);
-    FUN_004bf760(g_landUnitModels[LUT_Captain][1]->GetRoot(), 0, "player_character_low.dds",
+    ReplaceTexture(g_landUnitModels[LUT_Captain][1]->GetRoot(), 0, "player_character_low.dds",
                  "player_character_var01.dds");
-    FUN_004bf760(g_landUnitModels[LUT_Captain][2]->GetRoot(), 0, "player_character_low.dds",
+    ReplaceTexture(g_landUnitModels[LUT_Captain][2]->GetRoot(), 0, "player_character_low.dds",
                  "player_character_var02.dds");
-    FUN_004bf760(g_landUnitModels[LUT_Captain][3]->GetRoot(), 0, "player_character_low.dds",
+    ReplaceTexture(g_landUnitModels[LUT_Captain][3]->GetRoot(), 0, "player_character_low.dds",
                  "player_character_var03.dds");
-    FUN_004bf760(g_landUnitModels[LUT_Captain][4]->GetRoot(), 0, "player_character_low.dds",
+    ReplaceTexture(g_landUnitModels[LUT_Captain][4]->GetRoot(), 0, "player_character_low.dds",
                  "player_character_var04.dds");
     for (int i = 0; i < LAND_UNITS_PER_SIDE; i++) {
         for (int f = 0; f < LAND_FIGURES_PER_UNIT; f++) {
@@ -551,7 +580,7 @@ void SetUpLandBattle(int city)
             sprintf(path, "lb_tree_%02d.nif", v + 1);
             if (i == 0) {
                 g_landTreeModels[v][0] =
-                    new SceneModel(path, 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+                    new SceneModel(path, 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
             } else {
                 g_landTreeModels[v][i] = g_landTreeModels[v][0]->Clone(0);
             }
@@ -561,41 +590,41 @@ void SetUpLandBattle(int city)
         }
     }
     g_landRockModels[0] =
-        new SceneModel("lb_blockingrock_01.nif", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("lb_blockingrock_01.nif", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
     g_landRockModels[1] =
-        new SceneModel("lb_blockingrock_02.nif", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("lb_blockingrock_02.nif", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
     if (!g_landNativeVillage) {
         switch (g_cityStats[city].nation) {
         case NAT_English:
             g_landTownModel =
-                new SceneModel("landbat_town_en.nif", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+                new SceneModel("landbat_town_en.nif", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
             break;
         case NAT_French:
             g_landTownModel =
-                new SceneModel("landbat_town_fr.nif", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+                new SceneModel("landbat_town_fr.nif", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
             break;
         case NAT_Dutch:
             g_landTownModel =
-                new SceneModel("landbat_town_du.nif", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+                new SceneModel("landbat_town_du.nif", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
             break;
         default:
             g_landTownModel =
-                new SceneModel("landbat_town_sp.nif", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+                new SceneModel("landbat_town_sp.nif", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
             break;
         }
     } else {
         g_landTownModel =
-            new SceneModel("landbat_town_uv.nif", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+            new SceneModel("landbat_town_uv.nif", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
     }
     g_landPirateFlagModel =
-        new SceneModel("landbattle_flag_pirate.nif", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("landbattle_flag_pirate.nif", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
     g_landSpanishFlagModel =
-        new SceneModel("landbattle_flag_span.nif", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
-    g_landTownFlagModel = new SceneModel("townflag.nif", 0, g_pUnkSceneNode3, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
-    g_landTownFlagModel->m_flags |= s_landTownFlagModelFlags;
+        new SceneModel("landbattle_flag_span.nif", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
+    g_landTownFlagModel = new SceneModel("townflag.nif", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
+    g_landTownFlagModel->m_flags |= SMF_COPY_GEOMETRY;
     // The ground textures are drawn over everything: no depth test or write.
     SceneModel* projected =
-        new SceneModel("Projected.nif", 0, g_pUnkSceneNode2, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
+        new SceneModel("Projected.nif", 0, g_spCutsceneRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
     g_landProjectedModel = projected;
     if (projected->m_pLoading == NULL || GetCurrentThreadId() != g_mainThreadId) {
         NiZBufferProperty* zbuffer =
@@ -610,7 +639,7 @@ void SetUpLandBattle(int city)
     }
 
     GenerateLandTerrain();
-    FUN_0043a800(true);
+    CheckLandPathsToGate(true);
     memset(g_landSceneryX, 0, sizeof(g_landSceneryX));
     memset(g_landSceneryZ, 0, sizeof(g_landSceneryZ));
     // A tree on each forest cell and rocks on each blocked one, off the cell's middle by alternating corners.
@@ -620,15 +649,17 @@ void SetUpLandBattle(int city)
             char cell = g_landTerrain[x][y];
             if (cell > LT_Open) {
                 if (cell <= LT_Blocked) {
-                    g_landSceneryX[count] = (x + g_landGridOriginX - 8) * LAND_CELL_SIZE + ((y & 1) ? 71 : -71);
-                    g_landSceneryY[count] = (y + g_landGridOriginY - 8) * LAND_CELL_SIZE + ((x & 1) ? 71 : -71);
+                    g_landSceneryX[count] =
+                        (x + g_landGridOriginX - LAND_GRID_SIZE / 2) * LAND_CELL_SIZE + ((y & 1) ? 71 : -71);
+                    g_landSceneryY[count] =
+                        (y + g_landGridOriginY - LAND_GRID_SIZE / 2) * LAND_CELL_SIZE + ((x & 1) ? 71 : -71);
                     g_landSceneryKind[count] = cell;
                     g_landSceneryVariant[count] = rand() % LAND_TREE_VARIANTS;
                     g_pLandGround->SetCellOffset(g_landTerrain[x][y] != LT_Forest, x, y, (y & 1) ? 35 : -35,
                                                  (x & 1) ? 35 : -35);
-                    int mirrorB = rand() % 2;
-                    int mirrorA = rand() % 2;
-                    g_pLandGround->SetCellMirror(LGL_TreeShadows, x, y, mirrorA, mirrorB);
+                    int tileV = rand() % 2;
+                    int tileU = rand() % 2;
+                    g_pLandGround->SetCellTile(LGL_TreeShadows, x, y, tileU, tileV);
                     count++;
                 } else if (cell == LT_BlockedBare) {
                     g_landTerrain[x][y] = LT_Blocked;
@@ -638,35 +669,35 @@ void SetUpLandBattle(int city)
     }
     for (int x = 0; x < LAND_GRID_SIZE; x++) {
         for (int y = 0; y < LAND_GRID_SIZE; y++) {
-            g_landCellHeight[x][y] = (short)g_pUnkCameraController->GetGroundHeight(
+            g_landCellHeight[x][y] = (short)g_pLandscapeManager->GetGroundHeight(
                 true, (float)((x + g_landGridOriginX) * LAND_CELL_SIZE - 8500),
                 (float)((y + g_landGridOriginY) * LAND_CELL_SIZE - 8500), false);
         }
     }
-    g_pLandGround->m_textureRepeat[LGL_TreeShadows].a = 2;
-    g_pLandGround->m_textureRepeat[LGL_TreeShadows].b = 2;
-    g_pLandGround->m_textureRepeat[LGL_Rocks].a = 2;
-    g_pLandGround->m_textureRepeat[LGL_Rocks].b = 2;
+    g_pLandGround->m_textureTiles[LGL_TreeShadows].u = 2;
+    g_pLandGround->m_textureTiles[LGL_TreeShadows].v = 2;
+    g_pLandGround->m_textureTiles[LGL_Rocks].u = 2;
+    g_pLandGround->m_textureTiles[LGL_Rocks].v = 2;
     g_pLandGround->m_originX = (float)(g_landGridOriginX * LAND_CELL_SIZE - 8500);
     g_pLandGround->m_originY = (float)(g_landGridOriginY * LAND_CELL_SIZE - 8500);
-    FUN_004aa950();
+    SetUpLandGround();
 
     memset(g_landUnits, 0, sizeof(g_landUnits));
-    int menPerFigure = (g_player.crew + g_cityStats[city].garrisonLevel * 20) / 80;
+    int menPerFigure = (g_player.crew + g_cityStats[city].garrisonLevel * s_landMenPerGarrisonLevel) / 80;
     if (menPerFigure < 3) {
         menPerFigure = 3;
     } else if (menPerFigure > 20) {
         menPerFigure = 20;
     }
     g_landMenPerFigure = menPerFigure;
-    g_gameFlags &= ~GF_UnkPaused;
+    g_gameFlags &= ~GF_Paused;
     PlaceLandTroops(menPerFigure);
 
     // The defenders: the garrison, twenty men a level, in units of six to twelve figures from column 10 (or the
     // first one to the left that is not blocked), in rows alternately below and above a random one.
     int crew = g_player.crew;
     int baseY = rand() % 5 + 8;
-    int defenders = g_cityStats[city].garrisonLevel * 20;
+    int defenders = g_cityStats[city].garrisonLevel * s_landMenPerGarrisonLevel;
     int placed = 0;
     int failures = 0;
     int extraFigures = crew / 50 + 2;
@@ -682,9 +713,9 @@ void SetUpLandBattle(int city)
         int y = ((n + 1) / 2 / ((n & 1) ? -1 : 1) + baseY) % LAND_GRID_SIZE;
 #ifdef PIRATES_BUGFIX
         // The original reads the cell before it checks the column, one column left of the grid.
-        while (x >= 0 && g_landTerrain[x][y] == LT_Blocked && FindLandUnitAt(x, y, -1)) {
+        while (x >= 0 && g_landTerrain[x][y] == LT_Blocked && FindLandUnitAt(x, y, LAND_ANY_SIDE)) {
 #else
-        while (g_landTerrain[x][y] == LT_Blocked && FindLandUnitAt(x, y, -1) && x >= 0) {
+        while (g_landTerrain[x][y] == LT_Blocked && FindLandUnitAt(x, y, LAND_ANY_SIDE) && x >= 0) {
 #endif
             x--;
         }
@@ -695,7 +726,7 @@ void SetUpLandBattle(int city)
             } else {
                 type = placed >= 3 && rand() % 2 == 0 ? LUT_NativeArchers : LUT_NativeScouts;
             }
-            AddLandUnit(1, type, figures, x, y, 6);
+            AddLandUnit(LAND_SIDE_DEFENDERS, type, figures, x, y, DIR_W);
             defenders -= figures * menPerFigure;
 #ifdef PIRATES_BUGFIX
             // Past the sixteenth unit AddLandUnit adds nothing and the original reads past the side.
@@ -733,23 +764,23 @@ void EndLandBattle()
         g_landWaterWasShown = false;
         g_pWater->Hide();
     }
-    FUN_0043a350();
+    CloseLandBattleScene();
     g_gameFlags = g_landSavedGameFlags;
-    g_spUnkTimeOfDay = FUN_00500600("TimeOfDay.nif");
-    FUN_004add70(g_timeOfDay);
-    g_bUnkSceneLightsAttached = 1;
-    FUN_004e8a10(g_pUnkCameraController);
-    LandscapeManager* landscape = g_pUnkCameraController;
+    g_spTimeOfDay = LoadNif("TimeOfDay.nif");
+    SetTimeOfDay(g_timeOfDay);
+    g_bUpdateEffects = 1;
+    g_pLandscapeManager->UseNavTextures();
+    LandscapeManager* landscape = g_pLandscapeManager;
     landscape->m_framesSinceStreaming = 10;
     landscape->m_bForceStreaming = true;
     if (g_gameFlags & GF_InLandingParty) {
-        FUN_004e8b60(landscape);
+        landscape->UseLPTextures();
     }
-    g_pUnkCameraController->UpdateStreaming(g_landingParty.unkXPosHi[0], g_landingParty.unkYPosHi[0]);
+    g_pLandscapeManager->UpdateStreaming(g_landingParty.xPosHi[0], g_landingParty.yPosHi[0]);
     bool inLandingParty = (g_gameFlags & GF_InLandingParty) != 0;
-    landscape = g_pUnkCameraController;
+    landscape = g_pLandscapeManager;
     for (int i = 0; i < landscape->m_terrainCount; i++) {
-        FUN_004e9740(&landscape->m_terrains[i], inLandingParty);
+        landscape->m_terrains[i].SetCanopyHidden(inLandingParty);
     }
     g_framesToSkip = 10;
 }

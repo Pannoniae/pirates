@@ -1,85 +1,160 @@
-// Provisional: seeded from the prototypes on record (tools/plan/headers.py), not yet written by its
-// unit's worker. Prototypes are earlier readings; FUN_ names are placeholders for functions nobody has named.
 #ifndef UI_FFONT_H
 #define UI_FFONT_H
 
+#include <NiAlphaProperty.h>
+#include <NiAVObject.h>
+#include <NiColor.h>
+#include <NiGeometryGroupManager.h>
 #include <NiObject.h>
+#include <NiPoint3.h>
+#include <NiTMap.h>
+#include <NiSourceTexture.h>
+#include <NiTexture.h>
+#include <NiTexturingProperty.h>
+#include <NiTriShape.h>
+#include <NiTriShapeDynamicData.h>
+#include <NiVertexColorProperty.h>
 
+#include "core/String.h"
 #include "game/GameTypes.h"
 
-// A bitmap font (.fnt). Every font is on a list (4cad20, linked at +0x60) from its construction to its
-// destruction. Only what its callers have needed so far.
+class FFontText;
+
+// One character of a font: where it is in the font's texture and how it is placed. Sizes are in texture pixels.
+struct FontGlyph {
+    float u;           // left edge in the texture, 0..1
+    float v;           // top edge in the texture, 0..1
+    float width;
+    float uWidth;      // the width in texture units
+    float baseline;    // the glyph's top above the line's: from the yellow marker pixel, counted from the row's bottom
+    float overhang;    // taken off the advance: from the magenta-green marker pixel
+};
+typedef char _check_size_FontGlyph[sizeof(FontGlyph) == 24 ? 1 : -1];
+
+typedef NiTMap<unsigned short, FontGlyph*> FontGlyphMap;
+
+// Hash slots of a font's glyph map.
+const unsigned int FONT_GLYPH_HASH_SIZE = 256;
+
+// A text's layout flags (FFontText::m_flags): one horizontal alignment, FTF_MIDDLE, and the blend.
+enum eFontTextFlags {
+    FTF_LEFT = 1,         // starts at the position
+    FTF_RIGHT = 2,        // ends at it
+    FTF_CENTRED = 4,
+    FTF_MIDDLE = 8,       // the block of lines centred on it vertically
+    FTF_ADDITIVE = 0x10,  // drawn with the font's second alpha property (source alpha, one)
+};
+
+// A bitmap font: a texture of glyphs (.dds or .tga) and a .fnt that says where each character is in it. Every font
+// is on a list (g_pFontList) from its construction to its destruction.
 class FFont {
 public:
     FFont();
     ~FFont();
 
-    unsigned char m_unk00[0x64];
-    void* m_unk64;  // from g_pUnkFontSource->Unk1(2, 0) after loading
-};
-typedef char _check_size_FFont[sizeof(FFont) == 0x68 ? 1 : -1];
+    // Loads the .fnt (looked for in the asset search directories when the path has no directory) and its texture
+    // (the same name with .dds, else .tga).
+    void Load(const char* path);
+    // Builds the font from an image: the glyphs of chars, left to right and row by row, between magenta (0xff00ff)
+    // separator columns and rows. save writes the .fnt next to it.
+    void CreateFromImage(const char* imagePath, const wchar_t* chars, bool save);
+    // Draws the font's texts through a new dynamic geometry group.
+    void CreateGeometryGroup() {
+        m_pkGeometryGroup = NiGeometryGroupManager::GetManager()->CreateGroup(NiGeometryGroupManager::DYNAMIC);
+    }
+    // Whether the font was loaded from name, by the whole path or by the file name alone.
+    bool IsNamed(const char* name) const;
 
-// A text drawn in an FFont (FUN_00508e20 makes it). Only what PurgeTextCache needs.
+    // The glyph of a character, NULL if the font has none.
+    FontGlyph* GetGlyph(char c) {
+        FontGlyph* glyph = NULL;
+        m_glyphMap->GetAt((unsigned char)c, glyph);
+        return glyph;
+    }
+    // A <COLOR:r,g,b,a> or <REVERTCOLOR> tag at text[pos]: its length (0 if it is not one). Unless measureOnly,
+    // sets the colour the text goes on in.
+    unsigned int ParseMarkup(const char* text, unsigned int pos, bool measureOnly);
+    // The characters of text that make glyphs (not spaces, line breaks or tags).
+    unsigned int CountGlyphs(const char* text);
+    String VisibleCharacters(const char* text);
+
+    void ReadGlyphs(const wchar_t* chars, bool save);
+    void SaveFnt(const char* path, const wchar_t* chars);
+
+    char* m_path;                   // the file name it was loaded or created from, without the directory
+    float m_lineHeight;             // in texture pixels
+    unsigned int m_textureWidth;
+    unsigned int m_textureHeight;
+    // Added to every glyph's advance, in texture pixels; 1 as loaded (sailing/FleetAndLandmarks sets 2.5).
+    float m_spacing;
+    NiColorA m_defaultColor;        // CreateFontText's colour when it is given (-1, -1, -1, -1)
+    NiColorA m_textColor;           // the colour of the text being built; <REVERTCOLOR> goes back to it
+    NiColorA m_markupColor;         // the colour of the glyphs being added
+    FontGlyphMap* m_glyphMap;       // character -> m_glyphs entry
+    FontGlyph* m_glyphs;            // a glyph per character, then the space
+    NiSourceTexturePtr m_spTexture;
+    NiTexturingPropertyPtr m_spTexturing;
+    NiVertexColorPropertyPtr m_spVertexColor;
+    NiAlphaPropertyPtr m_spAlpha[2];  // blended; additive (FTF_ADDITIVE)
+    FFont* m_pNext;                 // g_pFontList
+    NiGeometryGroup* m_pkGeometryGroup;  // CreateGeometryGroup's, or NULL
+};
+
+// A text built in an FFont: quads of its glyphs in a dynamic tri shape (m_spRoot), in the plane y = 0 (x right,
+// z up) with the first line's top at z = 0. CreateFontText makes one; the HUD and world text functions place it.
 class FFontText {
 public:
-    ~FFontText() {
-        m_spUnk38 = NULL;
-        m_spUnk34 = NULL;
-    }
+    FFontText(FFont* font, int flags, NiColorA colour);
+    ~FFontText();
 
-    unsigned char m_unk00[0x34];
-    NiObjectPtr m_spUnk34;
-    NiObjectPtr m_spUnk38;
+    // The text after the last one, in the same line, from where it ended.
+    void Append(const char* text, NiColorA colour);
+    // Replaces the text, keeping where the shape is in its parent.
+    void SetText(const char* text);
+    // The colour of the whole text: the glyphs in the old colour get the new one.
+    void SetColor(NiColorA colour);
+    // The colour of one glyph's quad.
+    void SetQuadColor(unsigned int quad, NiColorA colour);
+
+    // Room for count more glyphs (append) or count in all.
+    void Reserve(unsigned int count, bool append);
+    // A glyph's quad: its top-left corner (left, top) and size, the same in the texture.
+    void AddQuad(float top, float left, float width, float height, float v, float u, float uWidth, float vHeight,
+                 NiColorA colour);
+    // Makes or refreshes the tri shape from the quads.
+    void UpdateGeometry();
+
+    FFont* m_font;
+    int m_flags;                    // eFontTextFlags
+    NiColorA m_color;
+    unsigned int m_quadCount;       // reserved for the text
+    unsigned int m_quadsUsed;
+    unsigned int m_quadCapacity;
+    NiPoint3* m_positions;          // four per quad
+    NiPoint2* m_texCoords;
+    NiColorA* m_colors;
+    unsigned short* m_triangles;    // six per quad
+    NiTriShapePtr m_spRoot;
+    NiTriShapeDynamicDataPtr m_spData;
+    float m_lineTop;                // the line being built
+    int m_trailingSpaces;           // spaces at the end so far: an appended text starts after them
 };
 
-// The object at 327b28 (vtable 6c228c, no class name in the image); its constructor registers it there.
-class UnkFontSource {
-public:
-    virtual ~UnkFontSource();
-    virtual void* Unk1(int a1, int a2);
-};
-extern UnkFontSource* g_pUnkFontSource;  // 327b28
+// Makes the .fnt files of the game's fonts from their .tga images (InitEngine, under g_bCreateFNT).
+void CreateFontFiles();
 
-char FUN_005082d0();
-unsigned int FUN_00508340(unsigned int a1);  // __stdcall
-char FUN_00508360();
-// Loads the .fnt file into the font.
-int FUN_00508670(FFont* font, const char* path);  // __stdcall
-int FUN_00508e20(int a1, int a2, int a3, int a4, int a5, int a6, float a7, float a8, float a9, float a10);  // __stdcall
-int FUN_00508f20(int a1, int a2, int a3, int a4, int a5, int a6, int a7);  // __fastcall
-int FUN_00508fa0(int a1, int a2, int a3, int a4, int a5, int a6, int a7, char a8, double a9, int a10, int a11);  // __stdcall
-// The width of the text in the font at size 100.
-double MeasureText(void* font, const char* text, bool unk3);
-// TODO(handoff): remove when game/EventLog.cpp is updated
-inline double MeasureText(unsigned int a1, unsigned int a2, char a3) { return MeasureText(reinterpret_cast<void*>(a1), reinterpret_cast<const char*>(a2), a3 != 0); }
+// Builds text into out: from position (append) or, for a new text, laid out about the shape's origin which is then
+// moved to position.
+void BuildFontText(FFont* font, NiPoint3 position, const char* text, int flags, FFontText* out, bool append,
+                   NiColorA colour);
+// A new text in the font at position (in the space of the node it is attached to) in the colour; flags as
+// eFontTextFlags (render/HudDraw.h's eHudTextAlign are the horizontal ones).
+FFontText* CreateFontText(FFont* font, NiPoint3 position, const char* text, int flags, NiColorA colour);
+// Word-wraps the text at width (in texture pixels) into out; the height of the lines it made.
+float WrapText(FFont* font, float width, const char* text, char* out);
+// The width of the text's widest line (of the first line only if firstLineOnly), in texture pixels.
+float MeasureText(FFont* font, const char* text, bool firstLineOnly);
 // The height of the text in the font: a line per line break.
-double MeasureTextHeight(const char* text, void* font);
-// TODO(handoff): remove when town/TownGossip.cpp is updated
-inline double FUN_005096b0(char* a1, int a2) { return MeasureTextHeight(a1, reinterpret_cast<void*>(a2)); }
-double FUN_00509720(unsigned int a1, unsigned int a2, unsigned int a3, unsigned int a4);  // __stdcall
-int FUN_00509970(int a1, unsigned short* Str, char a3);  // __stdcall
-int FUN_00509e40(char* Filename, unsigned short* Str);  // __stdcall
-char FUN_00509ee0();
-char FUN_00509f90();
-char FUN_0050a010();
-char FUN_0050a070();
-unsigned int FUN_0050a180(unsigned int a1, char a2);  // __stdcall
-char FUN_0050a2d0();
-char FUN_0050a350();
-unsigned int FUN_0050a3b0(unsigned int a1, unsigned int a2, unsigned int a3, unsigned int a4);  // __stdcall
-char FUN_0050a650();
-char FUN_0050a6d0();
-char FUN_0050a7c0();
-char FUN_0050ac30();
-int FUN_0050ade0(float a1, int a2, float a3, float a4, int a5, int a6, float a7, float a8, int a9, int a10, int a11, int a12);  // __stdcall
-int FUN_0050af70(void* a1, char a2);  // __thiscall
-char FUN_0050afa0();
-int FUN_0050b020(void* a1, char a2);  // __thiscall
-char FUN_0050b060();
-char FUN_0050b070();
-char FUN_0050b090();
-int FUN_0050b0b0(void* a1, char a2);  // __thiscall
-unsigned int FUN_0050b150(unsigned int a1);  // __stdcall
-char FUN_0050b1a0();
+float MeasureTextHeight(const char* text, FFont* font);
 
 #endif

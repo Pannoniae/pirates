@@ -15,10 +15,16 @@
 ?CopyFileOnDisk@@YAHPBD0_N@Z	f1370	was FUN_004f1370
 ?ReadAllBytes@@YAPAKPBDW4eFileFlags@@@Z	f1390
 ?GetUserGameDirectory@@YA?AV?$BasicString@D@@XZ	f14a0
-??0BufferedStream@@QAE@PAVFileStream@@H@Z	f1700	was virtualStream1_ctor; class declared in a lead block until VirtualStream.h has it
+??0BufferedStream@@QAE@PAVFileStream@@H@Z	f1700	was virtualStream1_ctor
 ??_GBufferedStream@@UAEPAXI@Z	f1760	was virtualStream1_dtor
 ?Flush@BufferedStream@@UAEXXZ	f17b0	was virtualStream1_flush
 ?SetPath@FileStream@@QAEXPBD@Z	f17c0	was stream_setFilePath
 ??1FileStream@@UAE@XZ	12ff0	was stream_dtor; inline in core/FileStream.h
 ??_GFileStream@@UAEPAXI@Z	13020	was FUN_00413020; generated from core/FileStream.h
 ?IsOpen@FileStream@@UAE_NXZ	13070	was FUN_00413070; inline in core/FileStream.h
+?ClampPosition@BufferedStream@@AAEKJKK@Z	fcc90
+?AllocateBuffer@BufferedStream@@UAEPAXXZ	fcd30
+?FlushBuffer@BufferedStream@@AAEXXZ	fcd60
+?Read@BufferedStream@@UAEKPAXK@Z	fcdb0
+?Write@BufferedStream@@UAEKPBXK@Z	fceb0
+?Seek@BufferedStream@@UAEKJK@Z	fcf80

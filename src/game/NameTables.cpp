@@ -10,7 +10,6 @@
 #include "game/GameGlobals.h"
 #include "game/GameState.h"
 #include "game/ShipSpawn.h"
-#include "scene/TownScenery.h"
 
 enum {
     SHIP_NAME_CLASSES = 3,  // merchant ships, warships, pirates
@@ -26,7 +25,7 @@ enum {
 // Builds "<base><language suffix>.txt", the name of a text file in the language pack.
 static __forceinline void MakeNameFilePath(String& path, const char* baseName)
 {
-    String suffix = g_struct1.GetLanguageFileSuffix();
+    String suffix = g_textFormatter.GetLanguageCode();
     path = baseName + suffix + ".txt";
 }
 
@@ -35,30 +34,30 @@ static __forceinline void ReadNameLine(TextFileStream& file, String& line)
 {
     if (file.m_bWide == 1) {
         WideString wideLine;
-        TextFile_ReadLineWide(&file, &wideLine);
+        file.ReadLineWide(&wideLine);
         if (wideLine.m_chars != NULL) {
             int length = wcslen(wideLine.m_chars);
             if (length >= 0) {
                 WideString wideCopy(wideLine.m_chars, length);
                 String converted;
-                string_format(&converted, "%S", wideCopy.m_chars);
+                converted.Format("%S", wideCopy.m_chars);
                 line.Assign(converted.m_chars, converted.Length());
             }
         }
     } else {
-        TextFile_ReadLine(&file, &line);
+        file.ReadLine(&line);
     }
-    string_trimStart(&line);
-    string_trimEnd(&line);
+    line.TrimStart();
+    line.TrimEnd();
 }
 
 // The name lists in PirateNames: lines up to the next list fill names[0], names[stride], ... until count names are
 // read or the file ends. Headers and comments are skipped, not counted.
-static __forceinline void ReadPirateNameList(TextFileStream& file, String& line, stringp* names, size_t count,
+static __forceinline void ReadPirateNameList(TextFileStream& file, String& line, NameRecord* names, size_t count,
                                               int stride)
 {
-    stringp* end = names + count * stride;
-    for (stringp* name = names; !file.AtEnd() && name < end;) {
+    NameRecord* end = names + count * stride;
+    for (NameRecord* name = names; !file.AtEnd() && name < end;) {
         ReadNameLine(file, line);
         char first = line.m_chars[0];
         if (line.Length() != 0 && first != ';' && first != '#') {
@@ -72,7 +71,7 @@ static __forceinline void ReadPirateNameList(TextFileStream& file, String& line,
 void LoadCityLocations()
 {
     AssetStream file;
-    file.AssetStream::Open("cityloc.dta", FM_Read, (eFileFlags)0, 0x8000);
+    file.AssetStream::Open("cityloc.dta", FM_Read, FF_None, 0x8000);
     if (file.m_entry == NULL) {
         file.FileStream::Read(g_cityLocations, sizeof(g_cityLocations));
     } else {
@@ -85,13 +84,13 @@ void LoadCityNames()
     String line;
     TextFileStream file;
     MakeNameFilePath(line, "CityNames");
-    file.OpenText(line.m_chars, FM_Read, (eFileFlags)0, 0);
-    stringp* name = g_cityNames;
+    file.OpenText(line.m_chars, FM_Read, FF_None, 0);
+    NameRecord* name = g_cityNames;
     while (!file.AtEnd()) {
         ReadNameLine(file, line);
         char first = line.m_chars[0];
         if (line.Length() != 0 && first != '#' && first != ';') {
-            FUN_004ce190(&line, name);
+            ParseNameRecord(&line, name);
             name++;
         }
     }
@@ -105,7 +104,7 @@ void LoadShipNames()
     int shipClass = -1;
     int index = 0;
     MakeNameFilePath(line, "ShipNames");
-    file.OpenText(line.m_chars, FM_Read, (eFileFlags)0, 0);
+    file.OpenText(line.m_chars, FM_Read, FF_None, 0);
     // The lists are in nation order, SHIP_NAME_CLASSES lists per nation, each opened by a '#' header.
     int nationList = 0;
     do {
@@ -119,7 +118,7 @@ void LoadShipNames()
                 }
                 index = 0;
             } else {
-                FUN_004ce190(&line, &g_shipNames[(nationList + shipClass) * SHIP_NAMES_PER_LIST + index]);
+                ParseNameRecord(&line, &g_shipNames[(nationList + shipClass) * SHIP_NAMES_PER_LIST + index]);
                 index++;
             }
         }
@@ -134,7 +133,7 @@ void LoadShipNames()
 
 void NamePlayerShipsRevenge()
 {
-    g_struct1.SetText("Revenge");
+    g_textFormatter.SetText("Revenge");
     for (int i = 0; i < FLEET_SIZE; i++) {
         g_playerShipNames[i].text = g_strBuffer;
     }
@@ -146,7 +145,7 @@ void LoadLocationNames()
     String line;
     int index = 0;
     MakeNameFilePath(line, "Location_Names");
-    file.OpenText(line.m_chars, FM_Read, (eFileFlags)0, 0);
+    file.OpenText(line.m_chars, FM_Read, FF_None, 0);
     // One list per nation, each opened by a '#' header.
     int list = -LOCATION_NAMES_PER_NATION;
     do {
@@ -157,7 +156,7 @@ void LoadLocationNames()
                 list += LOCATION_NAMES_PER_NATION;
                 index = 0;
             } else {
-                FUN_004ce190(&line, &g_locationNames[list + index]);
+                ParseNameRecord(&line, &g_locationNames[list + index]);
                 index++;
             }
         }
@@ -176,7 +175,7 @@ void LoadPirateNames()
     TextFileStream file;
     String line;
     MakeNameFilePath(line, "PirateNames");
-    file.OpenText(line.m_chars, FM_Read, (eFileFlags)0, 0);
+    file.OpenText(line.m_chars, FM_Read, FF_None, 0);
     ReadPirateNameList(file, line, g_topPirateNames, NAME_COUNT(g_topPirateNames), 1);
     ReadPirateNameList(file, line, &g_nationalPirateNames[0][NAT_Spanish], PIRATE_NAMES_PER_NATION, PIRATE_NATIONS);
     ReadPirateNameList(file, line, &g_nationalPirateNames[0][NAT_English], PIRATE_NAMES_PER_NATION, PIRATE_NATIONS);

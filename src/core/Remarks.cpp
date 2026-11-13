@@ -9,13 +9,11 @@
 
 // ---- Remarks
 
-static int RemarksToUpper(int c)
-{
+static int RemarksToUpper(int c) {
     return c >= -128 && c < 256 ? toupper((unsigned char)c) : 0;
 }
 
-static void SetAllRemarkLevels(int level)
-{
+static void SetAllRemarkLevels(int level) {
     if (level < 0) {
         level = 0;
     } else if (level > REMARK_LEVEL_MAX) {
@@ -25,8 +23,7 @@ static void SetAllRemarkLevels(int level)
     g_remarkLevels = (__int64)level * 0x5555555555555555i64;
 }
 
-void OutputDebugStringF(const char* format, ...)
-{
+void OutputDebugStringF(const char* format, ...) {
     char buffer[1024];
     va_list args;
     va_start(args, format);
@@ -34,8 +31,7 @@ void OutputDebugStringF(const char* format, ...)
     OutputDebugStringA(buffer);
 }
 
-void OutputRemarkStringF(const char* format, ...)
-{
+void OutputRemarkStringF(const char* format, ...) {
     char buffer[1024];
     va_list args;
     va_start(args, format);
@@ -43,13 +39,13 @@ void OutputRemarkStringF(const char* format, ...)
     g_remarkWriter(buffer, RL_Always);
 }
 
-void OutputRemarkToDebugger(const char* text, int level)
-{
+void OutputRemarkToDebugger(const char* text, int level) {
     OutputDebugStringA(text);
 }
 
-bool OutputMainRemarksF(int level, const char* format, ...)
-{
+void (*g_remarkWriter)(const char* text, int level) = OutputRemarkToDebugger;
+
+bool OutputMainRemarksF(int level, const char* format, ...) {
     if (!g_bOutputRemarks || (level != RL_Always && g_remarkLevels == 0)) {
         return false;
     }
@@ -58,8 +54,7 @@ bool OutputMainRemarksF(int level, const char* format, ...)
     return OutputRemarksVF(g_mainRemarkGroup, level, format, args);
 }
 
-void SetRemarkGroupLevel(unsigned int group, int level)
-{
+void SetRemarkGroupLevel(unsigned int group, int level) {
     if (level < 0) {
         level = 0;
     } else if (level > REMARK_LEVEL_MAX) {
@@ -70,8 +65,7 @@ void SetRemarkGroupLevel(unsigned int group, int level)
         | ((unsigned __int64)level << shift);
 }
 
-bool RemarkGroupNameMatches(const char* groupName, const char* option)
-{
+bool RemarkGroupNameMatches(const char* groupName, const char* option) {
     while (*option != '\0') {
         if (RemarksToUpper(*option) != RemarksToUpper(*groupName)) {
             break;
@@ -83,8 +77,7 @@ bool RemarkGroupNameMatches(const char* groupName, const char* option)
 }
 
 // /R<level> sets every group's level, /R<level>:<group> the named group's (0 to 3).
-void ParseRemarkOptions(const char* commandLine)
-{
+void ParseRemarkOptions(const char* commandLine) {
     const char* p = commandLine;
     while (*p != '\0') {
         if (*p++ == '/' && *p == 'R') {
@@ -109,8 +102,7 @@ void ParseRemarkOptions(const char* commandLine)
     }
 }
 
-const char* RegisterRemarkGroup(const char* name)
-{
+const char* RegisterRemarkGroup(const char* name) {
     unsigned int index = 0;
     while (index < g_remarkGroupCount && g_remarkGroups[index] != name) {
         ++index;
@@ -131,8 +123,7 @@ const char* RegisterRemarkGroup(const char* name)
     return name;
 }
 
-bool OutputRemarksVF(const char* group, int level, const char* format, va_list args)
-{
+bool OutputRemarksVF(const char* group, int level, const char* format, va_list args) {
     unsigned int index = 0;
     while (index < g_remarkGroupCount && g_remarkGroups[index] != group) {
         ++index;
@@ -158,8 +149,7 @@ bool OutputRemarksVF(const char* group, int level, const char* format, va_list a
     return true;
 }
 
-bool OutputIniParserRemarksF(int level, const char* format, ...)
-{
+bool OutputIniParserRemarksF(int level, const char* format, ...) {
     if (!g_bOutputRemarks || (level != RL_Always && g_remarkLevels == 0)) {
         return false;
     }

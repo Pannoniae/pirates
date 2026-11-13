@@ -17,23 +17,21 @@ enum eSaveMode {
 // is of the old format.
 enum { SAVE_FORMAT_MARKER = 100 };
 
-#pragma pack(push, 1)
-// The player record as saves of the old format hold it: playerData without promotionCities and field_C8.
+// The player record as saves of the old format hold it: PlayerData without promotionCities and reservedC8.
 struct OldPlayerData {
-    unsigned char upToPromotionCities[offsetof(playerData, promotionCities)];
-    unsigned char startingNationOn[offsetof(playerData, field_C8) - offsetof(playerData, startingNation)];
+    unsigned char upToPromotionCities[offsetof(PlayerData, promotionCities)];
+    unsigned char startingNationOn[offsetof(PlayerData, reservedC8) - offsetof(PlayerData, startingNation)];
 };
-#pragma pack(pop)
 
 void ResetPlayer(bool bResetMissions, eResetPlayer resetType);
-bool LoadOrSaveStrings(stringp* strings, int count);
+bool LoadOrSaveStrings(NameRecord* strings, int count);
 bool LoadOrSaveGameCore(int mode);
 String GetSaveFilePath(const char* saveName);
 bool CopySavedGame(char* srcSaveName, char* destSaveName, bool bShowFeedbackMessage);
-bool SaveGame(char* saveName, char* confirmOverwriteGraphic, bool bShowFeedbackMessage);
+bool SaveGame(char* saveName, const char* confirmOverwriteGraphic, bool bShowFeedbackMessage);
 bool LoadSavedGame(int* pXPosLo, char* saveName, int bHeaderOnly, bool bShowFeedbackMessage, int* pYPosLo);
-void LoadOrSaveChampions(int* pNewestIndex, void* records, stringp* names, int count);
-bool LoadChampions(char* fileName, int* pNewestIndex, void* records, stringp* names, int count);
-bool SaveChampions(char* fileName, int newestIndex, void* records, stringp* names, int count);
+void LoadOrSaveChampions(int* pNewestIndex, void* records, NameRecord* names, int count);
+bool LoadChampions(const char* fileName, int* pNewestIndex, void* records, NameRecord* names, int count);
+bool SaveChampions(const char* fileName, int newestIndex, void* records, NameRecord* names, int count);
 
 #endif

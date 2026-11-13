@@ -2,9 +2,9 @@
 #define RENDER_CAMERAORBIT_H
 
 // Places the camera at distance from a target point, swung round by heading and tilted by pitch from the vertical
-// (heading units), then FUN_004ad0c0 with the camera's angles (heading, pitch, roll) and field of view.
+// (heading units), then PlaceCamera with the camera's angles (heading, pitch, roll) and field of view.
 void OrbitCamera(int targetX, int targetY, int targetZ, int heading, int pitch, int distance, int roll, int fov);
-// The same through FUN_004ad3d0.
+// The same through PlaceCameraTenths.
 void OrbitCameraAlt(int targetX, int targetY, int targetZ, int heading, int pitch, int distance, int roll, int fov);
 
 // One step of turning from current toward target at a rate that speeds up by acceleration, up to maxRate, and slows

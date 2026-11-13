@@ -1,7 +1,7 @@
 ?GetRandomDuelingSkill@@YA?AW4eDuelingSkill@@_N@Z	192f0	
 ?DuelTestMenu@@YAXXZ	19370	
-?RandomlyClearDuelCells@@YAXXZ	199e0	
-?IsSpecialDuelAnim@@YA_NH@Z	19a20	
+?ForgetDuelAnimResults@@YAXXZ	199e0	
+?IsDuelStairsAnim@@YA_NH@Z	19a20	
 ?DuelFightersFree@@YAHXZ	19a60	
 ?AttachCrewSwords@@YAXPAVSceneModel@@@Z	19ac0	
 ?AttachDuelSword@@YAXPAVSceneModel@@@Z	19c20	

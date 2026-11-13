@@ -2,13 +2,14 @@
 #define SNEAK_SNEAKSTATE_H
 
 // The state of the town sneaking game, shared by its files: the map of the town, the people on it (the player and
-// the guards, and the townspeople), their animations, the alert. Positions are in thousandths of a map cell; a
-// position's cell is SneakCell(position). Maps are indexed [x][y].
+// the guards, and the townspeople), their animations, the alert. Positions are in SNEAK_CELL_SIZE units to a map
+// cell; a position's cell is SneakCell(position). Maps are indexed [x][y].
 
 class SceneModel;
 class Sound3D;
 
 enum {
+    SNEAK_CELL_SIZE = 1000,            // position units in a cell
     SNEAK_MAP_SIZE = 48,               // cells on a side
     SNEAK_ACTOR_COUNT = 32,
     SNEAK_PLAYER = 0,                  // g_sneakActors[0]; the guards follow
@@ -84,17 +85,20 @@ enum eTownspersonAnimation {
 // SneakTownsperson::flags.
 enum { STF_JUST_PARTED = 0x8 };       // left a partner in this cell; does not pair up again until the next
 
+// SneakTownsperson::partner.
+enum { SNEAK_NO_PARTNER = -1 };
+
 // A townsperson walking the streets; two that meet face to face stop and talk.
 struct SneakTownsperson {
     int type;                          // index into g_sneakTownspersonModels; 0: none
     int x;
     int y;
-    unsigned char unk0c[0x1c - 0x0c];
-    int direction;                     // eDirection
-    int unk20;
+    unsigned char reserved0c[0x1c - 0x0c];  // no instruction addresses it
+    int direction;                    // eDirection
+    int unused20;
     unsigned int flags;
-    int partner;                       // the townsperson this one talks to, or -1
-    int unk2c;
+    int partner;                       // the townsperson this one talks to, or SNEAK_NO_PARTNER
+    int unused2c;
     int animation;                     // eTownspersonAnimation
     int animationTime;                 // ms
 };
@@ -106,6 +110,9 @@ enum eSneakPlayerAnimation {
     SPA_IDLE_END = 4,
     SPA_CLIMB = 20,
     SPA_IDLE = 21,
+    // Set on the stalking player in place of the walk or the run once the stalk animation has played out.
+    SPA_STALK_WALK = 26,
+    SPA_STALK_RUN = 28,
 };
 
 // g_sneakHints: the hints the player no longer needs, set by doing what they say.
@@ -139,13 +146,9 @@ enum eSneakTownModel {
 // The crewmen waiting at the exit marker.
 enum { SNEAK_EXIT_CREW_COUNT = 3 };
 
-// A heading is a full turn in 2^32; a direction an eighth of one.
-const int SNEAK_QUARTER_TURN = 0x40000000;
-const int SNEAK_HALF_TURN = (int)0x80000000;
-
 __forceinline int SneakCell(int position)
 {
-    return (position + 500) / 1000;
+    return (position + SNEAK_CELL_SIZE / 2) / SNEAK_CELL_SIZE;
 }
 
 // The eDirection nearest to a heading.
@@ -154,14 +157,32 @@ __forceinline int DirectionOfHeading(int heading)
     return (((heading >> 28) + 1) >> 1) & 7;
 }
 
+__forceinline bool IsInSneakMap(int x, int y)
+{
+    return x >= 0 && x < SNEAK_MAP_SIZE && y >= 0 && y < SNEAK_MAP_SIZE;
+}
+
 extern SneakActor g_sneakActors[SNEAK_ACTOR_COUNT];
 extern SneakTownsperson g_sneakTownspeople[SNEAK_TOWNSPERSON_COUNT];
 extern char g_sneakMap[SNEAK_MAP_SIZE][SNEAK_MAP_SIZE];             // eSneakCell
 extern int g_sneakPatrolCost[SNEAK_MAP_SIZE][SNEAK_MAP_SIZE];       // also the search distances while on alert
 extern char g_sneakReached[SNEAK_MAP_SIZE][SNEAK_MAP_SIZE];         // FloodSneakMap's marks
-// Bit 0 where a townsperson stands (rebuilt each update). With g_unkSneak1 clear the sneak loop keeps a torch
+// Bit 0 where a townsperson stands (rebuilt each update). With g_sneakVariant clear the sneak loop keeps a torch
 // flicker here instead.
 extern char g_sneakCrowd[SNEAK_MAP_SIZE][SNEAK_MAP_SIZE];
+
+// A cell of the map where the player, a guard or a neighbour of a cell may be past its edge. Past the edge is outside
+// the wall: the exits along the bottom edge are there (row -1).
+__forceinline char SneakMapAt(int x, int y)
+{
+#ifdef PIRATES_BUGFIX
+    // The original reads whatever lies before or after the array there, or a cell of the next or previous column.
+    if (!IsInSneakMap(x, y)) {
+        return SNEAK_CELL_OUTSIDE;
+    }
+#endif
+    return g_sneakMap[x][y];
+}
 
 extern SceneModel* g_sneakTownspersonModels[SNEAK_TOWNSPERSON_TYPES];
 extern SceneModel* g_sneakGuardModels[SNEAK_ACTOR_COUNT];           // [0] is the one loaded; the rest are copies
@@ -176,21 +197,21 @@ extern SceneModel* g_sneakLightRig;
 extern SceneModel* g_sneakGroundModel;
 extern SceneModel* g_sneakColumnFireModel;
 
-// Animation ids. SneakAroundTown sets most of them for the models it loads (two sets, by g_unkSneak1).
+// Animation ids. SneakAroundTown sets most of them for the models it loads (two sets, by g_sneakVariant).
 extern int g_sneakAnimPlayerCaughtLoop;
 extern int g_sneakAnimPlayerCaught;
 extern int g_sneakAnimGuardArrest;                                  // and the one after it
 extern int g_sneakAnimGuardKnockedOut;                              // one the guard model does not have
 extern int g_sneakAnimGuardRun;
 extern int g_sneakAnimGuardSpot;
-extern int g_sneakAnimGuardUnkA;
-extern int g_sneakAnimGuardUnkB;
+extern int g_sneakAnimGuardTurnLeftAlert;
+extern int g_sneakAnimGuardTurnRightAlert;
 extern int g_sneakAnimGuardTurnLeft;
 extern int g_sneakAnimGuardTurnRight;
 extern int g_sneakAnimGuardLookAlert;
 extern int g_sneakAnimGuardLook;
 extern int g_sneakAnimGuardComeTo;                                  // one the guard model does not have
-extern int g_sneakAnimPlayerUnkC;
+extern int g_sneakAnimPlayerStalk;
 extern int g_sneakAnimPlayerKnockOut;
 extern int g_sneakAnimPlayerBack;
 extern int g_sneakAnimPlayerWalk;
@@ -219,6 +240,7 @@ extern int g_sneakCaughtTime;                                       // updates s
 extern int g_sneakFrame;
 
 // The nearest exit (a cell outside the wall) and the marker that shows it, faded out and in when it moves.
+enum { SNEAK_NO_EXIT = -1 };                                        // g_sneakExitX / g_sneakShownExitX: not found yet
 extern int g_sneakExitX;
 extern int g_sneakExitY;
 extern int g_sneakShownExitX;
@@ -242,20 +264,28 @@ extern int g_sneakCameraDistance;
 extern int g_sneakCameraDistanceRate;                               // StepTurnRate's, toward the distance wanted
 extern int g_sneakCameraHeading;
 extern int g_sneakCameraYaw;                                        // added to the camera's heading
+extern int g_sneakCameraHeadingRate;                                // StepTurnRate's; worked out and not applied
+// StepTurnRate's for the point the camera looks at (g_cameraTargetX / Y), moving toward the one DrawSneakTown is given.
+extern int g_sneakCameraTargetRateX;
+extern int g_sneakCameraTargetRateY;
 extern int g_sneakStalking;                                         // the player creeps up behind a guard
+// How far the stalk animation has played (ms): it counts up while stalking, then back down to 0 (negative).
 extern int g_sneakStalkSwing;
-extern int g_sneakUnkReset;                                         // cleared by GenerateSneakMap; no other use seen
-extern int g_sneakAlertMusic;
-extern int g_sneakUnkAudioState;                                    // the town sounds compare it with 1
+extern int g_sneakUnused;                                           // cleared by GenerateSneakMap; never read
+extern int g_sneakAlertMusic;                                       // eSneakMusic (audio/AudioControl.h)
+extern int g_sneakMusicPlaying;                                     // the eSneakMusic whose music is playing
 
 // The handles of the looping sounds SneakAroundTown starts: the town, or the town when escaping from prison, and
 // the tavern.
-extern Sound3D* g_sneakTownSound;
-extern Sound3D* g_sneakEscapeSound;
+extern Sound3D* g_sneakMansionSound;
+extern Sound3D* g_sneakJailSound;
 extern Sound3D* g_sneakTavernSound;
+// The crewmen's sound at the exit marker: started by DrawSneakTown while the flag is set (the audio's reset sets it),
+// otherwise moved with them.
+extern Sound3D* g_sneakCrewSound;
+extern bool g_sneakCrewSoundPending;
 
-// For game/GameGlobals.h (after consolidation):
-extern int g_cameraTargetX;   // 45a138: the point the camera follows; the duel moves it too
-extern int g_cameraTargetY;   // 45a134
+// The size (percent) DrawSneakTown draws at: the people at 1100 (1000 in the close camera), the town at 1200.
+extern int g_sneakModelSize;
 
 #endif

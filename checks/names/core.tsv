@@ -4,7 +4,6 @@ fb1f0	func	?Get@CsvTable@@QBEPBDHH@Z	inline in core/CsvTable.h; the out-of-line 
 12da0	func	??1WaitCursor@@QAE@XZ	inline in game/ShipSpawn.h; the out-of-line copy	FUN_00412da0
 12db0	func	??0WaitCursor@@QAE@XZ	inline in game/ShipSpawn.h; the out-of-line copy	FUN_00412db0
 fad90	func	?Lock@Mutex@@QAEKXZ	inline in core/Thread.h; the out-of-line copy	FUN_004fad90
-ce080	func	?GetLanguageFileSuffix@TextFormatter@@QAE?AV?$BasicString@D@@XZ	pedia lane: returns "_ENU" etc.	FUN_004ce080
 5a0b0	func	??0?$NiTArray@V?$BasicString@D@@@@QAE@II@Z	NiTArray<String> constructor (battle/BattleReset range)	
 f76e0	func	??0?$NiTMap@II@@QAE@I@Z	NiTMap<unsigned, unsigned> constructor (vtable 310678)	
 f7d60	func	??1?$NiTArray@UStringCacheSlot@@@@UAE@XZ	NiTArray<StringCacheSlot> destructor (StringTable's destructor ends in it)	
@@ -46,8 +45,8 @@ f5670	func	?SetSize@?$NiTArray@PAVStringTable@@@@QAEXI@Z	NiTArray<T*>::SetSize, 
 f77b0	func	?SetSize@?$NiTArray@UStringCacheSlot@@@@QAEXI@Z	NiTArray<StringCacheSlot>::SetSize	
 b0b90	func	?SetSize@?$NiTArray@V?$BasicString@D@@@@QAEXI@Z	NiTArray<String>::SetSize (render/HudDraw range)	
 326638	data	g_playerName	the database's g_ssPlayerName (+0) and g_sPlayerName (+8) are one stringp {gender, plural, text}	g_ssPlayerName
-326808	data	g_unkPendingMessage	a String (PTR_g_emptyStr); u042's g_pssUnkPendingMessage	g_pssUnkPendingMessage
-3253b8	data	g_unkBattleTimeOfDay	hhmm (1200, 2400 - t); renamed from u042's g_timeOfDay, which is duel's 4cabd4	INT_007253b8
+326808	data	g_pendingMessage	a String (PTR_g_emptyStr); u042's g_pssUnkPendingMessage	g_pssUnkPendingMessage
+3253b8	data	g_worldTimeOfDay	hhmm (1200, 2400 - t); renamed from u042's g_timeOfDay, which is duel's 4cabd4	INT_007253b8
 4cac38	data	g_framesToSkip	set to 1 after screens close (u002); u042 called it g_bUnkAfterShipBattle	INT_008cac38
 326c2c	data	g_fileMutex	a Mutex object: vtable pointer, then the handle at 326c30	PTR_PTR_00726c2c
 326c18	data	g_assetMutex	a Mutex object: vtable pointer, then the handle at 326c1c	PTR_PTR_00726c18
@@ -55,15 +54,17 @@ b0b90	func	?SetSize@?$NiTArray@V?$BasicString@D@@@@QAEXI@Z	NiTArray<String>::Set
 326c14	data	g_emptyString	an empty String; the folder of an asset entry without one	PTR_g_emptyStr_00726c14
 4cacf8	data	g_assetsByPath	u109's g_bAssetIndexesFirst, u112's g_assetNamesKeepFolders	DAT_008cacf8
 4cad04	data	g_pStringTable	the current string table (u112's g_currentStringTable)	INT_008cad04
-46bb58	data	g_inputMap2	a NiTStringMap<int>* (stringint_map)	g_inputMap2
-46bb5c	data	g_inputMap1	a NiTStringMap<int>* (stringint_map)	g_inputMap1
-4cacc8	data	g_emptysStr	the empty string's header; its characters follow at 4cacd0 (g_emptyStr)	g_emptysStr
+46bb58	data	g_gameKeyToBoundKey	a NiTStringMap<int>* (stringint_map)	g_inputMap2
+46bb5c	data	g_boundKeyToGameKey	a NiTStringMap<int>* (stringint_map)	g_inputMap1
+4cacc8	data	g_emptyStringBlock	the empty string: its header, then its characters at 4cacd0 (the database's g_emptyStr)	g_emptysStr
 515cb0	func	?Update@FLandscapeStreamController@@QAE_NPBUNiPoint3@@@Z	guess: game/CityEconomy calls it with a position or NULL and the landscape's stream controller; LandscapeTypes.h: Update(position), none for the last one	FUN_00515cb0
-d4b00	func	??0AssetIndex@@QAE@IIIII@Z	MountAssetIndex (f5290) constructs the AssetIndex with it	FUN_004d4b00
-d5860	func	??0PiratesScreenShot@@QAE@XZ	render/ShipShaders.h: the screenshot writer made at start-up	FUN_004d5860
+d4b00	func	??0AssetIndex@@QAE@PBD000PAPAVThread@@@Z	MountAssetIndex (f5290) constructs the AssetIndex with it	FUN_004d4b00
+d5860	func	??0PiratesScreenShot@@QAE@XZ	render/ScreenShot.h: the screenshot writer made at start-up	FUN_004d5860
 b1740	func	??0PauseMenu@@QAE@XZ	game/CityEconomy makes the pause menu (0x104 bytes) with it	FUN_004b1740
 b2040	func	??1PauseMenu@@QAE@XZ	game/CityEconomy destroys the pause menu with it	FUN_004b2040
 d94f0	func	??0UnkSkyDome@@QAE@PAVNiCamera@@PBDMDI@Z	u015: constructor, the object in a register	FUN_004d94f0
 d9630	func	??1UnkSkyDome@@QAE@XZ	u015: destructor	FUN_004d9630
 d9bf0	func	??0UnkSkyObject@@QAE@V?$NiPointer@VNiCamera@@@@@Z	u015: constructor	FUN_004d9bf0
 d9c80	func	??1UnkSkyObject@@QAE@XZ	u015: destructor	FUN_004d9c80
+12f90	func	?ClearOutOfLine@?$BasicString@D@@QAEXXZ	inline pass: Clear as Assign calls it (never inlined); one function with Clear	string_clear
+f3e10	func	?ClearOutOfLine@?$BasicString@G@@QAEXXZ	inline pass: the wide Clear as Assign calls it; one function with Clear	FUN_004f3e10

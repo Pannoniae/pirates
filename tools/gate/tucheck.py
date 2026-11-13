@@ -26,13 +26,25 @@ listed as `?name`: give it one in checks/names/<unit>.tsv (rva, kind data|func, 
 sets, not counts (the original merges identical tails; a switch is lowered differently), and
 string literals, floating-point constants and vtables are left out. Small constants are shown
 (`~`) but do not decide the verdict: `imul x, 0x1c` against `lea` / `shl` is the compiler's choice.
+An immediate counts on both sides unless it is itself an address; jump tables after the code are
+compared as tables on both sides; a CRT thunk (`_CIfmod`) is the same callee as its import. A claimed
+function that is inline in a header and has no out-of-line copy in the object is emitted by compiling
+the file once more with its address taken (keep_out_of_line).
 
     verdict  identical   sim == 1
              match       no difference in calls, constants >= 0x100 or globals
              inlined     the only differences: callees ours has and the original does not (helpers it
                          inlined) and globals only the original touches (what those helpers touch).
                          Not proven: the lead checks these against the helpers' bodies.
-             open        anything else
+             inlined+    (was open) every difference is a helper one side calls and the other inlined, checked
+                         against the original's bodies (class Inliner): a callee only one side has is reachable
+                         within DEPTH calls from such a helper X in the original, a global or constant >= 0x100
+                         only one side has is in X's body (or the bodies between X and that depth); a helper that
+                         explains nothing has its whole body's callees, constants and globals on the inlining side;
+                         and the inlining side is not shorter than the other by more than MARGIN. The note column
+                         says which helper explains what ("via X: Y, Z" for the original inlining X, "ours inlines
+                         X: ..." for the reverse) so it can be audited.
+             open        anything else; when part of it is explained, the note lists what is not
 
 Output: the table on stdout and results/gate/<file stem>.tsv. --diff prints both instruction
 streams of one function side by side.
@@ -172,6 +184,7 @@ class Obj:
                 self.syms.append(None)
             i += 1 + naux
         self.funcs = {}
+        self.labels = {}                              # function -> {code label ($L..., a jump table): offset in it}
         self.static = set()                           # file-local functions: helpers, no claim expected
         for s in range(nsec):
             h = 20 + 40 * s
@@ -187,22 +200,36 @@ class Obj:
                           if sec == s + 1 and typ == 0x20)
             self.static.update(n for (n, v, sec, typ, cls) in (x for x in self.syms if x)
                                if sec == s + 1 and typ == 0x20 and cls == 3)
+            labels = [(v, n) for (n, v, sec, typ, cls) in (x for x in self.syms if x)
+                      if sec == s + 1 and n.startswith('$L')]
             for k, (v, n) in enumerate(here):
                 end = here[k + 1][0] if k + 1 < len(here) else rawsz
                 self.funcs[n] = (data[v:end], {o - v: x for o, x in rel.items() if v <= o < end})
+                self.labels[n] = {ln: lv - v for lv, ln in labels if v <= lv < end}
 
 
-def stream(code, rel, md, res):
-    """-> [(masked bytes, text)], callees, constants, globals for our function (keys: rva, or '?name')."""
+def stream(code, rel, md, res, labels=None):
+    """-> [(masked bytes, text)], callees, constants, globals for our function (keys: rva, or '?name').
+    Jump tables after the code (references to the function's own labels) are tokens as fnmap makes them for the
+    original: a dword pointing back into the function is its offset, anything else (the index bytes) raw words."""
     toks, calls, consts, globs = [], collections.Counter(), collections.Counter(), collections.Counter()
+    labels = labels or {}
+    limit = len(code)
+    for off, (name, typ) in rel.items():
+        if name in labels and labels[name] > off:
+            limit = min(limit, labels[name] + struct.unpack_from('<i', code, off)[0])
     p = 0
-    for ins in md.disasm(code, 0):
+    for ins in md.disasm(code[:limit], 0):
         raw = bytearray(ins.bytes)
         text = '%s %s' % (ins.mnemonic, ins.op_str)
         hit = False
         for o in range(len(raw)):
             r = rel.get(ins.address + o)
-            if r:
+            if r and r[0] in labels:
+                raw[o:o + 4] = struct.pack('<I', 0x7ab1e)
+                hit = True
+                text += ' ; table'
+            elif r:
                 addend = struct.unpack_from('<i', bytes(raw[o:o + 4]).ljust(4, b'\0'))[0]
                 raw[o:o + 4] = b'\0\0\0\0'
                 hit = True
@@ -210,7 +237,9 @@ def stream(code, rel, md, res):
                 a = res(name)
                 if (typ == 0x14 and ins.mnemonic in ('call', 'jmp')) or ins.mnemonic == 'call':
                     sn = short(name)
-                    calls[sn if sn in OPERATORS.values() or a is None or name.startswith('__imp_') else a] += 1
+                    # a CRT thunk (jmp [import]): the original's side keys it by the import's name
+                    imported = name.startswith('__imp_') or (a is not None and '.DLL::' in res.names.get(a, '').upper())
+                    calls[sn if sn in OPERATORS.values() or a is None or imported else a] += 1
                     text = '%s %s' % (ins.mnemonic, sn)
                 elif name.startswith('__imp_'):
                     calls[short(name)] += 1
@@ -220,7 +249,9 @@ def stream(code, rel, md, res):
                 elif not name.startswith(('$', '__real', '??_C', '??_7', '__fltused')):
                     globs[(a + addend) if a is not None else '?' + gkey(short(name), addend)] += 1
                     text += ' ; ' + gkey(short(name), addend)
-        if not hit:
+        # An immediate counts unless it is itself a relocated address; an instruction that also addresses a global
+        # keeps its immediate (`or [g + x], 0x1000` against `or [reg + 0x20], 0x1000`: the same constant).
+        if not (ins.encoding.imm_size == 4 and (ins.address + ins.encoding.imm_offset) in rel):
             for op in ins.operands:
                 if op.type == cx.X86_OP_IMM and ins.mnemonic not in ('call', 'jmp') and not ins.mnemonic.startswith('j') \
                         and not ins.op_str.startswith('esp'):      # stack clean-up after a call: the convention, not the code
@@ -228,6 +259,17 @@ def stream(code, rel, md, res):
         toks.append((bytes(raw), text))
     while toks and toks[-1][0] in fnmap.PAD:
         toks.pop()
+    q = limit
+    while q + 4 <= len(code):
+        r = rel.get(q)
+        if r and r[0] in labels:
+            toks.append((b'T' + struct.pack('<I', labels[r[0]] + struct.unpack_from('<i', code, q)[0]), 'table'))
+        else:
+            w = code[q:q + 4]
+            if w == b'\xcc\xcc\xcc\xcc':
+                break
+            toks.append((b'R' + w, 'table'))
+        q += 4
     return toks, calls, consts, globs
 
 
@@ -265,7 +307,9 @@ def original(im, rva, names, md):
             elif not (im.rdata[0] <= v < im.rdata[1]):       # .rdata: string literals, float constants, vtables
                 globs[v] += 1
                 text += ' ; ' + gkey(sn, names.offset(v))
-        if not ext:
+        imm_is_address = any(o == ins.encoding.imm_offset
+                             and not (k == 'a' and ins.mnemonic in ('or', 'and', 'test', 'xor')) for k, v, o in refs)
+        if not imm_is_address:
             for op in ins.operands:
                 if op.type == cx.X86_OP_IMM and ins.mnemonic not in ('call', 'jmp') and not ins.mnemonic.startswith('j') \
                         and not ins.op_str.startswith('esp'):      # stack clean-up after a call: the convention, not the code
@@ -275,12 +319,193 @@ def original(im, rva, names, md):
     return toks, calls, consts, globs
 
 
+DEPTH = 2          # inlined+: how many calls down from a helper its callees are looked for
+MARGIN = (8, 0.05) # inlined+: the inlining side may be shorter by at most 8 instructions + 5% (measured: NOTES 2026-11-13)
+
+
+class Inliner:
+    """The inlined+ rule: a difference is explained when it is part of a helper that one side calls and the other
+    has inlined, judged from the original's bodies only. A helper X (a callee only one side has) explains a callee Y
+    within DEPTH calls of X in the original, and a global item or constant >= 0x100 of X's body or of the bodies
+    between X and DEPTH (the functions X calls, at DEPTH 2)."""
+
+    def __init__(self, im, names, md):
+        self.im, self.names, self.md = im, names, md
+        self.fp, self.rc = {}, {}
+
+    def footprint(self, rva):
+        """-> (callees, constants >= 0x100, global items, instructions) of an original function, or None."""
+        if rva not in self.fp:
+            o = original(self.im, rva, self.names, self.md) if isinstance(rva, int) else None
+            self.fp[rva] = None if o is None else (set(o[1]), set(k for k in o[2] if k >= 0x100),
+                                                   set(k - self.names.offset(k) for k in o[3]), len(o[0]))
+        return self.fp[rva]
+
+    def reach(self, x, depth):
+        """-> ({callee: path}, {global item: path}, {constant: path}) that inlining x brings into its caller."""
+        key = (x, depth)
+        if key not in self.rc:
+            calls, globs, consts = {}, {}, {}
+            frontier, seen = [(x, (x,))], {x}
+            for _ in range(depth):
+                nxt = []
+                for f, path in frontier:
+                    fp = self.footprint(f)
+                    if fp is None:
+                        continue
+                    for g in fp[2]:
+                        globs.setdefault(g, path)
+                    for k in fp[1]:
+                        consts.setdefault(k, path)
+                    for c in fp[0]:
+                        calls.setdefault(c, path + (c,))
+                        if isinstance(c, int) and c not in seen:
+                            seen.add(c)
+                            nxt.append((c, path + (c,)))
+                frontier = nxt
+            self.rc[key] = (calls, globs, consts)
+        return self.rc[key]
+
+    def judge(self, rva, oc, gc, ok, gk, oi, gi, og, gg, na, nb, show):
+        """The function at rva; ours / original: callee counters oc / gc, constant sets ok / gk (>= 0x100), global
+        item sets oi / gi and the items only one side has og / gg (after the gate's near rule), instruction counts
+        na / nb. -> (verdict, note)."""
+        plus_c, minus_c = set(oc) - set(gc), set(gc) - set(oc)
+        plus_k, minus_k = ok - gk, gk - ok
+        # Never the function itself: a recursive call of ours shows as +self (the original's side drops references
+        # into its own body), and its body would "explain" everything the original calls.
+        ok_fn = lambda x: x != rva and self.footprint(x)
+        used = collections.defaultdict(list)                                 # helper -> what it explains
+        explained, left = set(), []
+
+        def explain(item, kind, helpers, label):
+            for x in helpers:
+                if x == item:
+                    continue
+                hit = self.reach(x, DEPTH)[kind].get(item)
+                if hit is not None:
+                    mid = hit[1:-1] if kind == 0 else hit[1:]
+                    used[x].append(label + (' (in %s)' % ' < '.join(show['c'](p) for p in reversed(mid)) if mid else ''))
+                    explained.add(item)
+                    return True
+            return False
+
+        # Roles are fixed in two passes, so a callee is never both explained and a helper: first every callee only
+        # ours has is taken as a helper the original inlined (the common case) and explains the original's extra
+        # callees, globals and constants; then the original's callees that pass left unexplained are taken as helpers
+        # ours inlined, and explain our extra globals and constants and those of our extra callees that explained
+        # nothing in the first pass.
+        fwd = [x for x in sorted(plus_c, key=str) if ok_fn(x)]              # the original inlined x
+        for y in sorted(minus_c, key=str):
+            if not explain(y, 0, fwd, show['c'](y)) and not ok_fn(y):
+                left.append('-' + show['c'](y))
+        for g in sorted(gg, key=str):
+            if not explain(g, 1, fwd, show['g'](g)):
+                left.append('-' + show['g'](g))
+        for k in sorted(minus_k):
+            if not explain(k, 2, fwd, '%#x' % k):
+                left.append('-%#x' % k)
+        rev = [x for x in sorted(minus_c, key=str) if x not in explained and ok_fn(x)]     # ours inlined x
+        for y in sorted(plus_c, key=str):
+            if y not in used and not explain(y, 0, rev, show['c'](y)) and y not in fwd:
+                left.append('+' + show['c'](y))
+        for g in sorted(og, key=str):
+            if not explain(g, 1, rev, show['g'](g)):
+                left.append('+' + show['g'](g))
+        for k in sorted(plus_k):
+            if not explain(k, 2, rev, '%#x' % k):
+                left.append('+%#x' % k)
+        # A helper that is not itself explained and explains nothing is taken as inlined only when its own body's
+        # callees, constants and globals are all on the side that is supposed to hold the inlined copy.
+        helpers = [(x, True) for x in fwd if x in used or x not in explained] + [(x, False) for x in rev]
+        quiet = []
+        for x, forward in helpers:
+            if x in used:
+                continue
+            calls, consts, items = self.footprint(x)[:3]
+            if forward and calls <= set(gc) and consts <= gk and items <= gi or \
+                    not forward and calls <= set(oc) and consts <= ok and items <= oi:
+                quiet.append(x)
+            else:
+                left.append(('+' if forward else '-') + show['c'](x))
+        if not used and not quiet:
+            return 'open', ''
+        if left:
+            return 'open', 'unexplained: ' + ' '.join(left)
+        # Instruction counts: the side that inlined a helper holds a copy of its body per call site.
+        hs = [x for x, _ in helpers]
+        grow = sum(oc[x] * self.footprint(x)[3] for x in hs if x in plus_c) - \
+               sum(gc[x] * self.footprint(x)[3] for x in hs if x in minus_c)
+        parts = ['%s %s: %s' % ('via' if x in plus_c else 'ours inlines', show['c'](x), ', '.join(used[x]))
+                 for x in hs if x in used]
+        if quiet:
+            parts.append('also %s' % ', '.join(('-' if x in minus_c else '+') + show['c'](x) for x in quiet))
+        note = '; '.join(parts) + '; ins %d/%d, expected %+d' % (na, nb, grow)
+        bad = self.too_long(na, nb, grow)
+        if bad:
+            return 'open', 'not inlined+ (%s): %s' % (bad, note)
+        return 'inlined+', note
+
+    def too_long(self, na, nb, grow):
+        """The side that holds the inlined copies must not be the shorter one by more than MARGIN. Only the direction
+        is checked: an inlined body shrinks by any amount (PlayMenuSound's 15-case switch folds to one case)."""
+        slack, frac = MARGIN
+        if grow > 0 and na - nb > slack + frac * nb:
+            return 'ours is %d instructions longer though the original is the side that inlined' % (na - nb)
+        if grow < 0 and nb - na > slack + frac * na:
+            return 'the original is %d instructions longer though ours is the side that inlined' % (nb - na)
+        return ''
+
+
 def delta(a, b, show=None):
     """ours a, original b (collections of keys) -> '-x +y' text of what only one side has."""
     a, b = set(a), set(b)
     show = show or (lambda k: ('%#x' % k) if isinstance(k, int) else k)
     out = ['-%s' % show(k) for k in sorted(b - a, key=str)] + ['+%s' % show(k) for k in sorted(a - b, key=str)]
     return ' '.join(out)
+
+
+UNDNAME = re.compile(r'^(?:(?:public|protected|private): )?(static |virtual )?(.+?) (__cdecl|__stdcall|__fastcall|__thiscall) '
+                     r'([^()]+)\((.*)\)\s*(const)?\s*$')
+
+
+def keep_out_of_line(o, missing, src, stem, out, inc):
+    """A claimed function that is inline in a header has no out-of-line copy in its owner's object when nothing
+    there calls it (or every call was inlined). Compile the file once more with a global holding each such
+    function's address, which makes the compiler emit the copy, and take those functions from that object.
+    Constructors, destructors and operators the expression below cannot name stay missing."""
+    r = vc71.run(['undname'] + missing, cwd=out, check=False, capture=True)
+    und = re.findall(r'Undecoration of :- "(.*)"\s*\nis :- "(.*)"', r.stdout)
+    lines, k = ['#include "%s"' % src.replace('\\', '/')], 0
+    for dec, text in und:
+        m = UNDNAME.match(text)
+        if not m:
+            continue
+        static, ret, cc, name, args, const = m.groups()
+        cls, _, base = name.rpartition('::')
+        if base.startswith('~') or (cls and base == cls.rpartition('::')[2].split('<')[0]):
+            continue
+        if cls and not static:
+            lines.append('typedef %s (%s::*GateKeep%d)(%s) %s;' % (ret, cls, k, args, const or ''))
+        else:
+            lines.append('typedef %s (%s *GateKeep%d)(%s);' % (ret, cc, k, args))
+        lines.append('GateKeep%d g_gateKeep%d = &%s;' % (k, k, name))
+        k += 1
+    if not k:
+        return
+    keep = os.path.join(out, stem + '.keep.cpp')
+    with open(keep, 'w', encoding='utf-8') as f:
+        f.write('\n'.join(lines) + '\n')
+    kobj = os.path.join(out, stem + '.keep.obj')
+    r = vc71.run(['cl'] + CFLAGS + inc + ['/Fo' + kobj, keep], cwd=out, check=False, capture=True)
+    if r.returncode:
+        print('note: the out-of-line copies of %s could not be emitted' % ', '.join(missing))
+        return
+    ko = Obj(kobj)
+    for s in missing:
+        if s in ko.funcs:
+            o.funcs[s] = ko.funcs[s]
+            o.labels[s] = ko.labels[s]
 
 
 def main():
@@ -325,6 +550,9 @@ def main():
         sys.exit('cl failed')
 
     o = Obj(obj)
+    missing = [s for s in claims if s not in o.funcs]
+    if missing:
+        keep_out_of_line(o, missing, src, stem, out, inc)
     md = capstone.Cs(capstone.CS_ARCH_X86, capstone.CS_MODE_32)
     md.detail = True
     im = fnmap.Image(paths.TARGET)
@@ -342,7 +570,8 @@ def main():
             names.items.append((int(r[0], 16), int(r[1], 16), r[3]))
     names.items.sort()
     res = Resolver(names)
-    rd = [x for x in im.pe.secs if x.name == '.rdata'][0]
+    res.names = names
+    rd =[x for x in im.pe.secs if x.name == '.rdata'][0]
     im.rdata = (rd.va, rd.va + rd.vsize)
     res.rdata = im.rdata
     im.iat = {}
@@ -350,18 +579,19 @@ def main():
         for hint, name, slot in ents:
             im.iat[slot] = name or ('%s#%d' % (dll, hint))
 
+    inliner = Inliner(im, names, md)
     rows = []
     for sym in sorted(o.funcs):
         code, rel = o.funcs[sym]
         if sym not in claims:
             if sym not in o.static:
-                rows.append((sym, None, 'unclaimed', '', '', '', '', ''))
+                rows.append((sym, None, 'unclaimed', '', '', '', '', '', ''))
             continue
         rva = claims[sym]
-        ours = stream(code, rel, md, res)
+        ours = stream(code, rel, md, res, o.labels.get(sym))
         orig = original(im, rva, names, md)
         if orig is None:
-            rows.append((sym, rva, 'no function at rva', '', '', '', '', ''))
+            rows.append((sym, rva, 'no function at rva', '', '', '', '', '', ''))
             continue
         ta, tb = [t for t, _ in ours[0]], [t for t, _ in orig[0]]
         sim = 1.0 if ta == tb else difflib.SequenceMatcher(None, ta, tb, autojunk=False).ratio()
@@ -379,6 +609,7 @@ def main():
                 nm = names.inside(k) or nm
             return gkey(short(nm), names.offset(k)) if nm else '%x' % k
 
+        show = {'c': fname, 'g': gname}
         big = lambda c: [k for k in c if k >= 0x100]
         small = lambda c: [k for k in c if k < 0x100]
         # Globals decide by item (which variable), not by offset: the original addresses a field absolutely
@@ -411,11 +642,15 @@ def main():
         if verdict == 'open' and dc and all(x.startswith('+') for x in dc.split()) and not dk \
                 and all(x.startswith('-') for x in hard_g.split()):
             verdict = 'inlined'       # ours calls helpers the original has inlined; what they touch shows as -globals
+        note = ''
+        if verdict == 'open':
+            verdict, note = inliner.judge(rva, ours[1], orig[1], set(big(ours[2])), set(big(orig[2])), set(io), set(ig),
+                                          set(only_o), set(only_g), len(ta), len(tb), show)
         if ds:
             dk = (dk + ' ~' + ds.replace(' ', ' ~')).strip()
         if soft:
             dg = (dg + ' ~' + soft.replace(' ', ' ~')).strip()
-        rows.append((sym, rva, verdict, '%.3f' % sim, '%d/%d' % (len(ta), len(tb)), dc, dk, dg))
+        rows.append((sym, rva, verdict, '%.3f' % sim, '%d/%d' % (len(ta), len(tb)), dc, dk, dg, note))
         if diff and diff in sym:
             xa, xb = [x for _, x in ours[0]], [x for _, x in orig[0]]
             m = difflib.SequenceMatcher(None, ta, tb, autojunk=False)
@@ -430,13 +665,13 @@ def main():
     res = os.path.join(paths.RESULTS, 'gate')
     os.makedirs(res, exist_ok=True)
     with open(os.path.join(res, stem + '.tsv'), 'w', encoding='utf-8', newline='\n') as f:
-        f.write('#symbol\trva\tverdict\tsim\tins\tcalls\tconsts\tglobals\n')
+        f.write('#symbol\trva\tverdict\tsim\tins\tcalls\tconsts\tglobals\tnote\n')
         for r in rows:
             f.write('\t'.join('%x' % x if isinstance(x, int) else (x or '') for x in r) + '\n')
     print('%-44s %-7s %-9s %-6s %-8s %s' % ('symbol', 'rva', 'verdict', 'sim', 'ins', 'calls / consts / globals'))
-    for sym, rva, verdict, sim, ins, dc, dk, dg in rows:
+    for sym, rva, verdict, sim, ins, dc, dk, dg, note in rows:
         print('%-44s %-7s %-9s %-6s %-8s %s' % (sym[:44], ('%x' % rva) if rva is not None else '', verdict, sim, ins,
-                                                 ' / '.join(x for x in (dc, dk, dg) if x)))
+                                                 ' / '.join(x for x in (dc, dk, dg) if x) + ('  [%s]' % note if note else '')))
     c = collections.Counter(r[2] for r in rows)
     print(', '.join('%s %d' % kv for kv in c.most_common()))
 

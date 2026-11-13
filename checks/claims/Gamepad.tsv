@@ -5,3 +5,4 @@
 ?UpdateGamepadChannels@@YAXXZ	f0420	was FUN_004f0420
 ?SetGamepadRumble@@YA_NHMM@Z	f0af0	was FUN_004f0af0
 ?ReadGamepadState@@YA_NPAUGamepadState@@@Z	f0ba0	file static; was FUN_004f0ba0
+?ShowGamepadReconnectScreen@@YAXPAK@Z	f0560	gap sweep: the reconnect screen (never reached on the PC)

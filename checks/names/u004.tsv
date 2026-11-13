@@ -5,14 +5,13 @@ a610	func	??1DuelOptions@@QAE@XZ	body: releases the Strings at +8, +4, +0 of the
 a14b0	func	?Post@AudioQueue@@QAE_NUAudioCommand@@@Z	body: queue in EDI, the 0x64-byte command by value (ret 0x64); ring index +0x2710 / +0x2714 of 100	FUN_004a14b0
 4e67b0	data	g_audioManager	audio/AudioManager.h: the AudioManager; its m_queue at +4 (4e67b4) is where the tavern posts	DAT_008e67b0
 32c64c	data	g_tavernRecruitResult	body: 1 when the men joined, 2 when turned down, 0 after the captain's duel; 1 is reset to -1 after the next choice	INT_0072c64c
-4bea80	data	g_unkTownSceneText	body: cleared with strcpy "" when the tavern starts and ends, beside g_unkTownSceneTextSet = 1	DAT_008bea80
-4be9f4	data	g_unkTownSceneTextSet	body: set to 1 beside the clear of g_unkTownSceneText	INT_008be9f4
+4bea80	data	g_townSceneDialogText	body: cleared with strcpy "" when the tavern starts and ends, beside g_townSceneTextPending = 1	DAT_008bea80
+4be9f4	data	g_townSceneTextPending	body: set to 1 beside the clear of g_townSceneDialogText	INT_008be9f4
 4be9f8	data	g_townSceneAnimation	body: FUN_004841b0 stores its argument there; the tavern picks the closing animation from it	INT_008be9f8
-4bebcc	data	g_unkTownCameraModel	body: after the captain's duel, non-zero -> FUN_004ae5b0(it, "Camera All") else PopCamera; an element of the model table 4bebc8.. that FUN_004840f0 walks	INT_008bebcc
-4c732c	data	g_unkAmbientSound	body: the sound handle in the tavern's audio commands 0x22 / 0x23 (also u074's)	DAT_008c732c
-4c7334	data	g_unkDialogSound1	body: stopped with FUN_00489130 after every dialog box; UnkPlaySound1 plays the recruits' sounds on it	DAT_008c7334
-4c7338	data	g_unkDialogSound2	body: stopped with FUN_00489130 after every dialog box, after g_unkDialogSound1	DAT_008c7338
-4ca900	data	g_unkSceneWaitMode	body: 1 (2 after the bartender's whisper) around the closing box with timeout 9999, then 0	INT_008ca900
-4e8eff	data	g_bUnkAudioDisabled	body: when set, the tavern skips the 0x22 audio command; UnkPlaySound1 skips its post too	CHAR_00h_008e8eff
+4c732c	data	g_townAmbience	body: the sound handle in the tavern's audio commands 0x22 / 0x23 (also u074's)	DAT_008c732c
+4c7334	data	g_tavernRecruitsSpeech	body: stopped with FUN_00489130 after every dialog box; UnkPlaySound1 plays the recruits' sounds on it	DAT_008c7334
+4c7338	data	g_sceneSpeech	body: stopped with FUN_00489130 after every dialog box, after g_tavernRecruitsSpeech	DAT_008c7338
+4ca900	data	g_sceneEndsBoxWait	body: 1 (2 after the bartender's whisper) around the closing box with timeout 9999, then 0	INT_008ca900
+4e8eff	data	g_bPassingTime	body: when set, the tavern skips the 0x22 audio command; UnkPlaySound1 skips its post too	CHAR_00h_008e8eff
 	type	eTavernAnimation	body: the numbers passed to FUN_004841b0, 5000 + 100 * person + step; names are readings of where each is used
 	type	eTavernPicture	body: bases of the FUN_0042f7d0 picture number (villain + 200, rank + 500, item + level * 17 + 300, ...)

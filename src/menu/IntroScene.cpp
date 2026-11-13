@@ -6,29 +6,34 @@
 #include <NiCamera.h>
 
 #include "audio/AudioControl.h"
-#include "audio/TimeOfDayAudio.h"
+#include "audio/AudioScripts.h"
+#include "audio/GameAudio.h"
+#include "audio/TownSounds.h"
 #include "battle/BattleSetup.h"
+#include "core/Angles.h"
 #include "core/String.h"
 #include "core/TextFormat.h"
+#include "core/TextWrap.h"
 #include "game/GameGlobals.h"
 #include "game/GameState.h"
 #include "game/ShipSpawn.h"
 #include "input/Input.h"
+#include "menu/MainMenu.h"
 #include "menu/NewGame.h"
+#include "menu/PauseMenu.h"
 #include "platform/MovieAndGamepad.h"
+#include "render/FrameRender.h"
 #include "render/HudDraw.h"
+#include "render/InterfaceTexture.h"
+#include "render/ModelParts.h"
 #include "render/SceneLighting.h"
-#include "render/ShipModelParts.h"
 #include "render/Sky.h"
-#include "sailing/ShipWakeFx.h"
-#include "scene/TownScenery.h"
-#include "town/TownScene.h"
-#include "ui/Fonts.h"
+#include "render/TimedEffects.h"
+#include "render/Widescreen.h"
 #include "ui/MessageBox.h"
 
-static const int s_introScreenClear = 5;
-static const int s_introScreenSet = 0x80002;
-static const int s_introScreenFlag = 0x1000;
+static const int s_introScreenClear = SCREEN_DRAW_SKY | SCREEN_DRAW_WATER;
+static const int s_introScreenSet = SCREEN_DRAW_TERRAIN | SCREEN_DRAW_WIDGETS;
 static const unsigned int s_introWhite = 0xffffffff;
 static const unsigned int s_introBlack = 0xff000000;
 static const int s_introBarHeight = 40;
@@ -37,8 +42,8 @@ static const int s_introCandleState = 1;
 static const int s_introLanternState = 2;
 // The background is drawn under everything else, from a 1024 x 768 picture.
 static const int s_introBackgroundFlags = 0x200;
-static const int s_introBackgroundWidth = 1024;
-static const int s_introBackgroundHeight = 768;
+static const int s_introBackgroundWidth = DESIGN_WIDTH;
+static const int s_introBackgroundHeight = DESIGN_HEIGHT;
 
 // The captions: size in percent, the bottom line's position, the line lengths.
 static const int s_introCaptionSize = 80;
@@ -69,26 +74,18 @@ static const int s_introAnimEnglishCaptain = 3200;
 static const int s_introAnimFrenchCaptain = 3300;
 static const int s_introAnimSpanishCaptain = 3400;
 // The music of the shots.
-static const int s_introMusicArrival = 0x46;
-static const int s_introMusicBartender = 0x45;
-static const int s_introMusicSignOn = 0x47;
-static const int s_introMusicCaptain = 0x48;
-static const int s_introSoundChosen = 0x2d;
-static const int s_introSoundHighlight = 0x36;
 // After the sign-up the bartender's words stay this long unless a key is pressed.
 static const int s_introSignOnWaitSecs = 8;
 
-static const int s_introKeyEscape = 27;
-static const int s_introKeyEnter = '\r';
-static const int s_introKeySpace = ' ';
-static const int s_introKeyLeft = INPUT_KEY_VIRTUAL + VK_LEFT;
-static const int s_introKeyRight = INPUT_KEY_VIRTUAL + VK_RIGHT;
 
 // A starting city: a large, prosperous colonial city of the nation, tried this many times before the size and the
 // wealth stop mattering.
 static const int s_introCityMinPopulation = 5;
 static const int s_introCityMinWealth = 50;
 static const int s_introCityTries = 100;
+#ifdef PIRATES_BUGFIX
+static const int s_introCityHiddenTries = 10000;
+#endif
 
 static const int INTRO_TABLE_COUNT = 4;
 
@@ -99,64 +96,76 @@ void AttachCaptainCandleLights(IntroTavernScene* scene)
 {
     for (int i = 0; i < 4; ++i) {
         String name;
-        string_format(&name, "omni_light_myster_candle%02d", i + 1);
+        name.Format("omni_light_myster_candle%02d", i + 1);
         NiLight* light = static_cast<NiLight*>(scene->tavern->GetRoot()->GetObjectByName(name.m_chars));
         scene->captainLights[i] = light;
         if (light != NULL) {
-            light->DetachAffectedNode(g_pUnkSceneNode3);
+            light->DetachAffectedNode(g_spActorRoot);
             light->AttachAffectedNode(scene->captains[i]->GetRoot());
         }
     }
-    g_bUnkSceneLightsAttached = 1;
+    g_bUpdateEffects = 1;
 }
 
 void LoadIntroTavernScene(IntroTavernScene* scene)
 {
     WaitCursor waitCursor;
-    FUN_004a8420();
+    StartIntroTavernSounds();
     PushScreenState((g_screenId & ~s_introScreenClear) | s_introScreenSet);
-    scene->camera = new SceneModel("intro_camera.kfm", 0, g_pUnkSceneNode3, 0, 0, 0, 0, s_introWhite, 0, 0, 0, 0);
+    scene->camera = new SceneModel("intro_camera.kfm", 0, g_spActorRoot, 0, 0, 0, 0, s_introWhite, 0, 0, 0, 0);
     scene->bartender =
-        new SceneModel("intro_bartender.kfm", 0, g_pUnkSceneNode3, 0, 0, 0, 0, s_introWhite, 0, 0, 0, 0);
-    scene->tavern = new SceneModel("intro_tav.nif", 0, g_pUnkWorldRoot, 0, 0, 0, 0, s_introWhite, 0, 0, 0, 0);
+        new SceneModel("intro_bartender.kfm", 0, g_spActorRoot, 0, 0, 0, 0, s_introWhite, 0, 0, 0, 0);
+    scene->tavern = new SceneModel("intro_tav.nif", 0, g_spSetRoot, 0, 0, 0, 0, s_introWhite, 0, 0, 0, 0);
     scene->captains[0] =
-        new SceneModel("intro_merch_cpt_f.kfm", 0, g_pUnkSceneNode3, 0, 0, 0, 0, s_introWhite, 0, 0, 0, 0);
+        new SceneModel("intro_merch_cpt_f.kfm", 0, g_spActorRoot, 0, 0, 0, 0, s_introWhite, 0, 0, 0, 0);
     scene->captains[1] =
-        new SceneModel("intro_merch_cpt_s.kfm", 0, g_pUnkSceneNode3, 0, 0, 0, 0, s_introWhite, 0, 0, 0, 0);
+        new SceneModel("intro_merch_cpt_s.kfm", 0, g_spActorRoot, 0, 0, 0, 0, s_introWhite, 0, 0, 0, 0);
     scene->captains[2] =
-        new SceneModel("inter_merch_cpt_d.kfm", 0, g_pUnkSceneNode3, 0, 0, 0, 0, s_introWhite, 0, 0, 0, 0);
+        new SceneModel("inter_merch_cpt_d.kfm", 0, g_spActorRoot, 0, 0, 0, 0, s_introWhite, 0, 0, 0, 0);
     scene->captains[3] =
-        new SceneModel("intro_merch_cpt_e.kfm", 0, g_pUnkSceneNode3, 0, 0, 0, 0, s_introWhite, 0, 0, 0, 0);
+        new SceneModel("intro_merch_cpt_e.kfm", 0, g_spActorRoot, 0, 0, 0, 0, s_introWhite, 0, 0, 0, 0);
     for (int i = 0; i < 4; ++i) {
-        FUN_004afd20(scene->captains[i]->GetRoot());
+        SimplifyForSlowMachine(scene->captains[i]->GetRoot());
     }
-    scene->paper = new SceneModel("intro_paper.kfm", 0, g_pUnkWorldRoot, 0, 0, 0, 0, s_introWhite, 0, 0, 0, 0);
-    scene->paper->SetUnk8000(true);
-    scene->player = FUN_004af680(g_pUnkSceneNode3, "intro_player_character.kfm", 0, 0, 0, 0, s_introWhite, 0, 0, 0,
+    scene->paper = new SceneModel("intro_paper.kfm", 0, g_spSetRoot, 0, 0, 0, 0, s_introWhite, 0, 0, 0, 0);
+    scene->paper->SetUpdateCulled(true);
+    scene->player = LoadCharacterModel(g_spActorRoot, "intro_player_character.kfm", 0, 0, 0, 0, s_introWhite, 0, 0, 0,
                                  0, 0);
     scene->candleFlame =
-        new SceneModel("fx_candle_flame.kfm", 0, g_pUnkSceneNode3, 0, 0, 0, 0, s_introWhite, 0, 0, 0, 0);
+        new SceneModel("fx_candle_flame.kfm", 0, g_spActorRoot, 0, 0, 0, 0, s_introWhite, 0, 0, 0, 0);
     scene->candleFlame->m_duration = -1.0f;
     scene->lanternFlame =
-        new SceneModel("fx_tav_e_lantern.kfm", 0, g_pUnkSceneNode3, 0, 0, 0, 0, s_introWhite, 0, 0, 0, 0);
+        new SceneModel("fx_tav_e_lantern.kfm", 0, g_spActorRoot, 0, 0, 0, 0, s_introWhite, 0, 0, 0, 0);
     scene->lanternFlame->m_duration = -1.0f;
     if (scene->camera == NULL) {
         PopCamera();
     } else {
-        FUN_004ae5b0(scene->camera, "Camera all");
+        PushModelCamera(scene->camera, "Camera all");
     }
-    SetCameraNearFar(g_pCamera, 0.01f, 100000.0f);
-    scene->tavern->SetLitNode(g_pUnkSceneNode3);
-    scene->tavern->SetLitNode(g_pUnkWorldRoot);
-    scene->bar = new SceneModel(NULL, 0, g_pUnkOverlayNode, 0, 0, g_windowWidth2 + 2, s_introBarHeight, s_introBlack,
+    SetCameraNearFar(g_spCamera, 0.01f, 100000.0f);
+    scene->tavern->SetLitNode(g_spActorRoot);
+    scene->tavern->SetLitNode(g_spSetRoot);
+#ifdef PIRATES_MODERN
+    // Widescreen: the bars span the whole screen and reach its top and bottom edges (DrawIntroBars); vanilla's are
+    // 640 + 2 HUD units wide.
+    int screenX;
+    int screenY;
+    int screenWidth;
+    int screenHeight;
+    GetHudScreenRect(&screenX, &screenY, &screenWidth, &screenHeight);
+    scene->bar = new SceneModel(NULL, 0, g_spInterfaceRoot, 0, 0, screenWidth + 2, s_introBarHeight - screenY,
+                                s_introBlack, 0, 0, 0, 0);
+#else
+    scene->bar = new SceneModel(NULL, 0, g_spInterfaceRoot, 0, 0, g_hudWidth + 2, s_introBarHeight, s_introBlack,
                                 0, 0, 0, 0);
-    FUN_004c1080(scene->tavern, "fx_candle", scene->candleFlame, s_introFlameFadeMs, -1);
-    FUN_004c12a0(scene->tavern, "fx_candle", scene->candleFlame, s_introCandleState);
-    FUN_004c1080(scene->tavern, "fx_lantern", scene->lanternFlame, s_introFlameFadeMs, -1);
-    FUN_004c12a0(scene->tavern, "fx_lantern", scene->lanternFlame, s_introLanternState);
+#endif
+    AttachEffectToDummies(scene->tavern, "fx_candle", scene->candleFlame, s_introFlameFadeMs, -1);
+    SetDummyEffectsState(scene->tavern, "fx_candle", scene->candleFlame, s_introCandleState);
+    AttachEffectToDummies(scene->tavern, "fx_lantern", scene->lanternFlame, s_introFlameFadeMs, -1);
+    SetDummyEffectsState(scene->tavern, "fx_lantern", scene->lanternFlame, s_introLanternState);
     scene->tavern->GetRoot()->Update(0.0f, true);
     NiPoint3 shadowPoint;
-    FUN_004c1000(scene->tavern, "shadow_01", &shadowPoint);
+    shadowPoint = GetNodePosition(scene->tavern, "shadow_01");
     scene->bartender->m_shadowPoint = shadowPoint;
     scene->tavern->m_shadowPoint = shadowPoint;
     scene->captains[0]->m_shadowPoint = shadowPoint;
@@ -167,15 +176,15 @@ void LoadIntroTavernScene(IntroTavernScene* scene)
     scene->player->m_shadowPoint = shadowPoint;
     AttachCaptainCandleLights(scene);
     PushWorldLightsOff();
-    g_bUnkSceneLightsAttached = 1;
+    g_bUpdateEffects = 1;
 }
 
 void UnloadIntroTavernScene(IntroTavernScene* scene)
 {
     PopWorldLights();
-    g_bUnkSceneLightsAttached = 1;
-    FUN_004c1150(scene->tavern, "fx_candle", scene->candleFlame);
-    scene->tavern->ClearLitNode(g_pUnkSceneNode3);
+    g_bUpdateEffects = 1;
+    RemoveEffectFromDummies(scene->tavern, "fx_candle", scene->candleFlame);
+    scene->tavern->ClearLitNode(g_spActorRoot);
     PopCamera();
     scene->camera = NULL;
     scene->bartender = NULL;
@@ -189,15 +198,19 @@ void UnloadIntroTavernScene(IntroTavernScene* scene)
     scene->bar = NULL;
     scene->candleFlame = NULL;
     scene->lanternFlame = NULL;
-    FUN_004a85a0();
+    StopIntroTavernSounds();
     PopScreenState();
 }
 
 void DrawIntroTavernScene()
 {
-    kHudQuad(s_pIntroScene->background, 0, 0, s_introBackgroundWidth, s_introBackgroundHeight, 0, 0, g_windowWidth2,
-             g_windowHeight2, s_introWhite, s_introBackgroundFlags);
-    g_screenId |= s_introScreenFlag;
+    DrawHudQuad(s_pIntroScene->background, 0, 0, s_introBackgroundWidth, s_introBackgroundHeight, 0, 0, g_hudWidth,
+             g_hudHeight, s_introWhite, s_introBackgroundFlags);
+#ifdef PIRATES_MODERN
+    // Widescreen: the 4:3 background centred with black bars; vanilla's fills a 4:3 screen.
+    PillarboxFrame();
+#endif
+    g_screenId |= SCREEN_DRAW_BACKDROP;
     s_pIntroScene->tavern->Draw(0, 0, 0, MakeEulerRotation(0.0f, 0.0f, 0.0f), 100, s_pIntroScene->animation,
                                 s_pIntroScene->animationMs);
     s_pIntroScene->bartender->Draw(0, 0, 0, MakeEulerRotation(0.0f, 0.0f, 0.0f), 100, s_pIntroScene->animation,
@@ -221,23 +234,35 @@ void DrawIntroTavernScene()
 // The text in g_strBuffer, centred above the bottom of the screen.
 static __forceinline void DrawIntroCaption()
 {
-    g_unkDisplayedMessage = s_introCaptionSize;
-    DrawHudText(NULL, g_strBuffer, g_windowWidth2 / 2, s_introCaptionBottom - (int)GetHudTextHeight(NULL, NULL),
+    g_hudTextSize = s_introCaptionSize;
+    DrawHudText(NULL, g_strBuffer, g_hudWidth / 2, s_introCaptionBottom - (int)GetHudTextHeight(NULL, NULL),
                 s_introCaptionSize, s_introWhite, HUD_ALIGN_CENTRED, -1, 0);
 }
 
 // The black bars at the top and the bottom of the screen.
 static __forceinline void DrawIntroBars(IntroTavernScene* scene)
 {
+#ifdef PIRATES_MODERN
+    // Widescreen: from the screen's left and top edges (the bars' size is the screen's, LoadIntroTavernScene); vanilla's
+    // start at HUD (-1, -1).
+    int screenX;
+    int screenY;
+    int screenWidth;
+    int screenHeight;
+    GetHudScreenRect(&screenX, &screenY, &screenWidth, &screenHeight);
+    DrawSceneModelScaled(scene->bar, screenX - 1, screenY - 1, 100.0f);
+    DrawSceneModelScaled(scene->bar, screenX - 1, g_hudHeight - (s_introBarHeight - 2), 100.0f);
+#else
     DrawSceneModelScaled(scene->bar, -1, -1, 100.0f);
-    DrawSceneModelScaled(scene->bar, -1, g_windowHeight2 - (s_introBarHeight - 2), 100.0f);
+    DrawSceneModelScaled(scene->bar, -1, g_hudHeight - (s_introBarHeight - 2), 100.0f);
+#endif
 }
 
 bool PlayIntroTavernShot(IntroTavernScene* scene, const char* background, int animation, int durationMs)
 {
     int width = 0;
     int height = 0;
-    scene->background = FUN_004cddf0(background, 0, 0, &width, &height);
+    scene->background = LoadInterfaceTexture(background, 0, 0, &width, &height);
     if (g_bQuitting) {
         return true;
     }
@@ -251,46 +276,46 @@ bool PlayIntroTavernShot(IntroTavernScene* scene, const char* background, int an
     }
     if (g_strBuffer[0] != '\0') {
         WordWrap(s_introCaptionLineLength, 0);
-        g_pCurrentFont = WorldLabelManager;
+        g_pCurrentFont = g_pDefaultFont;
     }
     int nation = -1;
     int music = -1;
     switch (animation) {
         case s_introAnimArrival:
-            music = s_introMusicArrival;
+            music = S2D_Opening_OpenPC;
             break;
         case s_introAnimBartender:
-            music = s_introMusicBartender;
+            music = S2D_Opening_OpenBart;
             break;
         case s_introAnimSignOn:
-            music = s_introMusicSignOn;
+            music = S2D_Opening_OpenPoints;
             break;
         case s_introAnimDutchCaptain:
             nation = NAT_Dutch;
-            music = s_introMusicCaptain;
+            music = S2D_Opening_OpenChoice;
             break;
         case s_introAnimEnglishCaptain:
             nation = NAT_English;
-            music = s_introMusicCaptain;
+            music = S2D_Opening_OpenChoice;
             break;
         case s_introAnimFrenchCaptain:
             nation = NAT_French;
-            music = s_introMusicCaptain;
+            music = S2D_Opening_OpenChoice;
             break;
         case s_introAnimSpanishCaptain:
             nation = NAT_Spanish;
-            music = s_introMusicCaptain;
+            music = S2D_Opening_OpenChoice;
             break;
     }
-    FUN_004a2080(music, -1, nation, -1);
-    FUN_004a21c0();
+    PrepareMusic(music, -1, nation, -1);
+    StartPreparedMusic();
     int elapsedMs = 0;
     while (elapsedMs <= length) {
         int key = GetRawInput(NULL);
-        if (key == s_introKeyEscape || key == s_introKeySpace || key == s_introKeyEnter || MOUSE_MODE != 0 ||
+        if (key == MI_Escape || key == MI_Space || key == MI_Enter || g_clickButton != 0 ||
             g_bQuitting) {
             if (music != -1 && g_bMusicPlaying) {
-                FUN_00489130(&g_musicSound);
+                ReleaseSound2D(&g_musicSound);
                 g_bMusicPlaying = 0;
             }
             return true;
@@ -300,7 +325,7 @@ bool PlayIntroTavernShot(IntroTavernScene* scene, const char* background, int an
             DrawIntroCaption();
         }
         DrawIntroBars(scene);
-        FUN_004d0cd0(0, 0.0f, 0);
+        RenderFrame(false, 0.0f, NULL);
         Sleep(5);
         elapsedMs = -startMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
     }
@@ -319,10 +344,10 @@ void HighlightIntroCaptain(IntroTavernScene* scene, int captain, int previous)
         return;
     }
     if (previous != -1) {
-        void* candle = FUN_004c1210("fx_candle", previous + 1, scene->candleFlame, scene->tavern);
+        TimedEffect* candle = FindDummyEffect("fx_candle", previous + 1, scene->candleFlame, scene->tavern);
         if (candle != NULL) {
-            FUN_004ab0d0(candle, s_introCandleDimming, s_introCandleFadeMs);
-            FUN_004ab0d0(candle, s_introCandleDim, -1);
+            QueueTimedEffectState(candle, s_introCandleDimming, s_introCandleFadeMs);
+            QueueTimedEffectState(candle, s_introCandleDim, -1);
         }
         NiLight* light = scene->captainLights[previous];
         if (light != NULL) {
@@ -330,10 +355,10 @@ void HighlightIntroCaptain(IntroTavernScene* scene, int captain, int previous)
         }
     }
     if (captain != -1) {
-        void* candle = FUN_004c1210("fx_candle", captain + 1, scene->candleFlame, scene->tavern);
+        TimedEffect* candle = FindDummyEffect("fx_candle", captain + 1, scene->candleFlame, scene->tavern);
         if (candle != NULL) {
-            FUN_004ab0d0(candle, s_introCandleBrightening, s_introCandleFadeMs);
-            FUN_004ab0d0(candle, s_introCandleBright, -1);
+            QueueTimedEffectState(candle, s_introCandleBrightening, s_introCandleFadeMs);
+            QueueTimedEffectState(candle, s_introCandleBright, -1);
         }
         NiLight* light = scene->captainLights[captain];
         if (light != NULL) {
@@ -356,11 +381,11 @@ void PlayIntroTavern()
     LoadIntroTavernScene(&scene);
     PushWorldLightsOff();
     g_playersInitialCity = -1;
-    g_bUnkSceneLightsAttached = 1;
-    FUN_004bed70(scene.tavern, 1);
-    g_struct1.SetText("Seeking passage to the New\nWorld, you inquire at a public house.");
+    g_bUpdateEffects = 1;
+    scene.tavern->SetLightSet(1);
+    g_textFormatter.SetText("Seeking passage to the New\nWorld, you inquire at a public house.");
     if (!PlayIntroTavernShot(&scene, "intro_s.dds", s_introAnimArrival, -1)) {
-        g_struct1.SetText("If ye be lookin' for passage\nto the Americas, ye can sign up here.");
+        g_textFormatter.SetText("If ye be lookin' for passage\nto the Americas, ye can sign up here.");
         PlayIntroTavernShot(&scene, "intro_s1.dds", s_introAnimBartender, -1);
     }
     if (g_bQuitting) {
@@ -373,29 +398,29 @@ void PlayIntroTavern()
     if (scene.camera == NULL) {
         PopCamera();
     } else {
-        FUN_004ae5b0(scene.camera, "Camera all");
+        PushModelCamera(scene.camera, "Camera all");
     }
-    SetCameraNearFar(g_pCamera, 0.01f, 100000.0f);
-    g_pCamera->Update(0.0f, true);
-    g_struct1.SetText("Ye need to sign on as part of a crew.  The\ncaptains at yonder tables will gladly take ye aboard.");
+    SetCameraNearFar(g_spCamera, 0.01f, 100000.0f);
+    g_spCamera->Update(0.0f, true);
+    g_textFormatter.SetText("Ye need to sign on as part of a crew.  The\ncaptains at yonder tables will gladly take ye aboard.");
     if (!PlayIntroTavernShot(&scene, "intro_s1.dds", s_introAnimSignOn, -1)) {
         scene.animation = s_introAnimSignOnWait;
         float endSecs = (float)g_currentScaledInputLogTimeSecs + s_introSignOnWaitSecs;
-        g_pCurrentFont = WorldLabelManager;
+        g_pCurrentFont = g_pDefaultFont;
         while (g_currentScaledInputLogTimeSecs < endSecs) {
             int key = GetRawInput(NULL);
-            if (key == s_introKeyEscape || key == s_introKeySpace || key == s_introKeyEnter || MOUSE_MODE != 0 ||
+            if (key == MI_Escape || key == MI_Space || key == MI_Enter || g_clickButton != 0 ||
                 g_bQuitting) {
                 break;
             }
             DrawIntroTavernScene();
             DrawIntroCaption();
             DrawIntroBars(&scene);
-            FUN_0042fee0(g_windowHeight2 - g_windowHeight2 / 16, 0, g_windowWidth2 - g_windowWidth2 / 16, -1);
-            FUN_004d0cd0(0, 0.0f, 0);
+            DrawContinueButton(g_hudHeight - g_hudHeight / 16, 0, g_hudWidth - g_hudWidth / 16, -1);
+            RenderFrame(false, 0.0f, NULL);
         }
     }
-    FUN_004bed70(scene.tavern, 2);
+    scene.tavern->SetLightSet(2);
 
     IntroTable tables[INTRO_TABLE_COUNT] = {
         {40, 112, 107, 132},
@@ -403,7 +428,7 @@ void PlayIntroTavern()
         {409, 91, 82, 101},
         {493, 151, 86, 151},
     };
-    kRegionN = 0;
+    g_clickRegionCount = 0;
     for (int i = 0; i < INTRO_TABLE_COUNT; ++i) {
         AddClickRegion(i, tables[i].x, tables[i].y, tables[i].x + tables[i].width, tables[i].y + tables[i].height);
     }
@@ -411,64 +436,67 @@ void PlayIntroTavern()
     int tableNations[INTRO_TABLE_COUNT] = {NAT_French, NAT_Spanish, NAT_Dutch, NAT_English};
     int width = 0;
     int height = 0;
-    scene.background = FUN_004cddf0("intro_s2", 0, 0, &width, &height);
+    scene.background = LoadInterfaceTexture("intro_s2", 0, 0, &width, &height);
     s_pIntroScene = &scene;
     scene.animation = s_introAnimTables;
     scene.animationMs = 0;
     int lastCursorX = -1;
     int lastCursorY = -1;
-    scene.background = FUN_004cddf0("intro_s2.dds", 0, 0, &width, &height);
+    scene.background = LoadInterfaceTexture("intro_s2.dds", 0, 0, &width, &height);
     int selected = 0;
     while (g_playersInitialCity == -1) {
         if (g_bQuitting) {
             break;
         }
         DrawIntroTavernScene();
-        g_struct1.SetText("There be French, Spanish, Dutch and English ships a'\nlookin' for able-bodied lads such as "
+        g_textFormatter.SetText("There be French, Spanish, Dutch and English ships a'\nlookin' for able-bodied lads such as "
                           "yerself.  Take yer pick!");
         WordWrap(s_introCaptionLineLength, 0);
         DrawIntroCaption();
-        FUN_004d0cd0(0, 0.0f, 0);
+        RenderFrame(false, 0.0f, NULL);
         Sleep(5);
         int previous = selected;
-        if (lastCursorX != kCursorX || lastCursorY != kCursorY) {
-            lastCursorX = kCursorX;
-            lastCursorY = kCursorY;
+        if (lastCursorX != g_cursorX || lastCursorY != g_cursorY) {
+            lastCursorX = g_cursorX;
+            lastCursorY = g_cursorY;
             int hovered = HitTestClickRegions(lastCursorX, lastCursorY);
             if (hovered != selected) {
                 selected = hovered;
                 if (hovered != -1) {
-                    FUN_004889c0(&g_menuHighlightSound, s_introSoundHighlight, -1, -1, -1, -1.0f, -1);
+                    QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
                 }
             }
         }
         if (selected != -1) {
-            g_struct1.SetText("Sign aboard with the @NATIONALITY.", tableNations[selected]);
+            g_textFormatter.SetText("Sign aboard with the @NATIONALITY.", tableNations[selected]);
             WordWrap(s_introSignAboardLineLength, 0);
-            g_unkDisplayedMessage = s_introCaptionSize;
+            g_hudTextSize = s_introCaptionSize;
             int textWidth = (int)MeasureTextScaled(NULL, g_strBuffer);
-            while (textWidth >= g_windowWidth2 - 2 * s_introScreenMargin) {
-                g_unkDisplayedMessage = g_unkDisplayedMessage * 9 / 10;
+            while (textWidth >= g_hudWidth - 2 * s_introScreenMargin) {
+                g_hudTextSize = g_hudTextSize * 9 / 10;
                 textWidth = (int)MeasureTextScaled(NULL, g_strBuffer);
             }
             int x = tables[selected].x + tables[selected].width / 2 - textWidth / 2;
             if (x < s_introScreenMargin) {
                 x = s_introScreenMargin;
             }
-            if (x + textWidth >= g_windowWidth2 - s_introScreenMargin) {
-                x = g_windowWidth2 - textWidth - s_introScreenMargin;
+            if (x + textWidth >= g_hudWidth - s_introScreenMargin) {
+                x = g_hudWidth - textWidth - s_introScreenMargin;
             }
-            DrawHudText(NULL, g_strBuffer, x, tables[selected].y + tables[selected].height, g_unkDisplayedMessage,
+            DrawHudText(NULL, g_strBuffer, x, tables[selected].y + tables[selected].height, g_hudTextSize,
                         s_introWhite, HUD_ALIGN_LEFT, -1, 0);
         }
         int key = GetInput("Menu");
-        if (MOUSE_MODE != 0) {
-            key = s_introKeyEnter;
+        if (g_clickButton != 0) {
+            key = MI_Enter;
         }
-        if (key == s_introKeyEnter) {
+        if (key == MI_Enter) {
             if (selected != -1) {
                 int nation = tableNations[selected];
                 int tries = 0;
+#ifdef PIRATES_BUGFIX
+                int hiddenTries = 0;
+#endif
                 int city;
                 do {
                     do {
@@ -477,13 +505,18 @@ void PlayIntroTavern()
                 } while (((unsigned char)g_cityStats[city].populationLevel < s_introCityMinPopulation ||
                           g_cityStats[city].wealthLevel < s_introCityMinWealth) &&
                              ++tries < s_introCityTries ||
-                         (g_cityStats[city].flags & (CF_Invisible | CF_UnkIgnored)) != 0);
+                         (g_cityStats[city].flags & (CF_Invisible | CF_NoHarbour)) != 0
+#ifdef PIRATES_BUGFIX
+                             // With every major city of the nation hidden the original never ends.
+                             && ++hiddenTries < s_introCityHiddenTries
+#endif
+                         );
                 g_playersInitialCity = city;
-                UnkPlaySound1(0, -1, -1, s_introSoundChosen, -1, -1, -1.0f);
+                QueuePlaySound2D(S2D_Generic_IFSelect, -1, -1, -1, NULL, -1.0f, -1);
             }
-        } else if (key == s_introKeyLeft) {
+        } else if (key == INPUT_KEY_VIRTUAL + VK_LEFT) {
             selected = (selected + INTRO_TABLE_COUNT - 1) % INTRO_TABLE_COUNT;
-        } else if (key == s_introKeyRight) {
+        } else if (key == INPUT_KEY_VIRTUAL + VK_RIGHT) {
             selected = (selected + 1) % INTRO_TABLE_COUNT;
         }
         if (previous != selected) {
@@ -491,7 +524,7 @@ void PlayIntroTavern()
         }
     }
     if (!g_bQuitting) {
-        g_struct1.SetText("Welcome aboard Mr. @PCNAME.  We sail with the tide.", g_playerName);
+        g_textFormatter.SetText("Welcome aboard Mr. @PCNAME.  We sail with the tide.", g_playerName);
         SceneModel* captain = scene.captains[selected];
         switch (tableNations[selected]) {
             case NAT_Spanish:
@@ -513,18 +546,18 @@ void PlayIntroTavern()
         }
     }
     UnloadIntroTavernScene(&scene);
-    kRegionN = 0;
+    g_clickRegionCount = 0;
     RestoreWorldLights();
 }
 
 bool StartNewCareer()
 {
-    PlayBikMovie("PiratesOpening1.bik");
-    FUN_0042c000();
+    PlayBikMovie("PiratesOpening1.bik", 1.0f);
+    WaitWhileInactive();
     if (g_bQuitting) {
         return false;
     }
-    g_gameFlags &= ~GF_UnkPaused;
+    g_gameFlags &= ~GF_Paused;
     memset(g_eventLog, 0, sizeof(g_eventLog));
     g_logEventCount = 0;
     memcpy(g_cityStats, g_defaultCityStats, sizeof(g_cityStats));
@@ -532,7 +565,7 @@ bool StartNewCareer()
     if (g_bQuitting) {
         return false;
     }
-    PlayBikMovie("PiratesOpening2.bik");
-    FUN_0042c000();
+    PlayBikMovie("PiratesOpening2.bik", 1.0f);
+    WaitWhileInactive();
     return true;
 }

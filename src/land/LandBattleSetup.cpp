@@ -5,24 +5,38 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "audio/GameAudio.h"
+#include "audio/AudioScripts.h"
+#include "core/Angles.h"
 #include "core/TextFormat.h"
 #include "game/GameGlobals.h"
 #include "game/ShipSpawn.h"
 #include "input/Input.h"
-#include "land/LandBattleTurn.h"
-#include "render/EffectManager.h"
+#include "land/LandBattleDraw.h"
 #include "render/HudDraw.h"
+#include "render/HudPanel.h"
+#include "render/InterfaceTexture.h"
+#include "render/SceneModel.h"
 #include "render/Sky.h"
-#include "scene/TownScenery.h"
-#include "town/TownScene.h"
 
-static const int s_placementHighlightSound = 0x36;
-static const int s_placementSelectSound = 0x35;
 static const unsigned int s_placementHighlightColour = 0xc0204080;
+// The troop placement menu's click regions.
+enum {
+    PLACEMENT_CHANGE_START = 1,
+    PLACEMENT_START_BATTLE = 2,
+};
+static const int s_placementStartCount = 3;
+// Line of sight: a unit always sees within half a cell, within one and a half when holding, and never beyond ten
+// cells (one less for a unit that is itself seen).
+static const int s_landSightAlways = LAND_CELL_SIZE / 2;
+static const int s_landSightHolding = LAND_CELL_SIZE * 3 / 2;
+static const int s_landSightRange = 10 * LAND_CELL_SIZE;
+// The world position of grid cell 0's corner, from the grid's origin cell, plus the half cell that rounds.
+static const int s_landGridOffset = LAND_GRID_SIZE / 2 * LAND_CELL_SIZE + LAND_CELL_SIZE / 2;
 
 void DrawLandModifierKeys()
 {
-    if (!g_bKeypadSomething) {
+    if (!g_bKeypadExpanded) {
         return;
     }
     bool ctrl = GetAsyncKeyState(VK_CONTROL) != 0;
@@ -31,37 +45,37 @@ void DrawLandModifierKeys()
     int height;
     if (ctrl) {
         width = height = 128;
-        NiTexture* texture = FUN_004cddf0("button_highlight.dds", 0, 0, &width, &height);
-        kHudQuad(texture, 0, 0, width, height, g_windowWidth2 * 4 / 5 - 23, g_windowHeight2 * 2 / 3 + 4, 100, 32,
+        NiTexture* texture = LoadInterfaceTexture("button_highlight.dds", 0, 0, &width, &height);
+        DrawHudQuad(texture, 0, 0, width, height, g_hudWidth * 4 / 5 - 23, g_hudHeight * 2 / 3 + 4, 100, 32,
                  0xffffffff, 0);
         width = height = 64;
-        texture = FUN_004cddf0("button_up.dds", 0, 0, &width, &height);
-        kHudQuad(texture, 0, 0, width, height, g_windowWidth2 * 4 / 5 + 52, g_windowHeight2 * 2 / 3 + 12, 52, 16,
+        texture = LoadInterfaceTexture("button_up.dds", 0, 0, &width, &height);
+        DrawHudQuad(texture, 0, 0, width, height, g_hudWidth * 4 / 5 + 52, g_hudHeight * 2 / 3 + 12, 52, 16,
                  0xffffffff, 0);
     } else if (shift) {
         width = height = 128;
-        NiTexture* texture = FUN_004cddf0("button_highlight.dds", 0, 0, &width, &height);
-        kHudQuad(texture, 0, 0, width, height, g_windowWidth2 * 4 / 5 + 26, g_windowHeight2 * 2 / 3 + 4, 104, 32,
+        NiTexture* texture = LoadInterfaceTexture("button_highlight.dds", 0, 0, &width, &height);
+        DrawHudQuad(texture, 0, 0, width, height, g_hudWidth * 4 / 5 + 26, g_hudHeight * 2 / 3 + 4, 104, 32,
                  0xffffffff, 0);
         width = height = 64;
-        texture = FUN_004cddf0("button_up.dds", 0, 0, &width, &height);
-        kHudQuad(texture, 0, 0, width, height, g_windowWidth2 * 4 / 5 + 2, g_windowHeight2 * 2 / 3 + 12, 50, 16,
+        texture = LoadInterfaceTexture("button_up.dds", 0, 0, &width, &height);
+        DrawHudQuad(texture, 0, 0, width, height, g_hudWidth * 4 / 5 + 2, g_hudHeight * 2 / 3 + 12, 50, 16,
                  0xffffffff, 0);
     } else {
         width = height = 64;
-        NiTexture* texture = FUN_004cddf0("button_up.dds", 0, 0, &width, &height);
-        kHudQuad(texture, 0, 0, width, height, g_windowWidth2 * 4 / 5 + 2, g_windowHeight2 * 2 / 3 + 12, 50, 16,
+        NiTexture* texture = LoadInterfaceTexture("button_up.dds", 0, 0, &width, &height);
+        DrawHudQuad(texture, 0, 0, width, height, g_hudWidth * 4 / 5 + 2, g_hudHeight * 2 / 3 + 12, 50, 16,
                  0xffffffff, 0);
         width = height = 64;
-        texture = FUN_004cddf0("button_up.dds", 0, 0, &width, &height);
-        kHudQuad(texture, 0, 0, width, height, g_windowWidth2 * 4 / 5 + 52, g_windowHeight2 * 2 / 3 + 12, 52, 16,
+        texture = LoadInterfaceTexture("button_up.dds", 0, 0, &width, &height);
+        DrawHudQuad(texture, 0, 0, width, height, g_hudWidth * 4 / 5 + 52, g_hudHeight * 2 / 3 + 12, 52, 16,
                  0xffffffff, 0);
     }
-    g_struct1.SetText("Ctrl");
-    DrawHudText(NULL, g_strBuffer, g_windowWidth2 * 4 / 5 + 10, g_windowHeight2 * 2 / 3 + 14, 60, 0xffffffff,
+    g_textFormatter.SetText("Ctrl");
+    DrawHudText(NULL, g_strBuffer, g_hudWidth * 4 / 5 + 10, g_hudHeight * 2 / 3 + 14, 60, 0xffffffff,
                 HUD_ALIGN_LEFT, -1, 0);
-    g_struct1.SetText("Shift");
-    DrawHudText(NULL, g_strBuffer, g_windowWidth2 * 4 / 5 + 60, g_windowHeight2 * 2 / 3 + 14, 60, 0xffffffff,
+    g_textFormatter.SetText("Shift");
+    DrawHudText(NULL, g_strBuffer, g_hudWidth * 4 / 5 + 60, g_hudHeight * 2 / 3 + 14, 60, 0xffffffff,
                 HUD_ALIGN_LEFT, -1, 0);
 }
 
@@ -78,11 +92,11 @@ void StartLandTurn(int side)
         LandUnit& other = g_landUnits[1 - side][i];
         other.flags |= LUF_Done;
         other.movesLeft = 0;
-        other.stepCounter = -99;
+        other.stepCounter = LAND_STEPS_DONE;
         other.destX = 0;
         other.aiGoalX = 0;
     }
-    g_landSelectedUnit = -1;
+    g_landSelectedUnit = LAND_NO_UNIT;
     g_landNextUnit = 0;
 }
 
@@ -91,7 +105,7 @@ bool IsAnyLandUnitActing()
     for (int side = 0; side < LAND_SIDE_COUNT; side++) {
         for (int i = 0; i < LAND_UNITS_PER_SIDE; i++) {
             const LandUnit& unit = g_landUnits[side][i];
-            if (unit.type != -1 && (unit.flags & (LUF_Firing | LUF_Charging | LUF_Engaged | LUF_Moving))
+            if (unit.type != LUT_None && (unit.flags & (LUF_Firing | LUF_Charging | LUF_Engaged | LUF_Moving))
                 && unit.panic < LAND_ROUTED) {
                 return true;
             }
@@ -104,7 +118,7 @@ int GetDirectionOfOffset(int dx, int dy)
 {
 #ifdef PIRATES_BUGFIX
     // There are eight directions; the original's ninth pass reads past the end of both tables.
-    for (int dir = 0; dir < 8; dir++) {
+    for (int dir = 0; dir < DIR_COUNT; dir++) {
 #else
     for (int dir = 0; dir < 9; dir++) {
 #endif
@@ -112,18 +126,18 @@ int GetDirectionOfOffset(int dx, int dy)
             return dir;
         }
     }
-    return -1;
+    return LAND_NO_DIRECTION;
 }
 
 // The grid's origin cell is column / row 8; the half cell rounds to the nearest cell.
 int LandGridX(int x)
 {
-    return (x - g_landGridOriginX * LAND_CELL_SIZE + 8500) / LAND_CELL_SIZE % LAND_GRID_SIZE;
+    return (x - g_landGridOriginX * LAND_CELL_SIZE + s_landGridOffset) / LAND_CELL_SIZE % LAND_GRID_SIZE;
 }
 
 int LandGridY(int y)
 {
-    return (y - g_landGridOriginY * LAND_CELL_SIZE + 8500) / LAND_CELL_SIZE % LAND_GRID_SIZE;
+    return (y - g_landGridOriginY * LAND_CELL_SIZE + s_landGridOffset) / LAND_CELL_SIZE % LAND_GRID_SIZE;
 }
 
 int GetLandTerrain(int x, int y)
@@ -143,13 +157,13 @@ bool HasLineOfSight(int fromX, int fromY, int toX, int toY, int side, int index)
     int dx = toX - cellX;
     int dy = toY - cellY;
     int distance = GetRoughDistanceFromComponents(dx, dy);
-    if (distance >= 500) {
+    if (distance >= s_landSightAlways) {
         unsigned int flags = g_landUnits[side][index].flags;
-        if (!(flags & LUF_Unk80) || distance >= 1500) {
+        if (!(flags & LUF_Holding) || distance >= s_landSightHolding) {
             if (flags & LUF_Visible) {
-                distance -= 1000;
+                distance -= LAND_CELL_SIZE;
             }
-            if (distance > 10000) {
+            if (distance > s_landSightRange) {
                 return false;
             }
             // Look along the line a quarter cell at a time, from three quarters of a cell out.
@@ -157,7 +171,7 @@ bool HasLineOfSight(int fromX, int fromY, int toX, int toY, int side, int index)
             int quarters = distance * 4 / LAND_CELL_SIZE;
             for (int quarter = 3; quarter < quarters; quarter++) {
                 int along = quarter * LAND_CELL_SIZE / 4;
-                int y = SafeGetAxisAlignedDistance(heading + 0x40000000, along) + cellY;
+                int y = SafeGetAxisAlignedDistance(heading + ANGLE_QUARTER_TURN, along) + cellY;
                 int x = SafeGetAxisAlignedDistance(heading, along) + cellX;
                 if (GetLandTerrain(x, y) == LT_Forest) {
                     return false;
@@ -174,19 +188,19 @@ void GetFormationPosition(int type, bool playerSide, int heading, int centreX, i
     int steps = 24;
     if (type == LUT_Cavalry) {
         steps = 18;
-    } else if (type == 4) {
+    } else if (type == LUT_Artillery) {
         steps = 12;
     }
     steps -= steps / 3;
     const LandFormationSlot& slot = g_landFormation[playerSide][figure];
     int ahead = slot.ahead * LAND_CELL_SIZE / steps;
     *x = SafeGetAxisAlignedDistance(heading, ahead) + centreX;
-    int right = heading + 0x40000000;
+    int right = heading + ANGLE_QUARTER_TURN;
     int rowY = SafeGetAxisAlignedDistance(right, ahead) + centreY;
     *y = rowY;
     int across = slot.across * LAND_CELL_SIZE / steps;
     *x += SafeGetAxisAlignedDistance(right, across);
-    *y = SafeGetAxisAlignedDistance(right + 0x40000000, across) + rowY;
+    *y = SafeGetAxisAlignedDistance(right + ANGLE_QUARTER_TURN, across) + rowY;
 }
 
 void AddLandUnit(int side, int type, int figures, int gridX, int gridY, int facing)
@@ -211,22 +225,22 @@ void AddLandUnit(int side, int type, int figures, int gridX, int gridY, int faci
     unit.x = unit.gridX * LAND_CELL_SIZE + g_landOriginX;
     unit.y = unit.gridY * LAND_CELL_SIZE + g_landOriginY;
     unit.facing = facing;
-    unit.heading = unit.facing << 29;
+    unit.heading = DirectionToHeading(unit.facing);
     unit.liveFigures = figures;
     unit.figures = figures;
     unit.movesLeft = g_landUnitTypes[unit.type].moves;
-    unit.target = -1;
-    unit.targetDistance = 0x7fff;
+    unit.target = LAND_NO_UNIT;
+    unit.targetDistance = LAND_FAR;
     for (int f = 0; f < figures; f++) {
         int x;
         int y;
-        GetFormationPosition(type, side == 0, unit.heading, unit.x, unit.y, f, &x, &y);
+        GetFormationPosition(type, side == LAND_SIDE_PARTY, unit.heading, unit.x, unit.y, f, &x, &y);
         unit.figureX[f] = x;
         unit.figureY[f] = y;
         unit.figureHeading[f] = unit.heading;
         unit.figureAnim[f] = LFA_Stand;
     }
-    if (side == 0) {
+    if (side == LAND_SIDE_PARTY) {
         unit.destX = unit.figureX[0];
         unit.destY = unit.figureY[0];
     }
@@ -235,19 +249,19 @@ void AddLandUnit(int side, int type, int figures, int gridX, int gridY, int faci
 int FindLandUnitAt(int gridX, int gridY, int side)
 {
     for (int s = 0; s < LAND_SIDE_COUNT; s++) {
-        if (side == -1 || side == s) {
+        if (side == LAND_ANY_SIDE || side == s) {
             for (int i = 0; i < LAND_UNITS_PER_SIDE; i++) {
                 const LandUnit& unit = g_landUnits[s][i];
                 if (unit.figures != 0 && unit.panic < LAND_ROUTED && unit.gridX == gridX && unit.gridY == gridY) {
-                    if (side != -1) {
+                    if (side != LAND_ANY_SIDE) {
                         return i;
                     }
-                    return s * 256 + i;
+                    return s * LAND_UNIT_ID_PER_SIDE + i;
                 }
             }
         }
     }
-    return -1;
+    return LAND_NO_UNIT;
 }
 
 void PlaceLandTroops(int menPerFigure)
@@ -255,8 +269,8 @@ void PlaceLandTroops(int menPerFigure)
     int lastCursorX = -1;
     int lastCursorY = -1;
     int highlighted = -1;
-    int startX[3];
-    int startY[3];
+    int startX[s_placementStartCount];
+    int startY[s_placementStartCount];
     int key;
 
 chooseStarts:
@@ -283,7 +297,7 @@ chooseStarts:
             startY[starts] = y;
             starts++;
         }
-    } while (starts < 3);
+    } while (starts < s_placementStartCount);
 
     int crew = g_player.crew;
     int start = 0;
@@ -304,11 +318,11 @@ chooseStarts:
 #ifdef PIRATES_BUGFIX
                 // The original reads the terrain before it checks that the row is on the grid.
                 if (x >= 0 && x < LAND_GRID_SIZE && y >= 0 && y < LAND_GRID_SIZE && g_landTerrain[x][y] != LT_Blocked
-                    && FindLandUnitAt(x, y, 0) == -1) {
+                    && FindLandUnitAt(x, y, LAND_SIDE_PARTY) == LAND_NO_UNIT) {
                     break;
                 }
 #else
-                if (g_landTerrain[x][y] != LT_Blocked && FindLandUnitAt(x, y, 0) == -1 && x >= 0
+                if (g_landTerrain[x][y] != LT_Blocked && FindLandUnitAt(x, y, LAND_SIDE_PARTY) == LAND_NO_UNIT && x >= 0
                     && x < LAND_GRID_SIZE && y >= 0 && y < LAND_GRID_SIZE) {
                     break;
                 }
@@ -324,11 +338,12 @@ chooseStarts:
                 if (figures > remaining / menPerFigure) {
                     figures = remaining / menPerFigure;
                 }
-                AddLandUnit(0, (n & 2) == 0, figures, x, y, 2);
+                // Rows of gunmen and swordsmen by turns, facing the town.
+                AddLandUnit(LAND_SIDE_PARTY, (n & 2) == 0 ? LUT_Gunmen : LUT_Swordsmen, figures, x, y, DIR_E);
                 if (n == 0) {
-                    g_cameraTargetY = g_landUnits[0][0].destY;
-                    g_cameraTargetX = g_landUnits[0][0].destX + 2000;
-                    g_gameFlags |= GF_Unknown6;
+                    g_cameraAimY = g_landUnits[0][0].destY;
+                    g_cameraAimX = g_landUnits[0][0].destX + 2000;
+                    g_gameFlags |= GF_CloseView;
                 }
                 remaining -= figures * menPerFigure;
             }
@@ -337,48 +352,48 @@ chooseStarts:
             }
         } while (remaining / menPerFigure >= 4);
         if (g_landCameraX == 0) {
-            g_landCameraX = g_cameraTargetX;
-            g_landCameraY = g_cameraTargetY;
+            g_landCameraX = g_cameraAimX;
+            g_landCameraY = g_cameraAimY;
         }
         g_landUnits[0][0].type = LUT_Captain;
         g_landPlacingTroops = 1;
 
         do {
-            DrawDialogFrame(g_windowWidth2 / 2, g_windowHeight2 / 4 - 16, g_windowWidth2 / 4, g_windowHeight2 / 24);
-            kRegionN = 0;
+            DrawDialogFrame(g_hudWidth / 2, g_hudHeight / 4 - 16, g_hudWidth / 4, g_hudHeight / 24);
+            g_clickRegionCount = 0;
             if (highlighted != -1) {
-                kHudQuad(NULL, 0, 0, 0, 0, g_windowWidth2 / 4 + 8, (highlighted + 1) * 22 + g_windowHeight2 / 24,
-                         g_windowWidth2 / 2 - 32, 24, s_placementHighlightColour, 0xa0);
+                DrawHudQuad(NULL, 0, 0, 0, 0, g_hudWidth / 4 + 8, (highlighted + 1) * 22 + g_hudHeight / 24,
+                         g_hudWidth / 2 - 32, 24, s_placementHighlightColour, 0xa0);
             }
-            g_struct1.SetText("Troop Placement");
-            DrawHudText(NULL, g_strBuffer, g_windowWidth2 / 2, g_windowHeight2 / 24 + 16, 100, 0xffffffff,
+            g_textFormatter.SetText("Troop Placement");
+            DrawHudText(NULL, g_strBuffer, g_hudWidth / 2, g_hudHeight / 24 + 16, 100, 0xffffffff,
                         HUD_ALIGN_CENTRED, -1, 0);
-            g_struct1.SetText("Change start location");
-            kHudModel(&g_menuBulletModel, g_windowWidth2 / 4 + 24, g_windowHeight2 / 24 + 56, 12.0f, 0.0f);
-            DrawHudText(NULL, g_strBuffer, g_windowWidth2 / 4 + 36, g_windowHeight2 / 24 + 46, 80, 0xffffffff,
+            g_textFormatter.SetText("Change start location");
+            DrawHudModel(&g_menuBulletModel, g_hudWidth / 4 + 24, g_hudHeight / 24 + 56, 12.0f, 0.0f);
+            DrawHudText(NULL, g_strBuffer, g_hudWidth / 4 + 36, g_hudHeight / 24 + 46, 80, 0xffffffff,
                         HUD_ALIGN_LEFT, -1, 0);
-            int left = g_windowWidth2 / 4 + 8;
-            int top = g_windowHeight2 / 24 + 44;
-            AddClickRegion(1, left, top, g_windowWidth2 / 2 - 32 + left, top + 24);
-            g_struct1.SetText("Start the battle!");
-            DrawHudText(NULL, g_strBuffer, g_windowWidth2 / 4 + 36, g_windowHeight2 / 24 + 68, 80, 0xffffffff,
+            int left = g_hudWidth / 4 + 8;
+            int top = g_hudHeight / 24 + 44;
+            AddClickRegion(PLACEMENT_CHANGE_START, left, top, g_hudWidth / 2 - 32 + left, top + 24);
+            g_textFormatter.SetText("Start the battle!");
+            DrawHudText(NULL, g_strBuffer, g_hudWidth / 4 + 36, g_hudHeight / 24 + 68, 80, 0xffffffff,
                         HUD_ALIGN_LEFT, -1, 0);
-            kHudModel(&g_menuBulletModel, g_windowWidth2 / 4 + 24, g_windowHeight2 / 24 + 78, 12.0f, 0.0f);
-            left = g_windowWidth2 / 4 + 8;
-            top = g_windowHeight2 / 24 + 66;
-            AddClickRegion(2, left, top, g_windowWidth2 / 2 - 32 + left, top + 24);
-            if (lastCursorX != kCursorX || lastCursorY != kCursorY) {
-                lastCursorX = kCursorX;
-                lastCursorY = kCursorY;
-                int hit = HitTestClickRegions(kCursorX, kCursorY);
+            DrawHudModel(&g_menuBulletModel, g_hudWidth / 4 + 24, g_hudHeight / 24 + 78, 12.0f, 0.0f);
+            left = g_hudWidth / 4 + 8;
+            top = g_hudHeight / 24 + 66;
+            AddClickRegion(PLACEMENT_START_BATTLE, left, top, g_hudWidth / 2 - 32 + left, top + 24);
+            if (lastCursorX != g_cursorX || lastCursorY != g_cursorY) {
+                lastCursorX = g_cursorX;
+                lastCursorY = g_cursorY;
+                int hit = HitTestClickRegions(g_cursorX, g_cursorY);
                 if (hit != highlighted) {
                     if (hit != -1) {
-                        FUN_004889c0(&g_menuHighlightSound, s_placementHighlightSound, -1, -1, -1, -1.0f, -1);
+                        QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
                     }
                     highlighted = hit;
                 }
             }
-            FUN_00435260();
+            DrawLandBattle();
             key = GetInput("menu");
             if (key != 0) {
                 if (key == '\r') {
@@ -390,42 +405,42 @@ chooseStarts:
 
         switch (key) {
         case INPUT_KEY_VIRTUAL + VK_DOWN:
-            if (highlighted == -1 || highlighted == 2) {
-                highlighted = 1;
+            if (highlighted == -1 || highlighted == PLACEMENT_START_BATTLE) {
+                highlighted = PLACEMENT_CHANGE_START;
             } else {
-                highlighted = 2;
+                highlighted = PLACEMENT_START_BATTLE;
             }
-            FUN_004889c0(&g_menuHighlightSound, s_placementHighlightSound, -1, -1, -1, -1.0f, -1);
+            QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
             break;
         case INPUT_KEY_VIRTUAL + VK_UP:
-            if (highlighted == -1 || highlighted == 1) {
-                highlighted = 2;
+            if (highlighted == -1 || highlighted == PLACEMENT_CHANGE_START) {
+                highlighted = PLACEMENT_START_BATTLE;
             } else {
-                highlighted = 1;
+                highlighted = PLACEMENT_CHANGE_START;
             }
-            FUN_004889c0(&g_menuHighlightSound, s_placementHighlightSound, -1, -1, -1, -1.0f, -1);
+            QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
             break;
         case '\t':
-        case INPUT_KEY_REGION + 1:
-            start = (start + 1) % 3;
+        case INPUT_KEY_REGION + PLACEMENT_CHANGE_START:
+            start = (start + 1) % s_placementStartCount;
             break;
-        case 0x1b:
+        case VK_ESCAPE:
         case INPUT_KEY_REGION:
-        case INPUT_KEY_REGION + 2:
-            FUN_004889c0(&g_menuSelectSound, s_placementSelectSound, -1, -1, -1, -1.0f, -1);
+        case INPUT_KEY_REGION + PLACEMENT_START_BATTLE:
+            QueuePlayOrResume2D(&g_menuSelectSound, S2D_Generic_IFButtonClick, -1, -1, -1, -1.0f, -1);
             goto done;
         }
     } while (!g_bQuitting);
 done:
     g_landPlacingTroops = 0;
-    g_gameFlags &= ~GF_Unknown6;
+    g_gameFlags &= ~GF_CloseView;
 }
 
 int GetNearestLandUnitDistance(int side, int x, int y)
 {
     float nearest = FLT_MAX;
     for (int s = 0; s < LAND_SIDE_COUNT; s++) {
-        if (side == -1 || side == s) {
+        if (side == LAND_ANY_SIDE || side == s) {
             for (int i = 0; i < LAND_UNITS_PER_SIDE; i++) {
                 const LandUnit& unit = g_landUnits[s][i];
                 if (unit.figures != 0) {
