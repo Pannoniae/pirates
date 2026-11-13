@@ -3,6 +3,7 @@
 //
 //   g_pSkyDome->m_pEntity->SetPosition / Update   the sky dome's model is put back over the sea: no-op entity
 //   LandscapeManager::AddFeature                  a flat spot in the terrain under each new place: counted only
+//   LandscapeManager::DeleteFlatSpots             (PIRATES_BUGFIX) the previous world's flat spots: none, no-op
 //   LandscapeManager::ProbeLand / GetGroundHeight  only when piratemap*.dta are missing: abort (they are in the FPKs)
 //   SceneModel::GetRoot / Clone                   the flag clones and the ship models' nodes: no scene graph
 //   ShowNumberedNodes                             hides the ship models' crew / gunports / cannon: no-op
@@ -49,6 +50,9 @@ void LandscapeManager::AddFeature(bool, float, float, float, float)
 {
     g_stubAddFeatureCalls++;
 }
+
+// PIRATES_BUGFIX's InitializeWorld clears the previous world's flat spots: none here.
+void LandscapeManager::DeleteFlatSpots() {}
 
 unsigned char LandscapeManager::ProbeLand(int, int, int)
 {

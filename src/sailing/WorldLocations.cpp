@@ -294,6 +294,12 @@ void InitializeWorld(bool loaded)
     memset(g_heightMap, 0xff, sizeof(g_heightMap));
     memset(g_mapFlags, 0, sizeof(g_mapFlags));
     memset(g_featureMap, MFE_Uncharted, sizeof(g_featureMap));
+#ifdef PIRATES_BUGFIX
+    // The original keeps the flat spots: only PrepareTerrains (after a load) clears them, so a second new career in
+    // one session levels the ground where the previous world's places and temples stood. A new world starts with
+    // none, as in a fresh process (with none to delete this does nothing).
+    g_pLandscapeManager->DeleteFlatSpots();
+#endif
     for (MapQuest* quest = g_mapQuests; quest < g_mapQuests + MQ_MontalbansHideout + 1; quest++) {
         quest->xPosLo = 0;
     }

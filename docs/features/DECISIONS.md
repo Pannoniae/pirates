@@ -126,3 +126,8 @@ that'd be nice"); built as a `[Map]` group the map page applies itself in the WA
 - The main menu's version line with the build id ("Version 1.0.2.0 (date-commit)"): "Yes it's fine". Kept.
 - `SurfDistance`: "Leave it as a toggle, the sound might be unfamiliar for people". Kept as a gameplay-fix toggle,
   on by default.
+- A second new career in one session keeping the first world's flat spots (levelled ground under every village,
+  mission, haven and settlement, and temple): "That's not something we should replicate". Fixed, always on
+  (`PIRATES_BUGFIX`, sailing/WorldLocations.cpp InitializeWorld): a new world's flat spots start empty, as in a fresh
+  process. The levelled ground also reaches play near a stale spot (land battle and landing-party ground heights);
+  the first career of a session is untouched (NOTES 2026-11-13, "flat spots on a second new career").

@@ -3569,3 +3569,39 @@ None of the four items was a render fault; no game, engine or port.patch change 
   races, the lock argument does); assertions on double use, double free, fields overwritten while owned, and loss. The
   original's variant ends with one pool entry per cell ever streamed (297,689 for 200k passes). Application Verifier
   not tried. Gate verdicts unchanged (results/gate/LandscapeStreaming.tsv byte-identical).
+
+## 2026-11-13: flat spots on a second new career (user: "That's not something we should replicate")
+
+- **Where they live**: LandscapeManager::m_flatSpots (NiTPointerList at +0xb0). Added by InitializeWorld(false)
+  (6c8d0: two inlined AddTail sites, operator_new(0x10); one per generated place 47..CITY_COUNT-1 at the cell centre,
+  height 5, radius 500, and one per treasure temple, reached only with `TreasureTemples` on) and by PrepareTerrains
+  (ed490). Cleared only by DeleteFlatSpots (e8500), whose callers are the destructor (e6770) and PrepareTerrains;
+  6c8d0 has no operator_delete callee at all. PrepareTerrains runs only from PrepareSailing (71b40), which runs only
+  after a load (SailingLoop.cpp PlayCareer's command-line save and Load, LoadSaveMenu). The main menu (2b810),
+  StartNewCareer (71ab0) and PlayCareer (71e00) clear nothing.
+- **Sequences**: first career: empty list + generation's 81 spots. Load: cleared, rebuilt as 84 (places from
+  MAJOR_CITY_COUNT, so the three fixed places 44..46 too, at the cell corner xPosLo * 1000, not the centre) plus the
+  temples. Second New Career / Quick Start in the same process: InitializeWorld appends to whatever the previous
+  career left (its 81 generated spots, or the 84 of its last load), so all of the previous world's spots carry over,
+  every kind. FlattenSpots applies the whole list to each terrain as it streams in (Terrain::AttachModels), and the
+  levelled heights are what GetGroundHeight returns: land battle cell heights and height edges (LandBattleScene 672,
+  LandBattleCombat 331 / 529), landing-party ground. So a stale spot can change play near it, not only the look.
+- **Fix** (PIRATES_BUGFIX, always on by the user's decision; WorldLocations.cpp InitializeWorld): DeleteFlatSpots()
+  before anything is generated, the clear PrepareTerrains does. With an empty list it does nothing and calls no
+  rand(). tests/logic/stubs_worldgen.cpp got a no-op DeleteFlatSpots for the BUGFIX build.
+- **Proof** (build/tmp_flatspots: flatspots.cpp, build_flatspots.py, run.py; the real LandscapeConfig.cpp on a
+  manager with no terrains, the worldgen "before" dumps): world A, then the "in" regions of B's dump and world B in
+  the same process, against B in a fresh process; pairs 1/2, 3/4, 5/6, 7/8, 2/1. Without the fix: 162 spots instead of
+  81 (165 with a PrepareTerrains between the worlds), of which 49..56 at places world B does not have (84 after a
+  load: every rebuilt spot is at a cell corner). With it: B after A identical to B fresh (the spot list, every worldgen
+  out region, the strings of the name regions, the random state); fresh runs identical with and without the fix.
+  `run.py worldgen --seeds 20`, plain and x64 fast BUGFIX MODERN: all identical. Gate: results/gate/WorldLocations.tsv
+  byte-identical; scan.py x64 clean.
+- **Other world state across new careers** (same harness): none of the 21 worldgen out regions carries over
+  (InitializeWorld rewrites them all; PlayCareer's InitializeGameData resets g_cities etc. after it). Not fixed,
+  reported: (1) terrains still resident keep heightmaps flattened by the old spots (FlattenSpots writes m_heights in
+  place; nothing restores them short of a reload from disk), and a new career does not flatten resident terrains with
+  its own spots either; the same holds after a load. Whether any terrain stays resident across the main menu was not
+  checked. (2) A load rebuilds the places' spots half a cell off generation's and adds three for places 44..46: a
+  new career's ground differs from the same career after a save and load. (3) InitializeWorld clones the flag models
+  again every call without releasing the previous clones (a leak per career).

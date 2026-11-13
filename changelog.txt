@@ -12,6 +12,7 @@ Fixes (always on)
 - Guards in a sneak mission patrol around a knocked-out guard the way vanilla's do again. (game)
 - The ship wake's folded edge is back to vanilla's. (game)
 - Fixed a rare crash waiting to happen while islands stream in during long voyages. (game)
+- Fixed flattened patches of ground left where the last world's villages, missions and havens stood when you start another new career without quitting. They could also level the ground under land battles and landing parties nearby. (game)
 
 Gameplay fixes (on by default; each has a Config.ini key to turn it off)
 - Ships, walkers and cameras now move smoothly when headed within a third of a degree of due north, east, south or west. Vanilla read one number past the end of its sine table there, so distances came out jagged by up to 0.8%, landed exactly right on the compass point only by luck, and drifted further once any sound had played. Over a long game this changes where AI ships end up. (game, gameplay fix: `SineTableEnd`)
