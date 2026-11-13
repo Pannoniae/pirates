@@ -102,7 +102,7 @@ enum {
     SCREEN_FLASH_CAPTURE_SIZE = 0x400,
 };
 
-// The full-screen transition: the scene captured into a texture and shown on an interface quad, under a white quad,
+// The full-screen transition: the scene captured into a texture and shown on an interface quad, over a black quad,
 // both fading out. One object, made by InitEngine (g_pScreenFlash) and deleted by ShutdownEngine.
 struct ScreenFlash {
     ScreenFlash() : duration(0), elapsed(0), paused(false), capture(NULL), quad0(NULL), quad1(NULL) {
@@ -129,7 +129,7 @@ struct ScreenFlash {
     bool paused;               // holds the flash where it is
     RenderTexture* capture;   // NULL while no flash runs
     SceneModel* quad0;        // shows the capture
-    SceneModel* quad1;        // plain white
+    SceneModel* quad1;        // plain black
 };
 extern ScreenFlash* g_pScreenFlash;
 
@@ -137,5 +137,24 @@ extern ScreenFlash* g_pScreenFlash;
 void StartScreenFlash(ScreenFlash* flash, float duration);
 // Advances and draws the flash; at its end the capture and the quads are freed.
 void UpdateScreenFlash(ScreenFlash* flash, float dt);
+
+#ifdef PIRATES_MODERN
+// Scene fades (user, 2026-11-13, docs/features/DECISIONS.md): the screen flash's cross-fade, for 1 s, where the original
+// cuts between town scenes (the card and the tavern, merchant, shipwright, both ways). One capture per fade, nothing on
+// other frames. Config.ini [Modern] SceneFades (1 on, 0 the original's cuts).
+extern bool g_bSceneFades;
+// Scene fades' captures made (one per fade; a test counter).
+extern unsigned int g_sceneFadeCaptures;
+// As long as the original's sea -> town card fade.
+const float SCENE_FADE_SECONDS = 1.0f;
+// Whether a scene fade may start: scene fades on, and no flash of the original's running or about to start
+// (g_pendingScreenFlash > 0, g_leaderSceneFlash).
+bool CanStartSceneFade();
+// Leaving a scene, after its last frame and before it is torn down: that frame is drawn once more into the screen
+// flash's capture (FrameRender's DrawLastFrame) and the 1 s cross-fade starts over whatever is drawn next. Going into
+// a scene the caller arms the original's way instead: g_pendingScreenFlash and one more frame of the outgoing screen.
+// Reads no random numbers and changes no game state; nothing when CanStartSceneFade says no.
+void CaptureSceneFade();
+#endif
 
 #endif

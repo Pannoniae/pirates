@@ -139,6 +139,17 @@ public:
     float m_time;  // the scene's
 };
 
+#ifdef PIRATES_MODERN
+// The size of a render target a whole frame is captured into (the screen flash's capture, the SNAP pictures): the
+// back buffer's, so a capture is shown 1:1; the powers of two that hold it where the renderer requires them
+// (CAPS_POW2_TEXT: the device reports D3DPTEXTURECAPS_POW2; engine_changes.md 17), the frame then drawn over the
+// whole target and shown scaled. 1024 x 1024 when the device cannot make the size. Vanilla captures into 1024 x 1024
+// whatever the screen. Asked when a capture is made, so a resolution change or device reset is picked up by the next.
+void GetFrameCaptureSize(unsigned int* width, unsigned int* height);
+// The smallest power of two at or above the value (1 for 0).
+unsigned int NextPowerOfTwo(unsigned int value);
+#endif
+
 // Blurs the rendered texture: copies it into one 2^shift times smaller and back, both with linear filtering.
 void BlurRenderedTexture(NiRenderedTexture* texture, unsigned int shift);
 

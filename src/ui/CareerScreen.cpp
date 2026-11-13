@@ -279,6 +279,9 @@ void ShowCareerScreen()
 
     bool done = false;
     int lastHover = -1;
+#ifdef PIRATES_MODERN
+    DismissKeys dismiss;
+#endif
     do {
         if (g_bQuitting) {
             break;
@@ -666,6 +669,12 @@ void ShowCareerScreen()
         lastHover = hover;
 
         int input = GetPauseMenuInput(g_pPauseMenu, false);
+#ifdef PIRATES_MODERN
+        // Enter (the message boxes' keys) leaves too; the original takes only Escape and the tabs.
+        if (dismiss.Accepts(input)) {
+            input = MI_Escape;
+        }
+#endif
         if (input > INPUT_KEY_REGION + s_careerRegionFirstRank - 1 &&
             input < INPUT_KEY_REGION + s_careerRegionRanks + 1) {
             // The promotion replayed: the rank and the city's nation are as they were for it, and put back after.

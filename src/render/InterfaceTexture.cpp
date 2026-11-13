@@ -291,20 +291,35 @@ NiTexture* CreateSnapshotTexture(int width, int height)
     delete capture;
     D3DLOCKED_RECT locked;
     copy->LockRect(&locked, NULL, 0);
+#ifdef PIRATES_MODERN
+    // A capture at the back buffer's size goes into the top left corner of a power-of-two texture (the engine makes
+    // source textures of no other size); the caller shows the width x height corner. A row is width * 4 bytes, which
+    // can be less than the surface's pitch. Vanilla's 1024 x 1024 fills its texture.
+    NiPixelDataPtr spTexturePixels =
+        new NiPixelData(NextPowerOfTwo(width), NextPowerOfTwo(height), NiPixelFormat::RGBA32);
+    int rowBytes = width * 4;
+    int destPitch = spTexturePixels->GetWidth() * 4;
+    unsigned char* dest = spTexturePixels->GetPixels();
+    memset(dest, 0, destPitch * spTexturePixels->GetHeight());
+#else
+    NiPixelData* spTexturePixels = spPixels;
+    int rowBytes = locked.Pitch;
+    int destPitch = locked.Pitch;
     unsigned char* dest = spPixels->GetPixels();
+#endif
     for (int row = 0; row < height; row++) {
-        memcpy(dest, static_cast<unsigned char*>(locked.pBits) + locked.Pitch * row, locked.Pitch);
+        memcpy(dest, static_cast<unsigned char*>(locked.pBits) + locked.Pitch * row, rowBytes);
         // BGRA to RGBA, opaque.
-        for (int i = 0; i < locked.Pitch; i += 4) {
+        for (int i = 0; i < rowBytes; i += 4) {
             dest[i] ^= dest[i + 2];
             dest[i + 2] ^= dest[i];
             dest[i] ^= dest[i + 2];
             dest[i + 3] = 0xff;
         }
-        dest += locked.Pitch;
+        dest += destPitch;
     }
     copy->UnlockRect();
-    return NiSourceTexture::Create(spPixels);
+    return NiSourceTexture::Create(spTexturePixels);
 }
 
 NiTexture* CreateScreenShotTexture(NiPixelData* shot, int width, int height)
@@ -345,6 +360,22 @@ NiTexture* LoadInterfaceTexture(const char* name, int x, int y, int* width, int*
         } else {
             PushScreenState(g_screenId & ~SNAP_HIDDEN_BITS);
         }
+#ifdef PIRATES_MODERN
+        // Modern resolutions: a picture shown whole (no rectangle asked for) is taken at the back buffer's size and
+        // shown 1:1 (the width x height corner of its texture); vanilla takes 1024 x 1024 whatever the screen.
+        unsigned int snapWidth = SNAPSHOT_SIZE;
+        unsigned int snapHeight = SNAPSHOT_SIZE;
+        if ((*width | *height | x | y) == 0) {
+            GetFrameCaptureSize(&snapWidth, &snapHeight);
+        }
+        NiTexture* texture = CreateSnapshotTexture(snapWidth, snapHeight);
+        PopScreenState();
+        g_bSnapshotTaken = true;
+        if ((*width | *height | x | y) == 0) {
+            *width = snapWidth;
+            *height = snapHeight;
+        }
+#else
         NiTexture* texture = CreateSnapshotTexture(SNAPSHOT_SIZE, SNAPSHOT_SIZE);
         PopScreenState();
         g_bSnapshotTaken = true;
@@ -352,6 +383,7 @@ NiTexture* LoadInterfaceTexture(const char* name, int x, int y, int* width, int*
             *width = SNAPSHOT_SIZE;
             *height = SNAPSHOT_SIZE;
         }
+#endif
         if (g_pSneakShadows != NULL) {
             g_pSneakShadows->ClearFrameLists();
         }

@@ -46,6 +46,8 @@ Settings and saves
 - On a wide screen the HUD sits at the screen's edges (on screens wider than 16:9, at the edges of a centred
   16:9 area), and the 3D scenes in towns, duels and cutscenes are shown up to 16:9 wide. HudAnchor = 0 in the
   [Modern] group of Config.ini keeps the whole HUD in a centred 4:3 box instead, as the original laid it out.
+- In towns the picture cross-fades between the town menu and the tavern, merchant and shipwright, both ways,
+  where the original cuts. SceneFades = 0 in the [Modern] group of Config.ini gives the original's cuts.
 - In a window (Display Mode "Window", or WindowMode = 0), drag the window's edges or maximise it: the game takes
   the new size as its resolution once you let go (the picture is frozen while you drag) and remembers it.
 

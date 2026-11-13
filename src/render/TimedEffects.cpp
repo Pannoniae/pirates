@@ -9,6 +9,7 @@
 #include "game/ShipSpawn.h"
 #include "render/EngineExtras.h"
 #include "render/FrameRender.h"
+#include "render/Renderer.h"
 #include "render/SceneModelSetup.h"
 #include "render/Widescreen.h"
 
@@ -230,26 +231,52 @@ void UpdateTimedEffects(TimedEffectList* list, float dt) {
 
 // ---- The screen flash
 
+#ifdef PIRATES_MODERN
+// StartScreenFlash's capture and quads, made when no flash runs (StartSceneFade's too).
+static void MakeScreenFlashCapture(ScreenFlash* flash) {
+    flash->capture = new RenderTexture;
+    // Modern resolutions: captured at the back buffer's size (vanilla: 1024 x 1024), so the frame fades out as sharp
+    // as it was shown; at vanilla's size if that target cannot be made (a capture without a texture would fade from
+    // white).
+    unsigned int captureWidth;
+    unsigned int captureHeight;
+    GetFrameCaptureSize(&captureWidth, &captureHeight);
+    // Widescreen: with the frame's black bars, as it was presented.
+    flash->capture->Create(DrawSceneWithAspectBars, captureWidth, captureHeight);
+    if (flash->capture->GetTexture() == NULL) {
+        flash->capture->Create(DrawSceneWithAspectBars, SCREEN_FLASH_CAPTURE_SIZE, SCREEN_FLASH_CAPTURE_SIZE);
+    }
+    // Widescreen: the captured frame is the whole screen, so the quads cover the whole screen (UpdateScreenFlash
+    // draws them from its top left corner); vanilla's cover the 640 x 480 HUD.
+    int screenX;
+    int screenY;
+    int screenWidth;
+    int screenHeight;
+    GetHudScreenRect(&screenX, &screenY, &screenWidth, &screenHeight);
+    flash->quad0 = new SceneModel(NULL, SMF_NONE, g_spInterfaceRoot, 0, 0, screenWidth, screenHeight, 0x80ffffff, 0, 0,
+                                  0, 0);
+    SetQuadTexture(flash->quad0, flash->capture->GetTexture());
+    // Sampled bilinear: the original's POINT (its default map filter) shows a capture smaller than the screen as
+    // blocks, and the HUD text in it with them; at the back buffer's size the quad is 1:1 and either is exact.
+    NiTexturingProperty* texturing =
+        static_cast<NiTexturingProperty*>(flash->quad0->m_pRoot->GetAt(0)->GetProperty(NiProperty::TEXTURING));
+    if (texturing != NULL && texturing->GetBaseMap() != NULL) {
+        texturing->GetBaseMap()->SetFilterMode(NiTexturingProperty::FILTER_BILERP);
+    }
+    flash->quad1 = new SceneModel(NULL, SMF_NONE, g_spInterfaceRoot, 0, 0, screenWidth, screenHeight, 0x80ffffff, 0, 0,
+                                  0, 0);
+}
+#endif
+
 void StartScreenFlash(ScreenFlash* flash, float duration) {
     flash->duration = duration;
     flash->elapsed = 0.0f;
     if (flash->capture == NULL) {
+#ifdef PIRATES_MODERN
+        MakeScreenFlashCapture(flash);
+#else
         flash->capture = new RenderTexture;
         flash->capture->Create(DrawScene, SCREEN_FLASH_CAPTURE_SIZE, SCREEN_FLASH_CAPTURE_SIZE);
-#ifdef PIRATES_MODERN
-        // Widescreen: the captured frame is the whole screen, so the quads cover the whole screen (UpdateScreenFlash
-        // draws them from its top left corner); vanilla's cover the 640 x 480 HUD.
-        int screenX;
-        int screenY;
-        int screenWidth;
-        int screenHeight;
-        GetHudScreenRect(&screenX, &screenY, &screenWidth, &screenHeight);
-        flash->quad0 = new SceneModel(NULL, SMF_NONE, g_spInterfaceRoot, 0, 0, screenWidth, screenHeight, 0x80ffffff,
-                                      0, 0, 0, 0);
-        SetQuadTexture(flash->quad0, flash->capture->GetTexture());
-        flash->quad1 = new SceneModel(NULL, SMF_NONE, g_spInterfaceRoot, 0, 0, screenWidth, screenHeight, 0x80ffffff,
-                                      0, 0, 0, 0);
-#else
         flash->quad0 = new SceneModel(NULL, SMF_NONE, g_spInterfaceRoot, 0, 0, g_interfaceWidth, g_interfaceHeight, 0x80ffffff,
                                       0, 0, 0, 0);
         SetQuadTexture(flash->quad0, flash->capture->GetTexture());
@@ -268,9 +295,10 @@ void UpdateScreenFlash(ScreenFlash* flash, float dt) {
     }
     flash->elapsed += dt;
     if (flash->elapsed < flash->duration) {
-        unsigned int colour = (int)((1.0f - flash->elapsed / flash->duration) * 255.0f) << 24 | 0xffffff;
-        SetQuadColour(flash->quad0, colour);
-        SetQuadColour(flash->quad1, colour);
+        // The capture's quad is white (its texture unchanged), the plain one black: both at the fading alpha.
+        unsigned int alpha = (int)((1.0f - flash->elapsed / flash->duration) * 255.0f) << 24;
+        SetQuadColour(flash->quad0, alpha | 0xffffff);
+        SetQuadColour(flash->quad1, alpha);
 #ifdef PIRATES_MODERN
         // Widescreen: from the screen's top left corner (StartScreenFlash); vanilla draws from the HUD's.
         int screenX;
@@ -293,10 +321,46 @@ void UpdateScreenFlash(ScreenFlash* flash, float dt) {
         flash->quad0 = NULL;
     }
 #ifdef PIRATES_BUGFIX
-    // The white quad was never freed; the next StartScreenFlash made another over it.
+    // The black quad was never freed; the next StartScreenFlash made another over it.
     if (flash->quad1 != NULL) {
         delete flash->quad1;
         flash->quad1 = NULL;
     }
 #endif
 }
+
+#ifdef PIRATES_MODERN
+// ---- Scene fades (user, 2026-11-13: "Add them anyway yes")
+
+bool g_bSceneFades = true;
+unsigned int g_sceneFadeCaptures;
+
+bool CanStartSceneFade() {
+    // Never over the original's own fades: one running, one the next frame starts, or a leader scene's.
+    return g_bSceneFades && g_pScreenFlash != NULL && g_pScreenFlash->capture == NULL && g_pendingScreenFlash <= 0.0f &&
+           g_leaderSceneFlash == 0.0f;
+}
+
+void CaptureSceneFade() {
+    if (!CanStartSceneFade()) {
+        return;
+    }
+    ScreenFlash* flash = g_pScreenFlash;
+    MakeScreenFlashCapture(flash);
+    flash->duration = SCENE_FADE_SECONDS;
+    flash->elapsed = 0.0f;
+    if (flash->capture->GetTexture() == NULL) {
+        // No target to draw into: the cut, as the original.
+        flash->elapsed = flash->duration;
+        UpdateScreenFlash(flash, 0.0f);
+        return;
+    }
+    // The last frame drawn once more into the capture, as StartScreenFlash draws the frame just presented.
+    flash->capture->m_draw = DrawLastFrame;
+    PushScreenState(g_screenId | SCREEN_DRAW_BACKDROP);
+    flash->capture->Render(0.0f);
+    PopScreenState();
+    flash->capture->m_draw = DrawSceneWithAspectBars;
+    g_sceneFadeCaptures++;
+}
+#endif

@@ -52,6 +52,9 @@ void ShowStatusScreen()
     }
 
     int first = 0;
+#ifdef PIRATES_MODERN
+    DismissKeys dismiss;
+#endif
     do {
         if (g_bQuitting) {
             done = true;
@@ -182,6 +185,12 @@ void ShowStatusScreen()
         }
 
         int input = GetPauseMenuInput(g_pPauseMenu, false);
+#ifdef PIRATES_MODERN
+        // Enter (the message boxes' keys) leaves too; the original takes Escape, Space and the tabs.
+        if (dismiss.Accepts(input)) {
+            input = MI_Escape;
+        }
+#endif
         if (input == MI_PageChanged || input == MI_Escape || input == MI_Space) {
             done = true;
         }

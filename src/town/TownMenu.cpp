@@ -41,8 +41,29 @@
 #include "ui/MessageBox.h"
 #include "ui/RetirementScreen.h"
 #ifdef PIRATES_MODERN
+#include "render/TimedEffects.h"
 #include "render/Widescreen.h"
 #endif
+
+// Scene fades (render/TimedEffects.h), where the original cuts; vanilla cuts. Going from the card into a scene: the
+// original's way into the governor's, one more polled frame of the card with the flash pending, which captures it.
+static inline void FadeIntoTownScene(int disabledOptions, int cityIndex)
+{
+#ifdef PIRATES_MODERN
+    if (CanStartSceneFade()) {
+        g_pendingScreenFlash = SCENE_FADE_SECONDS;
+        ShowTownCard(TOWN_CARD_POLLED, disabledOptions, cityIndex);
+    }
+#endif
+}
+
+// Coming out of a scene, after its last frame and before it is torn down: that frame fades out over the card.
+static inline void FadeOutOfTownScene()
+{
+#ifdef PIRATES_MODERN
+    CaptureSceneFade();
+#endif
+}
 
 // The world the town's screens leave out of the frame (the sky and the sea), and the shadows a landing party's
 // town screen draws.
@@ -209,6 +230,7 @@ void VisitMerchant(int cityIndex)
         g_textFormatter.SetText("We do not trade with @NATIONALITY heretics.\n", (int)g_player.startingNation);
         ShowMessageBox(g_hudWidth / 4, g_hudHeight / 12, "", 0, MESSAGE_BOX_NO_TIMEOUT, NULL, UpdateLeaderScene, -1,
                        false, false);
+        FadeOutOfTownScene();
         EndLeaderScene();
         return;
     }
@@ -216,7 +238,18 @@ void VisitMerchant(int cityIndex)
         PlayTownAmbience(TOWN_AMBIENCE_MERCHANT);
     }
     memcpy(g_curCityPrevStock, g_curCityStock, sizeof(g_curCityPrevStock));
+#ifdef PIRATES_MODERN
+    {
+        TradeScreen* screen = new TradeScreen(false, cityIndex, TM_Merchant, g_curCityStock, g_curCityPrices, -1);
+        // A village's or mission's trader leaves with the original's flash (EndLeaderScene).
+        if (!g_bLeaderSceneIsVillage && !g_bLeaderSceneIsMission) {
+            FadeOutOfTownScene();
+        }
+        delete screen;
+    }
+#else
     delete new TradeScreen(false, cityIndex, TM_Merchant, g_curCityStock, g_curCityPrices, -1);
+#endif
     g_framesToSkip = 1;
     City& town = g_cities[cityIndex];
     for (int good = GT_Food; good < GT_Cannons; ++good) {
@@ -795,6 +828,9 @@ stocked:
                 if (stats.type == CT_Settlement) {
                     PlayTownAmbience(TOWN_AMBIENCE_MAYOR);
                 }
+                // Only from the Apprentice suggestion's goto: the menu's path has the original's flash running. The way back has
+                // the original's farewell flash.
+                FadeIntoTownScene(disabledOptions, cityIndex);
                 SpeakToLeader(cityIndex);
                 if (stats.type == CT_Settlement) {
                     StopTownAmbience(s_townMayorAmbienceFade);
@@ -810,6 +846,7 @@ stocked:
                     StartTownMusic(S2D_Carib_Town_Tavern_Music);
                 }
                 g_gameFlags |= GF_InTownScene;
+                FadeIntoTownScene(disabledOptions, cityIndex);
                 VisitTavern(cityIndex);
                 g_gameFlags &= ~GF_InTownScene;
                 if (HasTownMusic(stats)) {
@@ -826,6 +863,7 @@ stocked:
                     g_bMusicPlaying = 0;
                     g_bMusic2Playing = 0;
                 }
+                FadeIntoTownScene(disabledOptions, cityIndex);  // not a village's or mission's: it has the original's flash
                 VisitMerchant(cityIndex);
                 if (HasTownMusic(stats)) {
                     StartTownMusic(S2D_Carib_Town_Main_Music);
@@ -843,6 +881,7 @@ stocked:
                 if (HasTownMusic(stats)) {
                     StartTownMusic(S2D_Carib_Town_Shipwright_Music);
                 }
+                FadeIntoTownScene(disabledOptions, cityIndex);
                 VisitShipwright(cityIndex);
                 if (HasTownMusic(stats)) {
                     StartTownMusic(S2D_Carib_Town_Main_Music);

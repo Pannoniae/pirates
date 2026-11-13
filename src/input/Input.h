@@ -140,6 +140,24 @@ void ReloadKeyMaps();
 // The name a keypad hint shows for the key bound to gameKey for inputType (gameKey itself when none is): a character
 // in upper case, "Space", "F1" .. "F12"; empty for a key without one (the number pad's and the arrows).
 void GetBoundKeyLabel(int gameKey, const char* inputType, char* label, size_t labelSize);
+
+// A screen whose only action is to leave it (the villain summary, the status page, ...) also leaves on the keys that
+// close a message box (ui/MessageBox.cpp): Enter (the main one or the number pad's), Space, numpad 5, and the
+// gamepad's A. The original's own keys for such a screen are only Escape or a click. Only a fresh press counts: not a
+// held key's auto-repeat, and not a key pressed before the screen's first frame was shown, so an Enter held or
+// pressed for the box before cannot close the screen unseen. The set is the same in both control schemes: the WASD
+// map leaves the "Menu" group empty and binds neither Enter nor Space there. One object per showing of the screen,
+// given every input the screen reads, in order (GetRawInput's codes, after the screen's key map, if any): the first
+// read, which comes after the first frame, arms it.
+class DismissKeys {
+public:
+    DismissKeys() : m_armedTimeMs(0), m_bArmed(false) {}
+    bool Accepts(int key);
+
+private:
+    unsigned int m_armedTimeMs;  // the message clock (GetTickCount) at the first read
+    bool m_bArmed;
+};
 #endif
 
 // Pumps the window's messages and returns the next input, 0 for none. inputType selects the gamepad's key map (NULL:

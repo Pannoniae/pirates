@@ -267,6 +267,9 @@ int GiveMapPiece(eMapQuestType questType, int xPosLo, int yPosLo, int mode, bool
     }
     SetCameraNearFar(g_spCamera, s_treasureMapNear, s_treasureMapFar);
     RefreshMapQuestFeatures();
+#ifdef PIRATES_MODERN
+    DismissKeys dismiss;
+#endif
 
     for (;;) {
         int maxX = 0;
@@ -601,6 +604,12 @@ int GiveMapPiece(eMapQuestType questType, int xPosLo, int yPosLo, int mode, bool
                                 0);
                 }
                 input = GetPauseMenuInput(g_pPauseMenu, false);
+#ifdef PIRATES_MODERN
+                // Enter (the message boxes' keys) leaves the page too; the original takes only Escape and the tabs.
+                if (dismiss.Accepts(input)) {
+                    input = VK_ESCAPE;
+                }
+#endif
                 if (input == INPUT_KEY_REGION + s_regionPrevious) {
                     input = INPUT_KEY_VIRTUAL + VK_LEFT;
                 } else if (input == INPUT_KEY_REGION + s_regionNext) {
@@ -626,6 +635,12 @@ int GiveMapPiece(eMapQuestType questType, int xPosLo, int yPosLo, int mode, bool
             } else {
                 Sleep(s_treasureMapWaitMs);
                 input = GetRawInput(NULL);
+#ifdef PIRATES_MODERN
+                // Enter (the message boxes' keys) closes it too; the original takes only Escape and Continue.
+                if (dismiss.Accepts(input)) {
+                    input = VK_ESCAPE;
+                }
+#endif
                 if (input == INPUT_KEY_REGION + s_treasureMapButtonRegion || input == VK_ESCAPE
                     || input == s_inputPageChanged) {
                     goto done;

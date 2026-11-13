@@ -246,6 +246,9 @@ void ShowTopTenPirates()
     icons[TOP_TEN_PROMOTIONS] = new SceneModel("top10_Promotions.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, HUD_WHITE, 0, 0, 0, 0);
     icons[TOP_TEN_TREASURES] = new SceneModel("top10_TreasuresFound.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, HUD_WHITE, 0, 0, 0, 0);
     icons[TOP_TEN_ITEMS] = new SceneModel("top10_uniqueItems.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, HUD_WHITE, 0, 0, 0, 0);
+#ifdef PIRATES_MODERN
+    DismissKeys dismiss;
+#endif
     for (;;) {
         if (g_bQuitting) {
             quit = true;
@@ -324,6 +327,12 @@ void ShowTopTenPirates()
         memcpy(g_topPirates, saved, sizeof(saved));
 
         int key = GetPauseMenuInput(g_pPauseMenu, false);
+#ifdef PIRATES_MODERN
+        // Enter (the message boxes' keys) leaves too; the original takes Escape, Space and the tabs.
+        if (dismiss.Accepts(key)) {
+            key = TOP_TEN_KEY_ESCAPE;
+        }
+#endif
         if (key == TOP_TEN_KEY_TAB || key == TOP_TEN_KEY_ESCAPE || key == TOP_TEN_KEY_SPACE || quit) {
             break;
         }

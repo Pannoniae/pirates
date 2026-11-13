@@ -186,6 +186,44 @@ void RenderTexture::Render(float deltaTime) {
     g_spRenderer->SetRenderTarget(NULL);
 }
 
+#ifdef PIRATES_MODERN
+unsigned int NextPowerOfTwo(unsigned int value) {
+    unsigned int power = 1;
+    while (power < value) {
+        power <<= 1;
+    }
+    return power;
+}
+
+void GetFrameCaptureSize(unsigned int* width, unsigned int* height) {
+    *width = 0x400;
+    *height = 0x400;
+    LPDIRECT3DDEVICE9 device = GetD3DDevice();
+    IDirect3DSurface9* back = NULL;
+    if (device == NULL || FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back))) {
+        return;
+    }
+    D3DSURFACE_DESC desc;
+    HRESULT result = back->GetDesc(&desc);
+    back->Release();
+    D3DCAPS9 caps;
+    if (FAILED(result) || FAILED(device->GetDeviceCaps(&caps))) {
+        return;
+    }
+    unsigned int w = desc.Width;
+    unsigned int h = desc.Height;
+    if (g_spRenderer->GetFlags() & NiRenderer::CAPS_POW2_TEXT) {
+        w = NextPowerOfTwo(w);
+        h = NextPowerOfTwo(h);
+    }
+    if (w > caps.MaxTextureWidth || h > caps.MaxTextureHeight) {
+        return;
+    }
+    *width = w;
+    *height = h;
+}
+#endif
+
 void BlurRenderedTexture(NiRenderedTexture* texture, unsigned int shift) {
     NiTexture::FormatPrefs prefs;
     prefs.m_ePixelLayout = NiTexture::FormatPrefs::TRUE_COLOR_32;

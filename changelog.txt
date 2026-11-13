@@ -1,9 +1,9 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
-== after 0.1.1 ==
+== 0.1.2 (2026-11-13) ==
 
 Features
-- The town menu now cross-fades into and out of the tavern, merchant and shipwright, and back from the governor; SceneFades = 0 in Config.ini turns it off. (game, feature)
+- The town menu now cross-fades into and out of the tavern, merchant and shipwright; SceneFades = 0 in Config.ini turns it off. (game, feature)
 - Enter now closes screens you can only leave, like the pirate summary the barmaid shows, the status, log and top ten pages and the Hall of Champions. (game, feature)
 
 Fixes (always on)
@@ -19,7 +19,8 @@ Features
 - If the game stops drawing for ten seconds it now writes `pirates64_hang_<time>.txt` next to the exe. Send that along when you report a freeze. (game, feature)
 
 Fixes (always on)
-- Fixed the dance never starting: the dancers stood still and the scene could not end. (game)- Fixed dust puffs, muzzle flashes and breaking windows pointing sideways. (game)
+- Fixed the dance never starting: the dancers stood still and the scene could not end. (game)
+- Fixed dust puffs, muzzle flashes and breaking windows pointing sideways. (game)
 - Fixed the highlighted row on the fleet page restarting its glow every frame instead of animating. (game)
 - Fixed the light and shadow thrown onto people in the governor's mansion being smeared across them flat instead of projected. (game)
 - Fixed candle glows, embers and other short-lived sparks skipping the particles that die the moment they're born. (game)

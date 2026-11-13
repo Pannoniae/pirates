@@ -863,7 +863,24 @@
      ms_pfnD3DCreate9 = 0;
      ms_kDisplayFormats.RemoveAll();
  }
-@@ -5808,6 +5788,13 @@
+@@ -1462,8 +1442,15 @@
+         return false;
+     }
+ 
++    // Pirates! port: CAPS_POW2_TEXT only when the device requires powers of
++    // two (D3DPTEXTURECAPS_POW2, with or without NONPOW2CONDITIONAL), so
++    // that NiRenderedTexture / NiDX9SourceTextureData accept other sizes on
++    // a device that takes them (the frame captures at the back buffer's
++    // size). 1.2.2 always sets it; nothing else reads it.
+     m_uiRendFlags = CAPS_MIPMAP | CAPS_HARDWARE | CAPS_ALPHA
+-        | CAPS_POW2_TEXT | CAPS_PALETTIZED;
++        | CAPS_PALETTIZED;
++    if (m_kD3DCaps9.TextureCaps & D3DPTEXTURECAPS_POW2)
++        m_uiRendFlags |= CAPS_POW2_TEXT;
+ 
+     if (kPresentParams.EnableAutoDepthStencil)
+     {
+@@ -5808,6 +5795,13 @@
      return ms_akD3DFilterMapping[eFilter];
  }
  //---------------------------------------------------------------------------
@@ -1256,6 +1273,27 @@
  inline unsigned int NiRefObject::GetRefCount() const
  {
      return m_uiRefCount;
+--- a/CoreLibs/NiMain/NiRenderedTexture.cpp
++++ b/CoreLibs/NiMain/NiRenderedTexture.cpp
+@@ -25,8 +25,17 @@
+ NiRenderedTexture* NiRenderedTexture::Create(unsigned int uiWidth, 
+     unsigned int uiHeight, NiRenderer* pkRenderer, FormatPrefs& kPrefs)
+ {
+-    if (!(pkRenderer && NiIsPowerOf2(uiWidth) && NiIsPowerOf2(uiHeight)))
++    // Pirates! port: other sizes too when the renderer does not require
++    // powers of two (CAPS_POW2_TEXT, set from the device's caps): the
++    // frame captures at the back buffer's size. The game's own targets
++    // are all powers of two.
++    if (!pkRenderer)
+         return NULL;
++    if (!(NiIsPowerOf2(uiWidth) && NiIsPowerOf2(uiHeight)) &&
++        (pkRenderer->GetFlags() & NiRenderer::CAPS_POW2_TEXT))
++    {
++        return NULL;
++    }
+ 
+     NiRenderedTexture* pkThis = new NiRenderedTexture;
+ 
 --- a/CoreLibs/NiMain/NiSwitchNode.cpp
 +++ b/CoreLibs/NiMain/NiSwitchNode.cpp
 @@ -143,6 +143,49 @@

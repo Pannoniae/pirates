@@ -27,6 +27,7 @@
 #include "render/SceneModel.h"
 #include "render/SceneModelSetup.h"
 #include "render/Sky.h"
+#include "render/TimedEffects.h"
 #include "render/Wake.h"
 #include "render/Water.h"
 #include "render/Widescreen.h"
@@ -589,6 +590,11 @@ void Shipwright::Run()
         switch (key) {
         case VK_ESCAPE:
         case INPUT_KEY_REGION + SHIPWRIGHT_REGION_EXIT:
+#ifdef PIRATES_MODERN
+            // Scene fades: the dock's last frame fades out over the town card (render/TimedEffects.h), taken while
+            // its buttons and aspect cap are still there. Vanilla cuts.
+            CaptureSceneFade();
+#endif
             return;
         case INPUT_KEY_VIRTUAL + VK_LEFT:
             SelectShip((s_shipwrightShip == 0 ? g_player.nShips : s_shipwrightShip) - 1);

@@ -547,6 +547,9 @@ void ShowVillainQuestSummary(int questIndex)
     if (shipIndex != -1) {
         GetShipName(shipIndex);
     }
+#ifdef PIRATES_MODERN
+    DismissKeys dismiss;
+#endif
     do {
         g_clickRegionCount = 0;
         int backgroundWidth = DESIGN_WIDTH;
@@ -700,6 +703,12 @@ void ShowVillainQuestSummary(int questIndex)
         RenderFrame(false, 0.0f, NULL);
         Sleep(s_villainSummaryFrameSleepMs);
         int key = GetRawInput(NULL);
+#ifdef PIRATES_MODERN
+        // Enter (the message boxes' keys) closes it too; the original takes only Escape and the sword.
+        if (dismiss.Accepts(key)) {
+            key = VK_ESCAPE;
+        }
+#endif
         if (key == VK_ESCAPE || key == INPUT_KEY_REGION + VSR_Exit) {
             QueuePlayOrResume2D(&g_menuSelectSound, S2D_Generic_IFButtonClick, -1, -1, -1, -1.0f, -1);
             done = true;

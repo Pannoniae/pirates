@@ -87,6 +87,10 @@ that'd be nice"); built as a `[Map]` group the map page applies itself in the WA
 **Controls**
 - A numpadless WASD scheme, toggleable, numpad remains the default. The proposed layout is accepted, including
   quick save on Shift+K and arrival load on Shift+R.
+- Enter on leave-only screens (2026-11-13), after players reported the screen "freezing" when talking to the
+  barmaids (the villain summary her rumours open closes only on Escape or the sword, never on Enter, as in the
+  original): "Enter should close appropriate dialogs yes." Built under `PIRATES_MODERN` for the screens whose only
+  action is to leave them (`checks/dismiss_keys.tsv`; `docs/features/controls.md`, "What dismisses what").
 
 **Fixes to the original's bugs** (three classes; `STYLE.md` has the rule, `changelog.txt` lists every one)
 - Invisible fixes (crashes, out-of-bounds, leaks): always on.
@@ -131,3 +135,19 @@ that'd be nice"); built as a `[Map]` group the map page applies itself in the WA
   (`PIRATES_BUGFIX`, sailing/WorldLocations.cpp InitializeWorld): a new world's flat spots start empty, as in a fresh
   process. The levelled ground also reaches play near a stale spot (land battle and landing-party ground heights);
   the first career of a session is untouched (NOTES 2026-11-13, "flat spots on a second new career").
+- The terrains still loaded when the next career starts (they stay loaded through the main menu) keeping the old
+  world's levelled ground and missing the new world's: "Flat spots: yes reload". Fixed, always on (`PIRATES_BUGFIX`,
+  terrain/LandscapeConfig.cpp UnloadTerrains, called by InitializeWorld and by PrepareTerrains when a load replaces
+  the list): they are dropped and read from their files again when streamed in, so the ground is the same as in a
+  fresh process. The places' flat spots that a load rebuilds half a cell off (and the three extra ones for the fixed
+  places) were not asked to change and stay as the original has them (NOTES 2026-11-13, "flat spots: loaded terrains
+  read again").
+
+**Screen captures and scene fades** (after playing 0.1.1 at 2560x1440)
+- The 1024x1024 screen-copy target: "Yes that could be fixed". Frame captures (the scene cross-fade, the SNAP
+  pictures, the villain-quest snapshot) are taken at the back buffer's size under `PIRATES_MODERN` (an engine
+  allowance for non-power-of-two render targets, docs/engine_changes.md 17); the 512x512 glow and reflection targets
+  stay as they are.
+- Told that town card -> tavern / shipwright / merchant is a hard cut in the original too: "Add them anyway yes".
+  `PIRATES_MODERN` scene fades with the original's own cross-fade, 1 s, both ways, only where the original has no
+  fade (the governor keeps its 2 s); `[Modern] SceneFades` (1 default, 0 the original's cuts).

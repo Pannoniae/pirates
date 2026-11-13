@@ -160,6 +160,9 @@ void ShowLogScreen(int backdrop, const char* image, int showTypes, int unhideTyp
     }
 
     int hit;
+#ifdef PIRATES_MODERN
+    DismissKeys dismiss;
+#endif
     do {
         if (g_bQuitting) {
             done = true;
@@ -346,6 +349,12 @@ void ShowLogScreen(int backdrop, const char* image, int showTypes, int unhideTyp
         }
 
         int input = GetPauseMenuInput(g_pPauseMenu, false);
+#ifdef PIRATES_MODERN
+        // Enter (the message boxes' keys) leaves too; the original takes only Escape and the tabs.
+        if (dismiss.Accepts(input)) {
+            input = MI_Escape;
+        }
+#endif
         if (input == INPUT_KEY_VIRTUAL + VK_UP) {
             if (scroller != NULL) {
                 s_logScroll -= s_logScrollStep;

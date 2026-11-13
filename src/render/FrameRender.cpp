@@ -6,6 +6,7 @@
 #include <NiGeometry.h>
 #include <NiNode.h>
 #include <NiPropertyState.h>
+#include <NiTArray.h>
 #include <NiTexturingProperty.h>
 #include <windows.h>
 
@@ -38,6 +39,13 @@
 
 // RenderFrame's keepHud of the frame before.
 static bool s_bLastFrameKeptHud;
+
+#ifdef PIRATES_MODERN
+// The last frame's HUD, world text and backdrops as ClearHudNodes took them off (DrawLastFrame).
+static NiAVObjectPtr s_spLastInterfaceHud;
+static NiTArray<NiAVObjectPtr> s_lastWorldText(0, 8);
+static NiTArray<NiAVObjectPtr> s_lastBackdrop(0, 8);
+#endif
 
 // The scene models' layer 0: below this opacity a model is drawn with the translucent pass.
 static const float s_translucentOpacity = 0.35f;
@@ -280,6 +288,7 @@ void RenderFrame(bool keepHud, float flashDuration, const NiPoint3* lightCentre)
             // Widescreen: black beside a 4:3 painting and past an authored set's aspect cap. Vanilla has a 4:3
             // screen and nothing beside.
             DrawAspectBars();
+            BeginFramePillarbox();
             HeadlessCaptureFrame();
 #endif
             g_spCamera->SwapBuffers();
@@ -314,7 +323,21 @@ void ClearHudNodes(bool updateModels) {
 #ifdef PIRATES_MODERN
     // Widescreen: the paintings taken off with the HUD ask for their bars again when they are drawn again.
     ClearPillarbox();
-#endif
+    // Scene fades: the frame's HUD is held (references only, no copy) until the next frame's is cleared, so that
+    // DrawLastFrame can draw the frame once more.
+    s_spLastInterfaceHud = g_spInterfaceRoot->DetachChildAt(0);
+    g_spInterfaceRoot->AttachChild(new NiNode, true);
+    s_lastWorldText.RemoveAll();
+    unsigned int count = g_spWorldTextRoot->GetArrayCount();
+    for (unsigned int i = 0; i < count; i++) {
+        s_lastWorldText.SetAtGrow(i, g_spWorldTextRoot->DetachChildAt(i));
+    }
+    s_lastBackdrop.RemoveAll();
+    count = g_spBackdropRoot->GetArrayCount();
+    for (unsigned int i = 0; i < count; i++) {
+        s_lastBackdrop.SetAtGrow(i, g_spBackdropRoot->DetachChildAt(i));
+    }
+#else
     g_spInterfaceRoot->DetachChildAt(0);
     g_spInterfaceRoot->AttachChild(new NiNode, true);
     unsigned int count = g_spWorldTextRoot->GetArrayCount();
@@ -325,10 +348,51 @@ void ClearHudNodes(bool updateModels) {
     for (unsigned int i = 0; i < count; i++) {
         g_spBackdropRoot->DetachChildAt(i);
     }
+#endif
     if (updateModels) {
         UpdateSceneModels();
     }
 }
+
+#ifdef PIRATES_MODERN
+// Puts the held HUD of the last frame back (restore) or takes it off again; the interface root's current (empty)
+// node is swapped with it.
+static void SwapLastFrameHud(bool restore) {
+    static NiAVObjectPtr s_spCurrentInterfaceHud;
+    if (restore) {
+        s_spCurrentInterfaceHud = g_spInterfaceRoot->SetAt(0, s_spLastInterfaceHud);
+    } else {
+        g_spInterfaceRoot->SetAt(0, s_spCurrentInterfaceHud);
+        s_spCurrentInterfaceHud = NULL;
+    }
+    // A slot something has taken since is left alone.
+    NiNode* roots[2] = {g_spWorldTextRoot, g_spBackdropRoot};
+    NiTArray<NiAVObjectPtr>* held[2] = {&s_lastWorldText, &s_lastBackdrop};
+    for (int r = 0; r < 2; r++) {
+        for (unsigned int i = 0; i < held[r]->GetSize() && i < roots[r]->GetArrayCount(); i++) {
+            NiAVObject* child = held[r]->GetAt(i);
+            if (child == NULL) {
+                continue;
+            }
+            if (restore ? roots[r]->GetAt(i) == NULL : roots[r]->GetAt(i) == child) {
+                roots[r]->SetAt(i, restore ? child : NULL);
+            }
+        }
+    }
+}
+
+void DrawLastFrame() {
+    SwapLastFrameHud(true);
+    DrawScene();
+    SwapLastFrameHud(false);
+    DrawLastFrameAspectBars();
+}
+
+void DrawSceneWithAspectBars() {
+    DrawScene();
+    DrawAspectBars();
+}
+#endif
 
 void DrawScene() {
     g_spCamera->Clear(NiRenderer::CLEAR_BACKBUFFER | NiRenderer::CLEAR_STENCIL | NiRenderer::CLEAR_ZBUFFER);

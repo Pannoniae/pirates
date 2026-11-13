@@ -7,6 +7,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+// ---- the hang watchdog (PIRATES_MODERN's WaitCursor reports to it): there is none here
+
+void NoteBusyForHangWatchdog(int) {}
+
 // ---- msvcr71's rand / srand
 
 static unsigned int s_holdrand = 1;

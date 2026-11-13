@@ -861,6 +861,44 @@ void LandscapeManager::AddFeature(bool flatSpot, float x, float y, float height,
     }
 }
 
+#ifdef PIRATES_BUGFIX
+static const float s_landscapeFarAway = -200000.0f;
+
+void LandscapeManager::UnloadTerrains()
+{
+    // m_bLoaded is written only by this thread (Update takes the maps in and unloads them).
+    bool loaded = false;
+    for (int i = 0; i < m_terrainCount; i++) {
+        if (m_terrains[i].m_bLoaded) {
+            loaded = true;
+        }
+    }
+    if (!loaded) {
+        return;
+    }
+    FLandscapeStreamController* controller = m_pStreamController;
+    // UnloadLandscapeForDuel's position: no terrain is in range of it, so the streaming thread asks for none until
+    // the next UpdateStreaming.
+    NiPoint3 farAway(s_landscapeFarAway, s_landscapeFarAway, 0.0f);
+    controller->SetControlMode(LSC_MODE_POSITION);
+    // As RefreshLandscape: the thread may hold the mutex waiting for Update to take a terrain's maps in.
+    while (g_landscapeMutex.Lock(0) != WAIT_OBJECT_0) {
+        controller->Update(NULL);
+    }
+    // With the thread out of its pass: what it left queued is unloaded, taken in or attached, then the position.
+    controller->Update(&farAway);
+    for (unsigned int i = 0; i < controller->m_landscapes.GetSize(); i++) {
+        FLandscape* landscape = controller->m_landscapes.GetAt(i);
+        if (landscape != NULL) {
+            // The cells and their requests (the mutex is taken again inside), then the maps.
+            controller->RefreshLandscape(landscape);
+            landscape->UnloadMaps();
+        }
+    }
+    ReleaseMutex(g_landscapeMutex.m_handle);
+}
+#endif
+
 void LandscapeManager::PrepareTerrains(bool atFlagship)
 {
     if (!(g_gameFlags & GF_InLandingParty)) {
@@ -871,6 +909,15 @@ void LandscapeManager::PrepareTerrains(bool atFlagship)
             m_terrains[i].SetCanopyHidden(false);
         }
     }
+#ifdef PIRATES_BUGFIX
+    // The original levels the terrains already loaded with the new spots on top of the old ones. At sea the stream
+    // position below (the landing party's, unscaled) drops them all anyway; loaded into a landing party, those near
+    // the flagship keep the old levelling. Loaded terrains carry exactly the listed spots, so with a list to replace
+    // they are read again: each comes back levelled by the new list alone, as in a fresh process.
+    if (m_flatSpots.GetSize() != 0) {
+        UnloadTerrains();
+    }
+#endif
     DeleteFlatSpots();
     for (int i = MAJOR_CITY_COUNT; i < CITY_COUNT; i++) {
         LandscapeFlatSpot* spot = new LandscapeFlatSpot();

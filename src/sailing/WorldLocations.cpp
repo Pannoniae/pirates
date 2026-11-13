@@ -297,7 +297,10 @@ void InitializeWorld(bool loaded)
 #ifdef PIRATES_BUGFIX
     // The original keeps the flat spots: only PrepareTerrains (after a load) clears them, so a second new career in
     // one session levels the ground where the previous world's places and temples stood. A new world starts with
-    // none, as in a fresh process (with none to delete this does nothing).
+    // none, as in a fresh process (with none to delete this does nothing). The terrains still loaded from the previous
+    // career (nothing unloads them on the way back to the main menu) are levelled by its spots and would never get
+    // the new world's: they are dropped, to be read again when streamed in (none are loaded before a first career).
+    g_pLandscapeManager->UnloadTerrains();
     g_pLandscapeManager->DeleteFlatSpots();
 #endif
     for (MapQuest* quest = g_mapQuests; quest < g_mapQuests + MQ_MontalbansHideout + 1; quest++) {
@@ -660,6 +663,10 @@ void InitializeWorld(bool loaded)
 
     g_flagModels[NAT_Pirate]->GetRoot();
     for (int nation = NAT_Spanish; nation <= NAT_Pirate; nation++) {
+#ifdef PIRATES_BUGFIX
+        // The original clones again for every world and keeps the previous clones (nothing else refers to them).
+        delete g_flagModelClones[nation];
+#endif
         g_flagModelClones[nation] = g_flagModels[nation]->Clone(true);
         g_flagModelClones[nation]->m_pParent = g_spInterfaceRoot;
     }

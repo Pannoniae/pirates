@@ -86,5 +86,13 @@ void ClearHudNodes(bool updateModels);
 // Draws the world camera's passes for g_screenId between the renderer's BeginPaint and EndPaint, then the interface
 // camera and the widgets. Also the draw function of the screen flash's capture and the screenshot's second frame.
 void DrawScene();
+#ifdef PIRATES_MODERN
+// DrawScene with the last frame's HUD, world text and backdrops put back for the draw (ClearHudNodes holds them until
+// the next frame's are cleared): the last frame once more, for a scene fade's capture (render/TimedEffects.h).
+void DrawLastFrame();
+// DrawScene and the frame's aspect bars (render/Widescreen.h): the frame as presented, for a capture at the back
+// buffer's size.
+void DrawSceneWithAspectBars();
+#endif
 
 #endif

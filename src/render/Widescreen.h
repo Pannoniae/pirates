@@ -135,6 +135,10 @@ void PillarboxFrame();
 void DrawAspectBars();
 // With the frame's HUD nodes: the pillarbox is asked for again by the next frame's paintings.
 void ClearPillarbox();
+// Before a frame's present: the last frame's pillarbox is forgotten, this frame's takes its place when it is cleared.
+void BeginFramePillarbox();
+// DrawAspectBars as the last frame presented had them, for a capture of that frame drawn after its HUD was cleared.
+void DrawLastFrameAspectBars();
 
 #endif
 

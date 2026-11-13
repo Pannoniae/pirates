@@ -25,6 +25,7 @@
 #include "quest/VillainQuests.h"
 #include "render/FrameRender.h"
 #include "render/SceneLighting.h"
+#include "render/TimedEffects.h"
 #include "render/Wake.h"
 #include "scene/MaroonAndPrison.h"
 #include "scene/PirateCaptainEncounter.h"
@@ -1395,6 +1396,11 @@ void VisitTavern(int cityIndex)
             g_textFormatter.SetText("'Good day, lads.'\n");
             ShowTavernBox(g_hudWidth / 3, g_hudHeight / 12, s_tavernLeaveMs);
             StopDialogSounds();
+#ifdef PIRATES_MODERN
+            // Scene fades: the tavern's last frame fades out over the town card (render/TimedEffects.h); not after a
+            // lost duel (the jump below), whose last frame is the duel's. Vanilla cuts.
+            CaptureSceneFade();
+#endif
         leaveTavern:
             EndTownScene();
             g_clickRegionCount = 0;

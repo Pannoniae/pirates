@@ -137,6 +137,30 @@ That is 6 places, all under `PIRATES_MODERN`. Gamepads are unaffected.
 The default is the numpad (vanilla). `ControlScheme` in Config.ini, plus the options row. The WASD file is plain
 KeyMap.ini syntax, so anything in it can be rebound.
 
+## What dismisses what (added 2026-11-13)
+
+The user: "Enter should close appropriate dialogs yes." The whole inventory, per screen, is
+`checks/dismiss_keys.tsv`.
+
+- **Message boxes** (every dialogue, news, promotions, SNAP pictures, divide the plunder): Enter, Space or numpad 5
+  accept; Escape cancels. The map pages also close on Enter / Space / Escape, the cutscenes skip on Escape / Space /
+  Enter / a click, and a few pictures take any key. Unchanged.
+- **The rule**: a screen whose only action is to leave it also takes the message boxes' keys (Enter, numpad Enter,
+  Space, numpad 5, the gamepad's A), besides its own (Escape, its Exit / Continue button, the pause menu's tabs).
+  Screens where Enter already does something (fleet page, pedia, options, files, menus, name entry, the tavern's
+  choice of person, the merchant, the shipwright, land battle placement) are not changed.
+- **Changed** (`PIRATES_MODERN`): the villain summary, a treasure map piece received, the pause menu's status, log,
+  player, treasure maps and top ten pages, the Hall of Champions, the retirement screen.
+- **Mechanism**: `DismissKeys` (`input/Input.h`), one object per showing; each site maps an accepted key to its
+  own Escape right after its input read, so the rest of the screen's code runs as the original's. Only a fresh press
+  counts: not an auto-repeat (WM_KEYDOWN's previous-state bit), and not a key pressed before the screen's first frame.
+  An Enter held down from the box before, or pressed while the screen was still loading, cannot close it unseen.
+  (The message boxes do not do that
+  themselves: they throw away what is queued when they open, but a held Enter's auto-repeat goes through one box
+  after another, in the original too.)
+- **Both control schemes**: the set is the same. The WASD map's `[Menu]` group is empty, so Enter and Space are
+  Enter and Space, and the number pad (numpad 5) stays live in either scheme.
+
 ## Open questions
 
 Answered 2026-11-13: (1) Shift+K / Shift+R accepted (DECISIONS.md); (2) yes, digits are painted in (see 5 above);

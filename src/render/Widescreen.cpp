@@ -15,6 +15,8 @@ static const float s_interfaceHalfWidth = 0.5f;
 static float s_sceneAspectCaps[sizeof(g_cameraStack) / sizeof(g_cameraStack[0]) + 1];
 // The frame shows a 4:3 painting (PillarboxFrame).
 static bool s_bPillarboxed;
+// The last frame presented did (kept from ClearPillarbox to the next frame's present, for DrawLastFrameAspectBars).
+static bool s_bLastPillarboxed;
 
 bool IsStandardAspectScreen() {
     return g_windowWidth * 3 == g_windowHeight * 4;
@@ -206,7 +208,21 @@ void PillarboxFrame() {
 }
 
 void ClearPillarbox() {
+    if (s_bPillarboxed) {
+        s_bLastPillarboxed = true;
+    }
     s_bPillarboxed = false;
+}
+
+void BeginFramePillarbox() {
+    s_bLastPillarboxed = false;
+}
+
+void DrawLastFrameAspectBars() {
+    bool pillarboxed = s_bPillarboxed;
+    s_bPillarboxed = s_bLastPillarboxed;
+    DrawAspectBars();
+    s_bPillarboxed = pillarboxed;
 }
 
 void DrawAspectBars() {
@@ -244,6 +260,18 @@ void DrawAspectBars() {
     }
     if (count == 0) {
         return;
+    }
+    // A frame capture that could not be made at the back buffer's size (render/TimedEffects) gets no bars: these
+    // rectangles are the screen's.
+    LPDIRECT3DSURFACE9 target = NULL;
+    if (SUCCEEDED(device->GetRenderTarget(0, &target)) && target != NULL) {
+        D3DSURFACE_DESC desc;
+        bool screenSized = SUCCEEDED(target->GetDesc(&desc)) && desc.Width == (UINT)g_windowWidth &&
+                           desc.Height == (UINT)g_windowHeight;
+        target->Release();
+        if (!screenSized) {
+            return;
+        }
     }
     // Clear is clipped to the viewport; the last camera drawn may have had a smaller one.
     D3DVIEWPORT9 viewport = {0, 0, (DWORD)g_windowWidth, (DWORD)g_windowHeight, 0.0f, 1.0f};

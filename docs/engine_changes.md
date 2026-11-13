@@ -416,6 +416,19 @@ NiMath.inl (the reciprocal constants). Test: `nifload --rand <nif> [kf] [frames=
 counts rand() per frame and per EmitParticles call. Not ported: the turbulence-field and mesh emitters (not compared;
 unused by the game's files).
 
+## 17. Render targets of any size (Pirates! port, modern build only; 2026-11-13)
+
+Not a Firaxis change: an allowance for the modern build's frame captures (the screen flash's capture and the SNAP
+pictures are made at the back buffer's size, render/FShadowManager.h `GetFrameCaptureSize`). 1.2.2's
+`NiRenderedTexture::Create` returns NULL for a width or height that is not a power of two, and `NiDX9Renderer` sets
+`CAPS_POW2_TEXT` ("requires power-of-2 textures") whatever the device. Now `CAPS_POW2_TEXT` is set only when the
+device reports `D3DPTEXTURECAPS_POW2` (with or without `NONPOW2CONDITIONAL`), and `NiRenderedTexture::Create` refuses
+other sizes only while it is set. Nothing else in the engine or the game reads the flag. A rendered texture's depth
+buffer is its own, made at its size (`NiDX9TextureRenderTarget`), and is remade with it after a device reset. The game's
+other render targets are all powers of two, so nothing else changes. Source textures (`NiDX9SourceTextureData`) still
+require powers of two; the SNAP picture copies its capture into the corner of one. On a device that requires powers
+of two the game takes the next ones (and shows the capture scaled). port.patch: NiRenderedTexture.cpp, NiDX9Renderer.cpp.
+
 ## 9. NiFile: the game's files by default (2026-11-13, build lane; missed by the first inventory)
 
 `NiFile::GetFile` (fcad0) is `jmp [326594]`, and 326594 holds fcaa0 (`AssetFile::Create`, core/AssetIndex) in

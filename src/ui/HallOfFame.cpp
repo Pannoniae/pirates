@@ -230,6 +230,9 @@ void ShowHallOfChampions()
     for (int font = 0; font < 3; ++font) {
         LoadMenuFont(font);
     }
+#ifdef PIRATES_MODERN
+    DismissKeys dismiss;
+#endif
 
     for (;;) {
         if (g_bQuitting) {
@@ -390,6 +393,12 @@ void ShowHallOfChampions()
 
         RenderFrame(0, 0.0f, NULL);
         int input = GetInput("Menu");
+#ifdef PIRATES_MODERN
+        // Enter (the message boxes' keys) leaves too; the original takes only Escape and Exit.
+        if (dismiss.Accepts(input)) {
+            input = MI_Escape;
+        }
+#endif
         if (input == MI_Escape || input == INPUT_KEY_REGION + HALL_REGION_EXIT) {
             QueuePlayOrResume2D(&g_menuSelectSound, S2D_Generic_IFButtonClick, -1, -1, -1, -1.0f, -1);
             break;

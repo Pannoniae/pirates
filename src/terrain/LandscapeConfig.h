@@ -123,6 +123,11 @@ public:
     // shown; flat spots at the cities past the major ones and at the treasure temples, levelled into every
     // terrain; then the terrains streamed in around the flagship (atFlagship) or the landing party.
     void PrepareTerrains(bool atFlagship);
+#ifdef PIRATES_BUGFIX
+    // Drops every terrain's maps and cells and moves the streaming far away, so that each terrain is read from its
+    // file again when next streamed in and levelled by the flat spots listed then. Nothing when none is loaded.
+    void UnloadTerrains();
+#endif
     // Draw the terrain nodes that have children, each with its own shader constants (only with the terrain
     // shader), and the terrains' models.
     void DrawShaderTerrains(NiCamera* camera);

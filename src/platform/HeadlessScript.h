@@ -10,8 +10,13 @@
 //     <ms> key <name>        WM_KEYDOWN then WM_KEYUP (names: enter escape space up down left right tab f1..f12,
 //                            numpad0..numpad9, or one letter / digit)
 //     <ms> hold <name> <ms>  WM_KEYDOWN, the key held for the time, WM_KEYUP
+//     <ms> repeat <name> <ms> a key held since before: auto-repeat WM_KEYDOWNs (previous-state bit set) every 33 ms
+//                            for the time, then WM_KEYUP ("clear" names numpad 5 with Num Lock off)
 //     <ms> char <c>          WM_CHAR
 //     <ms> click <x> <y>     WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP at client pixel (x, y)
+//     <ms> move <x> <y>      WM_MOUSEMOVE alone to client pixel (x, y) (to park the cursor off the menus' lines)
+//     <ms> wheel <n> <x> <y> |n| WM_MOUSEWHEEL notches at client pixel (x, y): n < 0 towards the user (scrolls
+//                            down), n > 0 away
 //     <ms> quit              WM_CLOSE
 //     <ms> shot <file>       the next frame's back buffer, before Present, saved as a 24-bit .bmp (relative to
 //                            the working directory)

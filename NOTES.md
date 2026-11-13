@@ -3780,3 +3780,227 @@ Result: 27 overlaps.
   0.44 s), no hang report (2 more were skipped: another worker's original game was running). The random runs show no
   regression but cannot tell whether a request was pending at the quit; the forced runs are the proof for that state.
   Gate: tucheck verdicts unchanged (results/gate/LandscapeStreaming.tsv identical); scan.py x64 compiles.
+
+## 2026-11-13: scene coverage, town area (no bugs found)
+
+Played through to the end, headless (build/run64_town, scripts run*.txt / bp_*.txt), states set with cdb at the
+scene's entry and read back afterwards: governor (first visit, promotion and estate, amnesty 2000, paid letter 250,
+mission offer, fencing master), the daughter (introduction, ball, the dance with no input -> score 9 and the
+terpsichory box, with matching keys -> 166, level-3 gift, romance 0 -> 1; jewelry, fiance challenge, fiance duel
+lost), the dance trainer (/mode=dance, the only place "Another dance?" exists), tavern (bartender, recruits,
+traveler map / news / items / family news, the annoying captain duel lost and won), merchant (each good, Sell All),
+shipwright (repair, seven upgrades, selling one ship of two), Divide the Plunder (advance, new voyage), Check Status,
+and the village / mission / settlement / pirate-haven menus (VisitTown's index replaced at the first call, so these
+menus ran at the player's own position). Rows in checks/scene_coverage.tsv (area town).
+- **The dance's beat advances** after 6fe27e8: music position 0.4 -> 91.8 s, a step per bar, the dance ends on the
+  clock past the last cue; a 4/4 trainer dance (157 cues) as well.
+- daughter.pcx's dotted holes in the trainer boxes are the original's too and are gone after e28b837 (reshot).
+- Harness, not bugs: the headless cursor sits at the window centre and pre-selects the tavern person, the trade row
+  and the shipwright button under it (the original's HandleTavernMenuInput, rva 68f0, does the same); click the
+  tavern slots (x 160 / 288 / 416 / 544, y 240 at 640 x 480). Keys in the first second after a box opens can be
+  lost. Two cdb breakpoints on one address replace each other (one run stopped dead under cdb that way).
+- Not reached: plain "Talk to the Captain" at a haven, the fiance duel won, Grape Shot bought.
+
+## 2026-11-13: the render oracle's close (what it established, what it cannot compare, how to rerun)
+
+The render oracle (tools/render_oracle, README there) is stopped here for release 0.1.2. It captured the original
+and ours under debuggers, both clocks pinned and the entry state equalised, and compared the Direct3D 9 streams and
+the game thread's CRT rand state per frame. It found the shader, filtering, sky-colour, particle and clock bugs
+(entries above).
+- **What matches** (Release of 13:24, each side run twice; build/render_oracle/randcheck.txt):
+  - sailing_town and open_sea: identical for 300 frames, each side reproducing itself for all 300;
+  - duel: identical for its 514 frames, crews included; it parts at 515, on the exit path back to our menu;
+  - sneak, dance, shipbattle, landbattle: identical for 200 (in a run before the sparkle pin, both sides reproducing);
+  - tavern: identical for 264 (one of our runs had a sparkle swirl at 265, before the pin).
+  - governor, shipwright, townmenu and merchant were limited by the swirl and were not rerun with the pin.
+- **The original is not deterministic on its own**, from three sources, all pinned by the harness on both sides:
+  - The water sparkles: WaterSparkle seeds its generator with its own address (`m_seed = this`; the original's
+    Water constructor, e24b0, does the same). A swirl ("PCloud", 203 CRT rand calls a frame) appears at a
+    heap-dependent moment. When that falls in the sail-in before a town, the missions, the event log and the wind
+    at the town differ between two runs of the original.
+  - Background loads: SMF_BACKGROUND models are attached by NiStream's thread whenever the load ends.
+  - Real input: GetAsyncKeyState is global, so the user's keys reach any run.
+  Ours reproduces all three as the original does: they are not bugs to fix, and only a determinism option would
+  change them.
+- **Harness fixes the same day**:
+  - Our rand / srand pins were not limited to the game thread, so a loader's rand could take the seed. That caused
+    the old "175 calls, no callers" results.
+  - The guard reuses dump.py's other_games (the user's game: outside build\, or in build\msbuild\x64\Release). It
+    asks again for a path that can't be read yet, so other workers' runs no longer stop the original's.
+- **What it cannot compare**:
+  - Texture contents uploaded at run time beyond level 0.
+  - DXVK's own rendering (the replayer is 32-bit, on the system D3D9).
+  - Anything time-dependent per frame without the pinned clocks.
+  - Draw pairing of look-alike skinned characters, which is heuristic.
+  - The original's x87 runs at 24-bit precision after CreateDevice, which ours reproduces only for the game clock
+    (X87Single).
+- **Rerun**: `python tools/render_oracle/randcheck.py <view>[:frames] ... [--exe-dir DIR]` for the rand table (run
+  serially; it copies the exe, never runs it in place). `capture.py <side> <view>` plus `diff.py <view>` for the
+  draw streams. The pins' switches are in the README.
+
+## 2026-11-13: scene coverage, land area (no bugs fixed)
+
+Played through headless (`build\run64_land`, rows in `checks/scene_coverage.tsv` under `land`): sneak into a hostile
+town to the mansion; sneak caught -> prison -> sentence served; land battle won -> sack -> new governor (the town
+changes nation); land battle lost -> prison -> window escape; treasure map bought from the traveler -> dig scene ->
+gold; the TreasureTemples temple seen from sea and from a landing party; lost relative found; lost city scene;
+divide plunder -> retire -> retirement screen -> champ.ion -> main menu. No crash, no hang, no game-code bug found.
+- The temple label "Lookout Marsh" is right: `@TEMPLE` is the text.ini table Coast/Bay/Beach/Cove/Marsh/Creek/Landing.
+- Faithful oddities, not bugs: "The broken defenders scatter and run!" is set and never shown (the original too,
+  RVA 38e30); the champions file writes the name list count x count times (the original, RVA 25b0); the mansion door
+  test needs y in 19251..19499 (SneakCell rounds).
+- Unconfirmed: the retirement screen's PIRATES_MODERN Enter-to-leave (DismissKeys) ignored a scripted Enter;
+  Escape works. DismissKeys takes only WM_CHAR '\r' and the harness posts WM_CHAR only for '0'..'Z', so it may be the
+  harness; check with a real keyboard.
+- Harness lessons: town-card Down keys were not deterministic across runs (hover from the real mouse?); the tavern
+  people are picked reliably with `click 320 240` (the traveler); the traveler's offer is a rand1 test, forced with
+  `r edx=1` at `VisitTavern+0x3dc4` (build-specific).
+- Not reached: Montalban hideout battle and duel, the wedding, attack from the sea, villages / mission / haven on
+  foot, Raymondo / Mendoza, sneak to the tavern, bribe paid.
+## 2026-11-13: scene coverage, sea leftovers (sea2)
+
+- No bugs found, no src/ edits. Rows in checks/scene_coverage.tsv (area sea2); evidence under build/tmp_scenes/sea2/.
+- Quit deadlock recheck: with the LandscapeStreaming.cpp fix, WM_CLOSE with the after-battle "News of your victory" box up
+  and the pause menu's Quit Game both exit by themselves (the sea worker's two hangs no longer reproduce).
+- Escort encounter covered: anger raised so SpawnCareerShip adds escorts; attacking the escort redirects the battle to the
+  escorted ship with the escort in slot 5 (DoShipBattle / CreateBattleShipsAndDoBattle), capture works.
+- Pirate-hunter dispatch above Apprentice fires (MapCells, SpawnShip, career PirateHunter, map label) but the meeting and
+  battle were not reached. A docked top pirate's ship is never offered (IsShipApproachable excludes SF_Docked): it must be
+  undocked by the player coming within 16 of it (MoveShip), which explains the sea worker's failed attempt.
+- Not reached (scripts prepared in build/run64_sea2): top pirate's real ship, prison "I'll stay", loading the battle
+  autosave, menus s6 / s8, city click on the pause map.
+
+## 2026-11-13: Enter closes leave-only screens (the barmaid's "freeze")
+
+- User: "Enter should close appropriate dialogs yes." Inventory from the code: `checks/dismiss_keys.tsv` (every modal
+  wait, what leaves it in the original, changed or left and why). Rule: a screen whose only action is to leave it
+  also takes the message boxes' accept keys; a screen where Enter already does something is left alone.
+- The message boxes accept Enter ('\r', main or numpad), Space and VK_CLEAR (numpad 5, Num Lock forced off). They
+  FlushInput when they open, but do not filter auto-repeat: in the original a held Enter runs through box after box.
+- Changed (`PIRATES_MODERN`, each site maps an accepted key to its own Escape right after the read, so the rest is the
+  original's code): villain summary (4a710), treasure map piece received and the treasure maps page (GiveMapPiece
+  93440), status (43a00), log (3cde0), player (3ffc0), top ten (53a20), Hall of Champions (54af0), retirement (57190).
+  Already taking Enter: message boxes, ShowMap (pause and standalone), cutscenes, the any-key pictures. Left:
+  fleet, pedia, options, files, menus, name entry, tavern choice, merchant, shipwright, land placement (Enter acts);
+  ShowLogbookPage (unreachable: its one caller passes x < 0).
+- `DismissKeys` (input/Input.h): the first read after the screen's first frame arms it (GetTickCount); then a key
+  counts if it is '\r', ' ' or V+VK_CLEAR, its WM_KEYDOWN was not an auto-repeat (lParam bit 30) and its message time
+  is not before the arming; a gamepad input counts if it is A (raw) or '\r' (the Menu map's A). FilterInputMessage
+  records the last WM_KEYDOWN's GetMessageTime and repeat bit; GetRawInput whether its input came from a pad. Same
+  set in both control schemes (the WASD map's [Menu] is empty).
+- Harness: HeadlessScript `repeat <key> <ms>` (auto-repeat WM_KEYDOWNs, bit 30 set, every 33 ms) and the key name
+  `clear` (VK_CLEAR).
+- Verified headless (build/devbuild_enter, build/run64_enter; logs and shots in build/tmp_enter/run2, pages3):
+  barmaid forced in cdb, her rumour forced to a forged villain quest (bp.txt), WASD on, 1280x720: Enter, Escape, the
+  sword click, numpad 5 and Space each closed the summary; Enter held on her box (its auto-repeat closes the box and
+  runs on 5 s into the summary) left the summary up until a fresh press; the Enter that closed her box never closed
+  the summary. Pause pages from the town menu's Check Status, numpad scheme: status stayed up under 2 s of held Enter
+  and closed on a fresh one; top ten, log and player page closed on Enter; log on Escape. Not tested separately: a
+  fresh Enter posted while the summary is loading (rejected by the message-time test by construction).
+- Retirement screen ignoring a scripted Enter (land worker, no log kept): same path as the Hall of Champions; the
+  expected cause is an Enter queued before the screen's first frame (it loads a portrait, nine rank models and the
+  fonts first), rejected by design. Not reproduced here.
+- tucheck: all nine files' results/gate tables byte-identical before / after. scan x64: 9 of 9 compile.
+
+## 2026-11-13: flat spots: loaded terrains read again (user: "Flat spots: yes reload")
+
+Follow-up of "flat spots on a second new career" (its open item 1).
+- **Where the levelling lives**: Terrain::FlattenSpots writes the terrain's own heightmap (FLandscape::m_heights, the
+  buffer the background loader read from the _H.bmp; cells are built from it) in place. It runs from AttachModels,
+  i.e. once when the terrain's maps are taken in (Update -> OnContextLoaded), and from PrepareTerrains on every
+  loaded terrain. Only UnloadMaps gives the buffer back, and its only caller (original 112870 <- 115cb0) is Update's
+  map unloading, which the streaming thread queues when a terrain leaves the UnstreamMap radius (50000) of the stream
+  position, plus the destructor at exit. UnloadAllCells (duel only) and RefreshLandscape (texture switches) drop
+  cells, not maps. The quit to the main menu, the menu, StartNewCareer and PlayCareer unload nothing.
+- **Measured in the game** (build/run64_terrain, cdb; 58 terrains): at the first main menu none is loaded. Quick
+  Start career seed 1 at its 150th sailing frame: 15 loaded; at career 2's InitializeWorld entry the same 15; at
+  career 2's 150th frame (seed 2, starting nearby) all 15 still loaded, plus 2. So after "career A, quit, new career
+  B", every terrain within 50000 of A's last stream position is still loaded with A's spots and without B's (B's are
+  only applied to terrains taken in later); the ones B sails away from are dropped and come back correct. Heightmaps
+  of B after A against B in a fresh process, original behaviour: 2627 samples differ on 6 of the 17 terrains (A's
+  levelling at 7 of A's spot centres, B's missing at 5 of B's).
+- **Loads already drop them, by accident**: PrepareSailing passes `GF_InLandingParty != 0` as PrepareTerrains'
+  atFlagship, so at sea PrepareTerrains streams around `g_landingParty.xPosHi[0], yPosHi[0]` unscaled (hi units: 1000
+  times too far; the flagship branch divides by 1000); the original's ed490 does the same (decomp line 113). Every
+  terrain leaves range and is unloaded by that UpdateStreaming (cdb: a data breakpoint on m_bLoaded, stack
+  Update <- UpdateStreaming <- PrepareSailing), and comes back from disk with the new list. In-career quick load (L at
+  sea, seed 3 career) against the same save loaded in a fresh process: identical heightmaps, also in the original.
+  Only a load into a landing party (atFlagship true: the flagship's position) keeps the terrains near the ship,
+  levelled by the old list plus the new one. The odd stream position itself is left as it is (a reload behind the
+  load; reported, not asked about).
+- **Fix** (PIRATES_BUGFIX, always on): LandscapeManager::UnloadTerrains (LandscapeConfig.cpp): nothing when no
+  terrain is loaded (m_bLoaded is written only by the main thread); else g_landscapeMutex taken as RefreshLandscape
+  takes it (Update(NULL) while the thread holds it waiting for maps), Update(far away: UnloadLandscapeForDuel's
+  -200000) to drain what the last pass left (unloads, maps to take in, cells to attach) and to move the stream
+  position out of every terrain's range, then for each terrain RefreshLandscape (cells, cell context; the mutex is
+  taken again inside, a Win32 mutex is recursive) and UnloadMaps. Called by InitializeWorld before DeleteFlatSpots
+  (before ProbeLand too, which reads heightmaps when piratemap*.dta are missing), and by PrepareTerrains when a list
+  is replaced (m_flatSpots not empty: not after InitializeWorld(true) of a main-menu load, whose list is empty). The
+  next UpdateStreaming moves the position back; terrains then stream in from disk with the current list. Lock order
+  is the existing one (g_landscapeMutex, then the controller's); nothing in LandscapeStreaming.cpp changed (the quit
+  deadlock fix there is untouched). No rand() (none in terrain/). Cost: freeing buffers behind the career start's /
+  the load's wait cursor; the reload is the streaming that follows anyway (AB run 19.5 s before, 20.0 s after).
+- **Proof** (build/run64_terrain: setup.ps1, run.ps1 <AB|B|AL|L|S> <before|after>, compare.py; before =
+  build/devbuild_quit, after = build/devbuild_terrain; every box answered 0 by cdb with the menu's first choice
+  patched to Quick Start, town cards answered "sail away", rand seeded by a debugger-made srand call at
+  InitializeWorld's entry (it rolls places before its own clock srand calls) and every srand inside pinned; the
+  heightmaps of all loaded terrains written with .writemem at the 150th sailing frame). Fixed: B after A = B fresh,
+  17 terrains, 0 samples differ; B fresh identical before and after (a no-op for the first career); in-career load =
+  fresh load (14 terrains) before and after; fresh load identical before and after. Seeds are deterministic (two
+  fresh B runs byte-identical).
+- **Flag clones** (open item 3): InitializeWorld now deletes each previous g_flagModelClones entry before cloning
+  (PIRATES_BUGFIX; nothing reads the array; SceneModel's destructor unregisters it, as the land battle's deletes of
+  its clones). build/tmp_flatspots/flatspots.cpp clears the stub clones between its two worlds.
+- **Left as it is** (user did not ask): a load rebuilds the places' spots at the cell corner and adds 44..46.
+- Checks: tucheck LandscapeConfig / WorldLocations results/gate byte-identical; scan x64 2 / 2; worldgen 20 seeds
+  x64 fast BUGFIX identical (stubs_worldgen.cpp: UnloadTerrains no-op). `--build modern` worldgen fails before this
+  change: WaitCursor's NoteBusyForHangWatchdog (4068432) is unresolved in the test and crashes at InitializeWorld+0x6e
+  (needs a stub in tests/logic; not done here).
+
+## 2026-11-13: screen fades: white, missing, blocky; frame captures at the back buffer's size; scene fades
+
+The user's report from playing 0.1.1 at 2560x1440: no fades between the town card and the tavern / shipwright, the
+fades that show are "weirdly white", text sometimes looks nearest-filtered.
+- **White: a transcription error.** UpdateScreenFlash (ab9e0) gives the capture's quad alpha << 24 | 0xffffff and the
+  plain quad alpha << 24 (`shl esi, 0x18; mov ecx, esi; or ecx, 0xffffff` for +0x10, `mov ecx, esi` for +0x14):
+  black. Ours gave both the white. Oracle: the original's governor frame draws the plain quad col 90000000, ours
+  drew b2ffffff (now a1000000 / a1ffffff, card_gov). Fixed in render/TimedEffects.cpp, not under a switch.
+- **Missing card -> tavern / shipwright / merchant fades: the original has none.** Captured with the card really shown
+  (build/tmp_fade/capture_fade.py: the card's box gets a 1.5 s timeout, then its return value is set; views
+  card_tavern / card_wright / card_gov / card_merchant; snapshots build/tmp_fade/orig_*): a hard cut, no flash
+  started (the original's stores to g_pendingScreenFlash in VisitTown are 1.0 / 2.0 / 1.0, as ours). The oracle's own
+  tavern / shipwright views answer the card on its first call, so their flash was the sea -> card one. Cross-fades in
+  the original's towns: sea -> card (1 s, VisitTown), card -> governor (2 s; 1 s for a village chief / abbot),
+  a village's or mission's trade both ways (EndLeaderScene / g_leaderSceneFlash, 1 s), the message boxes armed with a
+  negative value (0.5 s when dismissed: tavern traveller, governor, daughter, plunder, ...), DuelIntro (2 s),
+  treasure maps (2 s), the duel's -1001 (a flash every frame). User: "Add them anyway yes" (below).
+- **Blocky text during fades**: the 1024 x 1024 capture drawn POINT (the original's default map filter, engine change
+  15) over 2560 x 1440: 2.5x nearest magnification of the captured HUD. Outside fades ours draws every DXT texture
+  LINEAR (card_tavern at 2560x1440, DXVK: 0 POINT draws but the flash quad; the original is POINT on everything until
+  the D3DX leftovers are resynced, then LINEAR on text).
+- **Frame captures at the back buffer's size** (user: "Yes that could be fixed"), PIRATES_MODERN: the screen flash's
+  capture and the SNAP pictures (message boxes, the villain-quest snapshot, ShowSnapPicture) are made at the back
+  buffer's size (GetFrameCaptureSize, render/FShadowManager); engine change 17 lets NiRenderedTexture take that size
+  (port.patch NiRenderedTexture.cpp, NiDX9Renderer.cpp: CAPS_POW2_TEXT only when the device asks for powers of two;
+  libs rebuilt x64 / x86). A SNAP picture is copied into the corner of a power-of-two source texture (the engine
+  replaces other source sizes) and shown 1:1 by its width / height; the copy goes row by row (width * 4 bytes, not the
+  pitch). The flash quad samples LINEAR under PIRATES_MODERN. Not resized on purpose: the 512 x 512 advanced-lighting
+  glow and the 512 x 512 reflection (not compared with the original at 1024 x 768). "SHOT" (unused by the game) is
+  left at 1024.
+- **Scene fades** (PIRATES_MODERN, `[Modern] SceneFades`, default 1): 1 s cross-fades card -> tavern / merchant /
+  shipwright and back. One capture per fade, no work on other frames: going in, the original's governor path (pending
+  flash + one polled card frame: StartScreenFlash draws it); coming out, CaptureSceneFade draws the scene's last frame
+  once more into the capture before the scene is torn down (FrameRender's DrawLastFrame: ClearHudNodes holds the last
+  frame's HUD, world text and backdrops by reference until the next frame's are cleared). Calls: Tavern.cpp (TC_Leave,
+  not after a lost duel), Shipwright::Run's exit, VisitMerchant (not a village's or mission's trader). Steps aside when
+  an original flash runs or is pending (g_pendingScreenFlash > 0, g_leaderSceneFlash). Not faded: Check Status (the
+  pause menu ends flashes, PauseMenu.cpp), Divide the Plunder (own armed flash), the governor's way back (the
+  farewell box is armed), the tavern close-ups (camera moves in one scene). Counted with cdb (RenderTexture::Render on
+  the flash's capture, a write breakpoint on g_sceneFadeCaptures): card -> shipwright -> card = sea -> card's capture,
+  the entry's, the exit's; nothing per frame.
+- Proof (build/tmp_fade, run folder build/run64_fade, go.ps1: card answered by cdb after 2.5 s): gov1440_before.png
+  (0.1.1: white wash), gov1440_exact.png (after), tavrt_once.png / wrightrt_once.png (scene fades, 2560x1440),
+  final_* folders (SceneFades 0, 1280x720, 1024x768); textcrop.png (captured text as sharp as live). Oracle,
+  clock pinned, card -> governor: 61 flash frames of 2.0 s on both sides.
+- Open (widescreen lane): a capture is DrawScene without DrawAspectBars, so the card fades out with sea beside it
+  where the live card has black bars (the original's sea -> card and the entry fades alike).

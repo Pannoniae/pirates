@@ -119,6 +119,9 @@ void ShowRetirementScreen()
         rankModels[rank] = CreateRankModel(rank);
     }
     LoadMenuFonts();
+#ifdef PIRATES_MODERN
+    DismissKeys dismiss;
+#endif
 
     do {
         if (g_bQuitting) {
@@ -342,6 +345,12 @@ void ShowRetirementScreen()
         RenderFrame(0, 0.0f, NULL);
         Sleep(5);
         int input = GetInput("Menu");
+#ifdef PIRATES_MODERN
+        // Enter (the message boxes' keys) leaves too; the original takes only Escape and Exit.
+        if (dismiss.Accepts(input)) {
+            input = MI_Escape;
+        }
+#endif
         g_gameFlags &= ~GF_Paused;
         if (input != -1 && input > INPUT_KEY_REGION && input != MI_Space) {
             QueuePlayOrResume2D(&g_menuSelectSound, S2D_Generic_IFButtonClick, -1, -1, -1, -1.0f, -1);

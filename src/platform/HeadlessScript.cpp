@@ -39,6 +39,7 @@ int HeadlessVirtualKey(const char* name) {
         {"enter", VK_RETURN}, {"escape", VK_ESCAPE}, {"space", VK_SPACE}, {"up", VK_UP}, {"down", VK_DOWN},
         {"left", VK_LEFT}, {"right", VK_RIGHT}, {"tab", VK_TAB}, {"shift", VK_SHIFT}, {"control", VK_CONTROL},
         {"pageup", VK_PRIOR}, {"pagedown", VK_NEXT}, {"home", VK_HOME}, {"end", VK_END},
+        {"clear", VK_CLEAR},
     };
     for (const auto& entry : s_names) {
         if (_stricmp(entry.name, name) == 0) {
@@ -119,6 +120,21 @@ DWORD WINAPI HeadlessScriptThread(void*) {
             }
             Sleep(strcmp(action.verb, "hold") == 0 ? action.x : 50);
             HeadlessKey(key, false);
+        } else if (strcmp(action.verb, "repeat") == 0) {
+            // A key held since before this action: the keyboard's auto-repeat, WM_KEYDOWN with the previous-state
+            // bit (30) set, every 33 ms for the time, then WM_KEYUP.
+            int key = HeadlessVirtualKey(action.arg);
+            if (key == 0) {
+                HeadlessLog("headless: unknown key %s", action.arg);
+                continue;
+            }
+            UINT scan = MapVirtualKeyA(key, MAPVK_VK_TO_VSC);
+            InterlockedExchange(&s_headlessHeld[key & 0xff], 1);
+            for (DWORD began = GetTickCount(); GetTickCount() - began < (DWORD)action.x;) {
+                PostMessageA(s_headlessWindow, WM_KEYDOWN, key, 1 | (scan << 16) | (1u << 30));
+                Sleep(33);
+            }
+            HeadlessKey(key, false);
         } else if (strcmp(action.verb, "char") == 0) {
             PostMessageA(s_headlessWindow, WM_CHAR, (unsigned char)action.arg[0], 1);
         } else if (strcmp(action.verb, "click") == 0) {
@@ -128,6 +144,19 @@ DWORD WINAPI HeadlessScriptThread(void*) {
             PostMessageA(s_headlessWindow, WM_LBUTTONDOWN, MK_LBUTTON, point);
             Sleep(50);
             PostMessageA(s_headlessWindow, WM_LBUTTONUP, 0, point);
+        } else if (strcmp(action.verb, "move") == 0) {
+            PostMessageA(s_headlessWindow, WM_MOUSEMOVE, 0, MAKELPARAM(action.x, action.y));
+        } else if (strcmp(action.verb, "wheel") == 0) {
+            // WM_MOUSEWHEEL carries the screen point; one notch per message, negative: towards the user (down).
+            POINT point = {action.x, action.y};
+            ClientToScreen(s_headlessWindow, &point);
+            int notches = atoi(action.arg);
+            for (int notch = 0; notch < abs(notches); notch++) {
+                PostMessageA(s_headlessWindow, WM_MOUSEWHEEL,
+                             MAKEWPARAM(0, (WORD)(short)(notches < 0 ? -WHEEL_DELTA : WHEEL_DELTA)),
+                             MAKELPARAM(point.x, point.y));
+                Sleep(50);
+            }
         } else if (strcmp(action.verb, "quit") == 0) {
             PostMessageA(s_headlessWindow, WM_CLOSE, 0, 0);
         } else if (strcmp(action.verb, "shot") == 0) {
@@ -218,7 +247,7 @@ void StartHeadlessScript(HWND window, const char* commandLine) {
         if (fields < 2) {
             continue;
         }
-        if (strcmp(action.verb, "click") == 0) {
+        if (strcmp(action.verb, "click") == 0 || strcmp(action.verb, "move") == 0) {
             sscanf(line, "%15s %7s %d %d", timeText, action.verb, &action.x, &action.y);
         }
         DWORD time = (DWORD)strtoul(timeText + (timeText[0] == '+'), NULL, 10);

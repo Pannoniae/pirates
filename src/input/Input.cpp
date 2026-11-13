@@ -131,6 +131,11 @@ const unsigned int KEY_MAP_HASH_SIZE = 61;
 int g_controlScheme = CTRL_SCHEME_Numpad;
 // The WASD scheme's key map: the user's copy in the user's game directory, else the release's beside the exe.
 static const char* const s_wasdKeyMapFile = "KeyMap_WASD.ini";
+// The last WM_KEYDOWN, for DismissKeys: its message time and whether it was an auto-repeat (the WM_CHAR that follows
+// it belongs to it); and whether GetRawInput's last input came from a gamepad.
+static unsigned int s_keyDownTimeMs;
+static bool s_bKeyDownRepeat;
+static bool s_bLastInputGamepad;
 #endif
 
 bool OutputMenuRemarksF(int level, const char* format, ...) {
@@ -169,6 +174,10 @@ bool FilterInputMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
     case WM_KEYDOWN:
         g_lastVKeyPressed = wParam;
+#ifdef PIRATES_MODERN
+        s_keyDownTimeMs = (unsigned int)GetMessageTime();
+        s_bKeyDownRepeat = (lParam & (1 << 30)) != 0;
+#endif
         break;
     case WM_KEYUP:
         if (wParam == VK_SNAPSHOT) {
@@ -998,6 +1007,9 @@ int GetRawInput(const char* inputType) {
         g_clickCtrl = s_mouseCtrl;
         s_mouseClick = 0;
         int gamepadKey = GetGamepadKey(inputType);
+#ifdef PIRATES_MODERN
+        s_bLastInputGamepad = gamepadKey != 0;
+#endif
         int typed = g_lastCharTyped;
         int pressed = g_lastVKeyPressed;
         g_lastCharTyped = 0;
@@ -1194,6 +1206,24 @@ void GetBoundKeyLabel(int gameKey, const char* inputType, char* label, size_t la
     } else if (labelSize != 0) {
         label[0] = '\0';
     }
+}
+
+bool DismissKeys::Accepts(int key) {
+    if (!m_bArmed) {
+        m_bArmed = true;
+        m_armedTimeMs = GetTickCount();
+        return false;
+    }
+    if (s_bLastInputGamepad) {
+        // A gamepad button counts once, when it goes down. The "Menu" / "Shell" maps give A as Enter.
+        return key == '\r' || key == INPUT_KEY_GAMEPAD + GPAD_A;
+    }
+    // Enter and Space come as their characters (WM_CHAR, after the key's own V+ code, which is ignored so that a
+    // press counts once); numpad 5 (VK_CLEAR, Num Lock being off) has no character.
+    if (key != '\r' && key != ' ' && key != INPUT_KEY_VIRTUAL + VK_CLEAR) {
+        return false;
+    }
+    return !s_bKeyDownRepeat && (int)(s_keyDownTimeMs - m_armedTimeMs) >= 0;
 }
 #endif
 

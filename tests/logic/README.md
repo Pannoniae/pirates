@@ -123,8 +123,8 @@ menu and `StartNewCareer` (movies, intro tavern: name, nation, era, difficulty) 
 image's defaults (era 1660); the regions are dumped at `InitializeWorld`'s entry and after its return (2bdf9).
 
 Ours: `InitializeWorld(false)` from the original's entry state. Stubs (`stubs_worldgen.cpp`): the sky dome's entity
-(SetPosition / Update do nothing), `LandscapeManager::AddFeature` (counted), `DeleteFlatSpots` (PIRATES_BUGFIX
-only; nothing to delete), `ProbeLand` / `GetGroundHeight` (exit:
+(SetPosition / Update do nothing), `LandscapeManager::AddFeature` (counted), `DeleteFlatSpots` and
+`UnloadTerrains` (PIRATES_BUGFIX only; nothing to delete or unload), `ProbeLand` / `GetGroundHeight` (exit:
 only reached when piratemap*.dta are missing), `SceneModel::GetRoot` / `Clone`, `ShowNumberedNodes`, and the audio
 objects' constructors.
 

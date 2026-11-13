@@ -189,6 +189,9 @@ static const char* const CONFIG_MONITOR = "Monitor";
 // The HUD on a wide screen, in [Modern]: render/Widescreen.h's g_bHudAnchor (1 at the screen's edges, 0 in the
 // centred 4:3 box).
 static const char* const CONFIG_HUD_ANCHOR = "HudAnchor";
+// Cross-fades where the original cuts between town scenes, in [Modern]: render/TimedEffects.h's g_bSceneFades (1 on,
+// 0 the original's cuts).
+static const char* const CONFIG_SCENE_FADES = "SceneFades";
 
 // The release is unpacked into the game's folder, beside the original's exe. Our Config.ini lives there too (the
 // original keeps its own in My Games, so the two never collide); an unwritable game folder falls back to
@@ -550,6 +553,11 @@ static void LoadModernOptions(IniFile* ini, const String& path) {
     } else {
         missing = true;
     }
+    if (ini->GetInt(CONFIG_SCENE_FADES, &value)) {
+        g_bSceneFades = value != 0;
+    } else {
+        missing = true;
+    }
     if (missing) {
         WriteModernOptions(ini);
         ini->Save(path.m_chars, false);
@@ -568,6 +576,7 @@ static void WriteModernOptions(IniFile* ini) {
     WriteConfigInt(ini, CONFIG_CONTROL_SCHEME, g_controlScheme);
     WriteConfigInt(ini, CONFIG_MONITOR, g_monitorSetting);
     WriteConfigBool(ini, CONFIG_HUD_ANCHOR, g_bHudAnchor);
+    WriteConfigBool(ini, CONFIG_SCENE_FADES, g_bSceneFades);
 }
 #endif
 
