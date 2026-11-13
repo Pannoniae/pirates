@@ -3,20 +3,19 @@ Sid Meier's Pirates! rebuild: everything that differs from the original game (ne
 == after 0.1.0 (2026-11-13) ==
 
 Fixes (always on)
-- Fixed dust puffs, muzzle flashes and breaking windows pointing sideways. 0.1.0 "corrected" their angle; vanilla plays them unrotated and the art is built for that. (game)
-- Fixed the highlighted row on the fleet page restarting its glow every frame instead of animating. Another 0.1.0 "correction" that vanilla relied on being wrong. (game)
+- Fixed dust puffs, muzzle flashes and breaking windows pointing sideways. (game)
+- Fixed the highlighted row on the fleet page restarting its glow every frame instead of animating. (game)
 - Fixed the light and shadow thrown onto people in the governor's mansion being smeared across them flat instead of projected. (game)
-- Fixed candle glows, embers and other short-lived sparks skipping the particles that die the moment they're born. Vanilla shows them for one frame, and now so do we. (game)
-- The dice now roll exactly as in vanilla: same seed, same duel, same voyage. Three things were nudging them off: particle effects drawing a different number of random values, the game clock being more precise than the 2004 one, and the last entry of the sine table. (game)
-- Fixed ballrooms, the tavern's interface, the sneak town's scenery, the crewman blown overboard and pedia pictures loading in the background and popping in late. Vanilla loads them on the spot. (game)
-- Guards in a sneak mission patrol around a knocked-out guard the way vanilla's do again. 0.1.0 dropped some of the marks they steer by. (game)
-- The ship wake's folded edge is back to vanilla's. 0.1.0 switched on a fold that never ran in the original. (game)
+- Fixed candle glows, embers and other short-lived sparks skipping the particles that die the moment they're born. (game)
+- The dice now roll exactly as in vanilla. (game)
+- Fixed ballrooms, the tavern's interface, the sneak town's scenery, the crewman blown overboard and pedia pictures loading in the background and popping in late. (game)
+- Guards in a sneak mission patrol around a knocked-out guard the way vanilla's do again. (game)
+- The ship wake's folded edge is back to vanilla's. (game)
 - Fixed a rare crash waiting to happen while islands stream in during long voyages. (game)
 
 Gameplay fixes (on by default; each has a Config.ini key to turn it off)
 - Ships, walkers and cameras now move smoothly when headed within a third of a degree of due north, east, south or west. Vanilla read one number past the end of its sine table there, so distances came out jagged by up to 0.8%, landed exactly right on the compass point only by luck, and drifted further once any sound had played. Over a long game this changes where AI ships end up. (game, gameplay fix: `SineTableEnd`)
 - Treasure temples can no longer be placed on top of a town. (game, gameplay fix: `TreasureTemples`)
-- Removed the `AxisDistance` fix and its key. Measured: nothing in the game ever reaches the code it changed, so it did nothing. An old `AxisDistance` line in your `Config.ini` is ignored. (game)
 
 == 2026-11-13 (0.1.0) ==
 

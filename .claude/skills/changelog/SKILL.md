@@ -20,6 +20,11 @@ changelog.txt").
 - Backtick `code-font` spans for player-visible tokens: `Config.ini` keys and values, file names (`KeyMap.ini`,
   `Landscape.ini`), command-line switches. NOT for C++ class names, function names, or internal symbols.
 - Casual register. Slight humour good. Brief.
+- **Say what was fixed and stop** (user, 2026-11-13: "Standard practice in changelogs is just to say what was fixed
+  and that's it"). One short sentence per bullet. No account of how it came about: never say an earlier release of
+  ours broke or "corrected" something, never explain the cause, the measurement or the reasoning, and do not add
+  what vanilla did as a trailing explanation. A regression of ours that is fixed reads exactly like any other
+  fix. Removed or internal-only things (a dropped key that did nothing) get no bullet.
 - **No em-dashes.** Use commas or split into two sentences.
 
 ## changelog.txt
