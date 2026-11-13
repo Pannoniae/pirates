@@ -177,9 +177,35 @@ Ours (`landbattle.cpp`): the same frame with the transcribed functions. Stubs (`
 replays, the clock, WorldToScreen and the DrawHudText* notes, the land sounds, QueuePlaySound2D, the ground decals'
 SetCell (an object to write into), the audio objects' constructors.
 
+**Drawing.** Each frame the original also calls DrawLandBattle (35260) at its place in RunLandBattle's frame: it
+fills the list of targets the selected unit can fire at, moves the camera, and draws random numbers (the figures'
+fidgets). Its engine queries are not recorded; what it changes in `.data` (diffed around the call) and the random
+state after it are recorded per frame (`draw_writes.bin`), and our side, which does not draw, writes those bytes into
+the globals the state table knows and sets the random state at the same point.
+
+**The land sounds are linked** (audio/LandBattleSounds.cpp), not stubbed: a figure's sound position asks the ground's
+height, one of the engine queries the replay must see in order (stubbing them shifted the replay: that was seeds 13
+and 15). Below them QueuePlaySound2D / 3D, the audio system's IsInitialised (false) and the queue's Post are stubs.
+
+**Scripts** (`landbattle.<script>`): `advance` (600 frames, the orders above); `attack` (600 frames; fire whenever the
+selected unit has a target, else advance); `concede` (the Q key at frame 30: the defenders win once the outcome has
+counted down past -1000); `rout` (every defender's panic at the rout level at frame 30: the party wins). The battle
+scripts run until it is decided (at most 3000 frames) and dump the state at the end ("final"): outcome, casualties
+(each unit's figures), positions. What follows a battle in the caller (the town's sack, the crew's losses on the
+ship) is not part of the scenario: RunLandBattle returns {won, men} computed from the compared units.
+
 `tools/oracle/dump.py` can also watch a word with a hardware breakpoint and log every write to it with the writer's
 address (`run_landbattle(..., watch=(address, first frame, last frame))`): that is how the AI's targeting difference
 was found.
+
+## Scenario save: the round trip
+
+Original: at the career start, the state is dumped, then the debugger calls the original's own `SaveGame(path, NULL,
+false)` (1ee0, cdecl) on the game thread with a full path under `build/oracle/save/<seed>/original/` (no menu, no
+overwrite question, no message). Ours (`save.cpp`): the same state loaded (state image and regions, the name tables
+and the player's name with them), our `SaveGame` into `ours/`, byte-compared with the original's file; then every
+saved region is cleared and our `LoadSavedGame` reads the ORIGINAL's file, and the regions it filled are compared with
+the original's start state.
 
 ## Adding a scenario
 

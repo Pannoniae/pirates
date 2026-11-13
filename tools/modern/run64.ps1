@@ -16,7 +16,7 @@
 # (build\msbuild\x64\Release, his Config.ini and saves) is never written. No run starts while a pirates64.exe this
 # script did not start is running: it waits for it (-WaitSeconds), then gives up.
 param([int]$Seconds = 60, [string]$Exe = 'pirates64.exe', [string]$GameArgs = '', [string[]]$Commands = @(),
-      [string]$BuildDir = '', [int]$WaitSeconds = 600, [string]$CommandsFile = '')
+      [string]$BuildDir = '', [int]$WaitSeconds = 600, [string]$CommandsFile = '', [switch]$NoCopy)
 # -CommandsFile: cdb commands from a file, one per line (for callers that cannot pass an array).
 if ($CommandsFile -ne '') { $Commands += @(Get-Content $CommandsFile) }
 $ErrorActionPreference = 'Stop'
@@ -29,10 +29,10 @@ for ($waited = 0; @(Get-Process -Name $name0 -ErrorAction SilentlyContinue).Coun
     if ($waited -ge $WaitSeconds) { throw "a $Exe is running (not this script's): not starting a test run" }
     Start-Sleep 5
 }
-foreach ($f in @($Exe, ($name0 + '.pdb')) + @(Get-ChildItem $BuildDir -Filter *.dll | ForEach-Object Name)) {
+if (-not $NoCopy) { foreach ($f in @($Exe, ($name0 + '.pdb')) + @(Get-ChildItem $BuildDir -Filter *.dll | ForEach-Object Name)) {
     Copy-Item (Join-Path $BuildDir $f) $run -Force
 }
-if (Test-Path (Join-Path $BuildDir 'miles9')) { Copy-Item (Join-Path $BuildDir 'miles9') $run -Recurse -Force }
+if (Test-Path (Join-Path $BuildDir 'miles9')) { Copy-Item (Join-Path $BuildDir 'miles9') $run -Recurse -Force } }
 foreach ($j in 'Assets', 'custom') {
     if (-not (Test-Path (Join-Path $run $j))) { cmd /c mklink /J (Join-Path $run $j) (Join-Path $root $j) | Out-Null }
 }

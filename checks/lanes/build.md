@@ -19,6 +19,24 @@ workers were still writing; every number is a snapshot.
   (ShowCityRouteOnMap -> ShowMap), and that map did not take the script's Enter / Escape for 100 s. The
   KeyMap.ini the game had written in My Games\run64 had no [Map] group and no Enter binding (written by an
   earlier build); deleted for the next run. Open until rerun.
+- **Developer screens for test runs**: `/mode=duel|sneak|shipbattle|dance|landbattle|quickstart|pedia` with
+  /headlesstest makes the main menu take that action once instead of the first choice (menu/MainMenu.cpp,
+  platform/HeadlessScript). `-CommandsFile` on run64.ps1 takes cdb commands from a file
+  (build/run64/trace_callers.txt prints the frame's callers every 200 frames: how the runs below know where they
+  were).
+- **Entered without a crash** (100 to 280 s each, scripted / random keys): sign-up and intro tavern, the home
+  town's menu, the governor and the city-route map (Enter closes it once the KeyMap is fresh), the tavern box,
+  sailing (steering held keys), the pause menu and its options page, the load page, credits, the ship battle
+  (DoShipBattleCore), the duel (Duel), the land battle (SetUpLandBattle / PlaceLandTroops / RunLandBattle), the
+  dance (Dance), the sneak demo (SneakAroundTown). Not reached yet: merchant, shipwright, treasure dig, saving from
+  the pause menu.
+- **Open crash (11)**: loading the arrival autosave from the load page. The audio thread
+  (AudioQueue -> PlayMusicIfIdle -> PlayScript2D(95, Sailing_TownMusic) -> Sound2D::Open(NULL)) copies the file
+  name of `GetSoundDefine(soundId)`, which is NULL: soundId out of range. The original's Open (130980) does the
+  same NULL copy, and Audio2DScripts.csv's row 95 (Town_Main) and AudioDefines.csv's Town_Main are present, so
+  the id is valid when the tables are loaded: the likeliest cause is the audio thread running a queued command
+  while the main thread has the tables down (RunMainMenu's quit-to-menu / load path shuts the audio manager down
+  and inits it again). Not fixed yet.
 - No save made by the original exists on this machine (no `*.pirates_savegame` under Documents\My Games outside
   the test folders), so loading an original save is not tested.
 - **The DecRefCount pattern** (FNIFLoader, row 9): every other `DecRefCount()` in src/ (FAnimation's sequence
