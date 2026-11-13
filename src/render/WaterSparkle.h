@@ -33,11 +33,23 @@ public:
         m_bShipBattle = false;
         m_bActive = false;
         m_lastTime = 0.0f;
+#ifdef PIRATES_MODERN
+        // The original seeds a sparkle with its own address, so its sparkles (and through their swirls' particles
+        // the game's random stream) differ from run to run only by where the heap put the water. Seeded from the
+        // clock instead: different every run by intent, not by the allocator.
+        m_seed = MakeSeed(this);
+#else
         m_seed = (unsigned int)(size_t)this;
+#endif
         m_direction = NiPoint2(0.7071f, 0.7071f);
         m_battleScale = 1.0f;
     }
     ~WaterSparkle();
+
+#ifdef PIRATES_MODERN
+    // A seed that differs between sparkles and between runs.
+    static unsigned int MakeSeed(const WaterSparkle* sparkle);
+#endif
 
     void Update(float time);
     // Builds the sparkle's quad and its swirl, once.

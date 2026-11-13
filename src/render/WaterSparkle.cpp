@@ -23,6 +23,18 @@
 #include "render/Water.h"
 #include "terrain/FLandscapeCells.h"
 
+#ifdef PIRATES_MODERN
+unsigned int WaterSparkle::MakeSeed(const WaterSparkle* sparkle) {
+    static unsigned int s_sparkleSeedCounter;
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    unsigned int seed = (unsigned int)now.QuadPart ^ (unsigned int)(now.QuadPart >> 32);
+    seed ^= (unsigned int)(size_t)sparkle;
+    seed += ++s_sparkleSeedCounter * 2654435761u;
+    return seed;
+}
+#endif
+
 bool g_bSparkleReflection = true;
 bool g_bSparkleTextureAnimation;
 int g_sparkleTextureCount = 1;
