@@ -21,7 +21,9 @@ import compare  # noqa: E402
 from pirlib import paths  # noqa: E402
 
 SCENARIOS = ['worldgen', 'monthly', 'monthly.repairs', 'monthly.desertion', 'monthly.starving', 'landbattle',
-             'landbattle.attack', 'landbattle.concede', 'landbattle.rout', 'save', 'save.repairs']
+             'landbattle.attack', 'landbattle.concede', 'landbattle.rout', 'save', 'save.repairs', 'sailing',
+             'sailing.left', 'sailing.right', 'sailing.sails', 'sailing.cardinal']
+SAIL_FRAMES = 3000
 # Land battles: frames at most (the attack and concede scripts run until the battle is decided) and between dumps.
 LAND_FRAMES = {'landbattle': 600, 'landbattle.attack': 600, 'landbattle.concede': 3000, 'landbattle.rout': 3000}
 LAND_DUMP_EVERY = 30
@@ -43,6 +45,8 @@ def have_dump(scenario, seed, months):
         return os.path.exists(os.path.join(root, 'run.json')) and os.path.exists(os.path.join(root, 'start'))
     if scenario.startswith('save'):
         return os.path.exists(os.path.join(root, 'original.pirates_savegame'))
+    if scenario.startswith('sailing'):
+        return os.path.exists(os.path.join(root, 'sailing_calls.bin'))
     last = 'after' if scenario == 'worldgen' else 'month%02d' % months
     return os.path.exists(os.path.join(root, last, 'manifest.json'))
 
@@ -54,6 +58,9 @@ def run_ours(scenario, seed, exe, side, months):
     elif scenario.startswith('save'):
         cmd = [exe, paths.ROOT, os.path.join(root, 'original', 'start'), os.path.join(root, side),
                os.path.join(root, 'original', 'original.pirates_savegame')]
+    elif scenario.startswith('sailing'):
+        cmd = [exe, paths.ROOT, os.path.join(root, 'original', 'start'), os.path.join(root, side),
+               scenario.partition('.')[2] or 'calm']
     elif scenario.startswith('landbattle'):
         land_seed = (seed * 7919 + 17) & 0xffffffff
         cmd = [exe, str(land_seed), str(LAND_FRAMES[scenario]), str(LAND_DUMP_EVERY), paths.ROOT,
@@ -97,6 +104,8 @@ def run_scenario(scenario, seeds, a, times):
     missing = [s for s in seeds if a.redump or not have_dump(scenario, s, a.months)]
     if missing:
         extra = ['--frames', str(LAND_FRAMES[scenario]), '--timeout', '900'] if scenario in LAND_FRAMES else []
+        if scenario.startswith('sailing'):
+            extra = ['--frames', str(SAIL_FRAMES), '--timeout', '1200']
         r = subprocess.run([py, os.path.join(ROOT, 'tools', 'oracle', 'dump.py'), scenario] +
                            [str(s) for s in missing] + ['--months', str(a.months)] + extra, stdout=subprocess.DEVNULL)
         if r.returncode:
@@ -129,6 +138,16 @@ def run_scenario(scenario, seeds, a, times):
             continue
         t = time.time()
         bad = []
+        if scenario.startswith('sailing'):
+            # every frame's globals and random state (tools/oracle/compare_sailing.py)
+            r = subprocess.run([py, os.path.join(ROOT, 'tools', 'oracle', 'compare_sailing.py'), str(s), '--script',
+                                scenario.partition('.')[2] or 'calm', '--side', side], capture_output=True, text=True)
+            t_cmp += time.time() - t
+            lines = r.stdout.strip().splitlines()
+            print('%s seed %d: %s' % (scenario, s, 'identical (%d frames)' % SAIL_FRAMES if r.returncode == 0
+                                     else lines[0] if lines else 'compare failed'))
+            ok &= r.returncode == 0
+            continue
         if scenario.startswith('save'):
             bad += compare_save_files(scenario, s, side)
         for ph in phases(scenario, a.months, s):

@@ -1,7 +1,34 @@
 # Lane: oracle (behaviour tests against the original exe)
 
 How to run, what is skipped and stubbed: `tests/logic/README.md`. Tools: `tools/oracle/` (dbg, dump, regions,
-layouts, symbols, compare, disasm). No Ghidra.
+layouts, symbols, compare, compare_sailing, disasm). No Ghidra.
+
+## State (2026-11-13, late: sailing; the modern build's ingredients)
+
+New scenario **sailing** (README "Scenario sailing"): five scripts (calm, left, right, sails, cardinal), 3000 frames,
+seed 1, every frame compared. In `run.py` (`sailing`, `sailing.left`, ...).
+
+- x86 /fp:precise; x64 /fp:fast /arch:AVX2 /GL; + PIRATES_BUGFIX; + PIRATES_MODERN with the gameplay fixes off: all
+  **identical** to the original in all five scripts for 3000 frames (globals and random state after every frame).
+- x64 /fp:fast for every other scenario (worldgen, monthly + 3 variants, landbattle + 3 scripts, save + repairs, 3
+  seeds each): **identical**. The tests compute the sine table themselves now (it used to come from the image).
+- Each gameplay fix alone (14 x 5 scripts): only **ShipUpgradeRoll** changes anything in sailing (first at frames
+  208 / 210 / 511 / 511 / 1032, g_ships[n].upgrades; the random state unchanged at that frame). **AxisDistance**
+  changes nothing (SafeGetAxisAlignedDistance folds every heading; the two direct callers pass first-quarter
+  constants), as the bug-fix audit found.
+- Found and fixed in src/core/Angles.cpp (commit 67139f7, the lead's): CreateSinTable under /fp:fast gave
+  g_sinTable[255] = 65534, not 65535 (now `float_control(precise)`); GetAxisAlignedDistance reads 0 past the table in
+  every build (option A, provisional, docs/features/DECISIONS.md), its products wrap through MulWrap. Verified
+  against the original's arithmetic for every fraction of the last step (x86, x64 modern flags).
+- /fp:precise costs nothing measurable in the sailing logic: MoveShip(0) + UpdateWorldShips take ~16 us a frame
+  (48 ms for 3000 frames) under /fp:fast and under /fp:precise alike (3 runs each, within noise).
+- rand(): where the random state is equal after every step the game code consumed the stream identically (the LCG
+  state after N and M calls can only agree if N = M mod 2^32). Proven so per step: sailing (every frame, every build
+  above, fixes off), monthly (every month), landbattle (every dump), worldgen (at the end). No per-caller counter
+  was needed: no scenario's random state differs.
+- Harness: build.py `--x64/--fast/--avx2/--bugfix/--modern`; per-file renames replace `/FORCE` for replaced
+  functions (works under /GL); text regions load and write in the original's element size on x64; the crash handler
+  names x64 calls through unresolved imports; `ORACLE_FIXES`.
 
 ## State (2026-11-13, night: the land battle to its end, the save round trip)
 

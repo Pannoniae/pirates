@@ -3154,15 +3154,19 @@ First findings (1024 x 768; ours = build\msbuild\x64\Release of 05:10 unless not
 - **The pause-menu pages** (map, status, fleet, log, treasure maps) by answering GetRawInput with the page's key after
   the sailing warm-up. The original side needed the pause menu's initialisation that the jump to the menu switch
   skips (2b900: m_open 0, m_shownPage = m_page = 1, [0x85a11c] = 100): without it, PauseMenu::Run faults at b21f2.
-- **World-state drift**: with both clocks pinned the CRT rand state is equal for the first RenderFrames after
-  PlayCareer and differs from RenderFrame 3 (15 rand calls in the original, 110 in ours between frames 2 and 3).
-  The extra draws are Gamebryo's particle emitters on the game thread (both engines draw particles from the game's
-  rand(): in the duel 9037 / ~8850 calls in one frame). Per call (`--particles N`, traces/sailing_town/
-  *_particles.tsv): the same 32 NiParticleSystemController::Update calls on the reef sprays per frame on both
-  sides, but at RenderFrame 2 the original passes time 0 (flags 0x28, last time -0.00132704), ours 0.466 (flags
-  0x08, last time 0): ours adds 8 particles and starts the ships' bow froth one frame earlier. The ship drift in
-  open_sea, the duel brawl's casualties (both sides change at frame 102: original crew1 49 -> 48, ours crew0 50 -> 46)
-  and the different opponent after the warm-up all follow from it.
+- **World-state drift, cause 1: the harness's entry path.** The original side jumps from LoadGameModels into the
+  menu switch, so its input-log clock is in the never-run state at PlayCareer; ours ran the real menu first (0.466 s
+  on the clock), so the reef sprays (time = g_currentScaledInputLogTimeMs, DrawMapCellFeatures) emitted on their
+  first update: 95 extra rand() draws at RenderFrame 2 (found with `--trace-rand` / `--particles`; diagnosis by the
+  render lane). Fixed in capture.py: the clock (and g_shipWakeAges, the input log's history) reset on both sides at
+  the career's start and at the gate of views outside a career; gatediff.py compares every named global of both
+  sides at the gate. After it, sailing_town matches for 300 frames (rand state, ship, wind, storms every frame) and
+  open_sea's ship for 300 frames.
+- **Cause 2: Gamebryo 1.1.2 vs 1.2.2 draws per particle.** Both engines draw particles from the game thread's CRT
+  rand(); with identical emit times and counts (tavern frame 2: 35 EmitParticles calls, 22 particles) the original
+  draws 158 values, ours 146 (frame 3: 126 / 120). Scenes with emitters therefore part in the rand stream (tavern from
+  frame 3, duel from 2: the duel brawl's casualties differ, crews at frame 200 O 50/43, U 50/45). Matching needs
+  1.1.2's draw sequence in the port (the original's emitter code around 5af976 and the box emitter).
 - **PIRATES_BUGFIX in the picture**: the ship battle's "Broadside Ready" (the original overwrites it with "N guns
   loaded"); listed as known differences h / i with the sine table.
 - Firaxis' engine has one member more in NiObject than the 1.1.2 SDK: NiObjectNET name at +0xc, NiAVObject parent at
@@ -3381,3 +3385,34 @@ None of the four items was a render fault; no game, engine or port.patch change 
   quit / main-menu path before it is a render one (build/tmp_render/clears.py). Open.
 - Harness hazard: capture.py's cleanup kills pirates64 under `<OURS_DIR>*`, so sibling run folders named
   RenderOracleOurs_<x> are killed by the oracle worker's runs; private runs use build/render_oracle/ProbeOursRender.
+
+## 2026-11-13: the sine table's last step; the modern build's float model in game logic (logic oracle)
+
+- `GetAxisAlignedDistance` (core/Angles.cpp) past the table: the original reads the int after g_sinTable (the audio
+  queue's delay histogram bucket 0, 0 before any sound). (0 - 65535) * fraction wraps in 32 bits every 65537
+  fraction units: across the last table step (the last 0.35 degrees before a cardinal heading, after the fold) the
+  result is a sawtooth of 64 teeth, +/-0.8% (992 .. 1007 for a length of 1000; 31749 .. 32247 for 32000), and
+  exactly the length at the step's end (a cardinal heading). The former PIRATES_BUGFIX (next = 65535) gave a smooth
+  999. Decision A (lead, provisional for the user, docs/features/DECISIONS.md): every build reads 0 there, the products
+  wrap through MulWrap (unsigned, defined). Checked against the original's arithmetic and its own table for every
+  fraction of the step, both quarter branches, lengths 1000 / 2000 / 32000 / 70000 / -1000, on x86 /fp:precise and
+  x64 /fp:fast /arch:AVX2 (build/tmp/anglestest/run.py). Once sounds have played the original's bucket grows and its
+  values drift with it: not reproduced.
+- `CreateSinTable` under /fp:fast computed g_sinTable[255] = 65534 (the original's 65535): sin(255 * pi/510) comes out
+  a hair under 1 and truncates. Every distance near a cardinal heading moved by about 1 per 1000. Now inside
+  `#pragma float_control(precise, on, push)`; all 256 entries equal the original's on x64 modern flags. The logic tests
+  used to load the table from the original's image, which hid it; they compute it themselves now.
+- With that, the logic oracle finds no other float-model or 64-bit drift: every scenario (worldgen, monthly + 3,
+  landbattle + 3, save + 1, sailing x 5 scripts x 3000 frames) is identical to the original built x64 /fp:fast
+  /arch:AVX2 /GL, and sailing also with PIRATES_BUGFIX and PIRATES_MODERN (fixes off). CreateSinTable is the only table
+  the game's own code builds from floating point (grep of sin / cos / sqrt / atan / pow / exp / log in src/ outside
+  render/ and scene/). The other float -> int sites in logic: LandBattleSetup (sqrt, covered by landbattle),
+  VillainQuests (sqrt, RoundHalfTowardZero), LandingParty (int)sqrt; sqrt is correctly rounded on x87 and SSE alike.
+  atan2 -> int in SailingRender (the shore telescope's look heading, from the cursor) and SeaLife (a drawing angle) may
+  differ by one unit between x87 fpatan and the CRT: neither is stored game state.
+- /fp:precise for game code would cost nothing measurable in the sailing logic (about 16 us a frame either way).
+- `FIX_AxisDistance` changes nothing in 3000 sailing frames x 5 scripts (and the audit found monthly / worldgen /
+  save unchanged): confirmed inert. Of the 14 gameplay fixes only ShipUpgradeRoll changes sailing state in 3000
+  frames (first at frame 208 .. 1032 by script).
+- Not done: a whole .data / .bss diff of the modern game's own start-up state against the original's (the tests
+  link only the logic's files, not the game's initialisation).

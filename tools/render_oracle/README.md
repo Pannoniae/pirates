@@ -77,11 +77,36 @@ By default both sides run on the same game clock: the exe's QueryPerformanceCoun
 GetInputLogTime -> UpdateInputLogTime, and anything else in the exe that reads QPC) is pointed at a stub that returns
 a counter the debugger advances by 1/30 s of the real frequency at every RenderFrame; and the exe's timeGetTime import
 (GetElapsedTimeMs: town-scene cue animations, frame pacing, waits) at a stub returning a millisecond counter that
-advances 1 ms per call (so waits that never render still progress) and 33 ms per RenderFrame. GetTickCount stays
+advances 33 ms per RenderFrame and 1 ms per 4096 calls (so waits that never render still progress, without the value
+depending on how often each side calls it). GetTickCount stays
 real. `<side>_ship.tsv` logs the player's ship (g_ships[0]: x, y, heading, speed) per frame after the gate. Frame N after the view's entry
 is the same game time on both sides (fades, animation phases, scrolls, ship motion). DLLs keep the real clock; frame
 pacing (timeGetTime) is untouched. `--real-clock` turns it off. `<side>_flash.tsv` logs per frame the previous
 frame's dt and the screen flash's duration / elapsed.
+
+### Same state at the gate
+
+The two sides reach a view by different paths (the original jumps from LoadGameModels into the menu's switch; ours
+runs the real title and menu first), so anything those frames advance must be put back. capture.py resets, on both
+sides, at the career's start (PlayCareer's first entry) and at the gate of views outside a career: the input-log
+clock to its never-run state (g_currentScaledInputLogTimeSecs / Ms, g_previousInputLogTimeSecs,
+g_elapsed(Scaled)InputLogTime*, g_elapsedSeconds = 0, g_bInitializeQpCounter = 1), g_shipWakeAges and the
+input log's frame-time history (`CLOCK_STATE`; `--no-clock-reset` turns it off).
+
+**The check**: both sides dump their whole .data / .bss at the first RenderFrame after the gate
+(`<side>_gate.bin`); `python tools/render_oracle/gatediff.py <view>` compares every global matched by name
+(original: tools/oracle/symbols.py; ours: the PDB, cached in build/render_oracle/our_symbols.tsv) whose extent is the
+same on both sides. Expected differences after the reset: pointers and String handles, g_buildVersion, the absolute
+QPC bases (g_qpCounter, g_rendererStartCounter), the unused gamepad timers, and values stored from GetElapsedTimeMs
+(e.g. g_sceneTimeMs: its base differs; it is used relative to later readings). Anything else is an entry-path
+difference to fix before believing a diff. Run it whenever a new view or entry path is added.
+
+With it (both clocks pinned), sailing_town matches for 300 frames: the CRT rand state, the player's ship, wind and
+storms identical every frame. Where the rand state still parts (tavern from frame 3, duel from 2, open_sea from 242),
+it is Gamebryo 1.1.2 vs 1.2.2 drawing a different number of rand() values per emitted particle (same particle count
+and emit times on both sides: `--particles N`). An earlier note here that "our particles consume the game's rand
+stream" was wrong: both engines draw particles from the game thread's CRT stream; that divergence was the entry
+clock.
 
 ### Which exe
 
@@ -129,7 +154,6 @@ diff.py labels these "(known <letter>: ...)" on the line; do not chase them.
 | f | cloud billboards (cloud_bw.dds) present on one side only | the random sky layout, if it still differs after the random pin | unmatched draws with cloud_ textures |
 | g | terrain blend weights (COLOR1 / COLOR2 streams) one LSB apart in a few vertices | float rounding in the packer | vbdiff.py, streams 2 / 3 |
 | h | ship battle status box "Broadside Ready" (ours) where the original shows "N guns loaded" | PIRATES_BUGFIX in battle/ShipBattleCore.cpp: the original overwrites the text at once | HUD text glyphs |
-| i | the player's ship speed near a cardinal heading (e.g. the quick start's heading = cardinal + 5): ours faster | PIRATES_BUGFIX sine-table fix (core/Angles.cpp) | ship position / camera after sailing (`<side>_ship.tsv`) |
 
 Texture names: `python tools/render_oracle/texname.py --all` hashes every DDS under unpacked/ into
 build/render_oracle/texnames.tsv (diff.py shows `<label>=<file>.dds` from it); `texname.py <prefix>` names one.
@@ -157,7 +181,7 @@ Rerun the view's captures and diff to update a row. "Open" = still in the stream
 | governor | one character (7 parts: the player, player_head_yng.dds + pc_rank_*) missing from the two 512x512 RT passes | original-only draws | not a difference: the player's walk-in cue runs on timeGetTime (now pinned); he was off-screen on ours |
 | sneak_warm | stencil shadow volumes (two-pass INCRSAT / DECRSAT, colour writes off) not drawn on ours | original-only untextured XYZ\|TEX1 pairs | open (render lane) |
 | sneak_warm | bump-mapped sidewalk (ts_s_sdewlk_d.dds + _norm, vs#70b22adb \| ps#399c6bfb, BINORMAL/TANGENT decl) not drawn on ours | original-only draws | open (render lane) |
-| duel | background brawl: enemy crew 48 (original) vs 44 (ours) at frame 200, both clocks pinned | PNG | open (logic) |
+| duel, tavern (any scene with particle emitters) | the CRT rand stream parts after the first emissions: same particle counts and emit times, but 1.1.2's emitters draw more rand() values per particle than 1.2.2's (tavern frame 2: 158 vs 146 calls for 22 particles); the duel brawl's casualties follow (crew at 200: O 50/43, U 50/45) | `<side>_state.tsv` randState, `--particles`, `--trace-rand` | open (engine port: 1.1.2's draw sequence) |
 | shipwright (all town scenes) | transition overlay fade | ours-only screen-copy quads | not a difference (time-based; identical under the pinned clock) |
 | shipwright, landbattle | far billboards from the 512x512 DXT5 atlas #6730e0f8 (uv outside the cell, WRAP) | ours-only draws (2 per pass) | open |
 | sailing_town, shipwright | fog / clear colour, sky dome texels, light direction | rs FOGCOLOR, clears, vsc c10 | not a difference (time-of-day drift; equal under the pinned clock) |
@@ -165,7 +189,7 @@ Rerun the view's captures and diff to update a row. "Open" = still in the stream
 | landbattle, dance, duel, sneak | sampler ADDRESSU/V CLAMP in the original, WRAP in ours | samp N.ADDRESSU/V | known b: gone after the warm-up (landbattle_warm, dance_warm, sneak_warm) |
 | shipbattle | all 575 draws match; only the stage-0 filter and the interface MIPFILTER differ; HUD reload text differs at the same pinned frame | - | timing (a clock outside the QPC pin?) |
 | duel | stage 1 ALPHAARG1 differs both ways (28 draws); background fighters differ | tss 1 | open |
-| open_sea | the player's ship faster on ours from the first frame after "sail away" (both clocks pinned) | `<side>_ship.tsv` | known i (PIRATES_BUGFIX sine table; heading = cardinal + 5) |
+| open_sea | the player's ship drifted from the first frame after "sail away" | `<side>_ship.tsv` | not a difference: the entry clock (fixed by the reset); now identical for 300 frames |
 | shipbattle | "Broadside Ready" vs "12 guns loaded" | HUD | known h (PIRATES_BUGFIX) |
 | shipwright | ship model on the ship card (sloop rig vs square rig) | PNG pair | open |
 | sailing_town | terrain blend weights (COLOR1/2 streams) 1 LSB apart in a few vertices | `vbdiff.py` | open (rounding in the packer) |

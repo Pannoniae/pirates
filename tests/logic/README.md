@@ -5,8 +5,9 @@ debugger that takes it to the logic of a scenario, pins the random state and dum
 writes; a headless test program runs our transcribed code from the original's state with the same random pins and
 writes the same regions; a comparison reads both by the struct layouts of `src/game/GameTypes.h`.
 
-Scenarios: **worldgen** (InitializeWorld) and **monthly** (OnNewMonth, month after month). Results, findings and
-the next scenarios: `checks/lanes/oracle.md`.
+Scenarios: **worldgen** (InitializeWorld), **monthly** (OnNewMonth, month after month, and three start-state
+variants), **landbattle** (four scripts), **save** (the round trip) and **sailing** (the sailing loop's logic, frame
+by frame, five scripts). Results, findings and the next scenarios: `checks/lanes/oracle.md`.
 
 ## Running
 
@@ -28,6 +29,14 @@ name tables, `manifest.json`), `run.json` per side (random state per phase, sran
 
 A fix can be tried without touching `src/`: `--patch SRC=FILE` (run.py, build.py) compiles FILE in place of
 `src/SRC` (output `ours-patched/`).
+
+The modern build's ingredients, one at a time (build.py flags; run.py `--build <flag>`, repeatable): `--x64` (x64,
+`/GL` + `/LTCG`), `--fast` (`/fp:fast /arch:AVX2`), `--avx2` (`/arch:AVX2` with `/fp:precise`), `--bugfix`
+(PIRATES_BUGFIX), `--modern` (PIRATES_MODERN). The build folder and our side's output are named after them
+(`build/oracle/logic/<test>-x64-fast-BUGFIX`, `.../ours-x64-fast-BUGFIX/`). With `--modern` the gameplay fixes are
+off unless `ORACLE_FIXES=all` or `ORACLE_FIXES=<i>,<j>` (eGameplayFix indices). The tables the game computes at
+start-up (the sine table) are computed by the test's own build after the state image is loaded, so a float model
+that changes an entry shows.
 
 Environment for the test exes: `ORACLE_TIMEOUT=<s>` (watchdog, default 60: prints where the main thread is),
 `ORACLE_PROFILE=1` (a sampling profile at exit), `ORACLE_VERBOSE=1`, `ORACLE_REMARKS=1` (the game's remarks to
@@ -72,7 +81,10 @@ anything, or touch the keyboard state. `dump.py`:
   Pirates! running (the user's own game, or our pirates64.exe, which shares the mutex name) the original would restore
   that window, bring it to the front and quit;
 - answers `MessageBoxA` with OK (its text is logged: a box would wait for a click nobody can give);
-- records the screen size and the foreground window before and after every seed and warns if either changed.
+- records the screen size and the foreground window before and after every seed and warns if either changed;
+- does not start while the user's Pirates! runs (a `pirates64.exe` / `Pirates!.exe` / `pirates32.exe` whose image is
+  outside `build/`, or under `build/msbuild/x64/Release`: the workers' harness runs under `build/` are exempt): it
+  waits up to half an hour; and kills its own run at once if one starts meanwhile (result `stopped`).
 
 A desktop of its own (`CreateDesktopW`, `STARTUPINFO.lpDesktop`) was tried first and does not work: Direct3D 9
 cannot create a device there, and the game stops at "Unable to initialize DirectX" (`dbg.Debugger(desktop=...)`
@@ -209,6 +221,31 @@ overwrite question, no message). Ours (`save.cpp`): the same state loaded (state
 and the player's name with them), our `SaveGame` into `ours/`, byte-compared with the original's file; then every
 saved region is cleared and our `LoadSavedGame` reads the ORIGINAL's file, and the regions it filled are compared with
 the original's start state.
+
+## Scenario sailing: the frame's logic, replayed around
+
+`dump.py sailing[.left|.right|.sails|.cardinal] <seed> --frames N` runs the original's own sailing loop from the
+career's start. The first frame's MoveShip(0) enters the home port; the town visit is skipped (VisitTown answers
+"visited" at once, also for any port entered later), EnterPort backs the flagship out to sea, and the scenario starts
+at the next loop top: the state is dumped (regions and the whole .data image) and the random state seeded. Pinned
+from there: timeGetTime and QueryPerformanceCounter stand still within a frame and the frame's closing Sleep(2)
+advances both by the time asked (every frame 32 ms), GetAsyncKeyState answers the script's keys.
+
+Each frame is cut in three: segment A (the HUD, before MoveShip(0)), the logic (MoveShip(0), UpdateWorldShips),
+segment B (drawing, sea life, the wind, the clock). A and B are recorded as their writes into .data and the random
+state after them; inside the logic the calls into drawing, the terrain, the input mapping and two dialogs are
+recorded with their writes and results (DrawMapShip, GetGroundHeight, IsSurfaceTypeAt, IsInputActive, GetInputAxis,
+DrawWorldText, PlaceLandingParty, EnterPort; not nested); after the logic the whole .data is recorded as the
+difference from the start image. Our side (`sailing.cpp`) loads the start image, replays A, runs the logic with those
+calls replayed in order (a call out of order is counted as a record mismatch), writes the globals after the logic,
+replays B. `tools/oracle/compare_sailing.py <seed> --script S [--side ours-x64-fast] [--track]` compares every
+frame's globals (by name and field) and random state; `--track` prints the ships' position error over the frames.
+
+Not tested by it: what A and B do (the wind and storms in SailingRender, the frame time), the town visit, the
+terrain queries themselves. Scripts: calm (no keys), left / right (the rudder held from frame 1), sails (battle sails
+at frame 60, full at 150), cardinal (the flagship's start heading set to east + 5: its north-south component falls in
+the sine table's last step). FleetAndLandmarks.cpp's DrawMapShip and EnterPort are compiled under other names
+(build.py `replaces`) so that the test's replays are the ones linked.
 
 ## Adding a scenario
 

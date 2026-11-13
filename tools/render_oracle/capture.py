@@ -167,7 +167,7 @@ TC_LEAVE = 0x209                   # town/TownGossip.h TC_Leave
 VA_QUITTING = 0x8cac27             # g_bQuitting (RunMainMenu 2b92e clears it when g_bAudioDuringQuit is set)
 VA_AUDIO_DURING_QUIT = 0x8cac26    # g_bAudioDuringQuit: "back from a career that quit to the menu"
 IAT_TIME_GET_TIME = 0x2c0430      # WINMM!timeGetTime (GetTickCount, 2c00bc, is left real)
-TGT_FRAME_MS = 33                  # the pinned timeGetTime's step per RenderFrame (and +1 ms per call)
+TGT_FRAME_MS = 33                  # the pinned timeGetTime's step per RenderFrame (and +1 ms per 4096 calls)
 IAT_QUERY_PERFORMANCE_COUNTER = 0x2c011c  # KERNEL32!QueryPerformanceCounter in the exe's import table
 RVA_WAIT_FOR_KEY = 0x2c4e0         # WaitForKey(timeout): cdecl, returned from with 0 (no key) for no_wait views
 VA_ELAPSED_SCALED_SECS = 0x8c8498  # g_elapsedScaledInputLogTimeSecs (double): the frame's dt, UpdateScreenFlash's
@@ -320,7 +320,10 @@ CLOCK_RESET = [True]  # --no-clock-reset turns it off
 CLOCK_STATE = [('g_currentScaledInputLogTimeSecs', 8, 0), ('g_currentScaledInputLogTimeMs', 4, 0),
                ('g_previousInputLogTimeSecs', 8, 0), ('g_elapsedInputLogTimeSecs', 8, 0),
                ('g_elapsedScaledInputLogTimeSecs', 8, 0), ('g_elapsedScaledInputLogTimeMs', 4, 0),
-               ('g_elapsedSeconds', 8, 0), ('g_bInitializeQpCounter', 1, 1)]
+               ('g_elapsedSeconds', 8, 0), ('g_bInitializeQpCounter', 1, 1),
+               # Advanced by every RenderFrame that draws wakes (our menu frames; gatediff.py found it), and the
+               # input log's frame-time history (the FPS display only).
+               ('g_shipWakeAges', 512, 0), ('g_inputLogTimeStampIndex', 4, 0), ('g_inputLogTimeStamps', 512, 0)]
 RVA_PLAY_CAREER = 0x71e00
 
 # The original's particle functions (Firaxis' Gamebryo 1.1.2, 32-bit, thiscall) and layouts: NiObjectNET name +0xc,
@@ -363,15 +366,20 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         d.write(BASE + IAT_QUERY_PERFORMANCE_COUNTER, stub.to_bytes(4, 'little'), code=True)
         r.note('clock pinned: QueryPerformanceCounter -> stub %x, %d ticks per frame' % (stub, st['clock'][2]))
         # timeGetTime (GetElapsedTimeMs: town-scene cue animations, frame pacing, waits): a stub at stub + 0x40
-        # returning the counter at stub + 0x60 and adding 1 ms per call (so waits that do not render still
-        # progress); RenderFrame adds TGT_FRAME_MS (mov eax, [cnt]; inc dword [cnt]; ret).
+        # returning the counter at stub + 0x60, which RenderFrame advances by TGT_FRAME_MS (and the stub by 1 ms
+        # every 4096 calls, so waits that do not render still progress).
         cnt = stub + 0x60
-        tcode = b'\xa1' + cnt.to_bytes(4, 'little') + b'\xff\x05' + cnt.to_bytes(4, 'little') + b'\xc3'
+        calls = stub + 0x64
+        # inc [calls]; test [calls], 0xfff; jnz +6; inc [cnt]; mov eax, [cnt]; ret: +1 ms every 4096 calls only, so
+        # the clock does not depend on how often each side calls it (waits that never render still progress).
+        tcode = (b'\xff\x05' + calls.to_bytes(4, 'little') + b'\xf7\x05' + calls.to_bytes(4, 'little') +
+                 b'\xff\x0f\x00\x00' + b'\x75\x06' + b'\xff\x05' + cnt.to_bytes(4, 'little') +
+                 b'\xa1' + cnt.to_bytes(4, 'little') + b'\xc3')
         d.write(stub + 0x40, tcode + b'\0' * (0x20 - len(tcode)) +
-                (ctypes.WinDLL('winmm').timeGetTime() & 0xffffffff).to_bytes(4, 'little'))
+                (ctypes.WinDLL('winmm').timeGetTime() & 0xffffffff).to_bytes(4, 'little') + b'\0' * 4)
         d.write(BASE + IAT_TIME_GET_TIME, (stub + 0x40).to_bytes(4, 'little'), code=True)
         st['tgt'] = cnt
-        r.note('clock pinned: timeGetTime -> stub %x, +1 ms a call, +%d ms a frame' % (stub + 0x40, TGT_FRAME_MS))
+        r.note('clock pinned: timeGetTime -> stub %x, +1 ms per 4096 calls, +%d ms a frame' % (stub + 0x40, TGT_FRAME_MS))
 
     def menu(d, tid, ctx):
         d.clear(BASE + dump.RVA_MENU_AFTER_MODELS)
@@ -589,8 +597,12 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
             elif kind == 'AddNewParticle':
                 row = (st['frames'], kind, '%x' % this, '', '', '', '', '', '', '', '')
             else:
+                # EmitParticles(float time, unsigned short count, float* ages): time in the time column, the count in
+                # the flags column.
                 target = d.read_u32(this + 0x14)
-                row = (st['frames'], kind, '%x' % this, '', '', '', '', '', '', '%x' % target,
+                t = struct.unpack('<f', d.read(ctx.Esp + 4, 4))[0]
+                cnt = int.from_bytes(d.read(ctx.Esp + 8, 2), 'little')
+                row = (st['frames'], kind, '%x' % this, '%.9g' % t, '%d' % cnt, '', '', '', '', '%x' % target,
                        name_chain(d, target))
             st.setdefault('particles', []).append(row)
         return handler
@@ -699,9 +711,13 @@ def cdb_script(view, seed, frames, side='ours'):
                   '.printf "clock stub at %p\\n", @$t9',
                   'dq pirates64!_imp_QueryPerformanceCounter L1',
                   # timeGetTime: stub + 0x40 (mov eax, [rip + 0x1a]; inc dword [rip + 0x14]; ret), counter at
-                  # stub + 0x60, +1 ms a call, +TGT_FRAME_MS a RenderFrame (as the original side).
-                  'eb @$t9+40 8b 05 1a 00 00 00 ff 05 14 00 00 00 c3',
+                  # stub + 0x60, +1 ms per 4096 calls, +TGT_FRAME_MS a RenderFrame (as the original side).
+                  # inc [rip+0x1e] (calls, +0x64); test [rip+0x14], 0xfff; jnz +6; inc [rip+8] (ms, +0x60);
+                  # mov eax, [rip+2]; ret: +1 ms every 4096 calls only, as the original side.
+                  'eb @$t9+40 ff 05 1e 00 00 00 f7 05 14 00 00 00 ff 0f 00 00 75 06 ff 05 08 00 00 00 '
+                  '8b 05 02 00 00 00 c3',
                   'ed @$t9+60 0',
+                  'ed @$t9+64 0',
                   'eq pirates64!_imp_timeGetTime @$t9+40',
                   'dq pirates64!_imp_timeGetTime L1']
     lines += [
@@ -715,7 +731,8 @@ def cdb_script(view, seed, frames, side='ours'):
     reset = ''
     if CLOCK_RESET[0]:
         cmd = {8: 'eq', 4: 'ed', 1: 'eb'}
-        reset = ''.join('%s pirates64!%s 0x%x; ' % (cmd[size], name, value) for name, size, value in CLOCK_STATE) + \
+        reset = ''.join(('%s pirates64!%s 0x%x; ' % (cmd[size], name, value)) if size in cmd else
+                        ('f pirates64!%s L0n%d 0x%x; ' % (name, size, value)) for name, size, value in CLOCK_STATE) + \
             '.echo clock reset; '
         if v['gate'][1] != 'PlayCareer':
             lines.append('bp /1 pirates64!PlayCareer "%sgc"' % reset)
@@ -797,7 +814,8 @@ def cdb_script(view, seed, frames, side='ours'):
         lines.append('bp pirates64!NiParticleSystemController::AddNewParticle ".if (%s) { '
                      '.printf \\"PART %%d AddNewParticle %%p 0 0 0 0 0 0 0 NAMES END\\", @$t4, @rcx }; gc"' % when)
         lines.append('bp pirates64!NiPSysEmitter::EmitParticles ".if (%s) { r $t13 = poi(@rcx + 0x20); '
-                     '.printf \\"PART %%d EmitParticles %%p 0 0 0 0 0 0 %%p NAMES\\", @$t4, @rcx, @$t13; '
+                     '.printf \\"PART %%d EmitParticles %%p %%x %%x 0 0 0 0 %%p NAMES\\", @$t4, @rcx, '
+                     '@xmm1l & 0xffffffff, @r8 & 0xffff, @$t13; '
                      '%s.printf \\" END\\" }; gc"' % (when, chain()))
     if TRACE_RAND[0] is not None:
         # rand()'s callers between RenderFrame N and N + 1 after the gate ($t4 == N meanwhile): RANDCALL lines.
@@ -924,7 +942,7 @@ def parse_particles(log):
         fr, kind, this, t, flags, scaled, last, first, last_emit, target, names = m.groups()
 
         def fl(h):
-            return '%.6g' % struct.unpack('<f', (int(h, 16) & 0xffffffff).to_bytes(4, 'little'))[0]
+            return '%.9g' % struct.unpack('<f', (int(h, 16) & 0xffffffff).to_bytes(4, 'little'))[0]
         if kind == 'Update':
             rows.append((int(fr), kind, this.replace('`', ''), fl(t), '%x' % (int(flags, 16) & 0xffff), fl(scaled),
                          fl(last), int(first, 16) & 0xff, fl(last_emit), target.replace('`', ''),
@@ -932,7 +950,7 @@ def parse_particles(log):
         elif kind == 'AddNewParticle':
             rows.append((int(fr), kind, this.replace('`', ''), '', '', '', '', '', '', '', ''))
         else:
-            rows.append((int(fr), kind, this.replace('`', ''), '', '', '', '', '', '', target.replace('`', ''),
+            rows.append((int(fr), kind, this.replace('`', ''), fl(t), '%d' % (int(flags, 16) & 0xffff), '', '', '', '', target.replace('`', ''),
                          '/'.join(n for n in names.split(' /') if n.strip()).strip()))
     return rows
 
