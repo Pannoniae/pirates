@@ -3243,5 +3243,7 @@ equal) and the shipwright clock (time-of-day drift from unequal frame times). No
   left in the cache, so they follow draw order. Suggested diff.py filter: drop args of disabled stages and treat
   stage-0 CURRENT as DIFFUSE.
 - Still open: MIPFILTER LINEAR -> NONE on ~40 draws per view, independent of the switch (interface sheet
-  #6a7290c0, particle textures, the crew textures); the governor's player (pc_govm.kfm, player_head_yng.dds) is not drawn
-  at all in ours (see render.md hand-over).
+  #6a7290c0, particle textures, the crew textures).
+- The governor's player "missing" in the oracle's frame is timing. Town-scene cues run on GetElapsedTimeMs
+  (timeGetTime, not pinned by the oracle), and his cue (pc_govm_pc_enter_ec1000.kf) walks him in. Ours is 3.57 s into
+  it at frame 120; live shots show him arriving and standing at the right edge (build/tmp_render/gov_c.png).

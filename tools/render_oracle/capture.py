@@ -132,6 +132,8 @@ for _base in ('sneak', 'landbattle', 'shipbattle', 'duel', 'dance'):
 VIEWS['sailing_warm'] = dict(action=None, mode='quickstart', gate=(0, None), frames=100, warm=True,
                              warm_frames=WARM_FRAMES, about='sailing 100 frames after the warm-up (tavern, sail away)')
 RVA_RENDER_FRAME = 0xd0cd0
+RVA_CHOOSE_TAVERN_PERSON = 0x6ce0  # ChooseTavernPerson(command): plain RET, the command chosen in EAX
+TC_LEAVE = 0x209                   # town/TownGossip.h TC_Leave
 VA_QUITTING = 0x8cac27             # g_bQuitting (RunMainMenu 2b92e clears it when g_bAudioDuringQuit is set)
 VA_AUDIO_DURING_QUIT = 0x8cac26    # g_bAudioDuringQuit: "back from a career that quit to the menu"
 IAT_QUERY_PERFORMANCE_COUNTER = 0x2c011c  # KERNEL32!QueryPerformanceCounter in the exe's import table
@@ -425,12 +427,19 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         r.forced['ShowTownCard'] = 1
         d.force_return(ctx, v['town'])
 
+    def tavern_choice(d, tid, ctx):
+        if st.get('phase') == 'tavern':
+            r.note('warm-up: the tavern answered TC_Leave')
+            d.force_return(ctx, TC_LEAVE)
+
     def on_create(d):
         d.bp(BASE + dump.RVA_SHOW_MESSAGE_BOX, message_box)
         if v.get('no_wait'):
             d.bp(BASE + RVA_WAIT_FOR_KEY, r.force('WaitForKey', 0))
         if v.get('town') is not None or warm:
             d.bp(BASE + RVA_SHOW_TOWN_CARD, town_card)
+        if warm:
+            d.bp(BASE + RVA_CHOOSE_TAVERN_PERSON, tavern_choice)
         d.bp(BASE + dump.RVA_MENU_AFTER_MODELS, menu)
         if v['gate'][0]:
             d.bp(BASE + v['gate'][0], gate)
@@ -522,6 +531,8 @@ def cdb_script(view, seed, frames):
         lines.append('bp pirates64!ShowTownCard ".if (@ecx != 0n10) { .if (@$t5 == 0) { r $t5 = 1; r rax = 1; ' + ret +
                      '.echo warm-up: card -> tavern } .elsif (@$t5 == 1) { r $t5 = 2; r $t11 = 0; r rax = 6; ' + ret +
                      '.echo warm-up: card -> sail away } }; gc"')
+        lines.append('bp pirates64!ChooseTavernPerson ".if (@$t5 == 1) { r rax = 0x%x; ' % TC_LEAVE + ret +
+                     '.echo warm-up: tavern -> leave }; gc"')
         lines.append('bp pirates64!ShowMessageBox ".if (@$t5 == 1) { r rax = 0xffffffff; ' + ret +
                      '.echo warm-up: tavern box -> leave } .elsif (@$t5 == 3) { eb pirates64!s_mainMenuActions 0n%d; '
                      'r $t5 = 4; r rax = 0; ' % (v['action'] if v['action'] is not None else 0) + ret +

@@ -50,12 +50,13 @@ leftovers (CLAMP, POINT, stage-1 PROJECTED, fog on) proven with `PIRATES_D3DX_RE
   dump; bpDANCE.txt + dance_menu.txt: dance with the boxes answered; menu.txt: quick start). ShowTownCard answered by
   `r rax` as capture.py does.
 - Texture identity: `python build/tmp_render/ddshash.py <hash8...>` (index of unpacked DDS level 0).
-- **Open 1: the governor's player is not drawn** (all three passes; original.png shows him at the right edge). In
-  ours the cue is animation 1000, `m_bDrawn` true, root world transform identity at the origin, root world bound
-  centre (-1, -52, 7) at frame 120 after SpeakToLeader. So Draw runs and nothing reaches D3D. Next: the skin / bone
-  world transforms under animation 1000 of pc_govm.kfm (is the sequence bound? NiControllerSequence activated?),
-  the leaves' world bounds and app-culled flags against the camera's frustum, and whether 06:05's capture had him
-  (the oracle says the 21 draws were missing then too).
+- **Closed: the governor's "missing" player is oracle timing, not a bug.** The town-scene cues run on
+  GetElapsedTimeMs (timeGetTime, GameGlobals.h), which the oracle does not pin (only QueryPerformanceCounter). The
+  player's cue 1000 is pc_govm_pc_enter_ec1000.kf: he walks in from off-screen. At oracle frame 120 ours is 3.57 s
+  into it (our frames are short), and the original is further along. Live headless shots (build/tmp_render/gov_a.png at
+  ~1.7 s: absent; gov_c.png at ~14 s: standing at the right edge, as in the original) show him arriving. All 57 bones of
+  every pc_govm KF bind (build/tmp/engine/bind_x64.tsv). To compare town scenes frame for frame, the oracle should pin
+  timeGetTime as well.
 - Open 2: MIPFILTER LINEAR -> NONE on about 40 draws per view, whether the switch is on or off (interface sheet
   #6a7290c0, particles, crew textures). Probably textures with one level, where 1.2.2 chooses NONE; check in
   NiD3DTextureStage / the filter-mode table against the image before calling it inert.

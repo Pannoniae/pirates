@@ -324,12 +324,9 @@ bool FAnimation::StopAll() {
     unsigned int count = 0;
     m_pKFMTool->GetEventCodes(eventCodes, count);
     for (unsigned int i = 0; i < count; i++) {
-#ifdef PIRATES_BUGFIX
-        // The original stops event codes 0..count - 1, which are the .kfm's codes only when they are numbered so.
-        Stop(eventCodes[i]);
-#else
+        // Stops event codes 0..count - 1, not the .kfm's codes. Kept, not fixed: the buttons' codes are 0-3, 7, 9, so
+        // highlight (7) and dimmed (9) survive, and the fleet page's per-frame StopAll + Play(7) relies on it (bugfix audit).
         Stop(i);
-#endif
     }
     if (eventCodes != NULL) {
         delete[] eventCodes;

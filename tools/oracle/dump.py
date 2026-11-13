@@ -103,13 +103,42 @@ OTHER_GAMES_WAIT = 1800  # seconds
 OTHER_GAMES_POLL = 2     # seconds, during a run
 
 
+def _image_path(pid):
+    """The process's executable, or None when it cannot be read."""
+    k32 = ctypes.windll.kernel32
+    h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return None
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        size = wt.DWORD(len(buf))
+        return buf.value if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)) else None
+    finally:
+        k32.CloseHandle(h)
+
+
+# The workers' harness runs live under build/ and are not the user's game; build/msbuild/x64/Release (the modern
+# build) is the user's like any install outside build/.
+_BUILD = os.path.normcase(os.path.abspath(paths.BUILD)) + os.sep
+_USERS_BUILD = os.path.normcase(os.path.join(os.path.abspath(paths.BUILD), 'msbuild', 'x64', 'Release')) + os.sep
+
+
+def _users_game(path):
+    if path is None:
+        return True  # not readable: assumed the user's
+    p = os.path.normcase(os.path.abspath(path))
+    return not p.startswith(_BUILD) or p.startswith(_USERS_BUILD)
+
+
 def other_games(own_pid=None):
-    """The Pirates! processes running that are not ours (own_pid: the debuggee)."""
+    """The user's Pirates! processes running (own_pid, the debuggee, and the workers' runs under build/ excepted)."""
     out = subprocess.run(['tasklist', '/fo', 'csv', '/nh'], capture_output=True, text=True).stdout.lower()
     running = set()
     for row in csv.reader(out.splitlines()):
         if len(row) > 1 and row[0] in OTHER_GAMES and row[1] != str(own_pid):
-            running.add('%s (%s)' % (row[0], row[1]))
+            path = _image_path(int(row[1]))
+            if _users_game(path):
+                running.add('%s (%s, %s)' % (row[0], row[1], path))
     return sorted(running)
 
 

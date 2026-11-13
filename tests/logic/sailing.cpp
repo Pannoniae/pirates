@@ -285,6 +285,14 @@ int main(int argc, char** argv)
     }
     fclose(post);
 
+    // The globals compared: what the state table holds.
+    _snprintf(path, MAX_PATH, "%s\\globals.tsv", fullOut);
+    FILE* g = fopen(path, "w");
+    for (size_t i = 0; i < g_oracleStateCount; i++) {
+        fprintf(g, "%s\t%x\t%u\n", g_oracleState[i].name, g_oracleState[i].rva, (unsigned)g_oracleState[i].size);
+    }
+    fclose(g);
+
     _snprintf(path, MAX_PATH, "%s\\run.json", fullOut);
     FILE* f = fopen(path, "w");
     fprintf(f, "{\"scenario\": \"sailing\", \"side\": \"ours\", \"script\": \"%s\", \"result\": \"ok\", ", script);
