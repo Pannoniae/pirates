@@ -1,8 +1,8 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
 ?DressPlayerModel@@YAXPAVSceneModel@@W4eRank@@W4eNation@@H@Z	bcd90	match	string			low	counts ours/original: "PC Blue Feather admrl" 8/9, "PC hat admiral shadow" 1/2, "PC hat duke shadow" 3/4, "PC red feather admirl 1" 9/11, "PC red feather admirl 2" 7/9
-?DressPlayerModel@@YAXPAVSceneModel@@W4eRank@@W4eNation@@H@Z	bcd90	match	small			low	0 34/36 (pushedx34 | pushedx33,regargx3); 1 45/47 (compared,pushedx44 | compared,pushedx46)
+?DressPlayerModel@@YAXPAVSceneModel@@W4eRank@@W4eNation@@H@Z	bcd90	match	small			low	0 34/36 (pushedx34 | pushedx33,regargx3); 1 42/44 (compared,pushedx44 | compared,pushedx46)
 ?DressPlayerModel@@YAXPAVSceneModel@@W4eRank@@W4eNation@@H@Z	bcd90	match	args			low	constant on one side only: ind+40#0 ours("PC_rank:0", 8) orig("PC_rank:0"); ind+40#2 ours(*) orig("PC hat admiral shadow"); GetProperty#0 ours() orig(8)
-?LoadAnimations@@YAXPAVSceneModel@@IZZ	be140	match	small			low	0 1/2 (stored | pushed,stored); 1 3/5 (pushedx3 | pushedx5)
+?LoadAnimations@@YAXPAVSceneModel@@IZZ	be140	match	small			low	0 1/2 (stored | pushed,stored)
 ?LoadQuad@SceneModel@@QAE_NPBDHHHHIEHHHH@Z	be3f0	inlined+	small			low	0 26/31 (comparedx7,pushedx5,storedx14 | comparedx11,pushedx6,storedx14); -28(pushed): via FUN_004aad20
 ?SetLowDetailModel@SceneModel@@QAE_NPBD@Z	bdd90	match	vtable	NiRefObject SceneModel	PTR_FUN_006fd14c	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?SetQuadTexture@@YAXPAVSceneModel@@PAVNiTexture@@@Z	bd640	match	small			low	+0(regarg): ours inlines FUN_00534130

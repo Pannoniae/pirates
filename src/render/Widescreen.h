@@ -18,9 +18,10 @@
 #include <windows.h>
 
 // The widest a scene seen through a model's own camera (the tavern, the governor, the cutscenes: authored sets) is
-// shown; past it the screen is black, so the edges of the set do not show. 4:3 until the sets have been looked at on a
-// wide screen.
-const float SET_SCENE_ASPECT_CAP = 4.0f / 3.0f;
+// shown; past it the screen is black. 16:9 for every set (user, 2026-11-13: "Just make all that 3d crap 16:9 who
+// cares"): a screen up to 16:9 shows the set whole, a wider one a centred 16:9 picture. The same box as the HUD's
+// (HUD_ANCHOR_MAX_ASPECT).
+const float SET_SCENE_ASPECT_CAP = 16.0f / 9.0f;
 
 // The back buffer's width / height; exactly STANDARD_ASPECT at every 4:3 size.
 float GetScreenAspect();
@@ -66,6 +67,11 @@ LPARAM MapMouseLParam(LPARAM lParam);
 // screen narrower than 4:3 the top and bottom edges move out the same way. Things that point at the world (the
 // off-screen city names) use the true screen border (GetHudScreenRect) instead.
 
+// The wide world map (ui/MapScreen.cpp, menu/PauseMenu.cpp: the map view reaching the screen's sides, the frame art
+// stretched): parked, off (user, 2026-11-13: "IDK about the map, to be honest. I really just want to finish this up
+// and test"). With 0 the map page is the centred 4:3 chart with black bars.
+#define WIDESCREEN_WIDE_MAP 0
+
 // Which edges a group is laid out against (a corner is two).
 enum eHudAnchor {
     HUD_ANCHOR_NONE = 0,
@@ -74,8 +80,8 @@ enum eHudAnchor {
     HUD_ANCHOR_TOP = 0x4,
     HUD_ANCHOR_BOTTOM = 0x8,
 };
-// The widest the anchor box gets: 16:9.
-const float HUD_ANCHOR_MAX_ASPECT = 16.0f / 9.0f;
+// The widest the anchor box gets: the authored sets' cap, so a set's HUD sits at its picture's edges.
+const float HUD_ANCHOR_MAX_ASPECT = SET_SCENE_ASPECT_CAP;
 
 // Config.ini [Modern] HudAnchor: true (the default) anchors, false keeps the whole HUD in the centred 4:3 box.
 extern bool g_bHudAnchor;
@@ -84,6 +90,10 @@ extern bool g_bHudAnchor;
 // left / up, positive to the right / down; 0 at 4:3, with anchoring off, and in a scene capped at 4:3.
 int GetHudAnchorShiftX(int anchor);
 int GetHudAnchorShiftY(int anchor);
+
+// The rectangle (HUD units) that markers pointing at the world clamp to: the whole screen (GetHudScreenRect) with
+// anchoring on, the 640 x 480 layout with it off.
+void GetHudMarkerRect(int* x, int* y, int* width, int* height);
 
 // While one exists, DrawHudQuad, DrawHudText, DrawHudModel and AddClickRegion place what they draw or register moved
 // by the anchor's shift, so a group's drawing and its click regions move together. Scopes nest; the innermost wins.
@@ -106,6 +116,17 @@ extern int g_hudDrawShiftY;
 // The aspect cap of the scene seen through the camera at this depth of the camera stack (0: none). PushCamera clears
 // it, PushModelCamera sets SET_SCENE_ASPECT_CAP.
 void SetSceneAspectCap(int cameraDepth, float cap);
+// An authored set drawn with the world camera itself rather than a model's (the shipwright's dock): the sets' cap on
+// the current camera while the scope lives.
+class SceneAspectCapScope {
+public:
+    SceneAspectCapScope();
+    ~SceneAspectCapScope();
+
+private:
+    int m_depth;
+    float m_saved;
+};
 // This frame shows a 4:3 painting (a title, a menu backdrop) over the whole interface: everything outside the interface
 // rectangle is black. Asked for every frame the painting is drawn.
 void PillarboxFrame();

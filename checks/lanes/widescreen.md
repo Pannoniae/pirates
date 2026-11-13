@@ -48,10 +48,41 @@ Also from the design's "Default and switch": the first run (no Config.ini) takes
 **Authored set scenes** (decided: cap, black outside): every camera pushed by `PushModelCamera` (tavern, governor,
 mansion, town card, dance, duels, the intro, the cutscenes) gets `SET_SCENE_ASPECT_CAP`, popped with the camera.
 The 3D frustum stays Hor+ at the screen's shape; since Hor+ keeps the height, the centre cap-wide part is exactly
-what a cap-aspect frustum shows, so the cap is the black bars only. **The cap is 4:3 for every set until the sets
-have been looked at** (the design leaves N and the list to a visual pass): raise it per scene there.
+what a cap-aspect frustum shows, so the cap is the black bars only. **The cap is 16:9 for every set** (user,
+2026-11-13, DECISIONS.md: "Just make all that 3d crap 16:9 who cares"): up to 16:9 the set fills the screen, wider
+screens get a centred 16:9 picture. The shipwright's dock is drawn with the world camera (PlaceCamera), not a
+model's, so it gets the cap through `SceneAspectCapScope` in Shipwright::Run. The merchant and the town card's
+leader scenes have no camera of their own (2D backdrop, or the town card's camera).
 
-**Not done (decided later):** HUD edge anchoring. Not touched: the gamepad's cursor is still clamped to 0..640
+## HUD anchoring (2026-11-13, second pass)
+
+One mechanism, render/Widescreen.h: `HudAnchorScope` (and `Anchor()` to switch a function's groups) sets
+`g_hudDrawShiftX/Y`, which the four HUD primitives add: DrawHudQuad, DrawHudText (render/HudDraw.cpp), DrawHudModel
+(render/SceneModel.cpp; DrawSceneModelScaled and DrawHudModelAt go through it) and AddClickRegion (input/Input.h).
+So a group's drawing and its click regions move together. Hover tests that read g_cursorX themselves take the
+shift off the cursor (OverworldHud IsHudIconHovered, DrawKeypad's key hover). The shift is the distance from the
+640 x 480 layout's edge to the **anchor box**'s: the view (the screen, or the current set's capped picture), at most
+16:9 wide (`HUD_ANCHOR_MAX_ASPECT` = `SET_SCENE_ASPECT_CAP`), centred, full height; on a screen narrower than 4:3
+the top and bottom move out the same way. 0 at 4:3 and with `[Modern] HudAnchor = 0`.
+
+| Element | Mode | Anchor |
+|---|---|---|
+| Keypad, its minimised tab, its click regions and key hovers (DrawKeypad) | sailing, landing party, ship battle, land battle, duel, dance | bottom right |
+| Ctrl / Shift keys over the keypad (DrawLandModifierKeys) | land battle | bottom right |
+| Compass frame, rose, wind arrow, knots, gold / months / crew plates, morale, fame number and banner, date (OverworldHudDraw) | sailing | bottom left |
+| Quest and villain icons, "Quests:" panel, their tooltips and hovers | sailing | top left |
+| Torn-paper notice | sailing | bottom (moves only on a narrow screen) |
+| Off-screen city names (DrawMapCells) | sailing | the true screen border, original margins (GetHudMarkerRect) |
+| Ship panels: title, flag, guns / crew / knots, upgrades (ShipBattleCore) | ship battle | top left (player), top right (enemy) |
+| Load bar, "guns loaded" / "out of range" | ship battle | bottom left |
+| Battle compass (DrawBattleButtons) | ship battle | bottom left |
+| Mouse edge scrolling | land battle | the true screen border (independent of HudAnchor) |
+| Hints and titles at the top centre, "Paused", banners, goal hint, troop placement menu, message boxes, menus, duel bars / names / crew counts, dance hearts, sneak hint | all | centred: unchanged |
+| Ship labels, city labels over towns, unit labels, sneak labels | all | world-anchored (WorldToScreen): unchanged |
+| Fades, letterbox bars, captions | all | full width (first pass) |
+| Debug texts (frame rate, debug coordinates) | | unchanged |
+
+**Not touched:** the gamepad's cursor is still clamped to 0..640
 (Input.cpp GetSailGamepadKey); widget-drawn backdrops (1024 x 768 widget screens) get no black bars of their own
 (they are centred; what is beside them is whatever is drawn there).
 

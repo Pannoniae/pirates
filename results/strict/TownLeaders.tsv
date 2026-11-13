@@ -1,11 +1,11 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
+?ReceiveGiftFromDaughter@@YAHHH@Z	be00	inlined	small			low	1 4/3 (comparedx2,pushed,stored | compared,pushed,stored)
 ?SpeakToAbbot@@YAXH@Z	b340	inlined+	string			low	counts ours/original: "" 8/9
-?SpeakToAbbot@@YAXH@Z	b340	inlined+	small			low	0 40/44 (pushedx30,storedx10 | pushedx34,storedx10); 3 1/2 (pushed | compared,pushed); 4 4/3 (comparedx2,pushedx2 | compared,pushedx2)
+?SpeakToAbbot@@YAXH@Z	b340	inlined+	small			low	0 40/44 (pushedx30,storedx10 | pushedx34,storedx10)
 ?SpeakToAbbot@@YAXH@Z	b340	inlined+	args			low	constant on one side only: FUN_0044ea50#0 ours(*) orig(*, 3); SpawnDeliveryMission#0 ours(*, *, 5, *, 3) orig(*, *, 5, *)
-?SpeakToIndianChief@@YAXH@Z	ba80	match	small			low	0 13/22 (pushedx10,storedx3 | compared,pushedx16,storedx5); -3(compared): via UnkShowMsgOrAskPlayer; 4 2/1 (compared,pushed | pushed)
-?SpeakToMayor@@YAXH@Z	ae10	match	small			low	compared 4 against 3 (< against <=)
-?SpeakToMayor@@YAXH@Z	ae10	match	args			low	constant on one side only: GetRoughDistanceBetweenCities#0 ours(0, *, r:0xffffffff) orig(r:0xffffffff, r:0x3c28)
+?SpeakToIndianChief@@YAXH@Z	ba80	match	small			low	0 13/22 (pushedx10,storedx3 | compared,pushedx16,storedx5)
+?SpeakToMayor@@YAXH@Z	ae10	match	args	GetRoughDistanceBetweenCities#0(0, *, r:0xffffffff)	GetRoughDistanceBetweenCities#0(r:0xffffffff, r:0x3c28)	medium	our constant against another in a register (LTCG): a wrong default argument?
 ?SpeakToPirateCaptain@@YAXH@Z	a670	open	float	0		low	0.0 materialised differently
 ?SpeakToPirateCaptain@@YAXH@Z	a670	open	float			low	--1: via FUN_004a2080
-?SpeakToPirateCaptain@@YAXH@Z	a670	open	small			low	compared 4 against 3 (< against <=); 0 38/27 (comparedx11,pushedx20,storedx7 | pushedx20,storedx7); 1 4/7 (pushed,storedx3 | pushed,storedx6); +24(pushedx3): ours inlines UnkShowMsgOrAskPlayer
+?SpeakToPirateCaptain@@YAXH@Z	a670	open	small			low	0 38/27 (comparedx11,pushedx20,storedx7 | pushedx20,storedx7); 1 4/7 (pushed,storedx3 | pushed,storedx6); +24(pushedx3): ours inlines UnkShowMsgOrAskPlayer
 ?SpeakToPirateCaptain@@YAXH@Z	a670	open	args			low	constant on one side only: UnkShowMsgOrAskPlayer#3 ours(*, *, "", 0, 0xffffffff, *, 0, 0xffffffff, 0, 0) orig(*, *, "", 0, *, *, 0, *, 0, 0); UnkShowMsgOrAskPlayer#2 ours(*, *, "", 0, 0xffffffff, *, 0, 0xffffffff, 0, 0) orig(*, *, "", 0, *, *, 0, *, 0, 0)

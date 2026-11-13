@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Capture the Direct3D 9 call stream of one view from the original exe and from ours, with apitrace's wrapper.
 
-    python tools/render_oracle/capture.py original <view> [--seed N] [--frames N] [--timeout S]
+    python tools/render_oracle/capture.py original <view> [--seed N] [--frames N] [--timeout S] [--size WxH]
     python tools/render_oracle/capture.py ours <view> [--seed N] [--frames N] [--timeout S] [--dxvk] [--exe-dir DIR]
+                                               [--size WxH]
     python tools/render_oracle/capture.py views
+
+(tools/render_oracle/README.md has the views and the limits.)
 
 Output: build/render_oracle/traces/<view>/<side>.trace (+ <side>.json: what happened in the run). The trace ends
 with the frame `--frames` RenderFrame calls after the view was entered; diff.py takes the last complete frames.
@@ -33,6 +36,7 @@ import ctypes
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -53,7 +57,27 @@ OURS_DIR = os.path.join(OUT, 'RenderOracleOurs')
 APITRACE_TAG = '14.0'
 APITRACE = os.path.join(ROOT, 'artifacts', 'apitrace', APITRACE_TAG)
 DXVK_D3D9 = os.path.join(ROOT, 'artifacts', 'dxvk', 'd3d9x64.dll')
-DEV_BUILD = os.path.join(paths.BUILD, 'devbuild', 'x64')
+# Where our exe is copied from by default: the newest of these (the render lane's private build and the user's).
+EXE_DIRS = [os.path.join(paths.BUILD, 'devbuild_render', 'x64'), os.path.join(paths.BUILD, 'msbuild', 'x64', 'Release')]
+
+
+def newest_exe_dir(settle=60):
+    """The candidate whose pirates64.exe is newest and has not changed for `settle` seconds (no build writing it)."""
+    rows = []
+    for d in EXE_DIRS:
+        exe = os.path.join(d, 'pirates64.exe')
+        if os.path.exists(exe):
+            rows.append((os.path.getmtime(exe), d))
+    if not rows:
+        sys.exit('no pirates64.exe in ' + ', '.join(EXE_DIRS))
+    mtime, d = max(rows)
+    while time.time() - mtime < settle:
+        print('waiting for %s to settle' % d, flush=True)
+        time.sleep(10)
+        mtime = os.path.getmtime(os.path.join(d, 'pirates64.exe'))
+    return d
+
+
 CDB = r'D:\Windows Kits\10\Debuggers\x64\cdb.exe'
 BASE = 0x400000
 
@@ -63,14 +87,42 @@ BASE = 0x400000
 VIEWS = {
     'sailing_town': dict(action=6, mode='quickstart', gate=(0x71e00, 'PlayCareer'), frames=100,
                          about='quick start: at sea just outside the start town (islands, trees, town, water, HUD)'),
+    # The start town's card (ShowTownCard, the first time it waits for a choice) answered by the debugger.
+    'tavern': dict(action=6, mode='quickstart', town=1, gate=(0x6f60, 'VisitTavern'), frames=60,
+                   about='quick start, the start town\'s card answered "tavern": the tavern scene and its menu'),
+    'shipwright': dict(action=6, mode='quickstart', town=3, gate=(0x10180, 'VisitShipwright'), frames=250,
+                       about='quick start, the town card answered "shipwright": the dock scene with the ship card'),
     'landbattle': dict(action=5, mode='landbattle', gate=(0x38e30, 'RunLandBattle'), frames=200,
                        about='the developer land battle (RunLandBattle(26)): troop placement screen'),
     'shipbattle': dict(action=3, mode='shipbattle', gate=(0x7a040, 'DoShipBattleCore'), frames=200,
                        about='the developer ship battle (DoShipBattleCore(0))'),
     'duel': dict(action=1, mode='duel', gate=(0x19370, 'DuelTestMenu'), frames=200,
                  about='the developer duel test (DuelTestMenu)'),
+    'dance': dict(action=4, mode='dance', gate=(0x15860, 'Dance'), frames=200,
+                  about='the developer dance (Dance(2, 0, 0))'),
+    # RunSneakDemo is inlined on our side: both count from SneakAroundTown, the demo's loop.
+    'sneak': dict(action=2, mode='sneak', gate=(0x8c160, 'SneakAroundTown'), frames=200,
+                  about='the developer sneak demo (SneakAroundTown)'),
+    'governor': dict(action=6, mode='quickstart', town=0, gate=(0xc730, 'SpeakToLeader'), frames=120,
+                     about='quick start, the town card answered "talk": the governor\'s mansion'),
+    'merchant': dict(action=6, mode='quickstart', town=2, gate=(0xff40, 'VisitMerchant'), frames=120,
+                     about='quick start, the town card answered "merchant": the trade screen'),
+    # The card itself: the frame count starts at its first call, it is not answered (it waits for the player).
+    'townmenu': dict(action=6, mode='quickstart', gate=(0x10c50, 'ShowTownCard'), frames=60,
+                     about='quick start: the start town\'s card (menu over the town view)'),
+    # Leave the town (any choice past the options leaves) and sail on: the count starts when the card is answered.
+    'open_sea': dict(action=6, mode='quickstart', town=6, gate_town=True, gate=(0, None), frames=300,
+                     about='quick start, the town card answered "sail away", 300 frames later'),
+    # No menu choice: the main menu as it waits (ours: no /mode, no script; RunMainMenu is inlined, so the count
+    # starts at its ShowMessageBox).
+    'mainmenu': dict(action=None, mode=None, gate=(0, 'ShowMessageBox'), frames=60,
+                     about='the main menu, waiting'),
 }
 RVA_RENDER_FRAME = 0xd0cd0
+VA_ELAPSED_SCALED_SECS = 0x8c8498  # g_elapsedScaledInputLogTimeSecs (double): the frame's dt, UpdateScreenFlash's
+VA_SCREEN_FLASH = 0x8cac3c         # g_pScreenFlash: duration +0, elapsed +4, capture +0xc
+RVA_SHOW_TOWN_CARD = 0x10c50       # ShowTownCard (form in EAX, flags EDX, city ECX; plain RET)
+RVA_TOWN_CARD_POLLED = 10          # the polled form's EAX
 RVA_MENU_SWITCH = 0x2bbb1          # RunMainMenu: MOVSX EAX, byte [EBP + table]; EBP = the choice
 RVA_MENU_ACTIONS = 0x3253c0        # the menu's action byte table (choice -> case)
 
@@ -86,8 +138,18 @@ OUR_FIXES = ['LandBattleSighting', 'LandBattleRockStep', 'DefenderPathCost', 'Me
              'LandingPartyBackUp', 'TreasureTemples', 'AxisDistance', 'ArtifactVillages']
 
 
+SIZE = [1024, 768]   # --size: the window / back buffer size on both sides
+
+
+def side_name(base):
+    """original / ours / ours_dxvk, with _<w>x<h> when the size is not the default 1024x768."""
+    return base if SIZE == [1024, 768] else '%s_%dx%d' % (base, SIZE[0], SIZE[1])
+
+
 def config_text(ours):
-    lines = ['[User Settings]'] + ['%s=%s' % kv for kv in CONFIG_SETTINGS]
+    settings = [(k, SIZE[0] if k == 'WindowWidth' else SIZE[1] if k == 'WindowHeight' else v)
+                for k, v in CONFIG_SETTINGS]
+    lines = ['[User Settings]'] + ['%s=%s' % kv for kv in settings]
     if ours:
         lines += ['', '[Modern]', 'WindowMode=0', 'ClipCursor=0', 'RegisterSaveFiles=0', 'CreateShortcuts=0',
                   'ControlScheme=0', 'Monitor=0', '', '[Fixes]'] + ['%s=0' % k for k in OUR_FIXES]
@@ -194,7 +256,7 @@ class OriginalRun(dump.Run):
 
 def capture_original(view, seed, frames, timeout, answer_boxes=False):
     v = VIEWS[view]
-    trace = trace_path(view, 'original')
+    trace = trace_path(view, side_name('original'))
     if os.path.exists(trace):
         os.remove(trace)
     os.environ['TRACE_FILE'] = trace
@@ -203,6 +265,10 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
 
     def menu(d, tid, ctx):
         d.clear(BASE + dump.RVA_MENU_AFTER_MODELS)
+        if v['action'] is None:
+            st['gate'] = True
+            r.note('main menu reached: left to wait')
+            return
         d.write(BASE + RVA_MENU_ACTIONS, bytes([v['action']]), code=True)  # .rdata
         r.note('main menu reached: choice 0 -> action %d, jump to the switch' % v['action'])
         ctx.Ebx = 0
@@ -219,6 +285,12 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         if not st['gate']:
             return
         st['frames'] += 1
+        # The screen-transition fade's clock: the previous frame's dt, the flash's elapsed and duration.
+        dt = struct.unpack('<d', d.read(VA_ELAPSED_SCALED_SECS, 8))[0]
+        flash = d.read_u32(VA_SCREEN_FLASH)
+        if flash:
+            dur, el = struct.unpack('<ff', d.read(flash, 8))
+            st.setdefault('flash', []).append((st['frames'], dt, dur, el, d.read_u32(flash + 0xc) != 0))
         if st['frames'] < frames:
             return
         r.note('RenderFrame #%d after the view: ExitProcess (the wrapper flushes the trace)' % st['frames'])
@@ -236,17 +308,31 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
             r.forced['ShowMessageBox'] = r.forced.get('ShowMessageBox', 0) + 1
             d.force_return(ctx, 0)
 
+    def town_card(d, tid, ctx):
+        # ShowTownCard (form in EAX, 10 = the polled form; plain RET): the first waiting card gets the view's choice.
+        if st.get('town_done') or ctx.Eax == RVA_TOWN_CARD_POLLED:
+            return
+        st['town_done'] = True
+        if v.get('gate_town'):
+            st['gate'] = True
+        r.note('ShowTownCard answered %d' % v['town'])
+        r.forced['ShowTownCard'] = 1
+        d.force_return(ctx, v['town'])
+
     def on_create(d):
         d.bp(BASE + dump.RVA_SHOW_MESSAGE_BOX, message_box)
+        if v.get('town') is not None:
+            d.bp(BASE + RVA_SHOW_TOWN_CARD, town_card)
         d.bp(BASE + dump.RVA_MENU_AFTER_MODELS, menu)
         if v['gate'][0]:
             d.bp(BASE + v['gate'][0], gate)
         d.bp(BASE + RVA_RENDER_FRAME, render_frame)
 
     meta = r.start(on_create)
+    write_flash(view, side_name('original'), st.get('flash', []))
     meta.update({'view': view, 'frames': st['frames'], 'exited_by_us': st['exit'], 'exit_code': r.d.exit_code,
                  'trace': trace, 'trace_bytes': os.path.getsize(trace) if os.path.exists(trace) else None})
-    with open(os.path.join(TRACES, view, 'original.json'), 'w') as f:
+    with open(os.path.join(TRACES, view, side_name('original') + '.json'), 'w') as f:
         json.dump(meta, f, indent=1)
     return meta
 
@@ -297,10 +383,48 @@ def cdb_script(view, seed, frames):
     ]
     if v['gate'][1]:
         lines.append('bp /1 pirates64!%s "r $t3 = 1; .echo view entered; gc"' % v['gate'][1])
-    lines.append('bp pirates64!RenderFrame ".if (@$t3) { r $t4 = @$t4 + 1; .if (@$t4 >= 0n%d) { .echo exiting; '
-                 'r rcx = 0; r rip = kernel32!ExitProcess } }; gc"' % frames)
+    if v.get('town') is not None:
+        # ShowTownCard(timeout = ECX, ...): the first waiting card (not the polled form, 10) returns the choice at once.
+        lines.append('r $t5 = 0')
+        lines.append('bp pirates64!ShowTownCard ".if ((@$t5 == 0) & (@ecx != 0n10)) { r $t5 = 1; r rax = 0n%d; '
+                     'r rip = poi(@rsp); r rsp = @rsp + 8; %s.echo town card answered }; gc"'
+                     % (v['town'], 'r $t3 = 1; ' if v.get('gate_town') else ''))
+    # Per frame after the gate: the fade's clock (the previous frame's dt as a double, the flash's duration and
+    # elapsed as floats, its capture pointer), printed raw and decoded by parse_flash.
+    flash = ('.printf \\"FLASH %d %p %x %x %p\\n\\", @$t4, qwo(pirates64!g_elapsedScaledInputLogTimeSecs), '
+             'dwo(poi(pirates64!g_pScreenFlash)), dwo(poi(pirates64!g_pScreenFlash) + 4), '
+             'poi(poi(pirates64!g_pScreenFlash) + 10); ')
+    lines.append('bp pirates64!RenderFrame ".if (@$t3) { r $t4 = @$t4 + 1; ' + flash +
+                 '.if (@$t4 >= 0n%d) { .echo exiting; r rcx = 0; r rip = kernel32!ExitProcess } }; gc"' % frames)
     lines += ['g', 'kpn 40', 'q']
     return lines
+
+
+def parse_flash(log):
+    """The FLASH lines cdb printed: [(frame, dt, duration, elapsed, active)]."""
+    rows = []
+    if not os.path.exists(log):
+        return rows
+    for line in open(log, encoding='utf-8', errors='replace'):
+        f = line.split()
+        if len(f) == 6 and f[0] == 'FLASH':
+            try:
+                dt = struct.unpack('<d', int(f[2].replace('`', ''), 16).to_bytes(8, 'little'))[0]
+                dur = struct.unpack('<f', int(f[3], 16).to_bytes(4, 'little'))[0]
+                el = struct.unpack('<f', int(f[4], 16).to_bytes(4, 'little'))[0]
+                rows.append((int(f[1]), dt, dur, el, int(f[5].replace('`', ''), 16) != 0))
+            except ValueError:
+                pass
+    return rows
+
+
+def write_flash(view, side, rows):
+    """traces/<view>/<side>_flash.tsv: per frame after the gate, dt, the flash's duration / elapsed, and the alpha
+    UpdateScreenFlash will give (1 - (elapsed + dt) / duration) * 255 while a capture is held."""
+    with open(os.path.join(TRACES, view, side + '_flash.tsv'), 'w') as f:
+        f.write('frame\tdt_prev\tduration\telapsed\tactive\n')
+        for fr, dt, dur, el, active in rows:
+            f.write('%d\t%.6f\t%.4f\t%.4f\t%d\n' % (fr, dt, dur, el, active))
 
 
 def foreground():
@@ -317,7 +441,7 @@ def foreground():
 
 def capture_ours(view, seed, frames, timeout, exe_dir, dxvk):
     v = VIEWS[view]
-    side = 'ours_dxvk' if dxvk else 'ours'
+    side = side_name('ours_dxvk' if dxvk else 'ours')
     env = dict(os.environ)
     env.update(prepare_ours(exe_dir, dxvk))
     trace = trace_path(view, side)
@@ -331,8 +455,9 @@ def capture_ours(view, seed, frames, timeout, exe_dir, dxvk):
     if os.path.exists(log):
         os.remove(log)
     exe = os.path.join(OURS_DIR, 'pirates64.exe')
-    args = [CDB, '-logo', log, '-G', '-y', OURS_DIR, '-cf', script, exe, '/headlesstest',
-            '/mode=' + v['mode'], '/script=menu.txt']
+    args = [CDB, '-logo', log, '-G', '-y', OURS_DIR, '-cf', script, exe, '/headlesstest']
+    if v['mode']:
+        args += ['/mode=' + v['mode'], '/script=menu.txt']
     fg = foreground()
     t0 = time.time()
     p = subprocess.Popen(args, cwd=OURS_DIR, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -357,6 +482,7 @@ def capture_ours(view, seed, frames, timeout, exe_dir, dxvk):
             'trace': trace, 'trace_bytes': os.path.getsize(trace) if os.path.exists(trace) else None,
             'cdb_log': log}
     note_foreground(meta, fg)
+    write_flash(view, side, parse_flash(log))
     with open(os.path.join(TRACES, view, side + '.json'), 'w') as f:
         json.dump(meta, f, indent=1)
     return meta
@@ -366,7 +492,7 @@ def note_foreground(meta, before):
     after = foreground()
     meta['foreground'] = {'before': before, 'after': after}
     if after[0] != before[0]:
-        print('*** the foreground window changed during the run: %r -> %r' % (before, after))
+        print(ascii('*** the foreground window changed during the run: pid %d -> pid %d' % (before[1], after[1])))
 
 
 def main():
@@ -377,9 +503,12 @@ def main():
     p.add_argument('--frames', type=int)
     p.add_argument('--timeout', type=float, default=240)
     p.add_argument('--dxvk', action='store_true', help='ours: chain the wrapper to DXVK instead of the system d3d9')
-    p.add_argument('--exe-dir', default=DEV_BUILD, help='ours: where pirates64.exe and its DLLs are copied from')
+    p.add_argument('--exe-dir', help='ours: where pirates64.exe and its DLLs are copied from (default: the newest '
+                   'of build/devbuild_render/x64 and build/msbuild/x64/Release)')
     p.add_argument('--wait', type=int, default=1800, help='seconds to wait for a foreign Pirates! to end')
+    p.add_argument('--size', default='1024x768', help='window and back buffer size, WxH (both sides)')
     a = p.parse_args()
+    SIZE[:] = [int(x) for x in a.size.lower().split('x')]
     if a.side == 'views':
         for k, v in VIEWS.items():
             print('%-14s %s' % (k, v['about']))
@@ -393,7 +522,7 @@ def main():
         meta = capture_original(a.view, a.seed, frames, a.timeout)
         note_foreground(meta, fg)
     else:
-        meta = capture_ours(a.view, a.seed, frames, a.timeout, a.exe_dir, a.dxvk)
+        meta = capture_ours(a.view, a.seed, frames, a.timeout, a.exe_dir or newest_exe_dir(), a.dxvk)
     print(json.dumps({k: meta.get(k) for k in ('view', 'side', 'frames', 'result', 'fault', 'exit_code', 'trace',
                                                'trace_bytes', 'killed_after_timeout', 'seconds')}, indent=1))
 

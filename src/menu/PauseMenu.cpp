@@ -460,10 +460,28 @@ void PauseMenu::Run(int page, bool filesEnabled, bool playerEnabled, bool pauseA
 void DrawPauseMenuBackdrop(PauseMenu* menu, bool noTitle)
 {
     if (menu->m_spBackdrop != NULL) {
+#if defined(PIRATES_MODERN) && WIDESCREEN_WIDE_MAP
+        // Widescreen: the 4:3 backdrop centred with black bars; vanilla's fills a 4:3 screen. On the map page, whose
+        // map reaches the screen's sides (ui/MapScreen.cpp), it is stretched across the whole screen instead.
+        if (menu->m_shownPage == PMP_Map) {
+            int screenX;
+            int screenY;
+            int screenWidth;
+            int screenHeight;
+            GetHudScreenRect(&screenX, &screenY, &screenWidth, &screenHeight);
+            DrawHudQuad(menu->m_spBackdrop, 0, 0, DESIGN_WIDTH, DESIGN_HEIGHT, screenX, 0, screenWidth, g_hudHeight,
+                        0xffffffff, HQF_BACKDROP);
+        } else {
+            DrawHudQuad(menu->m_spBackdrop, 0, 0, DESIGN_WIDTH, DESIGN_HEIGHT, 0, 0, g_hudWidth, g_hudHeight,
+                        0xffffffff, HQF_BACKDROP);
+            PillarboxFrame();
+        }
+#else
         DrawHudQuad(menu->m_spBackdrop, 0, 0, DESIGN_WIDTH, DESIGN_HEIGHT, 0, 0, g_hudWidth, g_hudHeight, 0xffffffff, HQF_BACKDROP);
 #ifdef PIRATES_MODERN
         // Widescreen: the 4:3 backdrop centred with black bars; vanilla's fills a 4:3 screen.
         PillarboxFrame();
+#endif
 #endif
         g_screenId |= SCREEN_DRAW_BACKDROP;
         g_textFormatter.SetText("@PAUSEMENU", menu->m_shownPage);

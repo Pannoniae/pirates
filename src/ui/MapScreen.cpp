@@ -27,6 +27,7 @@
 #include "render/FrameRender.h"
 #include "render/HudDraw.h"
 #include "render/HudPanel.h"
+#include "render/InterfaceTexture.h"
 #include "render/SceneModel.h"
 #include "render/Sky.h"
 #include "render/Widescreen.h"
@@ -52,6 +53,13 @@ static const int s_mapViewBottomBand = 40;
 // copied into the map texture.
 static const int s_mapTextureSize = 1024;
 static const int s_mapBitmapColours = 256;
+#if defined(PIRATES_MODERN) && WIDESCREEN_WIDE_MAP
+// Widescreen: the map view reaches past the 640 layout's sides on a wide screen ("Wider IMO", DECISIONS.md), by up
+// to s_mapWideMarginMax bitmap pixels a side; the texture is wide enough for that.
+static const int s_mapWideMarginMax = 512;
+static const int s_mapWideTextureWidth = s_mapTextureSize + 2 * s_mapWideMarginMax;
+static int GetMapWideMarginPixels(int zoom);
+#endif
 
 static const int s_routeDashIntervalMs = 200;
 static const int s_routeMaxDashes = 100000;
@@ -531,6 +539,81 @@ void DrawCityPrices(int cityIndex)
     }
 }
 
+#if defined(PIRATES_MODERN) && WIDESCREEN_WIDE_MAP
+// Widescreen: the view is wideMargin bitmap pixels wider on each side (GetMapWideMarginPixels), read into a texture
+// wide enough for it and drawn that much further out; at 4:3 the margin is 0 and this is vanilla's DrawMapImage.
+// Vanilla's view is the 640 layout's width.
+void DrawMapImage(int zoom, int originX, int originY, int x, int y, int width, int height, unsigned int colour)
+{
+    int wideMargin = GetMapWideMarginPixels(zoom);
+    int columns = s_mapTextureSize + 2 * wideMargin;
+    int left = zoom * originX - wideMargin;
+    int top = zoom * originY;
+    if (left < 0) {
+        left = 0;
+    }
+    if (zoom != s_mapImageZoom || left != s_mapImageLeftShown || top != s_mapImageTopShown) {
+        int level = zoom / 2 - 1;
+        s_mapImageZoom = zoom;
+        s_mapImageLeftShown = left;
+        s_mapImageTopShown = top;
+        NiPixelFormat format = NiPixelFormat::PAL8;
+        if (s_mapTexture == NULL) {
+            LoadMapBitmapHeader(2);
+            LoadMapBitmapHeader(4);
+            LoadMapBitmapHeader(6);
+            NiPixelData* pixels = new NiPixelData(s_mapWideTextureWidth, s_mapTextureSize, format);
+            pixels->SetPalette(s_mapBitmaps[level].palette);
+            s_mapTexture = NiSourceTexture::Create(pixels);
+        }
+        NiSourceTexture* texture = NiDynamicCast(NiSourceTexture, s_mapTexture);
+        NiPixelData* pixels = texture->GetSourcePixelData();
+        pixels->SetPalette(s_mapBitmaps[level].palette);
+        texture->SetStatic(false);
+        int stride = s_mapBitmaps[level].width;
+        if (left + columns > stride) {
+            left = stride - columns;
+            s_mapImageLeftShown = left;
+        }
+        unsigned char* row = pixels->GetPixels();
+        AssetStream file;
+        switch (zoom) {
+        case 2:
+            file.Open("CaribbeanMap2.bmp", FM_Read, FF_None, FILE_STREAM_BUFFER_SIZE);
+            break;
+        case 4:
+            file.Open("CaribbeanMap4.bmp", FM_Read, FF_None, FILE_STREAM_BUFFER_SIZE);
+            break;
+        case 6:
+            file.Open("CaribbeanMap6.bmp", FM_Read, FF_None, FILE_STREAM_BUFFER_SIZE);
+            break;
+        }
+        // As PIRATES_BUGFIX's vanilla read below: image row r is file row height - 1 - r, the last row repeated past
+        // the image's bottom.
+        int rows = s_mapBitmaps[level].height - top;
+        if (rows > s_mapViewHeight) {
+            rows = s_mapViewHeight;
+        }
+        file.Seek((s_mapBitmaps[level].height - 1 - top) * stride + s_mapBitmaps[level].dataOffset + left,
+                  FILE_BEGIN);
+        for (int i = 0; i < s_mapViewHeight; ++i) {
+            if (i < rows) {
+                file.Read(row, columns);
+                if (i + 1 < rows) {
+                    file.Seek(-columns - stride, FILE_CURRENT);
+                }
+            } else {
+                memcpy(row, row - s_mapWideTextureWidth, columns);
+            }
+            row += s_mapWideTextureWidth;
+        }
+        file.Close();
+        pixels->MarkAsChanged();
+    }
+    int wideHud = wideMargin * g_hudWidth / s_mapViewWidth;
+    DrawHudQuad(s_mapTexture, 0, 0, columns, s_mapViewHeight, x - wideHud, y, width + 2 * wideHud, height, colour, 0);
+}
+#else
 void DrawMapImage(int zoom, int originX, int originY, int x, int y, int width, int height, unsigned int colour)
 {
     int left = zoom * originX;
@@ -602,6 +685,7 @@ void DrawMapImage(int zoom, int originX, int originY, int x, int y, int width, i
     }
     DrawHudQuad(s_mapTexture, 0, 0, s_mapTextureSize, s_mapViewHeight, x, y, width, height, colour, 0);
 }
+#endif
 
 void LoadMapBitmapHeader(int zoom)
 {
@@ -768,13 +852,52 @@ static FFont* GetMapLabelFont(int font)
     return g_pDefaultFont;
 }
 
+#if defined(PIRATES_MODERN) && WIDESCREEN_WIDE_MAP
+// How far (bitmap pixels of the zoom's map) the view reaches past each side of the 640 layout: the screen's extra
+// width, at most what keeps the view inside the map's origin range and the texture, a multiple of 8 so that it is a
+// whole number of HUD units (1024 pixels to 640 units).
+static int GetMapWideMarginPixels(int zoom)
+{
+    if (zoom < 2) {
+        return 0;
+    }
+    int screenLeft;
+    int screenTop;
+    int screenWidth;
+    int screenHeight;
+    GetHudScreenRect(&screenLeft, &screenTop, &screenWidth, &screenHeight);
+    int margin = (-screenLeft * s_mapViewWidth / g_hudWidth + 7) & ~7;
+    int widest = (s_mapViewWidth - s_mapViewWidth / zoom - s_mapOriginMinX) / 2 * zoom;
+    if (margin > widest) {
+        margin = widest;
+    }
+    if (margin > s_mapWideMarginMax) {
+        margin = s_mapWideMarginMax;
+    }
+    if (margin < 0) {
+        margin = 0;
+    }
+    return margin & ~7;
+}
+#endif
+
 static void ClampMapOrigin(int zoom, int* originX, int* originY)
 {
+#if defined(PIRATES_MODERN) && WIDESCREEN_WIDE_MAP
+    // Widescreen: the wider view's sides stay inside the range vanilla keeps the 640 layout's in.
+    int wideMargin = (GetMapWideMarginPixels(zoom) + zoom - 1) / zoom;
+    if (*originX < s_mapOriginMinX + wideMargin) {
+        *originX = s_mapOriginMinX + wideMargin;
+    } else if (*originX > s_mapViewWidth - s_mapViewWidth / zoom - wideMargin) {
+        *originX = s_mapViewWidth - s_mapViewWidth / zoom - wideMargin;
+    }
+#else
     if (*originX < s_mapOriginMinX) {
         *originX = s_mapOriginMinX;
     } else if (*originX > s_mapViewWidth - s_mapViewWidth / zoom) {
         *originX = s_mapViewWidth - s_mapViewWidth / zoom;
     }
+#endif
     if (*originY < s_mapOriginMinY) {
         *originY = s_mapOriginMinY;
     } else if (*originY > s_mapViewHeight - s_mapViewHeight / zoom) {
@@ -925,7 +1048,7 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
         }
         DrawMapImage(zoom, originX, originY, 0, 0, g_hudWidth, g_hudHeight - s_mapViewBottomBand,
                      0xffffffff);
-#ifdef PIRATES_MODERN
+#if defined(PIRATES_MODERN) && !WIDESCREEN_WIDE_MAP
         // Widescreen: the 4:3 chart centred with black bars; vanilla's fills a 4:3 screen.
         PillarboxFrame();
 #endif
@@ -1220,6 +1343,42 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
             }
         }
 
+#if defined(PIRATES_MODERN) && WIDESCREEN_WIDE_MAP
+        // Widescreen: the torn edge along the bottom is stretched across the whole screen with the map; vanilla's
+        // spans the 640 layout. The panel and the compass stay where the zoom and scroll buttons are.
+        int maskX;
+        int maskY;
+        int maskWidth;
+        int maskHeight;
+        GetHudScreenRect(&maskX, &maskY, &maskWidth, &maskHeight);
+        if (maskWidth == g_hudWidth) {
+            if (inPauseMenu && focus == -1) {
+                DrawSceneModelScaled(edgeMaskLarge, 0, g_hudHeight / 3, 62.5f);
+                DrawSceneModelScaled(panel, g_hudWidth * 4 / 5 - 19, g_hudHeight * 2 / 3 - 22, 50.0f);
+                DrawSceneModelScaled(&g_compassRose, g_hudWidth * 4 / 5 + 44, g_hudHeight * 2 / 3 + 41,
+                                     18.0f, 0.1f);
+            } else {
+                DrawSceneModelScaled(edgeMask, 0, g_hudHeight * 2 / 3, 62.5f);
+            }
+        } else if (inPauseMenu && focus == -1) {
+            int textureWidth = 0;
+            int textureHeight = 0;
+            NiTexture* mask = LoadInterfaceTexture("mapEdgeMaskLarge.dds", 0, 0, &textureWidth, &textureHeight);
+            DrawHudQuad(mask, 0, 0, textureWidth, textureHeight, maskX, g_hudHeight / 3,
+                        maskWidth * edgeMaskLarge->m_width * 5 / 8 / g_hudWidth, edgeMaskLarge->m_height * 5 / 8,
+                        0xffffffff, 0);
+            DrawSceneModelScaled(panel, g_hudWidth * 4 / 5 - 19, g_hudHeight * 2 / 3 - 22, 50.0f);
+            DrawSceneModelScaled(&g_compassRose, g_hudWidth * 4 / 5 + 44, g_hudHeight * 2 / 3 + 41,
+                                 18.0f, 0.1f);
+        } else {
+            int textureWidth = 0;
+            int textureHeight = 0;
+            NiTexture* mask = LoadInterfaceTexture("mapEdgeMask.dds", 0, 0, &textureWidth, &textureHeight);
+            DrawHudQuad(mask, 0, 0, textureWidth, textureHeight, maskX, g_hudHeight * 2 / 3,
+                        maskWidth * edgeMask->m_width * 5 / 8 / g_hudWidth, edgeMask->m_height * 5 / 8, 0xffffffff,
+                        0);
+        }
+#else
         if (inPauseMenu && focus == -1) {
             DrawSceneModelScaled(edgeMaskLarge, 0, g_hudHeight / 3, 62.5f);
             DrawSceneModelScaled(panel, g_hudWidth * 4 / 5 - 19, g_hudHeight * 2 / 3 - 22, 50.0f);
@@ -1228,6 +1387,7 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
         } else {
             DrawSceneModelScaled(edgeMask, 0, g_hudHeight * 2 / 3, 62.5f);
         }
+#endif
         for (int i = 0; i < MAP_FILTER_COUNT; ++i) {
             if (filters[i] != NULL) {
                 filters[i]->SetAppCulled(!inPauseMenu);
@@ -1470,6 +1630,27 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
         g_zoomLevel = 0;
         if (inPauseMenu) {
             // The arrow keys, or the mouse at an edge of the screen.
+#ifdef PIRATES_MODERN
+            // Widescreen: the real screen's edges. The cursor goes past 0..640 beside the centred 4:3 box, so
+            // vanilla's 640 x 480 edges would scroll wherever the mouse is in a side strip.
+            int screenLeft;
+            int screenTop;
+            int screenWidth;
+            int screenHeight;
+            GetHudScreenRect(&screenLeft, &screenTop, &screenWidth, &screenHeight);
+            if (g_cursorX < screenLeft + 2 || input == INPUT_KEY_VIRTUAL + VK_LEFT) {
+                originX -= step;
+            }
+            if (g_cursorX >= screenLeft + screenWidth - 2 || input == INPUT_KEY_VIRTUAL + VK_RIGHT) {
+                originX += step;
+            }
+            if (g_cursorY < screenTop + 2 || input == INPUT_KEY_VIRTUAL + VK_UP) {
+                originY -= step;
+            }
+            if (g_cursorY >= screenTop + screenHeight - 2 || input == INPUT_KEY_VIRTUAL + VK_DOWN) {
+                originY += step;
+            }
+#else
             if (g_cursorX < 2 || input == INPUT_KEY_VIRTUAL + VK_LEFT) {
                 originX -= step;
             }
@@ -1482,6 +1663,7 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
             if (g_cursorY >= g_hudHeight - 2 || input == INPUT_KEY_VIRTUAL + VK_DOWN) {
                 originY += step;
             }
+#endif
         }
         ClampMapOrigin(zoom, &originX, &originY);
     } while (!done);

@@ -1,5 +1,2 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
-?MergeTriStrips@@YAPAVNiTriStrips@@PAV1@0@Z	1017e0	match	small			low	1 4/2 (pushedx4 | pushedx2)
-?MergeTriStrips@@YAPAVNiTriStrips@@PAV1@0@Z	1017e0	match	args			low	constant on one side only: FUN_00501b40#1 ours(*, 1) orig(); FUN_00501b40#0 ours(*, 1) orig(*, *)
-?Visit@MoveUpFunctor@@UAEXPAVNiObject@@@Z	115140	inlined+	small			low	1 3/2 (pushedx3 | pushedx2)
 ?Visit@ParticleSystemFunctor@@UAEXPAVNiObject@@@Z	115270	open	small			low	-0(compared): via FUN_00515540

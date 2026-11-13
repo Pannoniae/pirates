@@ -139,7 +139,7 @@ static const int s_sneakNoonTime = 1200;
 
 static __forceinline SceneModel* NewSneakModel(NiNode* parent, const char* fileName)
 {
-    return new SceneModel(parent, fileName, 0, 0, 0, 0, -1, 0, 0, 0, 0);
+    return new SceneModel(parent, fileName, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0);
 }
 
 // One frame of the town, the camera looking ahead of the player.

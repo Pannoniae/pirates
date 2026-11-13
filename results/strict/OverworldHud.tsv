@@ -1,3 +1,3 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
 ?OverworldHudDraw@@YAXXZ	741b0	inlined+	float			low	counts ours/original: 8.381903e-08 3/5
-?OverworldHudDraw@@YAXXZ	741b0	inlined+	small			low	0 41/43 (compared,pushedx35,storedx5 | compared,pushedx24,regargx11,storedx7); 3 4/3 (comparedx4 | comparedx3); 4 4/5 (pushedx4 | compared,pushedx4)
+?OverworldHudDraw@@YAXXZ	741b0	inlined+	small			low	0 41/43 (compared,pushedx35,storedx5 | compared,pushedx24,regargx11,storedx7)

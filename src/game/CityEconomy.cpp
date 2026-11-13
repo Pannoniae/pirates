@@ -483,9 +483,9 @@ bool CreateWorldScene() {
 
     g_pSkyDome = new SkyDome(g_spCamera, "assets\\terrain\\skydome006.nif", 0.65f, false, 0.0f);
     g_spTimeOfDay = LoadNif("TimeOfDay.nif");
-    NiColor skyColour(93.0f / 255, 163.0f / 255, 225.0f / 255);
-    NiColor horizonColour(49.0f / 255, 60.0f / 255, 181.0f / 255);
-    SetSkyColors(&horizonColour, &skyColour);
+    NiColor horizonColour(93.0f / 255, 163.0f / 255, 225.0f / 255);
+    NiColor skyColour(49.0f / 255, 60.0f / 255, 181.0f / 255);
+    SetSkyColors(&skyColour, &horizonColour);
     SetTimeOfDay(1200);
     SetFogDepthPercent(40);
     g_pSpyGlass = new SpyGlass(g_spCamera);

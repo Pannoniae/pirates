@@ -43,6 +43,9 @@ Settings and saves
 - With more than one monitor: Options, Video Settings, "Monitor" (or Monitor = N in the [Modern] group of
   Config.ini: 0 or 1 is the primary monitor, 2 and up the others from left to right, then top to bottom). Takes
   effect the next time the game starts.
+- On a wide screen the HUD sits at the screen's edges (on screens wider than 16:9, at the edges of a centred
+  16:9 area), and the 3D scenes in towns, duels and cutscenes are shown up to 16:9 wide. HudAnchor = 0 in the
+  [Modern] group of Config.ini keeps the whole HUD in a centred 4:3 box instead, as the original laid it out.
 - In a window (Display Mode "Window", or WindowMode = 0), drag the window's edges or maximise it: the game takes
   the new size as its resolution once you let go (the picture is frozen while you drag) and remembers it.
 

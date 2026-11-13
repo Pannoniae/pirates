@@ -31,7 +31,21 @@ three features now? Overlapping the other crap so we're done faster").
 - Any aspect ratio, ultrawide included; no 16:9 bool ("it should work with all aspect ratios / ultrawide").
 - Authored 4:3 scenes on wide displays: cap the aspect per scene. Yes.
 - Pillarbox bars: black. Yes.
-- HUD anchored to screen edges: later, not in the first deliverable.
+- HUD anchored to screen edges: later, not in the first deliverable. **Superseded the same day** after he played at
+  2560x1440: "we really gotta fix the UI aspect ratio, especially the floating elements on the sailing view.
+  1. city names aren't on the edges (they're 4:3). 2. the wheel / visual numpad aren't on the edge. shit like that".
+  Edge-anchored groups go to the real edges; centred elements stay; one `Config.ini` key, `[Modern] HudAnchor`
+  (1 default, 0 the centred 4:3 HUD).
+- In black-barred scenes the HUD sits "at the edge of visible, so if it's black-barred then yes, inside the scene".
+- Ultrawide: "Capping at 16:9 makes sense": the HUD panels anchor to a centred 16:9 box on screens wider than 16:9.
+  The off-screen city names point at the world and use the true screen border.
+- The world map page: "Wider IMO": a wider view of the sea on a wide screen, not a 4:3 parchment with bars.
+- Authored scenes: first "I wouldn't widen those" (4:3 with bars), then, after seeing the uncapped shipwright dock,
+  "what's wrong with keeping shit like this 16:9? I don't see any problems there", and finally "Just make all that
+  3d crap 16:9 who cares": every authored 3D set (town scenes, duels, dance, cutscenes, the shipwright) is shown up
+  to 16:9, a centred 16:9 picture with black bars on a wider screen. The per-scene cap table is dropped. 2D
+  paintings and movies keep their 4:3 bars; the sailing / battle / sneak views stay full width at any aspect.
+- The keypad's labels over its icons are the original's look (the render oracle: identical to 0.1 px): unchanged.
 
 **Alt-tab / display**
 - Ship DXVK's `d3d9.dll` beside the exe ("slapping DXVK on it and calling it a day"); no D3D9Ex, no DX11.

@@ -1,5 +1,3 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
 ?SaveBinary@FxText@@UAEXAAVNiStream@@@Z	114960	match	args			low	constant on one side only: ind+70#0 ours(*, *, *) orig(*, 1)
-?SetBackground@FxText@@UAEXVNiColorA@@@Z	114520	match	small			low	+1(pushed): ours inlines MeasureText
-?SetBackground@FxText@@UAEXVNiColorA@@@Z	114520	match	args			low	constant on one side only: FUN_00524030#0 ours(*, 1) orig(*, *)
 ?SetColor@FxText@@QAEXVNiColorA@@@Z	114430	open	args			low	constant on one side only: FUN_0050a650#0 ours(0, *, *, *, *) orig(*, *, *, *)

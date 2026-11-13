@@ -836,6 +836,83 @@ static int DoDrive(const char* nif, const char* kf, bool dup) {
     return 0;
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// --tod <nif>: render/SceneLighting.cpp's SetTimeOfDay over TimeOfDay.nif: the light controllers (class, cycle,
+// frequency, phase, range, interpolator keys), then root->Update(time * 0.01, true) every 100 and the "Fog", "Sky",
+// "Scene" lights' diffuse colours (and the ambient light's) as SetTimeOfDay reads them.
+
+#include <NiLight.h>
+#include <NiAmbientLight.h>
+#include <NiPoint3Interpolator.h>
+#include <NiColorInterpolator.h>
+#include <NiPosData.h>
+
+static NiLight* TodLight(NiAVObject* root, const char* name) {
+    NiAVObject* o = root->GetObjectByName(name);
+    NiNode* node = o ? NiDynamicCast(NiNode, o) : NULL;
+    return node && node->GetAt(0) ? NiDynamicCast(NiLight, node->GetAt(0)) : NULL;
+}
+
+static void TodDumpControllers(NiObjectNET* obj) {
+    for (NiTimeController* c = obj->GetControllers(); c; c = c->GetNext()) {
+        printf("  %s on %s: cycle %d freq %g phase %g range %g..%g\n", c->GetRTTI()->GetName(),
+               obj->GetName() ? (const char*)obj->GetName() : "?", (int)c->GetCycleType(), c->GetFrequency(),
+               c->GetPhase(), c->GetBeginKeyTime(), c->GetEndKeyTime());
+        NiInterpController* ic = NiDynamicCast(NiInterpController, c);
+        for (unsigned short i = 0; ic && i < ic->GetInterpolatorCount(); i++) {
+            NiInterpolator* in = ic->GetInterpolator(i);
+            printf("    interp %u: %s\n", i, in ? in->GetRTTI()->GetName() : "none");
+            NiPoint3Interpolator* p3 = in ? NiDynamicCast(NiPoint3Interpolator, in) : NULL;
+            if (p3) {
+                unsigned int n;
+                NiAnimationKey::KeyType t;
+                unsigned char sz;
+                NiPosKey* k = p3->GetKeys(n, t, sz);
+                printf("    %u keys type %d\n", n, (int)t);
+                for (unsigned int j = 0; j < n; j++) {
+                    NiPosKey* kk = k->GetKeyAt(j, sz);
+                    NiPoint3 v = kk->GetPos();
+                    printf("      t=%g (%.4f %.4f %.4f)\n", kk->GetTime(), v.x, v.y, v.z);
+                }
+            }
+        }
+    }
+    NiAVObject* av = NiDynamicCast(NiAVObject, obj);
+    NiNode* node = av ? NiDynamicCast(NiNode, av) : NULL;
+    for (unsigned int i = 0; node && i < node->GetArrayCount(); i++)
+        if (node->GetAt(i))
+            TodDumpControllers(node->GetAt(i));
+}
+
+static int DoTod(const char* nif) {
+    NiStream s;
+    if (!s.Load(nif)) {
+        printf("load failed\n");
+        return 1;
+    }
+    NiAVObject* root = (NiAVObject*)FirstOfKind(s, &NiAVObject::m_RTTI);
+    TodDumpControllers(root);
+    for (int tod = 0; tod <= 2400; tod += 100) {
+        root->Update(tod * 0.01f, true);
+        printf("tod %4d:", tod);
+        const char* names[] = {"Fog", "Sky", "Scene"};
+        for (const char* n : names) {
+            NiLight* l = TodLight(root, n);
+            if (l) {
+                NiColor c = l->GetDiffuseColor();
+                printf(" %s(%.4f %.4f %.4f)", n, c.r, c.g, c.b);
+                NiDirectionalLight* d = NiDynamicCast(NiDirectionalLight, l);
+                if (d) {
+                    NiPoint3 w = d->GetWorldDirection();
+                    printf(" dir(%.3f %.3f %.3f)", w.x, w.y, w.z);
+                }
+            }
+        }
+        printf("\n");
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         fprintf(stderr, "usage: nifload <list file>\n");
@@ -843,6 +920,8 @@ int main(int argc, char** argv) {
     }
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
     NiStaticDataManager::Init();
+    if (strcmp(argv[1], "--tod") == 0 && argc >= 3)
+        return DoTod(argv[2]);
     if (strcmp(argv[1], "--drive") == 0 && argc >= 4)
         return DoDrive(argv[2], argv[3], argc >= 5 && strcmp(argv[4], "dup") == 0);
     if (strcmp(argv[1], "--emit") == 0) {

@@ -116,20 +116,33 @@ def to_screen(p, d):
 
 def buffers_for(t, draws):
     """Replay Lock / memcpy for the vertex and index buffers the draws use: {draw no: (vb bytes, ib bytes)}."""
+    allb = buffer_contents(t, draws)
+    return {d.no: (allb[d.no].get(d.stream0[0], b'') if d.stream0 else b'',
+                   allb[d.no].get(d.ibp, b'') if d.ibp else b'') for d in draws}
+
+
+def buffer_contents(t, draws):
+    """{draw no: {buffer pointer: bytes}} for every vertex stream and the index buffer of each draw, as they were
+    when it ran (a buffer created again at the same address starts empty)."""
     want = set()
     for d in draws:
-        if d.stream0:
-            want.add(d.stream0[0])
+        for s in (d.streams or {}).values():
+            if s and s[0]:
+                want.add(s[0])
         if d.ibp:
             want.add(d.ibp)
     last = max(d.no for d in draws)
     locks = {}
-    fills = []      # (call no, buffer pointer, offset)
+    fills = []      # (call no, buffer pointer, offset); offset None: the buffer was (re)created
     for c in t.calls:
         if c.no > last:
             break
         n = c.name
-        if n in ('IDirect3DVertexBuffer9::Lock', 'IDirect3DIndexBuffer9::Lock') and c.args.get('this') in want:
+        if n in ('IDirect3DDevice9::CreateVertexBuffer', 'IDirect3DDevice9::CreateIndexBuffer'):
+            p = d3dtrace.ref(c.args.get('ppVertexBuffer') or c.args.get('ppIndexBuffer'))
+            if p in want:
+                fills.append((c.no, p, None))
+        elif n in ('IDirect3DVertexBuffer9::Lock', 'IDirect3DIndexBuffer9::Lock') and c.args.get('this') in want:
             locks[d3dtrace.ref(c.args.get('ppbData'))] = (c.args['this'], c.args.get('OffsetToLock') or 0)
         elif n == 'memcpy' and locks:
             dest = c.args.get('dest')
@@ -140,7 +153,8 @@ def buffers_for(t, draws):
         elif n in ('IDirect3DVertexBuffer9::Unlock', 'IDirect3DIndexBuffer9::Unlock'):
             locks = {k: v for k, v in locks.items() if v[0] != c.args.get('this')}
     tmp = tempfile.mkdtemp(prefix='render_oracle_vb_')
-    data = {}
+    data = {no: (buf, None, b'') for no, buf, off in fills if off is None}
+    fills = [f for f in fills if f[2] is not None]
     try:
         nos = [f[0] for f in fills]
         for i in range(0, len(nos), 1500):
@@ -159,13 +173,16 @@ def buffers_for(t, draws):
     for d in sorted(draws, key=lambda d: d.no):
         while k < len(pending) and pending[k][0] < d.no:
             _no, (buf, off, blob) = pending[k]
+            k += 1
+            if off is None:
+                contents[buf] = bytearray()
+                continue
             b = contents.setdefault(buf, bytearray())
             if len(b) < off + len(blob):
                 b.extend(b'\0' * (off + len(blob) - len(b)))
             b[off:off + len(blob)] = blob
-            k += 1
-        out[d.no] = (bytes(contents.get(d.stream0[0], b'')) if d.stream0 else b'',
-                     bytes(contents.get(d.ibp, b'')) if d.ibp else b'')
+        ptrs = [s[0] for s in (d.streams or {}).values() if s and s[0]] + ([d.ibp] if d.ibp else [])
+        out[d.no] = {p: bytes(contents.get(p, b'')) for p in ptrs}
     return out
 
 

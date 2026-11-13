@@ -6,11 +6,12 @@
 ?DrawSignupSheet@@YAX_N@Z	6e300	open	args			low	constant on one side only: struct1_setF#5 ours(*, "@SPECIALSKILL", 0, r:248) orig("@SPECIALSKILL", *); struct1_setF#3 ours(*, "@DIFFICULTY", *) orig("@DIFFICULTY", 0, r:126)
 ?EnterPlayerName@@YAXXZ	70b90	inlined	string			low	counts ours/original: "_" 2/1
 ?EnterPlayerName@@YAXXZ	70b90	inlined	small		95(compared)	medium	
-?EnterPlayerName@@YAXXZ	70b90	inlined	small			low	0 17/18 (pushedx13,storedx4 | pushedx10,regargx3,storedx5); 3 4/1 (pushed,regargx3 | pushed); +4(pushed,regarg): ours inlines MeasureText; +68(pushedx2,regarg): ours inlines FUN_0046e300
+?EnterPlayerName@@YAXXZ	70b90	inlined	small			low	0 17/18 (pushedx13,storedx4 | pushedx10,regargx3,storedx5); 3 4/1 (pushed,regargx3 | pushed); +4(pushed,regarg): ours inlines GetRawInput; +68(pushedx2,regarg): ours inlines FUN_0046e300
 ?EnterPlayerName@@YAXXZ	70b90	inlined	args			low	constant on one side only: FUN_0042e730#0 ours(4) orig()
 ?EnterShipName@@YAXH@Z	71120	inlined+	string			low	counts ours/original: "_" 3/2
 ?EnterShipName@@YAXH@Z	71120	inlined+	float		-0.01	low	related: negated of 0.01
 ?EnterShipName@@YAXH@Z	71120	inlined+	float			low	counts ours/original: 0.01 5/1
 ?EnterShipName@@YAXH@Z	71120	inlined+	small		95(compared)	medium	
-?EnterShipName@@YAXH@Z	71120	inlined+	small			low	0 26/37 (comparedx8,pushedx13,storedx5 | comparedx6,pushedx18,regargx4,storedx9); +3(regargx2): ours inlines GetRawInput; +4(regarg): ours inlines MeasureText
+?EnterShipName@@YAXH@Z	71120	inlined+	small			low	0 26/37 (comparedx8,pushedx13,storedx5 | comparedx6,pushedx18,regargx4,storedx9); 1 5/4 (pushedx6,regarg | pushedx6); +3(regargx2): ours inlines GetRawInput; +4(regarg): ours inlines GetRawInput
 ?EnterShipName@@YAXH@Z	71120	inlined+	args			low	constant on one side only: GetRawInput#0 ours(*) orig(0); FUN_004cddf0#0 ours("pauseMenuBG.dds", *, *, *, *) orig("pauseMenuBG.dds", 0, 0, *, *, *); kHudQuad#0 ours(*, *, *, *, *, *, *, *, *, 0xffffffff, *) orig(*, 0, 0, *, *, 0, 0, *, *, 0xffffffff, 0); MeasureText#1 ours(*, "_", *) orig(*, "_", 0); MeasureText#0 ours(*, *, *) orig(*, *, 0); ftol2#2 ours(*, 138) orig(); FUN_004881b0#0 ours(*, *) orig(*, 138)
+?TrimNameToFit@@YA_NPAV?$BasicString@D@@@Z	70a80	inlined+	small			low	1 2/1 (pushed,regarg | compared)

@@ -89,7 +89,8 @@ def ftext(key):
 
 
 def esc(s):
-    return s.replace('\n', '\\n').replace('\t', '\\t').replace('\r', '\\r')
+    s = s.replace('\n', '\\n').replace('\t', '\\t').replace('\r', '\\r')
+    return ''.join(c if c >= ' ' else '\\x%02x' % ord(c) for c in s)
 
 
 def lit_bytes(x):
@@ -104,7 +105,8 @@ def lit_bytes(x):
 
 
 def printable(bs):
-    return all(0x20 <= c < 0x7f or c in (9, 10, 13) or c >= 0xa0 for c in bs)
+    # 1..13 and 0x7f..0x9f are glyphs in the game's fonts too (1 is the coin: "@NUM \x01")
+    return all(c >= 0x20 or 1 <= c <= 13 for c in bs)
 
 
 def cstring(read, isimm, back=True):
@@ -140,11 +142,11 @@ def cstring(read, isimm, back=True):
     s = data[:end]
     if not s:
         return '""' if isimm and read(-1, 1) == b'\0' else None
-    if not printable(s) or not (any(0x20 <= c < 0x7f for c in s) or (isimm and all(c in (9, 10, 13) for c in s))):
+    if not printable(s) or not (any(0x20 <= c < 0x7f for c in s) or (all(c in (9, 10, 13) for c in s) and (isimm or read(start - 1, 1) == b'\0'))):
         return None
     if sum(1 for c in s if c >= 0x80) * 2 > len(s):
         return None
-    return '"%s"' % s.decode('latin1').replace('\n', '\\n').replace('\t', '\\t').replace('\r', '\\r')
+    return '"%s"' % esc(s.decode('latin1'))
 
 
 def mem_op(ins):
@@ -439,7 +441,7 @@ class Ctx:
                         else:
                             data = rd(0, 4096)
                             s = data[:data.find(b'\0')] if b'\0' in data else data
-                            tok = ('s', '"%s"' % s.decode('latin1').replace('\n', '\\n').replace('\t', '\\t').replace('\r', '\\r'))
+                            tok = ('s', '"%s"' % esc(s.decode('latin1')))
                 elif name.startswith('$SG'):
                     rd = o.reader(name, 0, True) if name in o.where else None
                     tok = ('s', cstring(rd, True, back=False) or '?') if rd else None
@@ -454,8 +456,9 @@ class Ctx:
                     a = res.by.get(name)                  # by the exact name: short() of ??_7?$T@ is nonsense
                     key = a if a is not None else self.vtbl.get(cls.lstrip('?$').split('@')[0] if not cls.startswith('?$') else cls)
                     if key is None:
-                        key = self.find_table([res.by.get(e, res.by.get('??_G' + e[4:]) if e.startswith('??_E') else None)
-                                                    for e in o.table(name)]) or cls
+                        g = self.find_table([res.by.get(e, res.by.get('??_G' + e[4:]) if e.startswith('??_E') else None)
+                                                    for e in o.table(name)])
+                        key = ('g', g, cls) if g is not None else cls      # a guess from the slots
                     tok = ('v', key)
                 elif a is not None and self.im.rdata[0] <= a < self.im.rdata[1]:
                     if a in self.im.iat:
@@ -695,7 +698,11 @@ def events(seq, ctx, side):
                 if t and t[0] == 'i' and t[1] < 0x100 and not st:
                     smalls.append(('stored', t[1], track[reg(ops[1])][2]))
         elif m == 'cmp' and len(ops) == 2:
-            if ops[1].type == cx.X86_OP_IMM and imm_small is not None:
+            prev = seq[idx - 1][0] if idx else None
+            loop_end = prev is not None and prev.mnemonic in ('add', 'inc') and prev.operands and ops[0].type == cx.X86_OP_REG \
+                and prev.operands[0].type == cx.X86_OP_REG and prev.operands[0].reg == ops[0].reg
+            if ops[1].type == cx.X86_OP_IMM and imm_small is not None and not loop_end:
+                # (not the end of a loop counted in bytes: dd esi, 0x3c; cmp esi, 0x78 against dec esi; jnz)
                 smalls.append(('compared', imm_small, None))
             elif ops[1].type == cx.X86_OP_REG:
                 t = tracked(ops[1])
@@ -767,11 +774,14 @@ def events(seq, ctx, side):
         for r in wr:
             track.pop(FULL.get(ins.reg_name(r)), None)
         # loads of a constant into a register
-        if len(ops) == 2 and ops[0].type == cx.X86_OP_REG and ops[0].size == 4:
+        if len(ops) == 2 and ops[0].type == cx.X86_OP_REG and (ops[0].size == 4 or (ops[0].size == 1 and
+                                                                     ins.reg_name(ops[0].reg).endswith('l'))):
             dst = reg(ops[0])
             tok = None
             if m == 'mov' and ops[1].type == cx.X86_OP_IMM and imm_tok is not None:
                 tok = imm_tok
+                if tok[0] == 'f' and imm_ref is None:
+                    ev.flts[tok[1]] += 1              # a float's bits through a register (`mov eax, 0xc9742400`)
             elif m == 'xor' and ops[1].type == cx.X86_OP_REG and ops[1].reg == ops[0].reg:
                 tok = ('i', 0)
             elif m == 'or' and ops[1].type == cx.X86_OP_IMM and imm == 0xffffffff:
@@ -1033,14 +1043,23 @@ class Judge:
                  if {w for vv, w in wa if vv == v} != {w for vv, w in wb if vv == v}]
         if width:
             out.append(('float', '', '', 'low', 'width (4 float, 8 double): ' + '; '.join(width)))
-        multiset('vtable', a.vts, b.vts, ctx.vname)
+        # a vtable of ours found by its slots is a guess: it counts when the original has it, else it is unnamed
+        avts = collections.Counter()
+        for k, n in a.vts.items():
+            avts[k[1] if isinstance(k, tuple) and k[1] in b.vts else (k[2] if isinstance(k, tuple) else k)] += n
+        multiset('vtable', avts, b.vts, ctx.vname)
 
         # small immediates: per value over all classes
         ta, tb = collections.Counter(), collections.Counter()
+        # (*vtable[0])(1): the deleting destructor a smart pointer's release calls, one side's temporary only
         for (c, v), n in a.small.items():
             ta[v] += n
         for (c, v), n in b.small.items():
             tb[v] += n
+        for E, T_ in ((a, ta), (b, tb)):
+            T_[1] -= sum(1 for c, x, r in E.calls if c == 'ind+0' and x[:1] == (('i', 1),))
+            if T_[1] <= 0:
+                del T_[1]
         cls_of = lambda E, v: ','.join('%s%s' % (c, '' if n == 1 else 'x%d' % n) for (c, vv), n in sorted(E.small.items()) if vv == v)
         hard_a, hard_b, notes = [], [], []
         # `x < 16` against `x <= 15`: a bound compared only, one apart, as often on each side
@@ -1086,7 +1105,7 @@ class Judge:
         stack = lambda x: tuple(t for t in x if t != '*')
         allc = lambda x, r: collections.Counter(list(stack(x)) + [t[1] for t in r])
         desc = lambda xs, rs: '(%s)' % ', '.join([tokstr(ctx, t) for t in xs] + [tokstr(ctx, t) for t in rs])
-        hi, lo = [], []
+        hi, lo, med = [], [], []
         for c in ga:
             if c not in gb:
                 continue
@@ -1120,6 +1139,7 @@ class Judge:
                 where = '%s#%d' % (fname(c), [n for n, _x, _r in ga[c]].index(i))
                 sa_, sb_ = collections.Counter(stack(xa)), collections.Counter(stack(xb))
                 oa, ob = sa_ - sb_, sb_ - sa_
+                rbl = collections.Counter(t[1] for t in rb) - oa     # the original's register constants left over
                 oa -= collections.Counter(t[1] for t in rb)          # in a register on the other side
                 ob -= collections.Counter(t[1] for t in ra)
                 for mine, other in ((oa, ob), (ob, oa)):             # one of the values two paths push
@@ -1143,10 +1163,17 @@ class Judge:
                     lo.append((where, desc(xa, ra), desc(xb, rb)))
                 elif oa and ob:
                     hi.append((where, desc(xa, ra), desc(xb, rb), 'different constants'))
+                elif oa and rbl and len(stack(xa)) > len(stack(xb)):
+                    # ours pushes a constant the original passes in a register, with another value: a wrong
+                    # default argument looks like this (`= SMF_BACKGROUND` where the original clears EBX)
+                    med.append((where, desc(xa, ra), desc(xb, rb)))
                 else:
                     lo.append((where, desc(xa, ra), desc(xb, rb)))
         for where, x, y, why in hi:
             out.append(('args', '%s%s' % (where, x), '%s%s' % (where, y), 'high', why))
+        for where, x, y in med:
+            out.append(('args', '%s%s' % (where, x), '%s%s' % (where, y), 'medium',
+                        'our constant against another in a register (LTCG): a wrong default argument?'))
         if lo:
             out.append(('args', '', '', 'low', 'constant on one side only: ' + '; '.join('%s ours%s orig%s' % (w, x, y) for w, x, y in lo)))
         if ca == cb and ka != kb:

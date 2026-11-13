@@ -1,7 +1,7 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
 ??0CanopyPool@@QAE@V?$NiPointer@VNiAVObject@@@@I@Z	ee1c0	match	vtable	?$NiTPointerList@V?$NiPointer@VNiAVObject@@@@	PTR_FUN_0070fce8	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-?BuildLayers@FadingShaderCell@@UAEXAAV?$NiTArray@PAM@@AAV?$NiTMap@EG@@@Z	ee9c0	inlined	small			low	0 12/13 (comparedx6,pushedx2,storedx4 | comparedx5,pushedx4,storedx4); 48 2/1 (compared,pushed | compared); 49 2/1 (compared,pushed | compared)
-?BuildLayers@FadingShaderCell@@UAEXAAV?$NiTArray@PAM@@AAV?$NiTMap@EG@@@Z	ee9c0	inlined	args			low	constant on one side only: ind+c#0 ours(*, *, *, *, *, 0) orig(0, 0, *, *, *, 0); FUN_004effc0#1 ours(49, 1) orig(1); FUN_004effc0#0 ours(48, 0) orig(0)
+?BuildLayers@FadingShaderCell@@UAEXAAV?$NiTArray@PAM@@AAV?$NiTMap@EG@@@Z	ee9c0	inlined	small			low	0 12/13 (comparedx6,pushedx2,storedx4 | comparedx5,pushedx4,storedx4)
+?BuildLayers@FadingShaderCell@@UAEXAAV?$NiTArray@PAM@@AAV?$NiTMap@EG@@@Z	ee9c0	inlined	args			low	constant on one side only: ind+c#0 ours(*, *, *, *, *, 0) orig(0, 0, *, *, *, 0)
 ?CreateCell@FadingFixedFunctionRenderMode@@UAEPAVFLandscapeCell@@PAVFLandscape@@IIII@Z	edb50	match	vtable	?$NiTArray@PAVCellLayerBuilder@@ FadingFixedFunctionCell FixedFunctionCell	PTR_FUN_0070fd80 PTR_FUN_00712788 PTR_FUN_00712790	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?CreateCell@FadingFixedFunctionRenderMode@@UAEPAVFLandscapeCell@@PAVFLandscape@@IIII@Z	edb50	match	small			low	1 2/1 (pushed,stored | stored)
 ?CreateCell@FadingFixedFunctionRenderMode@@UAEPAVFLandscapeCell@@PAVFLandscape@@IIII@Z	edb50	match	args			low	constant on one side only: struct2_resize#0 ours(1) orig(*)

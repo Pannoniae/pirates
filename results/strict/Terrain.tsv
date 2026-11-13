@@ -1,8 +1,9 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
 ??0Terrain@@QAE@XZ	e8ff0	identical	vtable	?$NiTArray@M ?$NiTMap@EV?$NiPointer@VNiTexture@@@@ ?$NiTMapBase@V?$DFALL@V?$NiPointer@VNiTexture@@@@@@EV?$NiPointer@VNiTexture@@@@	PTR_FUN_0070fd48 PTR_FUN_0070fd64 PTR_FUN_0070fe10	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ??1Terrain@@UAE@XZ	e9170	match	vtable	?$NiTArray@M ?$NiTMap@EV?$NiPointer@VNiTexture@@@@ ?$NiTMapBase@V?$DFALL@V?$NiPointer@VNiTexture@@@@@@EV?$NiPointer@VNiTexture@@@@	PTR_FUN_0070fd48 PTR_FUN_0070fd64 PTR_FUN_0070fe10	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-?CreateCanopyCell@Terrain@@QAE_NII@Z	eb1d0	match	small			low	0 1/2 (pushed | compared,pushed); 1 5/6 (pushedx4,stored | pushedx5,stored)
-?DetachModels@Terrain@@UAEXXZ	ea360	inlined	small			low	0 35/36 (comparedx24,storedx11 | comparedx24,storedx12); 1 14/15 (pushedx14 | pushedx15)
+?CreateCanopyCell@Terrain@@QAE_NII@Z	eb1d0	match	vtable	CanopyCellData	NiExtraData	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+?CreateCanopyCell@Terrain@@QAE_NII@Z	eb1d0	match	small			low	0 1/2 (pushed | compared,pushed)
+?DetachModels@Terrain@@UAEXXZ	ea360	inlined	small			low	0 35/36 (comparedx24,storedx11 | comparedx24,storedx12)
 ?DrawCanopy@Terrain@@QAEXPAVNiCamera@@@Z	e9480	open	small			low	-2(compared): via FUN_004ad820
 ?FlattenFeatures@Terrain@@QAEXXZ	ec790	match	small			low	0 2/3 (comparedx2 | comparedx3)
 ?FlattenSpots@Terrain@@QAEXXZ	ec270	match	small		1(regarg)	medium	

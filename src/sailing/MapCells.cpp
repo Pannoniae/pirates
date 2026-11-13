@@ -342,6 +342,32 @@ void DrawMapCells(bool* townAudible, bool* townNear, int* townFade, bool inBattl
                     if (g_gameFlags & GF_CloseView) {
                         heading = turn;
                     }
+#ifdef PIRATES_MODERN
+                    // Widescreen: spread over and kept inside the whole screen (it points at the world), with the
+                    // original's margins; vanilla's is the 640 x 480 HUD, the centred 4:3 box on a wide screen.
+                    int screenLeft;
+                    int screenTop;
+                    int screenWidth;
+                    int screenHeight;
+                    GetHudMarkerRect(&screenLeft, &screenTop, &screenWidth, &screenHeight);
+                    int right = screenLeft + screenWidth - 32;
+                    int textX = SafeGetAxisAlignedDistance(heading, screenWidth * 3 / 4) + g_hudWidth / 2;
+                    if (textX < screenLeft + 32) {
+                        textX = screenLeft + 32;
+                    }
+                    if (textX > right) {
+                        textX = right;
+                    }
+                    int bottom = screenTop + screenHeight - 24;
+                    int textY = g_hudHeight / 2
+                                - SafeGetAxisAlignedDistance(heading + ANGLE_QUARTER_TURN, screenHeight * 2 / 3);
+                    if (textY < screenTop + 8) {
+                        textY = screenTop + 8;
+                    }
+                    if (textY > bottom) {
+                        textY = bottom;
+                    }
+#else
                     int right = g_hudWidth - 32;
                     int textX = SafeGetAxisAlignedDistance(heading, g_hudWidth * 3 / 4) + g_hudWidth / 2;
                     if (textX < 32) {
@@ -359,6 +385,7 @@ void DrawMapCells(bool* townAudible, bool* townNear, int* townFade, bool inBattl
                     if (textY > bottom) {
                         textY = bottom;
                     }
+#endif
                     g_textFormatter.SetText("@CITYNAME", g_cityNames[cityIndex]);
                     g_hudTextSize = 50;
                     DrawHudTextCentred(g_strBuffer, textX, textY, s_offscreenLabelColour, NULL);

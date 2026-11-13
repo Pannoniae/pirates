@@ -3059,3 +3059,78 @@ settings at 1280 x 720; each cause was found on the running game and checked aga
 - The keypad labels over the icons look the same at 960 x 720 (4:3, where the widescreen helpers return vanilla's
   values), and DrawKeypad's y + 15 / y + 23 at size 50 match 73b70. So the overlap is the original's layout, not a
   widescreen change.
+
+## 2026-11-13: the render oracle (tools/render_oracle): the original's Direct3D 9 stream against ours
+
+apitrace 14.0 (pinned, `fetch_apitrace.py`) traces both sides: the original from a scratch copy whose folder holds the
+32-bit wrapper as `d3d9.dll`, launched by dump.py's guarded `Run` (no harness change was needed: its d3d9 hooks see the
+wrapper's and the system's Direct3DCreate9 and both CreateDevice calls are already windowed); ours from a copied run
+folder with the 64-bit wrapper as `d3d9x64.dll` (system d3d9, or DXVK through `APITRACE_FORCE_MODULE_PATH`). Views are
+driven without input: the original's main-menu action table is patched (0x7253c0) and execution jumps to the menu's
+switch; our `/mode=`; the start town's card is answered by the debugger on both sides (ShowTownCard forced). Same seed
+and random pins as the logic oracle; same detail settings as the user's. `diff.py` aligns the draws per render target
+and diffs every state; `verts.py` rebuilds screen-space geometry from the traced buffers; `snapshot.py` replays a
+trace to a PNG with d3dretrace --headless under the same off-screen guards. README in the directory.
+
+First findings (1024 x 768; ours = build\msbuild\x64\Release of 05:10 unless noted):
+- **Before the shader-path fix** (devbuild of 04:07): every assembled NSB program missing (ours created 3 + 3
+  shaders, the original 16 + 12); the terrain cells went out with their UBYTE4 declaration on the fixed-function pipe.
+  The render lane had fixed it meanwhile (port.patch, ResolveShaderFileName); with the fix the sailing view matches
+  draw for draw (271 draws, 0 unmatched through DXVK), bytecode identical, 15 + 11 shaders created: one assembled pair
+  (vs 45a01e73, ps 53c7c076: two scrolling textures times vertex colour, with fog) is never created on our side.
+- **Fog / sky / sun**: FOGCOLOR and the matching shader constants are 0xFF75B1D9 in the original and 0xFF677AB9 in ours
+  (sailing), 0xFF9D9B92 against 0xFF6D7AA8 at the shipwright (also the clear colour); the sky dome's 4x4 textures are
+  re-uploaded with different texels; the directional light differs at the shipwright. Load-time texture contents are
+  byte-identical, so it is the time-of-day / weather computation (or its clock), not the renderer.
+- **Stage-0 filtering**: in the tavern and at the shipwright almost every draw samples stage 0 with POINT on our side,
+  LINEAR in the original (stages 1..3 agree). The HUD sheet's MIPFILTER is NONE on ours, LINEAR in the original.
+- **Texture slots**: the tavern's multi-textured characters bind stage 1 and stages 2..3 the other way round (same
+  stage ops): ours modulates by the second map and adds the base map (the player's clothes look metallic).
+- **Ghosts in town scenes**: the scene-transition overlay (the 1024 x 1024 screen copy drawn over the new scene) fades
+  204 -> 0 in about 140 frames in the original, 236 -> 32 over 245 frames in ours (linear, from a higher start). The
+  AdvancedLighting glow quad covers the whole screen at 16:9 too and uses the same camera as the scene.
+- **Shipwright backdrop**: ours draws seven far billboards (a 512 x 512 DXT5 atlas, texture coordinates outside the
+  0..1 cell under WRAP) the original does not draw there.
+- **Formats** are the same on both sides: X8R8G8B8 back buffer, D24S8, no multisampling, the 512 x 512 R5G6B5
+  reflection target in the original too (16-bit reflections are original behaviour), DXT1/3/5 textures.
+- The sailing keypad is identical to 0.1 px at 4:3 (glyph height 17, line step 12.8).
+
+## 2026-11-13: strict gate (tools/gate/strict.py, checks/strict_findings.tsv)
+
+tucheck.py decides on callees, constants >= 0x100 and globals, as sets. It leaves out string literals, float
+constants and vtables, does not let immediates below 0x100 decide, and compares no order, so a wrong texture name,
+scale or swapped argument rates `match`. `tools/gate/strict.py` compiles the same way (own directory, build/strict),
+takes the same claims and original-side reader, and compares per function: strings by contents (narrow and UTF-16;
+the original's: .rdata operands, including `and eax, offset "x"` from `c ? "x" : NULL`); floats by value (x87 / SSE
+operands, 4- and 8-byte .rdata loads, fld1 / fldz, float bit patterns moved as immediates or through a register);
+value immediates below 0x100 (pushed, stored outside the frame, compared, or left in a register at a call); the calls
+with their constant arguments (argument stack followed along forward jumps and merged where paths meet; our arity
+from undname, the original's from `ret N` / `add esp`; LTCG register arguments as `r:`), paired per callee by the
+constants they share; vtables, by name or by the original table whose slots our vtable's slots resolve to.
+Filters, each from a case found: c / -c / 1/c, c folded with 2 or from two one-sided constants, k x c of an unrolled
+loop, float rounding, 0.0 materialised differently, the 2^32 unsigned fix-up (medium), short literals stored as
+immediates, a byte loop end (`add esi, 0x3c; cmp esi, 0x78`), `x < 16` against `x <= 15`, loop counters, NiPointer
+releases (`(*vtbl[0])(1)`), values explained by a helper one side inlined (the original's body, or ours for a helper
+inline in a header), a dead base-vtable store, an empty subclass's ICF-folded vtable.
+
+Validation: no high or medium row on any tucheck-identical function. Three errors planted in a copy of
+render/Water.cpp ("fBumpOffset" misspelt, -50 -> -60, SetCameraNearFar's 10 and 100000 swapped) are all reported
+high; tucheck rates the three functions `match`. A planted wrong default (the old DuelSetup.cpp) is reported medium
+("our constant against another in a register"). On the files the logic oracle proves (MonthlyUpdate, LandBattle*,
+WorldLocations: 53 functions) the tool reports 0 high and 7 medium, all small-immediate artefacts of tail merging
+and LTCG registers in open functions. Tree: 2478 functions, about 200 with a high or medium row (102 high).
+
+Real error found: **SceneModel flags.** The constructor (gog baa30) and Load (bdca0) take the flags in EBX. At 26
+call sites the original clears EBX (synchronous load) where ours took the constructor's default `SMF_BACKGROUND`:
+BlastOverboard (5), DoShipBattleCore's boarding fade (2 branches), Dance (8), PlayDanceCamera (2),
+LoadTavernInterface (4), Pedia::ReadPicture (2), NewSneakModel (every sneak-town piece). Fixed with an explicit 0.
+All 684 original calls were classified against ours (build/tmp_strict/smflags.py, smsource.py, smcompare2.py); the
+rest agree. Everything else reported in render / terrain was compiler freedom or a tool fault (table in
+checks/strict_findings.tsv).
+
+Still invisible: arguments passed in registers are compared as a set (a swapped register pair, as SetSkyColors had,
+is not seen); argument attribution is heuristic (cdecl calls with merged clean-up, nested calls, indirect calls of
+unknown arity); data the code reads (tables, initialisers of our own globals and constants defined in other files)
+is not compared; control flow and which branch a constant sits on are not compared; the resolver merges overloads by
+short name (all SceneModel constructors are baa30 to it); compiler-folded expressions can hide a wrong factor of 2
+(reported low).

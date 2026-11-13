@@ -4,7 +4,7 @@
 ?CreateBartenderModel@@YAPAVSceneModel@@HH@Z	82830	inlined	small			low	0 24/32 (pushedx20,storedx4 | comparedx4,pushedx18,regargx2,storedx8)
 ?CreateBartenderModel@@YAPAVSceneModel@@HH@Z	82830	inlined	args			low	constant on one side only: FUN_004baaa0#1 ours() orig(0, "bartender_e.dds", "bart_p_var1.dds"); FUN_004bf760#1 ours(*, 0, "bartender_e.dds", "bart_p_var1.dds") orig(*)
 ?CreateButlerModel@@YAPAVSceneModel@@H@Z	826a0	match	vtable	NiRefObject SceneModel	PTR_FUN_006fd14c	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-?CreateButlerModel@@YAPAVSceneModel@@H@Z	826a0	match	args			low	constant on one side only: string_set#4 ours("butl_f_base.dds"|"butl_s_base.dds"|"butler_govm.kfm"|"butler_s_d_govm.kfm") orig(r:"butler_s_d_govm.kfm")
+?CreateButlerModel@@YAPAVSceneModel@@H@Z	826a0	match	args	string_set#4("butl_f_base.dds"|"butl_s_base.dds"|"butler_govm.kfm"|"butler_s_d_govm.kfm")	string_set#4(r:"butler_s_d_govm.kfm")	medium	our constant against another in a register (LTCG): a wrong default argument?
 ?CreateCrewModel@@YAPAVSceneModel@@HHH@Z	82a00	match	vtable		PTR_FUN_006fd14c	low	also stored by FUN_00482200
 ?CreateCrewModel@@YAPAVSceneModel@@HHH@Z	82a00	match	vtable	NiRefObject SceneModel		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?CreateCrewModel@@YAPAVSceneModel@@HHH@Z	82a00	match	small			low	0 16/18 (comparedx4,pushedx8,storedx4 | comparedx2,pushedx11,regarg,storedx4)

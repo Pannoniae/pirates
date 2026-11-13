@@ -350,6 +350,31 @@ DuelOutcome RunLandBattle(int city)
         if (!(g_gameFlags & GF_Paused)) {
             // The mouse at a screen edge scrolls the battlefield.
             g_landCameraMayRecentre = true;
+#ifdef PIRATES_MODERN
+            // Widescreen: the real screen's edges. The cursor is in HUD units and goes past 0..640 beside the
+            // centred 4:3 box, so vanilla's 640 x 480 edges would scroll wherever the mouse is in a side strip.
+            int screenLeft;
+            int screenTop;
+            int screenWidth;
+            int screenHeight;
+            GetHudScreenRect(&screenLeft, &screenTop, &screenWidth, &screenHeight);
+            if (g_cursorX <= screenLeft + s_landScrollEdge) {
+                g_landCameraY += g_landTimeStep * LAND_CELL_SIZE / s_landScrollMs;
+                g_cameraAimX = -1;
+                g_landCameraMayRecentre = false;
+            }
+            if (g_cursorX >= screenLeft + screenWidth - (s_landScrollEdge + 1)) {
+                g_landCameraY += g_landTimeStep * -LAND_CELL_SIZE / s_landScrollMs;
+                g_cameraAimX = -1;
+                g_landCameraMayRecentre = false;
+            }
+            if (g_cursorY <= screenTop + s_landScrollEdge) {
+                g_landCameraX += g_landTimeStep * LAND_CELL_SIZE / s_landScrollMs;
+                g_cameraAimX = -1;
+                g_landCameraMayRecentre = false;
+            }
+            if (g_cursorY >= screenTop + screenHeight - (s_landScrollEdge + 1)) {
+#else
             if (g_cursorX <= s_landScrollEdge) {
                 g_landCameraY += g_landTimeStep * LAND_CELL_SIZE / s_landScrollMs;
                 g_cameraAimX = -1;
@@ -366,6 +391,7 @@ DuelOutcome RunLandBattle(int city)
                 g_landCameraMayRecentre = false;
             }
             if (g_cursorY >= g_hudHeight - (s_landScrollEdge + 1)) {
+#endif
                 g_landCameraX += g_landTimeStep * -LAND_CELL_SIZE / s_landScrollMs;
                 g_cameraAimX = -1;
                 g_landCameraMayRecentre = false;

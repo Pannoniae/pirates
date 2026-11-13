@@ -91,6 +91,10 @@ void DrawBattleButtons()
         }
         int windSpeed = g_windSpeed;
         if (id == BB_Compass) {
+#ifdef PIRATES_MODERN
+            // HUD anchoring: the compass at the bottom left corner of the view; vanilla's is in the 640 x 480 layout.
+            HudAnchorScope anchor(HUD_ANCHOR_LEFT | HUD_ANCHOR_BOTTOM);
+#endif
             int left = g_hudWidth / 10 + 8;
             int top = g_hudHeight - g_hudHeight / 6;
             DrawSceneModelScaled(&g_battleCompassFrame, left - 79, top - 78, 62.5f);
@@ -274,22 +278,24 @@ void BlastOverboard(int type, int x, int y, int height, int slow, int screamSome
     switch (type) {
         case DBT_PlayerCrewman:
             g_debrisModels[i] =
-                new SceneModel(g_spBattleModelParent, "crewman_in_water_a.kfm", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+                new SceneModel(g_spBattleModelParent, "crewman_in_water_a.kfm", 0, 0, 0, 0, -1, 0, 0, 0, 0, 0);
             g_debrisModels[i]->SetHullNation(g_nationCodes[NAT_Pirate]);
             break;
         case DBT_EnemyCrewman:
             g_debrisModels[i] =
-                new SceneModel(g_spBattleModelParent, "crewman_in_water_a.kfm", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+                new SceneModel(g_spBattleModelParent, "crewman_in_water_a.kfm", 0, 0, 0, 0, -1, 0, 0, 0, 0, 0);
             g_debrisModels[i]->SetHullNation(g_nationCodes[g_battleShips[BATTLE_SIDE_SLOTS].nation]);
             break;
         case DBT_CannonBarrel:
-            g_debrisModels[i] = new SceneModel(g_spBattleModelParent, "cannon_barrel.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            g_debrisModels[i] =
+                new SceneModel(g_spBattleModelParent, "cannon_barrel.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0, 0);
             break;
         case DBT_CannonTruck:
-            g_debrisModels[i] = new SceneModel(g_spBattleModelParent, "cannon_truck.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            g_debrisModels[i] =
+                new SceneModel(g_spBattleModelParent, "cannon_truck.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0, 0);
             break;
         case DBT_Barrel:
-            g_debrisModels[i] = new SceneModel(g_spBattleModelParent, "barrel_01.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            g_debrisModels[i] = new SceneModel(g_spBattleModelParent, "barrel_01.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0, 0);
             break;
     }
     debris.type = type;

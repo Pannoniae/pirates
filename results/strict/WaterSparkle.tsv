@@ -19,5 +19,4 @@
 ?SetColor@WaterSparkle@@QAEXVNiColor@@@Z	e52c0	match	float			low	counts ours/original: 0 6/9
 ?SetEmittance@@YAXPAVNiAVObject@@ABQBVNiColor@@@Z	e6150	inlined+	vtable	NiVertexColorProperty		low	also stored by NiVertexColorProperty
 ?SetEmittance@@YAXPAVNiAVObject@@ABQBVNiColor@@@Z	e6150	inlined+	small			low	0 13/2 (comparedx9,storedx4 | storedx2); +1(stored): ours inlines NiVertexColorProperty
-?ShutdownWaterSparkles@@YAXXZ	e4d30	match	small			low	1 6/8 (pushedx6 | pushedx8)
 ?Update@WaterSparkle@@QAEXM@Z	e55f0	match	args			low	constant on one side only: ind+70#0 ours(*, *, *) orig(*, 1)

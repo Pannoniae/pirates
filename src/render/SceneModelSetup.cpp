@@ -313,15 +313,17 @@ void DressPlayerModel(SceneModel* model, eRank rank, eNation nation, int aging) 
             base->SetTexture(LoadTexture(outfit, NULL));
         }
     } else {
-        NiTexturingProperty::ShaderMap* outfitMap = property->GetShaderMap(1);
-        NiTexturingProperty::ShaderMap* glossMap = property->GetShaderMap(2);
-        NiSourceTexture* source = NiDynamicCast(NiSourceTexture, outfitMap->GetTexture());
-        if (!MatchName(outfit, source->GetFilename())) {
-            outfitMap->SetTexture(LoadTexture(outfit, NULL));
-        }
-        source = NiDynamicCast(NiSourceTexture, glossMap->GetTexture());
+        // EnvironmentMapNSF's shader maps: 0 environment, 1 gloss, 2 base (bcd90 compares map 1 with the gloss name
+        // and map 2 with the outfit's).
+        NiTexturingProperty::ShaderMap* glossMap = property->GetShaderMap(1);
+        NiTexturingProperty::ShaderMap* outfitMap = property->GetShaderMap(2);
+        NiSourceTexture* source = NiDynamicCast(NiSourceTexture, glossMap->GetTexture());
         if (!MatchName(gloss, source->GetFilename())) {
             glossMap->SetTexture(LoadTexture(gloss, NULL));
+        }
+        source = NiDynamicCast(NiSourceTexture, outfitMap->GetTexture());
+        if (!MatchName(outfit, source->GetFilename())) {
+            outfitMap->SetTexture(LoadTexture(outfit, NULL));
         }
     }
     // The hats and feathers each rank wears; the shadows of the hats not worn go.

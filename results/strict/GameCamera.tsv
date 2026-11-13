@@ -1,5 +1,5 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
-??0GameCamera@@QAE@M@Z	ff360	match	vtable	NiScreenSpaceCamera	NiCamera	high	
+??0GameCamera@@QAE@M@Z	ff360	match	vtable	GameCamera	NiCamera	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?GetCameraFov@@YAMPAVNiCamera@@@Z	ff4c0	match	float	114.5916		low	related: 57.29578 folded with 2 (the other side adds the value to itself)
 ?GetCameraFov@@YAMPAVNiCamera@@@Z	ff4c0	match	float		57.29578	low	related: 114.5916 folded with 2 (the other side adds the value to itself)
 ?GetCameraFov@@YAMPAVNiCamera@@@Z	ff4c0	match	float			low	width (4 float, 8 double): 0.5 ours 8, original 4

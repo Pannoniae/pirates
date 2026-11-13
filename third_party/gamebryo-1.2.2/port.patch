@@ -528,6 +528,63 @@
  }
  //---------------------------------------------------------------------------
  void NiD3DDefaultShader::UseQuickDecals(bool bQuickDecals)
+--- a/CoreLibs/NiDX9Renderer/NiD3DRenderState.cpp
++++ b/CoreLibs/NiDX9Renderer/NiD3DRenderState.cpp
+@@ -583,6 +583,38 @@
+             eSSType = pkSSInit->m_eType;
+         }
+     }
++}
++//---------------------------------------------------------------------------
++// Pirates: see the declaration.
++void NiD3DRenderState::ReapplyCachedStates()
++{
++#if !defined(_XBOX)
++    for (RenderStateInitialValue* pkInit = &ms_akInitialRenderStateSettings[0];
++        pkInit->m_eType != 0xFFFFFFFF; pkInit++)
++    {
++        m_pkD3DDevice->SetRenderState(pkInit->m_eType,
++            m_akRenderStateSettings[pkInit->m_eType].GetValue());
++    }
++    for (unsigned int i = 0; i < NiD3DPass::ms_uiMaxTextureBlendStages &&
++        i < NI_MAX_TEXTURE_STAGES; i++)
++    {
++        for (TextureStageStateInitialValue* pkTSSInit =
++            &ms_akInitialTextureStageStateSettings[0];
++            pkTSSInit->m_eType != 0xFFFFFFFF; pkTSSInit++)
++        {
++            m_pkD3DDevice->SetTextureStageState(i, pkTSSInit->m_eType,
++                m_akTextureStageStateSettings[i][pkTSSInit->m_eType].GetValue());
++        }
++        for (SamplerStateInitialValue* pkSSInit =
++            &ms_akInitialSamplerStateSettings[0];
++            pkSSInit->m_eType != 0xFFFFFFFF; pkSSInit++)
++        {
++            m_pkD3DDevice->SetSamplerState(i,
++                (D3DSAMPLERSTATETYPE)ms_auiSamplesStateMappings[pkSSInit->m_eType],
++                m_akSamplerStateSettings[i][pkSSInit->m_eType].GetValue());
++        }
++    }
++#endif
+ }
+ //---------------------------------------------------------------------------
+ void NiD3DRenderState::SaveTextureStageState()
+--- a/CoreLibs/NiDX9Renderer/NiD3DRenderState.h
++++ b/CoreLibs/NiDX9Renderer/NiD3DRenderState.h
+@@ -183,6 +183,13 @@
+     virtual void RestoreDeclaration() = 0;
+     virtual void ClearDeclaration(NiD3DVertexDeclaration hDeclaration) = 0;
+ 
++    // Pirates: sends the tracked render, texture stage and sampler states to
++    // the device again. D3DX effect creation and technique validation
++    // restore the device state they found through state blocks, bypassing
++    // this cache; afterwards a cached value the device no longer holds would
++    // never be set again (stage 0 drawn with POINT filtering).
++    void ReapplyCachedStates();
++
+     // Texture Stage and Sampler State management
+     virtual void InitTextureStageState();
+     virtual void SaveTextureStageState();
 --- a/CoreLibs/NiDX9Renderer/NiD3DShaderDeclaration.cpp
 +++ b/CoreLibs/NiDX9Renderer/NiD3DShaderDeclaration.cpp
 @@ -83,7 +83,9 @@
@@ -2136,6 +2193,30 @@
  
  #elif defined(_XBOX)
      enum FileMethod
+--- a/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectFactory.cpp
++++ b/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectFactory.cpp
+@@ -256,6 +256,10 @@
+         }
+ 
+         bool bSuccess = pkD3DXEffectFile->Initialize(pkEffect, ms_pkD3DDevice);
++        // Pirates: creating the effect restored device state through D3DX state
++        // blocks, bypassing the render-state cache (NiD3DRenderState::ReapplyCachedStates).
++        if (ms_pkD3DRenderer && ms_pkD3DRenderer->GetRenderState())
++            ms_pkD3DRenderer->GetRenderState()->ReapplyCachedStates();
+         assert (bSuccess);
+ 
+         return true;
+@@ -297,6 +301,10 @@
+ 
+     pkD3DXEffectFile->SetName(pcEffectName);
+     bool bSuccess = pkD3DXEffectFile->Initialize(pkEffect, ms_pkD3DDevice);
++        // Pirates: creating the effect restored device state through D3DX state
++        // blocks, bypassing the render-state cache (NiD3DRenderState::ReapplyCachedStates).
++        if (ms_pkD3DRenderer && ms_pkD3DRenderer->GetRenderState())
++            ms_pkD3DRenderer->GetRenderState()->ReapplyCachedStates();
+     assert (bSuccess);
+ 
+     return true;
 --- a/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectFactory.h
 +++ b/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectFactory.h
 @@ -66,7 +66,7 @@
@@ -2147,6 +2228,44 @@
          const char* pcOriginalName, char* pcTrueName);
  
      static void SetD3DRenderer(NiD3DRenderer* pkD3DRenderer);
+--- a/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectTechnique.cpp
++++ b/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectTechnique.cpp
+@@ -176,6 +176,18 @@
+             }
+         }
+ 
++#if defined(_DX9)
++        // Pirates: ValidateTechnique records and applies D3DX's own state blocks (default sampler states
++        // included) and restores the state it found, all bypassing the render-state cache: afterwards the device
++        // held POINT on sampler 0 while the cache said LINEAR, and every later stage-0 filter request matched
++        // the cache and was skipped (pixelated base textures; render oracle, tavern / shipwright). Validation
++        // runs without the renderer's state manager (no cache writes during it) and the cached states are sent
++        // to the device again after it.
++        LPD3DXEFFECTSTATEMANAGER pkPreviousManager = NULL;
++        pkD3DXEffect->GetStateManager(&pkPreviousManager);
++        pkD3DXEffect->SetStateManager(NULL);
++#endif  //#if defined(_DX9)
++
+         HRESULT hr = pkD3DXEffect->ValidateTechnique(m_pkTechnique);
+ 
+         if (FAILED(hr) && m_bSoftwareVPAcceptable && bSWVPSwitchable)
+@@ -191,6 +203,16 @@
+         if (bRestore)
+             pkRenderState->SetSoftwareVertexProcessing(bCurrentSWProcessing);
+ 
++#if defined(_DX9)
++        // Pirates: the manager the effect had (set again below on success).
++        pkD3DXEffect->SetStateManager(pkPreviousManager);
++        if (pkPreviousManager)
++            pkPreviousManager->Release();
++        // The validation's state-block restore left the device at the state
++        // it had before; make it agree with the render-state cache again.
++        pkRenderState->ReapplyCachedStates();
++#endif  //#if defined(_DX9)
++
+         if (SUCCEEDED(hr))
+         {
+ #if defined(_DX9)
 --- a/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/Win32/NiD3DXEffectLoader_DX9.cpp
 +++ b/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/Win32/NiD3DXEffectLoader_DX9.cpp
 @@ -47,7 +47,7 @@

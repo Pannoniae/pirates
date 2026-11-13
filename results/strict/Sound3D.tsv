@@ -1,6 +1,6 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
 ??1Sound3D@@UAE@XZ	131ac0	open	vtable	SoundObject		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-??1Sound3D@@UAE@XZ	131ac0	open	small			low	0 6/7 (storedx6 | compared,storedx6); -1(pushed): via FUN_005289f0
+??1Sound3D@@UAE@XZ	131ac0	open	small			low	0 6/7 (storedx6 | compared,storedx6)
 ??_GSoundObject@@UAEPAXI@Z	131a10	identical	vtable	SoundObject		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?GetMixVolume@Sound3D@@AAEMXZ	132810	match	float		1	high	
 ?GetMixVolume@Sound3D@@AAEMXZ	132810	match	float			low	counts ours/original: 0 1/2
@@ -12,7 +12,7 @@
 ?Halt@Sound3D@@UAE_NXZ	1323f0	match	small			low	-1(pushed): via FUN_0052ff60
 ?Halt@Sound3D@@UAE_NXZ	1323f0	match	args			low	constant on one side only: ind+3c#0 ours(*, *, *) orig(3, *)
 ?Open@Sound3D@@UAE_NPBD@Z	131ff0	match	small		3(pushed)	medium	
-?Open@Sound3D@@UAE_NPBD@Z	131ff0	match	small			low	1 1/3 (stored | pushed,storedx2)
+?Open@Sound3D@@UAE_NPBD@Z	131ff0	match	small			low	1 2/3 (storedx2 | pushed,storedx2)
 ?Open@Sound3D@@UAE_NPBD@Z	131ff0	match	args			low	constant on one side only: ind+4c#0 ours(*, *, *, *, *) orig(1|3, *, *)
 ?Pause@Sound3D@@UAE_NXZ	132450	match	small		3(pushed)	medium	
 ?Pause@Sound3D@@UAE_NXZ	132450	match	small			low	1 2/4 (pushed,stored | pushedx2,storedx2)
@@ -20,7 +20,8 @@
 ?Play@Sound3D@@UAE_NXZ	132300	match	small		3(pushedx2)	medium	
 ?Play@Sound3D@@UAE_NXZ	132300	match	small			low	0 4/5 (pushedx2,storedx2 | pushedx2,storedx3); 1 3/6 (pushed,storedx2 | pushedx3,storedx3)
 ?Play@Sound3D@@UAE_NXZ	132300	match	args			low	constant on one side only: ind+40#0 ours(*, *, 0) orig(3, *, 0); ind+38#0 ours(*, *) orig(1|3, *)
-?Restart@Sound3D@@UAE_NXZ	1324c0	match	small		1(pushed,stored) 3(pushed)	medium	
+?Restart@Sound3D@@UAE_NXZ	1324c0	match	small		3(pushed)	medium	
+?Restart@Sound3D@@UAE_NXZ	1324c0	match	small			low	1 1/2 (stored | pushed,stored)
 ?Restart@Sound3D@@UAE_NXZ	1324c0	match	args			low	constant on one side only: ind+44#0 ours(*, *, *) orig(1|3, *)
 ?SetCone@Sound3D@@UAE_NHHM@Z	133530	match	small		1(pushed) 3(pushed)	medium	
 ?SetCone@Sound3D@@UAE_NHHM@Z	133530	match	args			low	constant on one side only: ind+90#0 ours(*, *, *, *, *, *, *, *) orig(3, *, *, *, *, *)

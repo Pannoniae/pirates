@@ -203,6 +203,7 @@ def shader_identity(text):
     consts = {}
     in_regs = False
     instr = []
+    code = []   # the instructions after the version line (not a preshader's)
     version = '?'
     for ln in lines:
         s = ln.strip()
@@ -210,6 +211,7 @@ def shader_identity(text):
             body = s[2:].strip()
             if body.startswith('Registers:'):
                 in_regs = True
+                consts = {}   # a preshader's table comes first: the shader's own is the last one
                 continue
             if in_regs:
                 m = re.match(r'^([A-Za-z_][A-Za-z0-9_\[\]]*)\s+([cbis]\d+)\s+(\d+)$', body)
@@ -222,17 +224,25 @@ def shader_identity(text):
             continue
         if re.match(r'^(vs|ps)_\d', s):
             version = s
+            code = []
         instr.append(s)
+        if version != '?':
+            code.append(s)
     sig = '%s{%s}' % (version, ','.join(sorted(consts)))
-    if not consts:
-        # No constant table (assembled programs): the float registers the instructions read, minus the ones the
-        # program defines itself; c[a0.x + N] (relative) is listed as "c[a0+N]" with the 16 registers from N.
-        defined = {int(m) for m in re.findall(r'^def c(\d+)', '\n'.join(instr), re.M)}
-        for ln in instr:
+    # The float registers the code reads that no table entry covers (assembled programs have no table; a
+    # preshader's outputs have no names), minus the ones the program defines itself; c[a0.x + N] (relative) is
+    # listed as "c[a0+N]" with the 16 registers from N.
+    covered = set()
+    for reg, size in consts.values():
+        if reg[0] == 'c':
+            covered.update(range(int(reg[1:]), int(reg[1:]) + size))
+    defined = {int(m) for m in re.findall(r'^def c(\d+)', '\n'.join(code), re.M)}
+    if True:
+        for ln in code:
             if ln.startswith(('def ', 'vs_', 'ps_', 'dcl')):
                 continue
             for m in re.findall(r'\bc(\d+)\b', ln):
-                if int(m) not in defined:
+                if int(m) not in defined and int(m) not in covered:
                     consts['c%s' % m] = ('c%s' % m, 1)
             for m in re.findall(r'c\[a0\.\w\s*\+\s*(\d+)\]', ln):
                 consts['c[a0+%s]' % m] = ('c%s' % m, 16)
@@ -289,7 +299,7 @@ class Resource:
 class Draw:
     __slots__ = ('no', 'frame', 'index', 'rt', 'ds', 'viewport', 'clears', 'call', 'prim', 'vfmt', 'stride', 'ib',
                  'vs', 'ps', 'textures', 'rs', 'samp', 'tss', 'vsc', 'psc', 'ff',
-                 'xf', 'stream0', 'ibp', 'args', 'fvfraw', 'declp')
+                 'xf', 'stream0', 'ibp', 'args', 'fvfraw', 'declp', 'streams')
 
     def key(self, level):
         tex = tuple(t for t in self.textures)
@@ -554,6 +564,7 @@ class Trace:
         d.psc = self._consts(st.ps, st.psc)
         d.xf = {k: st.xf.get(k) for k in ('D3DTS_WORLD', 'D3DTS_VIEW', 'D3DTS_PROJECTION')}
         d.stream0 = st.streams.get(0)
+        d.streams = dict(st.streams)
         d.ibp = st.ib
         d.args = dict(a)
         d.fvfraw = st.fvf

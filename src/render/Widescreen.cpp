@@ -141,11 +141,8 @@ static int GetHudAnchorPixelWidth() {
     return width;
 }
 
-// TEMPORARY (2026-11-13): anchoring is half-done; every shift is 0 until it is finished. Remove with the last site.
-static const bool s_bHudAnchorFinished = false;
-
 int GetHudAnchorShiftX(int anchor) {
-    if (!s_bHudAnchorFinished || !g_bHudAnchor ||(anchor & (HUD_ANCHOR_LEFT | HUD_ANCHOR_RIGHT)) == 0) {
+    if (!g_bHudAnchor || (anchor & (HUD_ANCHOR_LEFT | HUD_ANCHOR_RIGHT)) == 0) {
         return 0;
     }
     int pixelWidth = GetInterfacePixelWidth();
@@ -154,12 +151,23 @@ int GetHudAnchorShiftX(int anchor) {
 }
 
 int GetHudAnchorShiftY(int anchor) {
-    if (!s_bHudAnchorFinished || !g_bHudAnchor ||(anchor & (HUD_ANCHOR_TOP | HUD_ANCHOR_BOTTOM)) == 0) {
+    if (!g_bHudAnchor || (anchor & (HUD_ANCHOR_TOP | HUD_ANCHOR_BOTTOM)) == 0) {
         return 0;
     }
     int pixelHeight = GetInterfacePixelHeight();
     int shift = (g_windowHeight - pixelHeight) * g_interfaceHeight / (2 * pixelHeight);
     return (anchor & HUD_ANCHOR_TOP) ? -shift : shift;
+}
+
+void GetHudMarkerRect(int* x, int* y, int* width, int* height) {
+    if (g_bHudAnchor) {
+        GetHudScreenRect(x, y, width, height);
+        return;
+    }
+    *x = 0;
+    *y = 0;
+    *width = g_interfaceWidth;
+    *height = g_interfaceHeight;
 }
 
 HudAnchorScope::HudAnchorScope(int anchor) {
@@ -181,6 +189,16 @@ HudAnchorScope::~HudAnchorScope() {
 
 void SetSceneAspectCap(int cameraDepth, float cap) {
     s_sceneAspectCaps[cameraDepth] = cap;
+}
+
+SceneAspectCapScope::SceneAspectCapScope() {
+    m_depth = g_cameraDepth;
+    m_saved = s_sceneAspectCaps[m_depth];
+    s_sceneAspectCaps[m_depth] = SET_SCENE_ASPECT_CAP;
+}
+
+SceneAspectCapScope::~SceneAspectCapScope() {
+    s_sceneAspectCaps[m_depth] = m_saved;
 }
 
 void PillarboxFrame() {

@@ -122,8 +122,10 @@ void SetLightShaderConstants(NiDirectionalLight* sun, NiAmbientLight* ambient, N
 // (g_spTimeOfDay) to it and takes its "Fog", "Sky", ambient and "Scene" lights into the fog, the sky, the scene
 // lights and the shaders.
 void SetTimeOfDay(int timeOfDay);
-// The fog colour, the background and the sky dome's two cylinders: the horizon colour below, the sky colour above.
-void SetSkyColors(const NiColor* horizon, const NiColor* sky);
+// The fog colour and the background (horizon), and the sky dome's two cylinders: the lower one from the sky colour
+// down to the horizon colour, the upper one all sky colour. SetTimeOfDay passes the "Sky" light's colour, then the
+// "Fog" light's (ae0d0: the second argument is the fog's).
+void SetSkyColors(const NiColor* sky, const NiColor* horizon);
 // Shows the "SNAP" picture for a second, fading to black over it.
 void ShowSnapPicture();
 

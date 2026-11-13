@@ -1,4 +1,5 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
+?Create3DSamples@AudioDriver@@UAE_NXZ	12ef50	match	small			low	1 1/2 (stored | storedx2)
 ?GetLoopCount@AudioDriver@@UAE_NHHPAH@Z	12e270	inlined	small		0(pushedx2)	medium	
 ?GetPan@AudioDriver@@UAE_NHHPAM@Z	12e600	inlined	small		0(pushed)	medium	
 ?GetPlaybackRate@AudioDriver@@UAE_NHHPAH@Z	12e0d0	inlined	small		0(pushedx2)	medium	

@@ -1,4 +1,5 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
+??1TextFileStream@@UAE@XZ	12b40	identical	vtable	FileStream	stream	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?DetectEncoding@TextFileStream@@QAEXXZ	f8110	match	small			low	2 3/2 (compared,pushed,regarg | compared,pushed)
 ?LoadText@TextFileStream@@QAEXXZ	f8250	inlined	small			low	0 8/12 (pushed,storedx7 | comparedx4,pushed,storedx7)
 ?ReadChar@TextFileStream@@QAE_NPAD@Z	f8980	match	small			low	1 4/3 (comparedx2,pushedx2 | comparedx2,pushed)

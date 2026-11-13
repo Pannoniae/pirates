@@ -222,20 +222,20 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
     SceneModel* ballroomLights;
     switch (g_cityStats[cityIndex].nation) {
         case NAT_English:
-            ballroom = new SceneModel(g_spSetRoot, "e_gov_ballroom.NIF", 0, 0, 0, 0, -1, 0, 0, 0, 0);
-            ballroomLights = new SceneModel(g_spSetRoot, "e_gov_ballroom_lights.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            ballroom = new SceneModel(g_spSetRoot, "e_gov_ballroom.NIF", 0, 0, 0, 0, -1, 0, 0, 0, 0, 0);
+            ballroomLights = new SceneModel(g_spSetRoot, "e_gov_ballroom_lights.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0, 0);
             break;
         case NAT_Spanish:
-            ballroom = new SceneModel(g_spSetRoot, "s_gov_ballroom.NIF", 0, 0, 0, 0, -1, 0, 0, 0, 0);
-            ballroomLights = new SceneModel(g_spSetRoot, "s_gov_ballroom_lights.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            ballroom = new SceneModel(g_spSetRoot, "s_gov_ballroom.NIF", 0, 0, 0, 0, -1, 0, 0, 0, 0, 0);
+            ballroomLights = new SceneModel(g_spSetRoot, "s_gov_ballroom_lights.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0, 0);
             break;
         case NAT_Dutch:
-            ballroom = new SceneModel(g_spSetRoot, "d_gov_ballroom.NIF", 0, 0, 0, 0, -1, 0, 0, 0, 0);
-            ballroomLights = new SceneModel(g_spSetRoot, "d_gov_ballroom_lights.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            ballroom = new SceneModel(g_spSetRoot, "d_gov_ballroom.NIF", 0, 0, 0, 0, -1, 0, 0, 0, 0, 0);
+            ballroomLights = new SceneModel(g_spSetRoot, "d_gov_ballroom_lights.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0, 0);
             break;
         default:
-            ballroom = new SceneModel(g_spSetRoot, "f_gov_ballroom.NIF", 0, 0, 0, 0, -1, 0, 0, 0, 0);
-            ballroomLights = new SceneModel(g_spSetRoot, "f_gov_ballroom_lights.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            ballroom = new SceneModel(g_spSetRoot, "f_gov_ballroom.NIF", 0, 0, 0, 0, -1, 0, 0, 0, 0, 0);
+            ballroomLights = new SceneModel(g_spSetRoot, "f_gov_ballroom_lights.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0, 0);
             break;
     }
     SceneModel* candleFlame =

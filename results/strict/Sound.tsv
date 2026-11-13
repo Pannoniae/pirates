@@ -1,7 +1,7 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
-??0AudioListener@@QAE@XZ	130260	match	small			low	0 17/19 (compared,storedx16 | comparedx2,storedx17); 1 1/2 (pushed | pushedx2)
+??0AudioListener@@QAE@XZ	130260	match	small			low	0 17/19 (compared,storedx16 | comparedx2,storedx17)
 ??_GSound2D@@UAEPAXI@Z	130730	open	vtable	SoundObject		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-?Clear@SoundScapeSet@@QAEXXZ	12fee0	match	float		-1	high	
+?Clear@SoundScapeSet@@QAEXXZ	12fee0	match	float			low	counts ours/original: -1 1/3
 ?GetMixVolume@Sound2D@@AAEMXZ	131070	match	float		1	high	
 ?GetPosition@Sound2D@@UAEHXZ	131840	match	small		0(pushed) 2(pushed)	medium	
 ?GetPosition@Sound2D@@UAEHXZ	131840	match	args			low	constant on one side only: ind+6c#0 ours(*, *, *, *, *) orig(2, *, *, *)
@@ -15,12 +15,10 @@
 ?Play@Sound2D@@UAE_NXZ	130c10	match	small		2(pushedx2)	medium	
 ?Play@Sound2D@@UAE_NXZ	130c10	match	small			low	0 4/8 (pushedx2,storedx2 | pushedx4,storedx4); 1 3/5 (pushed,storedx2 | pushed,storedx4)
 ?Play@Sound2D@@UAE_NXZ	130c10	match	args			low	constant on one side only: ind+40#0 ours(*, *, 0) orig(2, *, 0); ind+38#0 ours(*, *) orig(2, *)
-?PlayScript@SoundScapeInstance@@QAE_NHHVNiPoint3@@@Z	133ac0	match	small			low	0 5/4 (pushedx4,stored | pushedx3,stored)
-?PlayScript@SoundScapeInstance@@QAE_NHHVNiPoint3@@@Z	133ac0	match	args			low	constant on one side only: FUN_005281c0#0 ours(*, 0, 0, -1, -1, 0xffffffff, 0xffffffff, 0) orig(*, 0, -1, -1, 0xffffffff, 0xffffffff, 0)
-?Reset@SoundScapeInstance@@QAE_NXZ	1339f0	match	float		-1	high	
-?Reset@SoundScapeSet@@QAE_NXZ	12fe60	match	float		-1	high	
+?Reset@SoundScapeInstance@@QAE_NXZ	1339f0	match	float			low	counts ours/original: -1 1/3
+?Reset@SoundScapeSet@@QAE_NXZ	12fe60	match	float			low	counts ours/original: -1 1/3
 ?Restart@Sound2D@@UAE_NXZ	130de0	match	small		2(pushed)	medium	
-?Restart@Sound2D@@UAE_NXZ	130de0	match	small			low	0 1/3 (stored | pushed,storedx2)
+?Restart@Sound2D@@UAE_NXZ	130de0	match	small			low	0 1/3 (stored | pushed,storedx2); 1 1/2 (stored | storedx2)
 ?Restart@Sound2D@@UAE_NXZ	130de0	match	args			low	constant on one side only: ind+44#0 ours(*, *, *) orig(2, *)
 ?SetLocation@Sound2D@@UAE_NVNiPoint3@@@Z	1311b0	match	small		0(pushed) 2(pushed)	medium	
 ?SetLocation@Sound2D@@UAE_NVNiPoint3@@@Z	1311b0	match	args			low	constant on one side only: ind+78#0 ours(*, *, *, *, *, *, *, *) orig(2, *, *, *, *)

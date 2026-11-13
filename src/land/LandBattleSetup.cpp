@@ -40,6 +40,11 @@ void DrawLandModifierKeys()
     if (!g_bKeypadExpanded) {
         return;
     }
+#ifdef PIRATES_MODERN
+    // HUD anchoring: the Ctrl / Shift keys sit on the keypad, so they move with it to the bottom right corner;
+    // vanilla's are in the 640 x 480 layout.
+    HudAnchorScope anchor(HUD_ANCHOR_RIGHT | HUD_ANCHOR_BOTTOM);
+#endif
     bool ctrl = GetAsyncKeyState(VK_CONTROL) != 0;
     bool shift = GetAsyncKeyState(VK_SHIFT) != 0;
     int width;

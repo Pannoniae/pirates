@@ -443,14 +443,14 @@ int DoShipBattleCore(int forReal)
                 int screenHeight;
                 GetHudScreenRect(&screenX, &screenY, &screenWidth, &screenHeight);
                 spBoardingFade = new SceneModel(g_spInterfaceRoot, NULL, 0, 0, screenWidth, screenHeight,
-                                                alpha << 24, 0, 0, 0, 0);
+                                                alpha << 24, 0, 0, 0, 0, 0);
                 if (spBoardingFade != NULL) {
                     DrawHudModel(spBoardingFade, (int)(screenX + spBoardingFade->m_width * 0.5f),
                               (int)(screenY + spBoardingFade->m_height * 0.5f), 100.0f, 0.0f);
                 }
 #else
                 spBoardingFade = new SceneModel(g_spInterfaceRoot, NULL, 0, 0, g_hudWidth, g_hudHeight,
-                                                alpha << 24, 0, 0, 0, 0);
+                                                alpha << 24, 0, 0, 0, 0, 0);
                 if (spBoardingFade != NULL) {
                     DrawHudModel(spBoardingFade, (int)(spBoardingFade->m_width * 0.5f),
                               (int)(spBoardingFade->m_height * 0.5f), 100.0f, 0.0f);
@@ -557,6 +557,11 @@ int DoShipBattleCore(int forReal)
                     }
 
                     // The ship's panel: name, flag, guns / crew / speed and the upgrades, the player's at the left.
+#ifdef PIRATES_MODERN
+                    // HUD anchoring: each side's panel at its top corner of the view, the load bar at the bottom left.
+                    // Vanilla lays them out in the 640 x 480 space.
+                    HudAnchorScope panelAnchor(HUD_ANCHOR_TOP | (side != 0 ? HUD_ANCHOR_RIGHT : HUD_ANCHOR_LEFT));
+#endif
                     int top = slot != 0 ? 60 : 0;
                     int centreX = g_hudWidth / 4 + (side != 0 ? g_hudWidth / 2 : 0);
                     if (side != 0) {
@@ -622,6 +627,9 @@ int DoShipBattleCore(int forReal)
 #else
                     g_textFormatter.SetText("@NUM guns loaded", ship.cannonsLoaded);
 #endif
+#ifdef PIRATES_MODERN
+                    panelAnchor.Anchor(HUD_ANCHOR_LEFT | HUD_ANCHOR_BOTTOM);
+#endif
                     if (side == 0) {
                         BattleShip& own = g_battleShips[slot];
                         int bottom = g_hudHeight - 20;
@@ -647,6 +655,9 @@ int DoShipBattleCore(int forReal)
                             DrawHudText(NULL, g_strBuffer, 70, bottom - 8, 67, -1, HUD_ALIGN_CENTRED, -1, 0);
                         }
                     }
+#ifdef PIRATES_MODERN
+                    panelAnchor.Anchor(HUD_ANCHOR_NONE);
+#endif
                     if (!(g_gameFlags & GF_Paused)) {
                         MoveBattleShip(side, slot, false);
                     }

@@ -49,6 +49,7 @@ The whole analysis pipeline, in order, is in `LEDGER.md` ("The pipeline"). Day t
 ```bash
 python tools/ghidra/decomp.py <rva|name> [--asm]        # decompiled C of a target function, with callers and callees
 python tools/gate/tucheck.py <file.cpp> [--diff NAME]   # compile with cl 13.10, compare each claimed function with the original
+python tools/gate/strict.py <file.cpp> | --all [--show NAME]   # what tucheck leaves out: strings, floats, small values, per-call constant arguments, vtables -> results/strict
 python tools/map/fnmap.py                               # the retail05 <-> gog function and data map -> build/map
 ```
 

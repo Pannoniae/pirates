@@ -1,0 +1,25 @@
+#file	function	what	verdict	fixed
+battle/BattleShipMotion.cpp	BlastOverboard	SceneModel flags: the original clears EBX (0, foreground) for crewman x2, cannon_barrel, cannon_truck, barrel_01; ours took the default SMF_BACKGROUND (1)	real	yes (explicit 0)
+battle/ShipBattleCore.cpp	DoShipBattleCore	SceneModel flags of the boarding fade quad: original 0, ours default 1 (both branches)	real	yes (explicit 0)
+dance/Dance.cpp	Dance	SceneModel flags of the four ballrooms and ballroom_lights: original 0, ours default 1	real	yes (explicit 0)
+dance/DanceSupport.cpp	PlayDanceCamera	SceneModel flags of dance_intro_camera / dance_outro_camera: original 0, ours default 1	real	yes (explicit 0)
+duel/DuelSetup.cpp	LoadTavernInterface	SceneModel flags of tav_s/e/f/d_iface: original 0, ours default 1	real	yes (explicit 0)
+pedia/PediaPages.cpp	Pedia::ReadPicture	SceneModel flags of both pictures: original 0, ours default 1	real	yes (explicit 0)
+sneak/SneakAroundTown.cpp	NewSneakModel (SneakAroundTown)	SceneModel flags of every town scenery piece: original 0, ours default 1	real	yes (explicit 0)
+render/Water.cpp	Water::Update	float: ours 1000, original 0.01 and 100000 (m_scale * 0.01f * scale * 100000.0f reassociated by cl in ours)	compiler freedom (rounding only)	no
+render/Water.cpp	Water::Water	small: the original stores the WaterSparkle seed 7 before overwriting it with this; ours drops the dead store	compiler freedom	no
+render/Water.cpp	CreateReflectionCamera	vtable 30d868 stored again after GameCamera's constructor (an empty subclass whose vtable ICF folded into GameCamera's)	compiler/linker freedom (filter taught)	no
+render/FTrail.cpp	FTrail::AddSegment	floats k/6 only in ours: the k loop unrolled and folded	compiler freedom (filter taught)	no
+render/GameCamera.cpp	GetCameraFov	float: ours 2 * 57.29578 folded, the original adds atan to itself	compiler freedom (filter taught)	no
+render/HudDraw.cpp	ArgbToColor	float 2^32 in ours: an unsigned to float conversion; the operand is 0..255 here	compiler freedom (medium rule)	no
+render/ShaderChoice.cpp	ShipHullShaderChoice ctor	"TShipHull_11" only in ours: the original's `and eax, offset` was dropped by the tool	tool (fixed)	n/a
+render/SceneModelSetup.cpp	SceneModel::SetShipNation	emblem strings only in ours: ours inlines SetSailEmblems, the original calls it	inlining (filter taught)	no
+render/SceneLighting.cpp	SetSkyColors	push 1 twice in the original: NiPointer temporaries released through vtable slot 0	compiler/source shape (filter taught)	no
+render/SceneLighting.cpp	SetLightShaderConstants	cmp esi, 0x78 in ours: the sparkle loop's end counted in bytes, the original counts down	compiler freedom (filter taught)	no
+terrain/FLandscapeCells.cpp	FillTexCoords / CreateGeometry / FillVertices	0.995 / 1.005 / 2^32 only in the original: our helpers HasUnscaledTexCoords / FillHeightVertices hold them	inlining (filter taught)	no
+terrain/LandscapeConfig.cpp	LandscapeManager ctor / PrepareTerrains	-1e6 and 5.0 moved through a register	tool (fixed)	n/a
+terrain/TerrainShader.cpp	PackFloat3ToUByte4	127.5 only in ours: 255 * 0.5 folded	compiler freedom	no
+core/TextFile.cpp	ReadLine / WriteNarrowLine / ...	"\r\n" and L"\r\n" only in ours: the tool rejected whitespace-only literals	tool (fixed)	n/a
+core/AssetIndex.cpp	ScanArchives	"FPK" read as a vtable	tool (fixed)	n/a
+land/LandBattleCombat.cpp	UpdateLandBattleSide	0.0 from a constant in ours, from a stored integer 0 in the original; -1000 against 1000 negated	compiler freedom (filter taught)	no
+game/MonthlyUpdate.cpp	SpawnDeliveryMissionsNearPlayer	small 5/9/10 pushed in the original's branches before a merged call; ours computes into a variable	compiler freedom (tail merging)	no

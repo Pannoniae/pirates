@@ -284,7 +284,7 @@ void Pedia::ReadPicture(const String& text, int* start, int* end) {
         if (m_pictureKind == PEDIA_PICTURE_MODEL) {
             m_picture.left = 264 - m_picture.width / 2;
             m_picture.top = 144 - (int)m_lineHeight - m_picture.height;
-            m_spPictureModel = new SceneModel(g_spActorRoot, fileName.m_chars, 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            m_spPictureModel = new SceneModel(g_spActorRoot, fileName.m_chars, 0, 0, 0, 0, -1, 0, 0, 0, 0, 0);
             SetAlphaTestReference(m_spPictureModel->GetRoot(), 0x80);
             m_spPictureModel->SetAnimationTime(m_picture.animation, GetElapsedTimeMs());
             m_spPictureModel->GetRoot()->Update(0.0f, true);
@@ -301,7 +301,7 @@ void Pedia::ReadPicture(const String& text, int* start, int* end) {
         } else {
             m_spPictureModel = new SceneModel(g_spInterfaceRoot, fileName.m_chars, 0, 0, m_picture.width,
                                               m_picture.height, -1, m_picture.left, m_picture.top,
-                                              m_picture.left + m_picture.width, m_picture.top + m_picture.height);
+                                              m_picture.left + m_picture.width, m_picture.top + m_picture.height, 0);
             m_picture.width = (int)(m_picture.width * m_picture.scale);
             m_picture.height = (int)(m_picture.height * m_picture.scale);
             m_picture.left = 584 - m_picture.width;

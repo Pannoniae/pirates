@@ -274,13 +274,13 @@ SceneModel* LoadTavernInterface(int nation)
     g_bTavernInterfaceLoaded = true;
     switch (nation) {
         case NAT_Spanish:
-            return new SceneModel(g_spSetRoot, "tav_s_iface.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            return new SceneModel(g_spSetRoot, "tav_s_iface.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0, 0);
         case NAT_English:
-            return new SceneModel(g_spSetRoot, "tav_e_iface.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            return new SceneModel(g_spSetRoot, "tav_e_iface.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0, 0);
         case NAT_French:
-            return new SceneModel(g_spSetRoot, "tav_f_iface.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            return new SceneModel(g_spSetRoot, "tav_f_iface.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0, 0);
         default:
-            return new SceneModel(g_spSetRoot, "tav_d_iface.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+            return new SceneModel(g_spSetRoot, "tav_d_iface.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0, 0);
     }
 }
 

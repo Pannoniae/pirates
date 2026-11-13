@@ -3,9 +3,10 @@
 ??1SneakShadows@@QAE@XZ	db7e0	open	vtable	?$NiTArray@PAVSceneModel@@ ?$NiTListBase@V?$NiTPointerAllocator@I@@V?$NiPointer@VNiShader@@@@ ?$NiTPointerListBase@V?$NiTPointerAllocator@I@@V?$NiPointer@VNiShader@@@@	PTR_FUN_0070d048	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ??1SneakShadows@@QAE@XZ	db7e0	open	small			low	-0(storedx3): via FUN_00522010
 ?AddStaticModel@SneakShadows@@QAEXPAVSceneModel@@@Z	dc190	match	args			low	constant on one side only: FUN_004baaa0#12 ours() orig(0x4000, 0xffffffff, 0xffffffff, 0, 0, 0); FUN_005016d0#0 ours(*, 0x4000, 0xffffffff, 0xffffffff, 0, 0, 0) orig(*)
+?AttachShaderTree@SneakShadows@@QAE_NPBDPAVNiAVObject@@@Z	dc090	open	small			low	+0(regarg): ours inlines FUN_004ee010
 ?AttachSneakShader@@YA_NPBDIPAVNiAVObject@@@Z	db3d0	open	vtable		PTR_FUN_0070d038	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?AttachSneakShader@@YA_NPBDIPAVNiAVObject@@@Z	db3d0	open	small			low	0 3/4 (pushedx3 | pushedx2,regarg,stored)
-?Enable@SneakShadows@@QAEX_N@Z	dccd0	match	small			low	+0(stored): ours inlines GetSupportedShaderVersions; -1(compared): via GetSupportedShaderVersions
+?Enable@SneakShadows@@QAEX_N@Z	dccd0	match	small			low	-1(compared): via GetSupportedShaderVersions
 ?RenderLitPass@SneakShadows@@QAEXXZ	dc5a0	open	small			low	compared 7 against 8 (< against <=); 0 4/14 (pushedx2,regargx2 | comparedx8,pushedx3,regarg,storedx2); -1(comparedx3): via FUN_004baaa0
 ?RenderLitPass@SneakShadows@@QAEXXZ	dc5a0	open	args			low	constant on one side only: FUN_004db570#0 ours(*) orig(0xffffffff, *); FUN_004db3d0#2 ours(*, 0xffffffff, *) orig(*)
 ?SetModelLights@SneakShadows@@QAEIPAVSceneModel@@@Z	dbda0	match	args			low	constant on one side only: FUN_004dba00#0 ours(0, 0) orig(*)

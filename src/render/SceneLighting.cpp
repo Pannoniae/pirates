@@ -501,7 +501,7 @@ void SetTimeOfDay(int timeOfDay) {
     SetLightShaderConstants(scene, ambient, fogLight);
 }
 
-void SetSkyColors(const NiColor* horizon, const NiColor* sky) {
+void SetSkyColors(const NiColor* sky, const NiColor* horizon) {
     NiFogProperty* fog = (NiFogProperty*)g_spSceneRoot->GetProperty(NiProperty::FOG);
     fog->SetFogColor(*horizon);
     UpdateFogShaderConstants();

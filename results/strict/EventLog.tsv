@@ -1,5 +1,4 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
-?DescribeLogEvent@@YAXH@Z	3aa10	match	string	"\n"		high	
 ?DescribeLogEvent@@YAXH@Z	3aa10	match	small	2(compared)		medium	
 ?DescribeLogEvent@@YAXH@Z	3aa10	match	small			low	30 2/1 (comparedx2 | compared)
 ?DescribeLogEvent@@YAXH@Z	3aa10	match	args	struct1_appendF#45(*, "Gov. of @CITYNAME annoyed by @NATIONALITY privateer", *, *, *, *)	struct1_appendF#45("there's a healthy sugar crop in @CITYNAME", *, *, *)	high	different constants
@@ -9,8 +8,8 @@
 ?DescribeLogEvent@@YAXH@Z	3aa10	match	args	struct1_appendF#31(*, "you married the governor of @CITYNAME's @BEAUTY daughter", *, *, *, *)	struct1_appendF#31("reinforcements arrive in @CITYNAME", *, *, *)	high	different constants
 ?DescribeLogEvent@@YAXH@Z	3aa10	match	args	struct1_appendF#8(*, "@NATION has captured the settlement of @CITYNAME", *, *, *, *)	struct1_appendF#8("immigrants are flocking to @CITYNAME", *, *, *)	high	different constants
 ?DescribeLogEvent@@YAXH@Z	3aa10	match	args	struct1_appendF#0(*, "@NATION has captured the city of @CITYNAME", *, *, *, *)	struct1_appendF#0("pirates attacked @CITYNAME", *, *, *)	high	different constants
-?FormatLogbookEntry@@YAXHHHHPAH@Z	3b8e0	open	small		4(compared)	medium	
-?FormatLogbookEntry@@YAXHHHHPAH@Z	3b8e0	open	small			low	1 11/12 (comparedx2,storedx9 | comparedx2,storedx10); 2 2/1 (compared,stored | stored); 3 2/1 (comparedx2 | compared); 30 2/1 (comparedx2 | compared)
+?FormatLogbookEntry@@YAXHHHHPAH@Z	3b8e0	open	small		12(compared)	medium	
+?FormatLogbookEntry@@YAXHHHHPAH@Z	3b8e0	open	small			low	1 11/12 (comparedx2,storedx9 | comparedx2,storedx10); 2 2/1 (compared,stored | stored); 30 2/1 (comparedx2 | compared)
 ?FormatLogbookEntry@@YAXHHHHPAH@Z	3b8e0	open	args	struct1_appendF#56(*, "Gov. of @CITYNAME annoyed by @NATIONALITY privateer.", *, *, *, *)	struct1_appendF#56("Pirate hunter sails from @CITYNAME.", *, *, *)	high	different constants
 ?FormatLogbookEntry@@YAXHHHHPAH@Z	3b8e0	open	args	struct1_appendF#39(*, "Married Governor of @CITYNAME's @BEAUTY daughter.", *, *, *, *)	struct1_appendF#39("Malaria strikes @CITYNAME.", *, *, *)	high	different constants
 ?FormatLogbookEntry@@YAXHHHHPAH@Z	3b8e0	open	args	struct1_appendF#21(*, "Sank @ANATIONALITY payroll courier near @CITYNAME.", *, *, *, *)	struct1_appendF#21("Reinforcements arrive in @CITYNAME.", *, *, *)	high	different constants

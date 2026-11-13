@@ -1,11 +1,13 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
 ??0BackgroundContext@@QAE@XZ	119da0	match	vtable	?$NiTArray@PAD ?$NiTArray@PAVFFileLoader@@	PTR_FUN_007115f4 PTR_FUN_00711fe0	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ??0FFileBackgroundLoader@@QAE@PAVFFileLoaderFactory@@@Z	118450	match	vtable	?$NiTMapBase@V?$NiTPointerAllocator@I@@PAXPAUBackgroundContext@@ ?$NiTMapBase@V?$NiTPointerAllocator@I@@PAXPAX ?$NiTPointerList@PAUBackgroundContext@@ ?$NiTPointerMap@PAXPAUBackgroundContext@@ ?$NiTPointerMap@PAXPAX	PTR_FUN_00711a10 PTR_FUN_00711a30 PTR_FUN_00711a70 PTR_FUN_00711ac8 PTR_FUN_00711b00	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+??0FFileLoader@@QAE@PBD_N@Z	118f10	inlined	vtable	FileStream	stream	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ??0FFileLoader@@QAE@PBD_N@Z	118f10	inlined	small			low	0 10/20 (storedx10 | comparedx6,pushedx3,storedx11)
 ??0FFileLoader@@QAE@PBD_N@Z	118f10	inlined	args			low	constant on one side only: FUN_004f4b20#0 ours(*, 1, *, 0x8000) orig(*, 1, 0, 0x8000); ind#0 ours(*, "Loading Error", *) orig(*, "Loading Error", 0); ind+8#0 ours(*, 1, *, 0x8000) orig(*, 1, 0, 0x8000)
 ??1FFileBackgroundLoader@@UAE@XZ	1193c0	open	vtable	?$NiTListBase@V?$NiTPointerAllocator@I@@PAUBackgroundContext@@ ?$NiTMapBase@V?$NiTPointerAllocator@I@@PAXPAUBackgroundContext@@ ?$NiTMapBase@V?$NiTPointerAllocator@I@@PAXPAX ?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAUBackgroundContext@@ ?$NiTPointerMap@PAXPAUBackgroundContext@@ ?$NiTPointerMap@PAXPAX	PTR_FUN_00710994 PTR_FUN_00710aac PTR_FUN_007115f4 PTR_FUN_00711a10 PTR_FUN_00711a30 PTR_FUN_00711a58 PTR_FUN_00711a70 PTR_FUN_00711ac8 PTR_FUN_00711b00 PTR_FUN_00711fe0	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ??1FFileBackgroundLoader@@UAE@XZ	1193c0	open	vtable			low	counts ours/original: PTR_FUN_007109b0 1/2
 ??1FFileBackgroundLoader@@UAE@XZ	1193c0	open	small			low	0 2/7 (compared,stored | comparedx3,storedx4)
+??1FFileLoader@@UAE@XZ	11a540	match	vtable	FileStream	stream	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?CopyBuffer@FFileBackgroundLoader@@QAE_NPAXIPAPAX@Z	1198f0	inlined+	small			low	3 2/3 (compared,pushed | compared,regarg,stored)
 ?GetContext@FFileBackgroundLoader@@QAEPAUBackgroundContext@@PAX_N1@Z	119ca0	inlined+	small			low	0 15/7 (comparedx7,storedx8 | comparedx5,storedx2)
 ?IsContextFinished@FFileBackgroundLoader@@QAE_NPAX@Z	1196c0	inlined+	small	1(compared)		medium	

@@ -29,6 +29,7 @@
 #include "render/Sky.h"
 #include "render/Wake.h"
 #include "render/Water.h"
+#include "render/Widescreen.h"
 #include "sailing/MapShips.h"
 #include "scene/CrewModels.h"
 #include "ui/FxWidgets.h"
@@ -365,6 +366,11 @@ void Shipwright::Close()
 
 void Shipwright::Run()
 {
+#ifdef PIRATES_MODERN
+    // Widescreen: the dock is an authored set drawn with the world camera: capped like the others (at most 16:9).
+    // Vanilla has a 4:3 screen.
+    SceneAspectCapScope sceneCap;
+#endif
     int lastCursorX = -1;
     int lastCursorY = -1;
     SceneModelPtr spShipIcon = new SceneModel("mapShipIcon01.nif", 0, g_spInterfaceRoot, 0, 0, 0, 0,

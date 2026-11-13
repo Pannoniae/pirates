@@ -9,18 +9,14 @@
 ?StartDuelFireSounds@@YAXPAVSceneModel@@HHHH@Z	a6fc0	inlined+	small			low	0 1/3 (stored | pushed,storedx2); -1(pushed,regarg): via UnkAudio1
 ?StartDuelSounds@@YAXHHH_N@Z	a6710	match	small			low	0 4/5 (pushed,storedx3 | compared,pushed,storedx3); +6(stored): ours inlines FUN_004a72c0
 ?StartShipBattleSounds@@YAXXZ	a4a40	open	string			low	counts ours/original: "The audio manager has not been properly initialized yet" 1/12
-?StartShipBattleSounds@@YAXXZ	a4a40	open	float			low	counts ours/original: -1 5/1, 1 2/1
+?StartShipBattleSounds@@YAXXZ	a4a40	open	float			low	counts ours/original: -1 5/2, 1 2/1
 ?StartShipBattleSounds@@YAXXZ	a4a40	open	small	76(pushed) 83(pushed)		medium	
 ?StartShipBattleSounds@@YAXXZ	a4a40	open	small			low	0 17/25 (pushedx9,storedx8 | comparedx3,pushedx13,regarg,storedx8); 1 6/17 (compared,pushedx4,stored | compared,pushedx2,regargx13,stored); 2 1/2 (compared | compared,pushed); 40 1/2 (pushed | pushedx2); 66 2/1 (pushedx2 | pushed)
 ?StopDanceSounds@@YAXXZ	a76c0	inlined+	small	10(pushed)		medium	
 ?StopDanceSounds@@YAXXZ	a76c0	inlined+	small			low	0 2/9 (storedx2 | comparedx6,pushed,storedx2); -40(pushed): via FUN_00498a50
 ?StopShipBattleSounds@@YAXXZ	a5270	inlined+	string			low	-"The audio manager has not been properly initialized yet": via FUN_00489130
-?StopShipBattleSounds@@YAXXZ	a5270	inlined+	small			low	0 1/9 (stored | pushedx8,stored); 1 3/8 (pushedx3 | pushed,regargx7); -40(pushed): via FUN_00498a50
-?StopShipBattleSounds@@YAXXZ	a5270	inlined+	args			low	constant on one side only: FUN_004986e0#0 ours(1, *) orig(*, *)
-?UpdateDuelSounds@@YAXXZ	a6d50	match	small			low	1 2/1 (pushedx2 | pushed)
-?UpdateDuelSounds@@YAXXZ	a6d50	match	args			low	constant on one side only: FUN_004987a0#0 ours(1, *, *, *, *, *, *) orig(*, *, *, *, *, *, *)
+?StopShipBattleSounds@@YAXXZ	a5270	inlined+	small			low	0 1/9 (stored | pushedx8,stored); 1 3/9 (pushedx3 | pushed,regargx8); -40(pushed): via FUN_00498a50
 ?UpdateShipBattleSounds@@YAXHPAVSceneModel@@@Z	a5740	open	string			low	-"The audio manager has not been properly initialized yet": via UnkAudio1
 ?UpdateShipBattleSounds@@YAXHPAVSceneModel@@@Z	a5740	open	float			low	counts ours/original: -1 6/3, 0 4/1, 0.5 1/2, 1 2/3
 ?UpdateShipBattleSounds@@YAXHPAVSceneModel@@@Z	a5740	open	small	45(pushed) 66(pushedx2)		medium	
-?UpdateShipBattleSounds@@YAXHPAVSceneModel@@@Z	a5740	open	small			low	-0(pushed,stored): via FUN_004a0040; 1 6/2 (pushedx6 | pushed,regarg); 55 3/2 (pushedx3 | pushedx2)
-?UpdateShipBattleSounds@@YAXHPAVSceneModel@@@Z	a5740	open	args			low	constant on one side only: FUN_004987a0#0 ours(1, *, *, *, *, *, *) orig(*, *, *, *, *, *, *)
+?UpdateShipBattleSounds@@YAXHPAVSceneModel@@@Z	a5740	open	small			low	-0(pushed,stored): via FUN_004a0040; 1 6/4 (pushedx6 | pushed,regargx3); 55 3/2 (pushedx3 | pushedx2)

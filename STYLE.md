@@ -42,6 +42,8 @@ A function is done when it has a row in `checks/claims/<File>.tsv` and `tools/ga
 `match`, or it is listed in `checks/known_different.tsv` with a category and a reason. Anything else is open.
 `python tools/gate/progress.py` counts. The whole game is done when the `/GL` build of the tree runs and compares
 with the original; that comparison does not exist yet.
+In addition, `python tools/gate/strict.py <file>` reports no `high` or `medium` row for it, or each one is explained
+(compiler freedom, or a row in `checks/strict_findings.tsv`): tucheck does not see strings, floats or argument order.
 
 ## Bugs in the original, and changes
 

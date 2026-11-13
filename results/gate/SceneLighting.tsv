@@ -119,7 +119,7 @@
 ?SetSpecularColor@NiLight@@QAEXABVNiColor@@@Z		unclaimed						
 ?SetStatic@NiSourceTexture@@QAEX_N@Z		unclaimed						
 ?SetSwitch@NiDynamicEffect@@QAEX_N@Z		unclaimed						
-?SetTimeOfDay@@YAXH@Z	add70	open	0.400	253/242		-0x110 ~+0x38		
+?SetTimeOfDay@@YAXH@Z	add70	open	0.414	256/242		-0x110 ~+0x38		
 ?SetTranslate@NiAVObject@@QAEXABVNiPoint3@@@Z		unclaimed						
 ?ShowSnapPicture@@YAXXZ	ae210	match	0.584	91/94				
 ?UpdateFogShaderConstants@@YAXXZ	ad820	match	0.556	60/48		~+0x0		

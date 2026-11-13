@@ -3,11 +3,11 @@
 ?LoadIntroTavernScene@@YAXPAUIntroTavernScene@@@Z	6ee50	open	float			low	counts ours/original: 0.01 1/2, 100000 1/2
 ?LoadIntroTavernScene@@YAXPAUIntroTavernScene@@@Z	6ee50	open	vtable		PTR_FUN_006fd14c	low	also stored by FUN_004af680
 ?LoadIntroTavernScene@@YAXPAUIntroTavernScene@@@Z	6ee50	open	vtable	NiRefObject SceneModel		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-?LoadIntroTavernScene@@YAXPAUIntroTavernScene@@@Z	6ee50	open	small			low	0 193/192 (comparedx39,pushedx109,storedx45 | comparedx39,pushedx99,regargx9,storedx45)
+?LoadIntroTavernScene@@YAXPAUIntroTavernScene@@@Z	6ee50	open	small			low	0 193/196 (comparedx39,pushedx109,storedx45 | comparedx40,pushedx99,regargx9,storedx48)
 ?LoadIntroTavernScene@@YAXPAUIntroTavernScene@@@Z	6ee50	open	args			low	constant on one side only: FUN_004bdca0#7 ours("intro_paper.kfm", 0, *, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0) orig(*, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0, r:"intro_paper.kfm"); FUN_004baaa0#1 ours() orig(0, 1); Update#0 ours(0, 1) orig(); FUN_004c1000#0 ours(*, *) orig("shadow_01")
 ?PlayIntroTavern@@YAXXZ	6fe30	open	float	0		low	0.0 materialised differently
-?PlayIntroTavern@@YAXXZ	6fe30	open	small			low	0 46/38 (comparedx14,pushedx29,regarg,storedx2 | comparedx8,pushedx22,regargx4,storedx4); 1 6/9 (pushedx5,stored | pushedx5,storedx4); 13 2/1 (comparedx2 | compared)
-?PlayIntroTavern@@YAXXZ	6fe30	open	args			low	constant on one side only: FUN_0046fa20#3 ours(*, "intro_s3_d.dds"|"intro_s3_e.dds"|"intro_s3_f.dds"|"intro_s3_s.dds", 0xc1c|0xc80|0xce4|0xd48, *) orig(0xc1c|0xc80|0xce4|0xd48, *); FUN_0042fee0#0 ours(*, 0, *, 0xffffffff) orig(*, 0xffffffff)
+?PlayIntroTavern@@YAXXZ	6fe30	open	small			low	0 46/39 (comparedx14,pushedx29,regarg,storedx2 | comparedx8,pushedx22,regargx5,storedx4); 1 4/7 (pushedx5,stored | pushedx5,storedx4); 13 2/1 (comparedx2 | compared)
+?PlayIntroTavern@@YAXXZ	6fe30	open	args			low	constant on one side only: FUN_0046fa20#3 ours(*, "intro_s3_d.dds"|"intro_s3_e.dds"|"intro_s3_f.dds"|"intro_s3_s.dds", 0xc1c|0xc80|0xce4|0xd48, *) orig(0xc1c|0xc80|0xce4|0xd48, *)
 ?PlayIntroTavernShot@@YA_NPAUIntroTavernScene@@PBDHH@Z	6fa20	inlined	float			low	width (4 float, 8 double): -1000 ours 8, original 4; 1000 ours 8, original 4
 ?PlayIntroTavernShot@@YA_NPAUIntroTavernScene@@PBDHH@Z	6fa20	inlined	small			low	0 28/17 (comparedx12,pushedx13,regarg,storedx2 | comparedx2,pushedx10,regargx3,storedx2); 80 2/3 (pushed,stored | pushed,regarg,stored)
-?UnloadIntroTavernScene@@YAXPAUIntroTavernScene@@@Z	6f6d0	match	small			low	0 20/26 (comparedx10,storedx10 | comparedx13,storedx13); 1 11/14 (pushedx10,stored | pushedx13,stored)
+?UnloadIntroTavernScene@@YAXPAUIntroTavernScene@@@Z	6f6d0	match	small			low	0 20/26 (comparedx10,storedx10 | comparedx13,storedx13)

@@ -2,6 +2,7 @@
 ?CreateVillainShip@@YAHHH@Z	15290	match	args			low	constant on one side only: GetCityNearShip#0 ours(8) orig()
 ?DrawHudModelAt@@YAPAVSceneModel@@PAV1@HHH@Z	12900	match	args			low	constant on one side only: ftol2#1 ours() orig(*, 0); kHudModel#0 ours(*, *, *, *, 0) orig(*, *)
 ?DrawHudModelSized@@YAPAVSceneModel@@PAV1@HHHH@Z	128a0	match	args			low	constant on one side only: ftol2#1 ours() orig(*, 0); kHudModel#0 ours(*, *, *, *, 0) orig(*, *)
+?GetShipLaunchDirection@@YAHH@Z	131d0	match	small		99(compared)	medium	
 ?SpawnCareerShip@@YAHHW4eCareer@@H@Z	13710	match	small	17(stored)		medium	
 ?SpawnCareerShip@@YAHHW4eCareer@@H@Z	13710	match	small			low	1 6/4 (comparedx3,storedx3 | comparedx3,stored); 2 4/8 (comparedx2,storedx2 | comparedx2,regargx3,storedx3); 3 8/13 (comparedx3,storedx5 | comparedx6,storedx7); 4 6/5 (comparedx3,storedx3 | comparedx3,storedx2); 8 3/2 (comparedx2,stored | comparedx2); 12 7/6 (comparedx4,pushedx2,stored | comparedx4,pushedx2)
-?SpawnShip@@YAHHW4eShipType@@@Z	14fc0	open	small			low	-1(compared): via UnkCalculateEconomySmth; -100(compared): via UnkCalculateEconomySmth
+?SpawnShip@@YAHHW4eShipType@@@Z	14fc0	open	small			low	-100(compared): via UnkCalculateEconomySmth

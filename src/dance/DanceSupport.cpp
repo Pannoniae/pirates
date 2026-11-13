@@ -25,9 +25,9 @@ bool PlayDanceCamera(int animation, SceneModel* player, SceneModel* daughter, Sc
     SceneModelPtr spCamera;
     bool completed = true;
     if (animation < DANCE_CAMERA_OUTRO_FAILED) {
-        spCamera = new SceneModel(g_spCutsceneRoot, "dance_intro_camera.kfm", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+        spCamera = new SceneModel(g_spCutsceneRoot, "dance_intro_camera.kfm", 0, 0, 0, 0, -1, 0, 0, 0, 0, 0);
     } else {
-        spCamera = new SceneModel(g_spCutsceneRoot, "dance_outro_camera.kfm", 0, 0, 0, 0, -1, 0, 0, 0, 0);
+        spCamera = new SceneModel(g_spCutsceneRoot, "dance_outro_camera.kfm", 0, 0, 0, 0, -1, 0, 0, 0, 0, 0);
     }
 #ifdef PIRATES_BUGFIX
     // Without the camera model nothing was pushed to pop, and the loop below would read the null model.
