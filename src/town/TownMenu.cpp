@@ -47,12 +47,18 @@
 
 // Scene fades (render/TimedEffects.h), where the original cuts; vanilla cuts. Going from the card into a scene: the
 // original's way into the governor's, one more polled frame of the card with the flash pending, which captures it.
+// The copy must match the card the player left: the same highlight, and laid out as the card, not as a scene's box
+// (ShowMessageBox moves a box in a town scene to the bottom of the screen when its y is even; the tavern sets
+// GF_InTownScene before it comes here, and g_hudHeight / 24 is even at some window sizes).
 static inline void FadeIntoTownScene(int disabledOptions, int cityIndex)
 {
 #ifdef PIRATES_MODERN
     if (CanStartSceneFade()) {
-        g_pendingScreenFlash = SCENE_FADE_SECONDS;
-        ShowTownCard(TOWN_CARD_POLLED, disabledOptions, cityIndex);
+        ArmSceneFade();
+        unsigned int inTownScene = g_gameFlags & GF_InTownScene;
+        g_gameFlags &= ~GF_InTownScene;
+        ShowTownCard(TOWN_CARD_POLLED, disabledOptions, cityIndex, g_lastMessageBoxHighlight);
+        g_gameFlags |= inTownScene;
     }
 #endif
 }
@@ -518,8 +524,15 @@ void PrepareTownCard(int cityIndex, String* background)
     background->Format("Tm_f_townback_rich.dds");
 }
 
+#ifdef PIRATES_MODERN
+int ShowTownCard(int timeout, int disabledOptions, int cityIndex, int highlighted)
+#else
 int ShowTownCard(int timeout, int disabledOptions, int cityIndex)
+#endif
 {
+#ifndef PIRATES_MODERN
+    const int highlighted = -1;
+#endif
     String background;
     PrepareTownCard(cityIndex, &background);
     const char* picture;
@@ -531,8 +544,8 @@ int ShowTownCard(int timeout, int disabledOptions, int cityIndex)
         picture = background.m_chars;
         draw = 0;
     }
-    int choice = ShowMessageBox(g_hudWidth / 12, g_hudHeight / 24, picture, disabledOptions, timeout, draw, NULL, -1,
-                                false, false);
+    int choice = ShowMessageBox(g_hudWidth / 12, g_hudHeight / 24, picture, disabledOptions, timeout, draw, NULL,
+                                highlighted, false, false);
     if (g_spTownCardScene != 0) {
         PopCamera();
         g_spTownCardScene = 0;

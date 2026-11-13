@@ -44,7 +44,12 @@ void DrawTownCardScene();
 void PrepareTownCard(int cityIndex, String* background);
 // Shows the text in g_strBuffer on the town's card; disabledOptions has a bit per option (eTownOption) not
 // offered. Returns the option chosen.
+#ifdef PIRATES_MODERN
+// highlighted: the option highlighted when it opens (scene fades: a polled card drawn as the player left it).
+int ShowTownCard(int timeout, int disabledOptions, int cityIndex, int highlighted = -1);
+#else
 int ShowTownCard(int timeout, int disabledOptions, int cityIndex);
+#endif
 // The town menu, until the player leaves; false when the town turned him away at the gate.
 bool VisitTown(int cityIndex);
 // Pushes the town's screen state (a landing party's when the player has come ashore).

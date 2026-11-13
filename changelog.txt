@@ -1,5 +1,16 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== after 0.1.4 ==
+
+Features
+- The town scene fades are now quick (a quarter of a second). (game, feature)
+
+Fixes (always on)
+- Fixed the town menu's text jumping to the bottom of the screen while fading into the tavern at some window sizes. (game)
+- Fixed the merchant's background turning flat blue while fading back to the town menu. (game)
+- Fixed the merchant's buy and sell buttons sitting a few pixels below their rows. (game)
+- Fixed buttons popping in at full strength over a fading screen. (game)
+
 == 0.1.4 (2026-11-13) ==
 
 Fixes (always on)

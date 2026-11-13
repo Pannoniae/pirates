@@ -431,6 +431,10 @@ static __forceinline void PlayHighlightSound()
     QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
 }
 
+#ifdef PIRATES_MODERN
+int g_lastMessageBoxHighlight = -1;
+#endif
+
 int ShowMessageBox(int x, int y, const char* image, unsigned int disabledOptions, unsigned int timeoutMs,
                    MessageBoxSceneFn drawScene, MessageBoxFrameFn onFrame, int defaultOption, bool playMusic,
                    bool noEscape)
@@ -783,6 +787,9 @@ int ShowMessageBox(int x, int y, const char* image, unsigned int disabledOptions
     }
 
 done:
+#ifdef PIRATES_MODERN
+    g_lastMessageBoxHighlight = highlighted;
+#endif
     if (timeoutMs != 0 && GetElapsedTimeMs() - g_messageBoxStartMs >= timeoutMs) {
         result = MBR_TIMED_OUT;
     }

@@ -110,7 +110,7 @@
 ?OnAdded@FxWidget@@UAEXXZ		unclaimed						
 ?OnEvent@TradeScreenListener@@UAE_NPAVFxWidget@@HHH@Z	dcdb0	match	0.591	116/121				
 ?OnRemoved@FxWidget@@UAEXXZ		unclaimed						
-?Open@TradeScreen@@QAEXXZ	dd0c0	match	0.426	412/428				
+?Open@TradeScreen@@QAEXXZ	dd0c0	match	0.583	412/428				
 ?PlunderSceneLight@@YAHXZ		unclaimed						
 ?PreviousRow@TradeScreen@@QAEXXZ	e02a0	match	0.741	55/53				
 ?PushWorldLightsOff@@YAXXZ		unclaimed						

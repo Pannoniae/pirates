@@ -32,6 +32,11 @@ const unsigned int MESSAGE_BOX_NO_TIMEOUT = 0xffffffff;
 int ShowMessageBox(int x, int y, const char* image, unsigned int disabledOptions, unsigned int timeoutMs,
                    MessageBoxSceneFn drawScene, MessageBoxFrameFn onFrame, int defaultOption, bool playMusic,
                    bool noEscape);
+#ifdef PIRATES_MODERN
+// Scene fades: the option the last box had highlighted when it closed (-1 for none), so that a polled copy of it
+// (town/TownMenu's FadeIntoTownScene) is drawn as the player left it.
+extern int g_lastMessageBoxHighlight;
+#endif
 
 // The picture shown beside a box's text (SetMessagePicture), by number: a base plus the index of what is shown.
 enum eMessagePicture {

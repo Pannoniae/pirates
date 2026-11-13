@@ -294,6 +294,8 @@ void RenderFrame(bool keepHud, float flashDuration, const NiPoint3* lightCentre)
             // Widescreen: black beside a 4:3 painting and past an authored set's aspect cap. Vanilla has a 4:3
             // screen and nothing beside.
             DrawAspectBars();
+            // A screen flash over all of it, its bars included (the bars of the frame fading out fade with it).
+            DrawScreenFlashOverlay();
             BeginFramePillarbox();
             HeadlessCaptureFrame();
 #endif
@@ -371,17 +373,25 @@ static void SwapLastFrameHud(bool restore) {
         g_spInterfaceRoot->SetAt(0, s_spCurrentInterfaceHud);
         s_spCurrentInterfaceHud = NULL;
     }
-    // A slot something has taken since is left alone.
+    // A slot something has taken since is left alone. ClearHudNodes' detaching shrinks a root's array past its last
+    // child (NiTArray::RemoveAt drops the size when the last slot empties), so a held child can lie past the root's
+    // array count: SetAt grows the array for it, and DetachChildAt shrinks it again as ClearHudNodes left it (a
+    // merchant's backdrop, the backdrop root's only child, was never put back).
     NiNode* roots[2] = {g_spWorldTextRoot, g_spBackdropRoot};
     NiTArray<NiAVObjectPtr>* held[2] = {&s_lastWorldText, &s_lastBackdrop};
     for (int r = 0; r < 2; r++) {
-        for (unsigned int i = 0; i < held[r]->GetSize() && i < roots[r]->GetArrayCount(); i++) {
+        for (unsigned int i = 0; i < held[r]->GetSize(); i++) {
             NiAVObject* child = held[r]->GetAt(i);
             if (child == NULL) {
                 continue;
             }
-            if (restore ? roots[r]->GetAt(i) == NULL : roots[r]->GetAt(i) == child) {
-                roots[r]->SetAt(i, restore ? child : NULL);
+            bool inArray = i < roots[r]->GetArrayCount();
+            if (restore) {
+                if (!inArray || roots[r]->GetAt(i) == NULL) {
+                    roots[r]->SetAt(i, child);
+                }
+            } else if (inArray && roots[r]->GetAt(i) == child) {
+                roots[r]->DetachChildAt(i);
             }
         }
     }

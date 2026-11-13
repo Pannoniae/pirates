@@ -231,12 +231,12 @@ void TradeScreen::Open()
             int top = (i - TRADE_BUTTON_BUY + GT_Food) * g_hudHeight / 14 - g_hudHeight / 56 + g_hudHeight / 8;
             m_buttons[i] = CreateTradeButton(s_tradeButtonNames[i], s_tradeButtonModels[i],
                                              g_hudWidth * 4 / 13 - g_hudHeight / 8,
-                                             g_hudWidth / 32 + top, -10);
+                                             g_hudHeight / 32 + top, -10);
         } else if (i >= TRADE_BUTTON_SELL && i <= TRADE_BUTTON_SELL_LAST) {
             int top = (i - TRADE_BUTTON_SELL + GT_Food) * g_hudHeight / 14 - g_hudHeight / 56 + g_hudHeight / 8;
             m_buttons[i] = CreateTradeButton(s_tradeButtonNames[i], s_tradeButtonModels[i],
                                              g_hudWidth * 4 / 13 + g_hudHeight / 8 + 32,
-                                             g_hudWidth / 32 + top, -10);
+                                             g_hudHeight / 32 + top, -10);
         } else if ((i == TRADE_BUTTON_KEEP || i == TRADE_BUTTON_SINK) && m_prizeShip != TRADE_NO_PRIZE &&
                    m_prizeOffered) {
             FxCheckBox* box = CreateTradeCheckBox(

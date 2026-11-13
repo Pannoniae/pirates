@@ -232,7 +232,14 @@ void UpdateTimedEffects(TimedEffectList* list, float dt) {
 // ---- The screen flash
 
 #ifdef PIRATES_MODERN
-// StartScreenFlash's capture and quads, made when no flash runs (StartSceneFade's too).
+// A scene fade is armed (ArmSceneFade) for the next StartScreenFlash.
+static bool s_bSceneFadeArmed;
+// A scene fade's capture was just made: its first update adds no time. A scene is built or torn down between the
+// capture and the next frame, and that frame's time (often longer than the whole fade) would end the fade before it
+// was ever drawn.
+static bool s_bSceneFadeFirstFrame;
+
+// StartScreenFlash's capture, made when no flash runs (CaptureSceneFade's too).
 static void MakeScreenFlashCapture(ScreenFlash* flash) {
     flash->capture = new RenderTexture;
     // Modern resolutions: captured at the back buffer's size (vanilla: 1024 x 1024), so the frame fades out as sharp
@@ -246,25 +253,109 @@ static void MakeScreenFlashCapture(ScreenFlash* flash) {
     if (flash->capture->GetTexture() == NULL) {
         flash->capture->Create(DrawSceneWithAspectBars, SCREEN_FLASH_CAPTURE_SIZE, SCREEN_FLASH_CAPTURE_SIZE);
     }
-    // Widescreen: the captured frame is the whole screen, so the quads cover the whole screen (UpdateScreenFlash
-    // draws them from its top left corner); vanilla's cover the 640 x 480 HUD.
-    int screenX;
-    int screenY;
-    int screenWidth;
-    int screenHeight;
-    GetHudScreenRect(&screenX, &screenY, &screenWidth, &screenHeight);
-    flash->quad0 = new SceneModel(NULL, SMF_NONE, g_spInterfaceRoot, 0, 0, screenWidth, screenHeight, 0x80ffffff, 0, 0,
-                                  0, 0);
-    SetQuadTexture(flash->quad0, flash->capture->GetTexture());
-    // Sampled bilinear: the original's POINT (its default map filter) shows a capture smaller than the screen as
-    // blocks, and the HUD text in it with them; at the back buffer's size the quad is 1:1 and either is exact.
-    NiTexturingProperty* texturing =
-        static_cast<NiTexturingProperty*>(flash->quad0->m_pRoot->GetAt(0)->GetProperty(NiProperty::TEXTURING));
-    if (texturing != NULL && texturing->GetBaseMap() != NULL) {
-        texturing->GetBaseMap()->SetFilterMode(NiTexturingProperty::FILTER_BILERP);
+    // No HUD quads (quad0 / quad1 stay NULL): DrawScreenFlashOverlay draws the capture over the finished frame.
+}
+
+// UpdateScreenFlash's fading alpha (0..255) for this frame's DrawScreenFlashOverlay; -1 when it draws nothing.
+static int s_screenFlashOverlayAlpha = -1;
+
+void DrawScreenFlashOverlay() {
+    int alpha = s_screenFlashOverlayAlpha;
+    s_screenFlashOverlayAlpha = -1;
+    ScreenFlash* flash = g_pScreenFlash;
+    LPDIRECT3DDEVICE9 device = GetD3DDevice();
+    if (alpha < 0 || flash == NULL || flash->capture == NULL || flash->capture->GetTexture() == NULL ||
+        device == NULL) {
+        return;
     }
-    flash->quad1 = new SceneModel(NULL, SMF_NONE, g_spInterfaceRoot, 0, 0, screenWidth, screenHeight, 0x80ffffff, 0, 0,
-                                  0, 0);
+    LPDIRECT3DSURFACE9 surface = GetRenderedTextureSurface(flash->capture->GetTexture());
+    LPDIRECT3DSURFACE9 target = NULL;
+    if (surface == NULL || FAILED(device->GetRenderTarget(0, &target)) || target == NULL) {
+        return;
+    }
+    D3DSURFACE_DESC targetDesc;
+    D3DSURFACE_DESC captureDesc;
+    HRESULT described = target->GetDesc(&targetDesc);
+    target->Release();
+    LPDIRECT3DTEXTURE9 texture = NULL;
+    if (FAILED(described) || FAILED(surface->GetDesc(&captureDesc)) ||
+        FAILED(surface->GetContainer(IID_IDirect3DTexture9, (void**)&texture)) || texture == NULL) {
+        return;
+    }
+    IDirect3DStateBlock9* saved = NULL;
+    if (FAILED(device->CreateStateBlock(D3DSBT_ALL, &saved)) || FAILED(device->BeginScene())) {
+        if (saved != NULL) {
+            saved->Release();
+        }
+        texture->Release();
+        return;
+    }
+    // Pixel centres on texel centres (Direct3D 9's half-pixel offset): a capture of the screen's size lands 1:1,
+    // sampled POINT; a smaller one (vanilla's 1024 x 1024, a power-of-two target) is the whole frame, stretched.
+    bool exact = captureDesc.Width == targetDesc.Width && captureDesc.Height == targetDesc.Height;
+    struct Vertex {
+        float x, y, z, rhw;
+        DWORD colour;
+        float u, v;
+    };
+    float right = (float)targetDesc.Width - 0.5f;
+    float bottom = (float)targetDesc.Height - 0.5f;
+    DWORD black = (DWORD)alpha << 24;
+    DWORD white = black | 0xffffff;
+    Vertex quad[2][4] = {
+        {{-0.5f, -0.5f, 0.0f, 1.0f, black, 0.0f, 0.0f}, {right, -0.5f, 0.0f, 1.0f, black, 1.0f, 0.0f},
+         {-0.5f, bottom, 0.0f, 1.0f, black, 0.0f, 1.0f}, {right, bottom, 0.0f, 1.0f, black, 1.0f, 1.0f}},
+        {{-0.5f, -0.5f, 0.0f, 1.0f, white, 0.0f, 0.0f}, {right, -0.5f, 0.0f, 1.0f, white, 1.0f, 0.0f},
+         {-0.5f, bottom, 0.0f, 1.0f, white, 0.0f, 1.0f}, {right, bottom, 0.0f, 1.0f, white, 1.0f, 1.0f}},
+    };
+    D3DVIEWPORT9 viewport = {0, 0, targetDesc.Width, targetDesc.Height, 0.0f, 1.0f};
+    device->SetViewport(&viewport);
+    device->SetVertexShader(NULL);
+    device->SetPixelShader(NULL);
+    device->SetFVF(D3DFVF_XYZRHW | D3DFVF_DIFFUSE | D3DFVF_TEX1);
+    device->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
+    device->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+    device->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+    device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+    device->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE);
+    device->SetRenderState(D3DRS_FILLMODE, D3DFILL_SOLID);
+    device->SetRenderState(D3DRS_LIGHTING, FALSE);
+    device->SetRenderState(D3DRS_FOGENABLE, FALSE);
+    device->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+    device->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+    device->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
+    device->SetRenderState(D3DRS_BLENDOP, D3DBLENDOP_ADD);
+    device->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+    device->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+    device->SetRenderState(D3DRS_COLORWRITEENABLE, 0xf);
+    device->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
+    device->SetTextureStageState(0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG2);
+    device->SetTextureStageState(0, D3DTSS_ALPHAARG2, D3DTA_DIFFUSE);
+    device->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 0);
+    device->SetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
+    device->SetTextureStageState(1, D3DTSS_COLOROP, D3DTOP_DISABLE);
+    device->SetTextureStageState(1, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
+    D3DTEXTUREFILTERTYPE filter = exact ? D3DTEXF_POINT : D3DTEXF_LINEAR;
+    device->SetSamplerState(0, D3DSAMP_MINFILTER, filter);
+    device->SetSamplerState(0, D3DSAMP_MAGFILTER, filter);
+    device->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+    device->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+    device->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+    device->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, FALSE);
+    // As vanilla's two quads: the plain one black, then the capture white (its texture unchanged), both at the
+    // fading alpha.
+    device->SetTexture(0, NULL);
+    device->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_SELECTARG2);
+    device->SetTextureStageState(0, D3DTSS_COLORARG2, D3DTA_DIFFUSE);
+    device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad[0], sizeof(Vertex));
+    device->SetTexture(0, texture);
+    device->SetTextureStageState(0, D3DTSS_COLOROP, D3DTOP_MODULATE);
+    device->SetTextureStageState(0, D3DTSS_COLORARG1, D3DTA_TEXTURE);
+    device->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad[1], sizeof(Vertex));
+    device->EndScene();
+    saved->Apply();
+    saved->Release();
+    texture->Release();
 }
 #endif
 
@@ -287,28 +378,34 @@ void StartScreenFlash(ScreenFlash* flash, float duration) {
     PushScreenState(g_screenId | SCREEN_DRAW_BACKDROP);
     flash->capture->Render(0.0f);
     PopScreenState();
+#ifdef PIRATES_MODERN
+    s_bSceneFadeFirstFrame = s_bSceneFadeArmed;
+    s_bSceneFadeArmed = false;
+#endif
 }
 
 void UpdateScreenFlash(ScreenFlash* flash, float dt) {
     if (flash->capture == NULL || flash->paused) {
         return;
     }
+#ifdef PIRATES_MODERN
+    if (s_bSceneFadeFirstFrame) {
+        s_bSceneFadeFirstFrame = false;
+        dt = 0.0f;
+    }
+#endif
     flash->elapsed += dt;
     if (flash->elapsed < flash->duration) {
+#ifdef PIRATES_MODERN
+        // Drawn by DrawScreenFlashOverlay over the whole finished frame. Vanilla's quads are HUD models: on a wide
+        // or odd screen their rectangle (whole interface units) is not the screen's, so the frame faded out a pixel
+        // off and resampled, and the widgets (drawn after the HUD) showed through the fade at full strength.
+        s_screenFlashOverlayAlpha = (int)((1.0f - flash->elapsed / flash->duration) * 255.0f);
+#else
         // The capture's quad is white (its texture unchanged), the plain one black: both at the fading alpha.
         unsigned int alpha = (int)((1.0f - flash->elapsed / flash->duration) * 255.0f) << 24;
         SetQuadColour(flash->quad0, alpha | 0xffffff);
         SetQuadColour(flash->quad1, alpha);
-#ifdef PIRATES_MODERN
-        // Widescreen: from the screen's top left corner (StartScreenFlash); vanilla draws from the HUD's.
-        int screenX;
-        int screenY;
-        int screenWidth;
-        int screenHeight;
-        GetHudScreenRect(&screenX, &screenY, &screenWidth, &screenHeight);
-        DrawHudModelAt(flash->quad1, screenX, screenY, 100);
-        DrawHudModelAt(flash->quad0, screenX, screenY, 100);
-#else
         DrawHudModelAt(flash->quad1, 0, 0, 100);
         DrawHudModelAt(flash->quad0, 0, 0, 100);
 #endif
@@ -361,6 +458,12 @@ void CaptureSceneFade() {
     flash->capture->Render(0.0f);
     PopScreenState();
     flash->capture->m_draw = DrawSceneWithAspectBars;
+    s_bSceneFadeFirstFrame = true;
     g_sceneFadeCaptures++;
+}
+
+void ArmSceneFade() {
+    g_pendingScreenFlash = SCENE_FADE_SECONDS;
+    s_bSceneFadeArmed = true;
 }
 #endif
