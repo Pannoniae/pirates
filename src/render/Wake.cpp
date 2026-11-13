@@ -65,7 +65,7 @@ float WakeFunction::SampleNearest(float t) const {
         whole -= (int)(fraction < -0.5);
     }
     const unsigned char* row = m_spImage->GetPixels();
-    return row[(int)whole] / 255.0f * m_scale + m_offset;
+    return row[X87Ftol(whole)] / 255.0f * m_scale + m_offset;
 }
 
 float WakeFunction::Sample(float t) const {
@@ -75,16 +75,17 @@ float WakeFunction::Sample(float t) const {
     float x = (float)(m_spImage->GetWidth() - 1) * t;
     float below = (float)floor(x);
     float fraction = fmod(x, 1.0f);
-    float low = m_spImage->GetPixels()[(int)below] * (1.0f - fraction);
+    // X87Ftol: ShipWake::Update passes NaN for a wake's first point; the original reads pixel 0 and returns NaN.
+    float low = m_spImage->GetPixels()[X87Ftol(below)] * (1.0f - fraction);
 #ifdef PIRATES_BUGFIX
     // At t = 1 the pixel after x is one past the end of the row (its weight is 0 there).
-    int next = (int)(floor(x) + 1.0f);
+    int next = X87Ftol(floor(x) + 1.0f);
     if (next > (int)m_spImage->GetWidth() - 1) {
         next = (int)m_spImage->GetWidth() - 1;
     }
     float high = m_spImage->GetPixels()[next] * fraction;
 #else
-    float high = m_spImage->GetPixels()[(int)(floor(x) + 1.0f)] * fraction;
+    float high = m_spImage->GetPixels()[X87Ftol(floor(x) + 1.0f)] * fraction;
 #endif
     return (high + low) / 255.0f * m_scale + m_offset;
 }
@@ -318,10 +319,14 @@ void ShipWake::Update(NiAVObject* ship, float time, bool keep) {
         } else if (age > 1.0f) {
             age = 1.0f;
         }
-        if (along < 0.0f) {
-            along = 0.0f;
-        } else if (along > 1.0f) {
-            along = 1.0f;
+        // A wake's first point is 0 / 0 here (headDistance and m_totalLength are both 0): NaN, which the original's
+        // compares leave as it is, so the point's spread is NaN (Sample) and its vertices too, at alpha 0.
+        if (!IsNanUnderFastMath(along)) {
+            if (along < 0.0f) {
+                along = 0.0f;
+            } else if (along > 1.0f) {
+                along = 1.0f;
+            }
         }
         NiPoint3 direction;
         if (index == m_head) {

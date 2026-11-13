@@ -23,6 +23,38 @@ __forceinline double X87Single(double value) {
 }
 #endif
 
+// (int)value as the original's __ftol2 does it: truncated to 64 bits (fistp qword), the low 32 kept. So NaN and
+// anything outside the 64-bit range give 0, the low half of 0x8000000000000000, where x64's 32-bit cvttsd2si gives
+// 0x80000000 (an index that faults). Use where such a value reaches an index.
+//
+// IsNanUnderFastMath: true for a NaN in the modern build. The original's x87 compares are false for NaN, as
+// /fp:precise's are, but /fp:fast may compile `a < b` as `!(a >= b)`, which is true for NaN; test this first where
+// a NaN must pass a compare as it did in the original. False (and folded away) in the matching build.
+#ifdef PIRATES_MODERN
+__forceinline int X87Ftol(double value) {
+#ifdef _M_X64
+    return (int)_mm_cvttsd_si64(_mm_set_sd(value));
+#else
+    return (int)(long long)value;
+#endif
+}
+__forceinline bool IsNanUnderFastMath(float value) {
+    union {
+        float f;
+        unsigned int u;
+    } bits;
+    bits.f = value;
+    return (bits.u & 0x7fffffff) > 0x7f800000;
+}
+#else
+__forceinline int X87Ftol(double value) {
+    return (int)value;  // __ftol2
+}
+__forceinline bool IsNanUnderFastMath(float) {
+    return false;
+}
+#endif
+
 // Rounds to the nearest integer, halves toward zero.
 __forceinline int RoundHalfTowardZero(double value) {
     double whole;
