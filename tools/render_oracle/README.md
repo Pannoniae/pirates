@@ -202,6 +202,13 @@ Rerun the view's captures and diff to update a row. "Open" = still in the stream
   clock (`<side>_flash.tsv` logs the frame's dt and the screen flash's elapsed / duration per frame on both sides) or
   pin the clock. Compare structure, not exact values (transforms are not compared; constants are printed, matrices
   included).
+- After CreateDevice the original's game thread runs the x87 at 24-bit precision (control word 0x007F: D3D9's default
+  without D3DCREATE_FPU_PRESERVE), so even its double arithmetic is rounded to a float's mantissa: the game clock
+  (GetElapsedSeconds, UpdateInputLogTime) and every other double computed on that thread (dance / duel-intro timing,
+  music starts, wreck and sink timers, smoke-time accumulation). Ours computes in SSE (MXCSR 0x1FBF: no FTZ / DAZ).
+  When a view parts on a time-dependent quantity, log the time values on both sides to the last digit
+  (`--gravity`, `--particles`, `<side>_state.tsv`): the duel's ember (traces/duel/*_gravity.tsv) was 2.7e-5 s of
+  clock drift until the clock was rounded as the original's (X87Single in src/core/MathUtil.h).
 - Draw alignment is heuristic. Skinned characters with the same vertex format can be paired with the wrong partner at
   the loose levels: read level 3 / 4 pairs with care.
 - The original's run ends with a fault in another thread during ExitProcess now and then (`fault` in the json); the

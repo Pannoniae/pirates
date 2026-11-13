@@ -309,6 +309,7 @@ k32 = ctypes.WinDLL('kernel32', use_last_error=True)
 CLOCK_HZ = 30   # the pinned game clock's frame rate: every RenderFrame is 1/30 s of game time on both sides
 PIN_CLOCK = [True]
 TRACE_RAND = [None]   # --trace-rand N: rand()'s callers between RenderFrame N and N + 1 after the gate
+TRACE_RAND_END = [None]  # --trace-rand N-M: from RenderFrame N to M + 1
 PARTICLES = [None]    # --particles N: log the particle updates / emissions of RenderFrames 1..N after the gate
 CLOCK_RESET = [True]  # --no-clock-reset turns it off
 
@@ -503,8 +504,10 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
                     caller = dd.read_u32(c.Esp) - BASE
                     st.setdefault('rand_calls', []).append(dump.label_of(caller) if 0 < caller < 0x400000
                                                            else '%x' % (caller + BASE))
+                    if TRACE_RAND_END[0] != TRACE_RAND[0]:
+                        st['rand_calls'][-1] += ' @%d' % st['frames']
                 d.bp(rand_entry, rand_call)
-            elif st['frames'] == TRACE_RAND[0] + 1:
+            elif st['frames'] == TRACE_RAND_END[0] + 1:
                 d.clear(rand_entry)
                 r.meta['rand_calls'] = st.get('rand_calls', [])
                 r.note('rand calls between RenderFrame %d and %d: %d' % (TRACE_RAND[0], st['frames'],
@@ -879,7 +882,7 @@ def cdb_script(view, seed, frames, side='ours'):
                  % (v['warm_frames'], done))
     if TRACE_RAND[0] is not None:
         flash = ('.if (@$t4 == 0n%d) { be 99 } .elsif (@$t4 == 0n%d) { bd 99 }; '
-                 % (TRACE_RAND[0], TRACE_RAND[0] + 1)) + flash
+                 % (TRACE_RAND[0], TRACE_RAND_END[0] + 1)) + flash
     # The whole .data (with .bss) at the first RenderFrame after the gate, for gatediff.py.
     import pefile
     pe = pefile.PE(os.path.join(OURS_DIR, 'pirates64.exe'), fast_load=True)
@@ -1142,7 +1145,7 @@ def main():
                    help='do not reset the input-log clock at the career start / the gate (CLOCK_STATE)')
     p.add_argument('--particles', type=int, help='log particle updates / emissions of RenderFrames 1..N '
                    '(<side>_particles.tsv)')
-    p.add_argument('--trace-rand', type=int, help='log rand()\'s callers between RenderFrame N and N + 1')
+    p.add_argument('--trace-rand', help='log rand()\'s callers between RenderFrame N and N + 1 (N-M: N to M + 1)')
     p.add_argument('--no-resync', action='store_true', help='ours: PIRATES_D3DX_RESYNC=0 (side <side>_noresync)')
     p.add_argument('--real-clock', action='store_true',
                    help='do not pin the game clock (default: every RenderFrame is 1/30 s of game time on both sides)')
@@ -1153,7 +1156,10 @@ def main():
     a = p.parse_args()
     SIZE[:] = [int(x) for x in a.size.lower().split('x')]
     PIN_CLOCK[0] = not a.real_clock
-    TRACE_RAND[0] = a.trace_rand
+    if a.trace_rand:
+        lo, _, hi = a.trace_rand.partition('-')
+        TRACE_RAND[0] = int(lo)
+        TRACE_RAND_END[0] = int(hi or lo)
     PARTICLES[0] = a.particles
     GRAVITY[0] = tuple(int(x) for x in a.gravity.split('-')) if a.gravity else None
     CLOCK_RESET[0] = not a.no_clock_reset
