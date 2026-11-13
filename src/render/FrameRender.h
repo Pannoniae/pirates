@@ -90,6 +90,8 @@ void DrawScene();
 // DrawScene with the last frame's HUD, world text and backdrops put back for the draw (ClearHudNodes holds them until
 // the next frame's are cleared): the last frame once more, for a scene fade's capture (render/TimedEffects.h).
 void DrawLastFrame();
+// Lets go of the last frame's HUD, world text and backdrops: at shutdown, while the engine still exists.
+void ReleaseLastFrame();
 // DrawScene and the frame's aspect bars (render/Widescreen.h): the frame as presented, for a capture at the back
 // buffer's size.
 void DrawSceneWithAspectBars();

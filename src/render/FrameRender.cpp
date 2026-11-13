@@ -45,6 +45,12 @@ static bool s_bLastFrameKeptHud;
 static NiAVObjectPtr s_spLastInterfaceHud;
 static NiTArray<NiAVObjectPtr> s_lastWorldText(0, 8);
 static NiTArray<NiAVObjectPtr> s_lastBackdrop(0, 8);
+
+void ReleaseLastFrame() {
+    s_spLastInterfaceHud = NULL;
+    s_lastWorldText.RemoveAll();
+    s_lastBackdrop.RemoveAll();
+}
 #endif
 
 // The scene models' layer 0: below this opacity a model is drawn with the translucent pass.

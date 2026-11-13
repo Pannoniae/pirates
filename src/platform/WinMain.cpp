@@ -812,6 +812,10 @@ void ShutdownEngine() {
     PurgeTextCache();
     PurgeTextCache();
     ReleaseSceneModels();
+#ifdef PIRATES_MODERN
+    // The frame held for a scene fade's capture, before the engine goes: its statics outlive the engine.
+    ReleaseLastFrame();
+#endif
     g_spSetRoot = NULL;
     g_spBattleModelParent = NULL;
     g_spModelRoot = NULL;
