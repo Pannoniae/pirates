@@ -121,7 +121,13 @@ bool DecodePcx(const unsigned char* data, int size)
         remaining -= run;
         x += run;
         const unsigned char* colour = palette + value * 3;
+#ifdef PIRATES_BUGFIX
+        // Index 255 is no colour key in any shipped picture: it is a bright colour inside the subject (the daughter's
+        // white highlights), which drew as holes.
+        unsigned char alpha = 0xff;
+#else
         unsigned char alpha = value == PCX_TRANSPARENT ? 0 : 0xff;
+#endif
         while (run--) {
             *out++ = colour[0];
             *out++ = colour[1];
