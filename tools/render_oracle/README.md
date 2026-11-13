@@ -52,14 +52,15 @@ Output: `build/render_oracle/traces/<view>/<side>.trace` (+ `.json`), side = `or
 | open_sea | quick start, card answered 6 ("sail away") | 300 after the answer |
 | mainmenu | no action: the main menu waiting (ours: no /mode, no script) | 60 after its ShowMessageBox |
 | landbattle | developer action 5 (RunLandBattle(26)): troop placement | 200 after RunLandBattle |
-| shipbattle | developer action 3; WaitForKey answered 0 on both sides (`no_wait`) | 200 after DoShipBattleCore |
-| duel | developer action 1; the stage / difficulty / time boxes answered 0 (`boxes=3`: a ship deck at noon) | 200 after DuelTestMenu |
+| shipbattle | developer action 3; WaitForKey answered 0, the first 6 boxes (difficulty, ...) answered 0 | 200 after DoShipBattleCore |
+| duel | developer action 1; the first 8 boxes answered 0 (stage, difficulty, time, nationality, ...: a ship deck at noon) | 200 after DuelTestMenu |
 | dance | developer action 4; difficulty and ballroom boxes answered 0 (`boxes=2`) | 200 after Dance |
-| sneak | developer action 2; its first box answered 0 (ours: RunSneakDemo is inlined, so the boxes after the main menu's) | 200 after RunSneakDemo (ours: SneakAroundTown) |
+| sneak | developer action 2; its first 3 boxes answered 0 (ours: RunSneakDemo is inlined, so the boxes after the main menu's) | 200 after RunSneakDemo (ours: SneakAroundTown) |
 
 Developer screens do not go through InitializeWorld: the random pins are armed at the view's entry on both sides.
-Not reached: the pause menu's map page (`map`): needs a key in the running game (a GetAsyncKeyState answer on the
-original's side); not done.
+Not reached: the pause menu's map page (`map`): it needs a key press in the running sailing loop (on the original:
+a posted WM_KEYDOWN to its off-screen window or an answered GetInput; on ours: a script line), or a direct call of
+ShowMap with its seven arguments from the debugger. Not attempted.
 
 `bash tools/render_oracle/run_all.sh [view ...]` captures, diffs and snapshots views on both sides (log in
 build/render_oracle/run_all.log, diffs in build/render_oracle/diff_<view>.txt).
@@ -111,20 +112,28 @@ Rerun the view's captures and diff to update a row. "Open" = still in the stream
 
 | view | difference (original -> ours) | how it shows in diff.py | status |
 |---|---|---|---|
-| sailing_town | NSB programs missing: terrain cells etc. on the fixed-function pipe | shader pairs FF; 16+12 vs 3+3 created | closed (port.patch ResolveShaderFileName; 05:10 build) |
-| sailing_town | one assembled pair never created: vs 45a01e73 + ps 53c7c076 (two scrolling textures x vertex colour, fog) | shader sets (see NOTES) | open |
-| tavern, shipwright, townmenu | stage 0 MAG/MIN filter LINEAR -> POINT on almost every draw | samp 0.MAGFILTER / 0.MINFILTER | open |
-| landbattle | the reverse: stage 0 POINT in the original, LINEAR in ours (395 draws); the render lane found the original's POINT to be a state-cache desync: the user may choose the look | samp 0.MAGFILTER / 0.MINFILTER; PNG pair + 2x crops in traces/landbattle | decision |
-| landbattle | samplers 2, 3 ADDRESSU/V CLAMP -> WRAP (16 draws); 12 original-only draws (an 8008-tri vegetation batch, 512x512 DXT1 #1c6b8422 strips, ...) | samp 2/3, unmatched | open |
+| sailing_town | NSB programs missing: terrain cells etc. on the fixed-function pipe | shader pairs FF; 16+12 vs 3+3 created | closed (port.patch ResolveShaderFileName) |
+| sailing_town | one assembled pair never created: vs 45a01e73 + ps 53c7c076 (two scrolling textures x vertex colour, fog) | shader sets (NOTES) | open |
+| tavern, shipwright, townmenu | stage 0 MAG/MIN LINEAR -> POINT on almost every draw | samp 0.MAGFILTER / MINFILTER | closed (both LINEAR) |
+| sailing_town, landbattle, dance, developer menus | stage 0 POINT in the original, LINEAR in ours; the original's POINT is a state-cache desync and path-dependent (open_sea after a town visit is LINEAR) | `filters.py`; PNG pairs + 2x crops in traces/landbattle, traces/sailing_town (also 1600x1200) | decision (the user picks the look) |
+| landbattle | samplers 2, 3 ADDRESSU/V CLAMP -> WRAP (16 draws) | samp 2/3 | open |
+| dance | stage 0 and 1 ADDRESSU/V CLAMP -> WRAP (259 / 41 draws); stage 1 TEXTURETRANSFORMFLAGS PROJECTED -> DISABLE (39) | samp 0/1, tss 1 | open |
 | every view (interface) | interface sheets MIPFILTER LINEAR -> NONE | samp 0.MIPFILTER | open |
-| tavern | multi-textured characters: stage 1 and stages 2..3 textures swapped (same stage ops) | tex 1 / tex 2 / tex 3 | open (matches in the governor view with the 06:05 build: recheck) |
-| governor | stage 3 TEXTURETRANSFORMFLAGS PROJECTED -> DISABLE on 104 character draws | tss 3.TEXTURETRANSFORMFLAGS | open |
+| tavern | multi-textured characters: stage 1 and stages 2..3 textures swapped | tex 1 / 2 / 3 | closed |
+| tavern | ~96 crowd draws bind 512x512 DXT1 variants where the original binds 256x256 DXT1; 6 small sprites (candles / glows) not drawn | tex 0; original-only | open |
+| governor | stage 3 TEXTURETRANSFORMFLAGS PROJECTED -> DISABLE | tss 3 | closed in the latest build (still in dance, stage 1) |
+| governor | stage 0 COLORARG2 / ALPHAARG2 DIFFUSE -> CURRENT (70), stage 1 ALPHAARG1 TEXTURE -> CURRENT (118) | tss 0/1 args | open (new in the latest build) |
 | governor | one character (7 parts) missing from the two 512x512 RT passes | original-only draws | open |
-| shipwright (all town scenes) | transition overlay fade (looked slower per frame) | ours-only screen-copy quads | not a difference: time-based, our frames are shorter (render lane, wall clock: 1.0 s on both) |
-| shipwright | 7 far billboards per pass (512x512 DXT5 atlas #6730e0f8, uv outside the cell, WRAP) | ours-only draws | open |
-| sailing_town, shipwright | fog / clear colour (0xFF75B1D9 vs 0xFF677AB9; 0xFF9D9B92 vs 0xFF6D7AA8), sky dome 4x4 texels | rs FOGCOLOR, clears before, psc/vsc c0/c9, tex 4x4 X8R8G8B8 | open |
-| shipwright | directional light (vs#990daee1 c10) | vsc c10 | open |
+| shipwright (all town scenes) | transition overlay fade | ours-only screen-copy quads | not a difference (time-based; identical under the pinned clock) |
+| shipwright, landbattle | far billboards from the 512x512 DXT5 atlas #6730e0f8 (uv outside the cell, WRAP) | ours-only draws (2 per pass) | open |
+| sailing_town, shipwright | fog / clear colour, sky dome texels, light direction | rs FOGCOLOR, clears, vsc c10 | not a difference (time-of-day drift; equal under the pinned clock) |
+| sneak | fog ON (black, table + vertex LINEAR, start 0, end 1.0) on 255 draws in the original, OFF in ours: the original's town is nearly black, ours fully visible; 2 normal-mapped draws (BINORMAL/TANGENT decl) original-only | rs FOG*; PNG pair | open |
+| landbattle, dance, duel, sneak | sampler ADDRESSU/V CLAMP in the original, WRAP in ours (stages vary per view) | samp N.ADDRESSU/V | open |
+| shipbattle | all 575 draws match; only the stage-0 filter and the interface MIPFILTER differ; HUD reload text differs at the same pinned frame | - | timing (a clock outside the QPC pin?) |
+| duel | stage 1 ALPHAARG1 differs both ways (28 draws); background fighters differ | tss 1 | open |
+| open_sea | the player's ship ends ~1100 units elsewhere after leaving the town (same clock and seed) | transforms / constants | open (logic, not rendering) |
 | shipwright | ship model on the ship card (sloop rig vs square rig) | PNG pair | open |
+| sailing_town | terrain blend weights (COLOR1/2 streams) 1 LSB apart in a few vertices | `vbdiff.py` | open (rounding in the packer) |
 
 ## Limits
 

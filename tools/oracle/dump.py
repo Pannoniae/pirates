@@ -21,6 +21,7 @@ Random state (msvcr71.dll's per-thread _holdrand, _tiddata + 0x14):
 Our side (tests/logic) applies the same rule, so the two runs consume one and the same LCG stream.
 """
 import argparse
+import ctypes
 import struct
 import json
 import os
@@ -92,6 +93,28 @@ def prepare_run_dir():
     with open(os.path.join(udir, 'Config.ini'), 'w', newline='\r\n') as f:
         f.write(CONFIG_INI)
     return exe
+
+
+OTHER_GAMES = ('pirates64.exe', 'pirates32.exe', 'pirates!.exe')
+OTHER_GAMES_WAIT = 1800  # seconds
+
+
+def wait_for_other_games(note):
+    """No run while a Pirates! someone else started is running (the user's game, our modern build): wait for it to
+    end (half an hour at most, then give up)."""
+    end = time.time() + OTHER_GAMES_WAIT
+    told = False
+    while True:
+        out = subprocess.run(['tasklist', '/fo', 'csv', '/nh'], capture_output=True, text=True).stdout.lower()
+        running = sorted({g for g in OTHER_GAMES if '"%s"' % g in out})
+        if not running:
+            return
+        if not told:
+            note('waiting: %s running' % ', '.join(running))
+            told = True
+        if time.time() > end:
+            raise SystemExit('gave up: %s still running' % ', '.join(running))
+        time.sleep(10)
 
 
 def crt_exports(path):
@@ -351,6 +374,7 @@ class Run:
             self.note('%s at %x: %s' % (name, base, e))
 
     def start(self, on_create=None):
+        wait_for_other_games(self.note)
         self.d.on_load_dll = self._on_load_dll
 
         def create(d):
@@ -570,6 +594,8 @@ def st0(ctx):
     exponent = exp_sign & 0x7fff
     if exponent == 0 and mantissa == 0:
         return 0.0 * sign
+    if exponent == 0x7fff or exponent > 16383 + 1000 or exponent < 16383 - 1000:
+        return 0.0  # not a float result (the function returned none), or out of a double's range
     return sign * mantissa / float(1 << 63) * 2.0 ** (exponent - 16383)
 
 
@@ -870,9 +896,211 @@ def run_save(seed, out_root, timeout, log, months=None, variant=None, **_):
     return r.start(on_create)
 
 
+# ---- scenario: sailing (the sailing loop's frame, free sailing after the career's start)
+
+RVA_SAIL_LOOP_TOP = 0x724d0        # PlayCareer's sailing loop: the start of a frame
+RVA_SAIL_PRE_MOVE = 0x7255a        # before MoveShip(0) (the frame's logic: MoveShip(0), UpdateWorldShips)
+RVA_SAIL_POST_LOGIC = 0x72576      # after UpdateWorldShips returned
+RVA_DRAW_MAP_SHIP = 0x67430        # DrawMapShip(index): drawing, with writes into the ship (screen place, fade)
+RVA_IS_SURFACE_TYPE_AT = 0xe7760   # LandscapeManager::IsSurfaceTypeAt (this in EAX): al
+IAT_QUERY_PERFORMANCE_COUNTER = 0x2c011c
+SAIL_FPS = 30
+SAIL_KEYS = {  # the scripted keyboard by script: the virtual keys held, from a frame on
+    'calm': [],
+    'left': [(1, (0x25, 0x64))],     # VK_LEFT, VK_NUMPAD4
+    'right': [(1, (0x27, 0x66))],    # VK_RIGHT, VK_NUMPAD6
+    'sails': [],
+}
+SAIL_SAILS = {'sails': [(60, False), (150, True)]}  # PGF_FullSails off / on at those frames (the 2 / 8 keys)
+PGF_FULL_SAILS = 1
+
+
+class _Snapshots:
+    """.data snapshots and their differences, fast (numpy)."""
+
+    def __init__(self, d):
+        import numpy
+        self.np = numpy
+        self.d = d
+
+    def take(self):
+        rva, data = data_section(self.d)
+        return rva, self.np.frombuffer(data, dtype=self.np.uint8)
+
+    def runs(self, a, b):
+        np = self.np
+        base, x = a
+        _b, y = b
+        diff = np.flatnonzero(x != y)
+        out = []
+        if diff.size == 0:
+            return out
+        breaks = np.flatnonzero(np.diff(diff) != 1)
+        starts = np.concatenate(([diff[0]], diff[breaks + 1]))
+        ends = np.concatenate((diff[breaks], [diff[-1]])) + 1
+        for s, e in zip(starts.tolist(), ends.tolist()):
+            out.append((base + s, y[s:e].tobytes()))
+        return out
+
+
+def write_records(path, records):
+    """records: [(kind, frame, eax, st0, rng, runs)] -> the file our side replays."""
+    with open(path, 'wb') as f:
+        for kind, frame, eax, st0_value, rng, runs in records:
+            f.write(struct.pack('<iiIdIi', kind, frame, eax & 0xffffffff, st0_value, rng & 0xffffffff, len(runs)))
+            for at, data in runs:
+                f.write(struct.pack('<Ii', at, len(data)) + data)
+
+
+REC_SEGMENT_A = -1   # the frame before its logic (the HUD)
+REC_SEGMENT_B = -2   # the frame after its logic (drawing, sea life, the clock's update)
+REC_POST_LOGIC = -3  # not replayed: the state after the logic, for the comparison
+
+
+def run_sailing(seed, out_root, timeout, log, months=None, frames=300, script_name='calm', **_):
+    """The career's start state, then PlayCareer's own sailing loop for `frames` frames with the clock
+    (QueryPerformanceCounter), the keyboard (GetAsyncKeyState) and the random state pinned. Each frame's logic
+    (MoveShip(0), UpdateWorldShips) is our side's to run; everything else the frame does is recorded (its writes into
+    .data and the random state after it) for our side to replay, and so are the drawing and the terrain queries the
+    logic makes (DrawMapShip, GetGroundHeight, IsSurfaceTypeAt). After each frame's logic the whole .data is
+    recorded too, to be compared with ours, global by global."""
+    r = Run('sailing' + ('' if script_name == 'calm' else '.' + script_name), seed, out_root, timeout, log)
+    sail_seed = (seed * 104729 + 7) & 0xffffffff
+    keys = SAIL_KEYS[script_name]
+    st = {'frame': 0, 'active': False, 'records': [], 'depth': 0, 'pending': {}, 'snap': None, 'last': None,
+          'logic': False}
+    sym = {n: symbols_rva(n) for n in ('g_qpFrequency', 'g_player')}
+    flags_off = variants.field_offset('PlayerData', 'gameFlags')[0]
+
+    def held(vk):
+        held_keys = set()
+        for first, vks in keys:
+            if st['frame'] >= first:
+                held_keys |= set(vks)
+        return vk in held_keys
+
+    def qpc(d, tid, ctx):
+        if tid == r.game_tid and st['active']:
+            d.write(d.read_u32(ctx.Esp + 4), st['counter'].to_bytes(8, 'little'))
+            d.force_return(ctx, 1, 4)
+
+    def async_key(d, tid, ctx):
+        if tid == r.game_tid and st['active']:
+            d.force_return(ctx, 0x8000 if held(d.read_u32(ctx.Esp + 4) & 0xff) else 0, 4)
+
+    def loop_top(d, tid, ctx):
+        if tid != r.game_tid:
+            return
+        snap = st['snaps']
+        if not st['active']:
+            # The first frame: the state is dumped and everything pinned.
+            r.dump('start')
+            write_data_image(d, os.path.join(r.out, 'start'))
+            d.write_u32(r.ptd + TIDDATA_HOLDRAND, sail_seed)
+            r.srand_base = sail_seed
+            r.srand_calls = []
+            r.meta['sail_seed'] = sail_seed
+            freq = int.from_bytes(d.read(BASE + sym['g_qpFrequency'], 8), 'little')
+            counter = ctypes.c_longlong()
+            ctypes.windll.kernel32.QueryPerformanceCounter(ctypes.byref(counter))
+            st.update(active=True, freq=freq, counter=counter.value, step=freq // SAIL_FPS)
+            r.meta['qp_frequency'] = freq
+            st['last'] = snap.take()
+        else:
+            now = snap.take()
+            # what the frame did after its logic (or all of it, in a frame without logic)
+            st['records'].append((REC_SEGMENT_B if st['logic'] else REC_SEGMENT_A, st['frame'], 0, 0.0, r.holdrand(),
+                                  snap.runs(st['last'], now)))
+            st['last'] = now
+            if st['frame'] >= frames:
+                r.meta['frames_run'] = st['frame']
+                write_records(os.path.join(r.out, 'sailing_calls.bin'), st['records'])
+                d.stop('ok')
+                return
+        st['frame'] += 1
+        st['logic'] = False
+        st['counter'] += st['step']
+        for at_frame, on in SAIL_SAILS.get(script_name, []):
+            if st['frame'] == at_frame:
+                a = BASE + sym['g_player'] + flags_off
+                value = d.read_u32(a)
+                d.write_u32(a, (value | PGF_FULL_SAILS) if on else (value & ~PGF_FULL_SAILS))
+
+    def pre_move(d, tid, ctx):
+        if tid != r.game_tid or not st['active']:
+            return
+        now = st['snaps'].take()
+        st['records'].append((REC_SEGMENT_A, st['frame'], 0, 0.0, r.holdrand(), st['snaps'].runs(st['last'], now)))
+        st['last'] = now
+        st['logic'] = True
+
+    def post_logic(d, tid, ctx):
+        if tid != r.game_tid or not st['active']:
+            return
+        now = st['snaps'].take()
+        st['records'].append((REC_POST_LOGIC, st['frame'], 0, 0.0, r.holdrand(), st['snaps'].runs(st['image0'], now)))
+        st['last'] = now
+
+    # The calls the logic makes into drawing and the terrain: recorded with their writes and results, not nested.
+    def recorded_entry(rva):
+        def handler(d, tid, ctx):
+            if tid != r.game_tid or not st['active'] or not st['logic']:
+                return
+            st['depth'] += 1
+            if st['depth'] > 1:
+                return
+            ret = d.read_u32(ctx.Esp)
+            st['pending'][ret] = (rva, st['snaps'].take())
+            d.bp(ret, recorded_return)
+        return handler
+
+    def recorded_return(d, tid, ctx):
+        if tid != r.game_tid or ctx.Eip not in st['pending']:
+            return
+        rva, before = st['pending'].pop(ctx.Eip)
+        d.clear(ctx.Eip)
+        st['depth'] = 0
+        after = st['snaps'].take()
+        st['records'].append((rva, st['frame'], ctx.Eax, st0(ctx), r.holdrand(), st['snaps'].runs(before, after)))
+        st['last'] = after
+
+    def on_create(d):
+        st['snaps'] = _Snapshots(d)
+        d.bp(BASE + RVA_SHOW_MESSAGE_BOX, r.force('ShowMessageBox'))
+        d.bp(BASE + RVA_CAREER_STARTED, career_started)
+
+    def career_started(d, tid, ctx):
+        if tid != r.game_tid:
+            return
+        d.clear(BASE + RVA_CAREER_STARTED)
+        d.bp(d.read_u32(BASE + IAT_QUERY_PERFORMANCE_COUNTER), qpc)
+        d.bp(d.read_u32(BASE + IAT_GET_ASYNC_KEY_STATE), async_key)
+        d.bp(BASE + RVA_SAIL_LOOP_TOP, loop_top)
+        d.bp(BASE + RVA_SAIL_PRE_MOVE, pre_move)
+        d.bp(BASE + RVA_SAIL_POST_LOGIC, post_logic)
+        for rva in (RVA_DRAW_MAP_SHIP, RVA_GET_GROUND_HEIGHT, RVA_IS_SURFACE_TYPE_AT):
+            d.bp(BASE + rva, recorded_entry(rva))
+
+    orig_top = loop_top
+
+    def loop_top_with_image(d, tid, ctx):
+        first = not st['active']
+        orig_top(d, tid, ctx)
+        if first and st['active']:
+            st['image0'] = st['last']
+    loop_top = loop_top_with_image  # noqa: F811
+
+    r.meta['frames'] = frames
+    r.meta['script'] = script_name
+    return r.start(on_create)
+
+
 def _runner(scenario):
     if scenario == 'worldgen':
         return run_worldgen
+    if scenario.startswith('sailing'):
+        name = scenario.partition('.')[2] or 'calm'
+        return lambda *a, **k: run_sailing(*a, script_name=name, **{x: y for x, y in k.items() if x != 'dump_every'})
     if scenario.startswith('save'):
         variant = scenario.partition('.')[2] or None
         return lambda *a, **k: run_save(*a, variant=variant, **k)
@@ -899,7 +1127,8 @@ def main():
     bad = 0
     for seed in a.seeds:
         before = visible_desktop_state()
-        extra = {'frames': a.frames, 'dump_every': a.dump_every} if a.scenario.startswith('landbattle') else {}
+        extra = ({'frames': a.frames, 'dump_every': a.dump_every} if a.scenario.startswith(('landbattle', 'sailing'))
+                 else {})
         meta = RUNNERS[a.scenario](seed, a.out, a.timeout, log=lambda s: print('  ' + s, flush=True),
                                    months=a.months, **extra)
         after = visible_desktop_state()

@@ -533,7 +533,8 @@ class Trace:
         d.viewport = st.viewport
         if 'Indexed' in c.name:
             pc = a.get('primCount', a.get('PrimitiveCount'))
-            d.prim = (str(a.get('PrimitiveType')).replace('D3DPT_', ''), pc, a.get('NumVertices', a.get('NumVertexIndices')))
+            d.prim = (str(a.get('PrimitiveType')).replace('D3DPT_', ''), pc,
+                      a.get('NumVertices', a.get('NumVertexIndices')))
             ib = self.objects.get(st.ib) if st.ib else None
             d.ib = (ib.desc.get('Length'), str(ib.desc.get('Format')).replace('D3DFMT_', '')) if ib else None
             if 'UP' in c.name:

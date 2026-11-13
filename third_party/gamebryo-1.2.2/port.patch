@@ -1943,6 +1943,20 @@
 +    return (unsigned int)(size_t)pkTex % m_uiHashSlots;
  }
  //---------------------------------------------------------------------------
+--- a/CoreLibs/NiMain/NiTexturingProperty.cpp
++++ b/CoreLibs/NiMain/NiTexturingProperty.cpp
+@@ -741,7 +741,10 @@
+ NiTexturingProperty::Map::Map()
+ {
+     m_eClamp = NiTexturingProperty::WRAP_S_WRAP_T;
+-    m_eFilter = NiTexturingProperty::FILTER_BILERP;
++    // Pirates: the image's Map() (0x1426D0) defaults to FILTER_NEAREST, as
++    // 1.1.2 did (SetBaseTexture on a property without a base map: the
++    // screen-transition quad, interface quads).
++    m_eFilter = NiTexturingProperty::FILTER_NEAREST;
+     m_uiTexCoord = 0;
+     m_sL = 0;
+     m_sK = -75;
 --- a/CoreLibs/NiMain/NiTimeController.cpp
 +++ b/CoreLibs/NiMain/NiTimeController.cpp
 @@ -415,6 +415,11 @@

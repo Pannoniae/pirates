@@ -271,13 +271,13 @@ def _save():
 # A scenario name may carry a start-state variant after a dot (monthly.repairs: tools/oracle/variants.py); its
 # regions are the base scenario's.
 MONTHLY_VARIANTS = ['repairs', 'desertion', 'starving']
-NAMES = ['worldgen', 'monthly'] + ['monthly.' + v for v in MONTHLY_VARIANTS] + ['landbattle', 'landbattle.attack', 'landbattle.concede', 'landbattle.rout', 'save', 'save.repairs']
+NAMES = ['worldgen', 'monthly'] + ['monthly.' + v for v in MONTHLY_VARIANTS] + ['landbattle', 'landbattle.attack', 'landbattle.concede', 'landbattle.rout', 'save', 'save.repairs', 'sailing', 'sailing.left', 'sailing.right', 'sailing.sails']
 
 
 class _Scenarios(dict):
     def __missing__(self, name):
         base = name.split('.')[0]
-        if base == 'monthly':
+        if base in ('monthly', 'sailing'):
             self[name] = _monthly()
             return self[name]
         if base == 'landbattle':

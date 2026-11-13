@@ -95,14 +95,15 @@ VIEWS = {
     'landbattle': dict(action=5, mode='landbattle', gate=(0x38e30, 'RunLandBattle'), frames=200,
                        about='the developer land battle (RunLandBattle(26)): troop placement screen'),
     # Both sides stop in WaitForKey at the battle's start (the developer battle waits for a key): answered at once.
-    'shipbattle': dict(action=3, mode='shipbattle', gate=(0x7a040, 'DoShipBattleCore'), frames=200, no_wait=True, boxes=6,
+    'shipbattle': dict(action=3, mode='shipbattle', gate=(0x7a040, 'DoShipBattleCore'), frames=200, no_wait=True,
+                       boxes=6,
                        about='the developer ship battle (DoShipBattleCore(0))'),
     'duel': dict(action=1, mode='duel', gate=(0x19370, 'DuelTestMenu'), frames=200, boxes=8,
                  about='the developer duel test (DuelTestMenu)'),
     'dance': dict(action=4, mode='dance', gate=(0x15860, 'Dance'), frames=200, boxes=2,
                   about='the developer dance (Dance(2, 0, 0))'),
     # RunSneakDemo is inlined on our side: both count from SneakAroundTown, the demo's loop.
-    'sneak': dict(action=2, mode='sneak', gate=(0x8c0e0, 'SneakAroundTown'), frames=200, boxes=1, boxes_skip=1,
+    'sneak': dict(action=2, mode='sneak', gate=(0x8c0e0, 'SneakAroundTown'), frames=200, boxes=3, boxes_skip=1,
                   about='the developer sneak demo (its first box answered 0, then SneakAroundTown)'),
     'governor': dict(action=6, mode='quickstart', town=0, gate=(0xc730, 'SpeakToLeader'), frames=120,
                      about='quick start, the town card answered "talk": the governor\'s mansion'),
@@ -119,7 +120,20 @@ VIEWS = {
     'mainmenu': dict(action=None, mode=None, gate=(0, 'ShowMessageBox'), frames=60,
                      about='the main menu, waiting'),
 }
+# Warm-up variants (<view>_warm): before the view, normal play the same way on both sides: quick start, the start
+# town's card answered "tavern", the tavern's box answered -1 (leave), the card again answered 6 (sail away),
+# `warm_frames` sailing frames, then the career quit to the main menu and the menu answered with the view's developer
+# action (sailing_warm: the view is the sailing after the warm-up itself). The original's D3DX start-up leftovers
+# (POINT, CLAMP, PROJECTED, black fog: docs/engine_changes.md 14) are resynchronised by then.
+WARM_FRAMES = 150
+for _base in ('sneak', 'landbattle', 'shipbattle', 'duel', 'dance'):
+    VIEWS[_base + '_warm'] = dict(VIEWS[_base], warm=True, warm_frames=WARM_FRAMES, mode='quickstart',
+                                  about=VIEWS[_base]['about'] + ', after the warm-up')
+VIEWS['sailing_warm'] = dict(action=None, mode='quickstart', gate=(0, None), frames=100, warm=True,
+                             warm_frames=WARM_FRAMES, about='sailing 100 frames after the warm-up (tavern, sail away)')
 RVA_RENDER_FRAME = 0xd0cd0
+VA_QUITTING = 0x8cac27             # g_bQuitting (RunMainMenu 2b92e clears it when g_bAudioDuringQuit is set)
+VA_AUDIO_DURING_QUIT = 0x8cac26    # g_bAudioDuringQuit: "back from a career that quit to the menu"
 IAT_QUERY_PERFORMANCE_COUNTER = 0x2c011c  # KERNEL32!QueryPerformanceCounter in the exe's import table
 RVA_WAIT_FOR_KEY = 0x2c4e0         # WaitForKey(timeout): cdecl, returned from with 0 (no key) for no_wait views
 VA_ELAPSED_SCALED_SECS = 0x8c8498  # g_elapsedScaledInputLogTimeSecs (double): the frame's dt, UpdateScreenFlash's
@@ -264,6 +278,7 @@ PIN_CLOCK = [True]
 
 def capture_original(view, seed, frames, timeout, answer_boxes=False):
     pin = PIN_CLOCK[0]
+    warm = bool(VIEWS[view].get('warm'))
     v = VIEWS[view]
     trace = trace_path(view, side_name('original'))
     if os.path.exists(trace):
@@ -296,6 +311,15 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         d.clear(BASE + dump.RVA_MENU_AFTER_MODELS)
         if pin:
             pin_clock(d)
+        if warm:
+            # The warm-up: a quick start first; the view's own action comes from the menu's second pass.
+            d.write(BASE + RVA_MENU_ACTIONS, bytes([6]), code=True)
+            r.note('main menu reached: warm-up, quick start first')
+            st['phase'] = 'town1'
+            ctx.Ebx = 0
+            ctx.Ebp = 0
+            ctx.Eip = BASE + RVA_MENU_SWITCH
+            return
         if v['action'] is None:
             st['gate'] = True
             r.note('main menu reached: left to wait')
@@ -311,7 +335,11 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         st['gate'] = True
         r.game_tid = r.game_tid or tid
         r.note('view entered (%x), thread %d' % (v['gate'][0], tid))
-        if v['action'] != 6 and r.crt is None:
+        if warm and r.crt is not None:
+            # After the warm-up: the rand state is written again at the next rand (ours does the same).
+            r.pin_seed = seed
+            d.bp(r.crt[0], r._rand_after_getptd)
+        elif v['action'] != 6 and r.crt is None:
             # No InitializeWorld on this path: the random pins are armed here (the same rule on our side).
             r.arm_pins()
 
@@ -320,6 +348,19 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
             stub, value, step = st['clock']
             st['clock'][1] = value + step
             d.write(stub + 32, (value + step).to_bytes(8, 'little'))
+        if st.get('phase') == 'sail':
+            st['sail'] += 1
+            if st['sail'] >= v['warm_frames']:
+                if v['action'] is None:
+                    st['phase'] = 'view'
+                    st['gate'] = True
+                    r.note('warm-up done: the view is the sailing itself')
+                else:
+                    # Quit the career to the main menu (RunMainMenu: "back from a career that quit to the menu").
+                    d.write(VA_QUITTING, b'\x01')
+                    d.write(VA_AUDIO_DURING_QUIT, b'\x01')
+                    st['phase'] = 'menu2'
+                    r.note('warm-up done after %d sailing frames: career quit to the main menu' % st['sail'])
         if not st['gate']:
             return
         st['frames'] += 1
@@ -342,15 +383,40 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         caller = d.read_u32(ctx.Esp) - BASE
         r.note('ShowMessageBox from %s at view frame %d' % (dump.label_of(caller), st['frames']))
         st.setdefault('boxes', []).append([dump.label_of(caller), st['frames']])
+        if warm and st.get('phase') == 'tavern':
+            r.note('  (warm-up: the tavern box answered -1, leave)')
+            d.force_return(ctx, -1)
+            return
+        if warm and st.get('phase') == 'menu2':
+            d.write(BASE + RVA_MENU_ACTIONS, bytes([v['action']]), code=True)
+            r.note('  (warm-up: the main menu again: choice 0 -> action %d)' % v['action'])
+            st['phase'] = 'view'
+            d.force_return(ctx, 0)
+            return
         # The view's first `boxes` message boxes after its entry are answered 0 (the first choice) at once.
-        n = r.forced.get('ShowMessageBox', 0)
+        n = st.get('view_boxes', 0)
         if answer_boxes or (st['gate'] and n < v.get('boxes', 0)):
-            r.forced['ShowMessageBox'] = n + 1
+            st['view_boxes'] = n + 1
+            r.forced['ShowMessageBox'] = r.forced.get('ShowMessageBox', 0) + 1
             d.force_return(ctx, 0)
 
     def town_card(d, tid, ctx):
         # ShowTownCard (form in EAX, 10 = the polled form; plain RET): the first waiting card gets the view's choice.
-        if st.get('town_done') or ctx.Eax == RVA_TOWN_CARD_POLLED:
+        if ctx.Eax == RVA_TOWN_CARD_POLLED:
+            return
+        if warm:
+            # The warm-up: tavern first, then (the card again after the tavern) sail away.
+            if st.get('phase') == 'town1':
+                st['phase'] = 'tavern'
+                r.note('warm-up: town card answered 1 (tavern)')
+                d.force_return(ctx, 1)
+            elif st.get('phase') == 'tavern':
+                st['phase'] = 'sail'
+                st['sail'] = 0
+                r.note('warm-up: town card answered 6 (sail away)')
+                d.force_return(ctx, 6)
+            return
+        if st.get('town_done'):
             return
         st['town_done'] = True
         if v.get('gate_town'):
@@ -363,7 +429,7 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         d.bp(BASE + dump.RVA_SHOW_MESSAGE_BOX, message_box)
         if v.get('no_wait'):
             d.bp(BASE + RVA_WAIT_FOR_KEY, r.force('WaitForKey', 0))
-        if v.get('town') is not None:
+        if v.get('town') is not None or warm:
             d.bp(BASE + RVA_SHOW_TOWN_CARD, town_card)
         d.bp(BASE + dump.RVA_MENU_AFTER_MODELS, menu)
         if v['gate'][0]:
@@ -402,7 +468,8 @@ def prepare_ours(exe_dir, dxvk):
         junction(os.path.join(OURS_DIR, name), os.path.join(ROOT, name))
     write_config(OURS_DIR, ours=True)
     with open(os.path.join(OURS_DIR, 'menu.txt'), 'w') as f:
-        f.write('# The main menu: Down, Enter (the /mode= action replaces the choice).\n8000 key down\n+400 key enter\n')
+        f.write('# The main menu: Down, Enter (the /mode= action replaces the choice).\n'
+                '8000 key down\n+400 key enter\n')
     return env
 
 
@@ -439,13 +506,28 @@ def cdb_script(view, seed, frames):
         'bp pirates64!rand+9 ".if (@$t2 == 2) { ed @rax+28 @$t1; r $t2 = 1; bd 1; .echo rand state seeded }; gc"',
         'bp pirates64!srand ".if (@$t2 == 1) { r rcx = @$t1 + @$t0 + 1; r $t0 = @$t0 + 1; .echo srand pinned }; gc"',
     ]
+    warm = bool(v.get('warm'))
+    ret = 'r rip = poi(@rsp); r rsp = @rsp + 8; '
     if v['gate'][1]:
-        # Paths without InitializeWorld (the developer screens) arm the random pins at the view's entry.
-        arm = 'r $t2 = 2; ' if v['action'] not in (6, None) else ''
+        # Paths without InitializeWorld (the developer screens) arm the random pins at the view's entry; after the
+        # warm-up they are armed again there (be 1: the rand+9 breakpoint disabled itself after the first seeding).
+        arm = 'r $t2 = 2; be 1; ' if v['action'] not in (6, None) else ''
         lines.append('bp /1 pirates64!%s "r $t3 = 1; %s.echo view entered; gc"' % (v['gate'][1], arm))
     if v.get('no_wait'):
         lines.append('bp pirates64!WaitForKey "r rax = 0; r rip = poi(@rsp); r rsp = @rsp + 8; gc"')
-    if v.get('boxes'):
+    if warm:
+        # The warm-up's state in $t5: 0 start, 1 in the tavern, 2 sailing ($t11 counts the frames), 3 back at the
+        # main menu, 4 the view. $t6 counts the view's answered boxes.
+        lines += ['r $t5 = 0', 'r $t6 = 0', 'r $t11 = 0']
+        lines.append('bp pirates64!ShowTownCard ".if (@ecx != 0n10) { .if (@$t5 == 0) { r $t5 = 1; r rax = 1; ' + ret +
+                     '.echo warm-up: card -> tavern } .elsif (@$t5 == 1) { r $t5 = 2; r $t11 = 0; r rax = 6; ' + ret +
+                     '.echo warm-up: card -> sail away } }; gc"')
+        lines.append('bp pirates64!ShowMessageBox ".if (@$t5 == 1) { r rax = 0xffffffff; ' + ret +
+                     '.echo warm-up: tavern box -> leave } .elsif (@$t5 == 3) { eb pirates64!s_mainMenuActions 0n%d; '
+                     'r $t5 = 4; r rax = 0; ' % (v['action'] if v['action'] is not None else 0) + ret +
+                     '.echo warm-up: main menu -> the view } .elsif ((@$t5 == 4) & (@$t6 < 0n%d)) { r $t6 = @$t6 + 1; '
+                     'r rax = 0; ' % v.get('boxes', 0) + ret + '.echo message box answered }; gc"')
+    elif v.get('boxes'):
         # The first N message boxes after the view's entry return 0 at once ($t6 counts them). With boxes_skip (the
         # entry function is inlined on our side): the boxes after the first `boxes_skip` ones ($t8 counts all).
         lines.append('r $t6 = 0')
@@ -454,7 +536,7 @@ def cdb_script(view, seed, frames):
         lines.append('bp pirates64!ShowMessageBox ".if (%s & (@$t6 < 0n%d)) { r $t6 = @$t6 + 1; r rax = 0; '
                      'r rip = poi(@rsp); r rsp = @rsp + 8; .echo message box answered }; r $t8 = @$t8 + 1; gc"'
                      % (when, v['boxes']))
-    if v.get('town') is not None:
+    if v.get('town') is not None and not warm:
         # ShowTownCard(timeout = ECX, ...): the first waiting card (not the polled form, 10) returns the choice at once.
         lines.append('r $t5 = 0')
         lines.append('bp pirates64!ShowTownCard ".if ((@$t5 == 0) & (@ecx != 0n10)) { r $t5 = 1; r rax = 0n%d; '
@@ -466,6 +548,14 @@ def cdb_script(view, seed, frames):
              'dwo(poi(pirates64!g_pScreenFlash)), dwo(poi(pirates64!g_pScreenFlash) + 4), '
              'poi(poi(pirates64!g_pScreenFlash) + 10); ')
     tick = 'eq @$t9+10 qwo(@$t9+10)+0n%d; ' % step if step else ''
+    if warm:
+        # Sailing after the warm-up's "sail away": after warm_frames, the view (sailing_warm) or the career quit to
+        # the main menu (g_bQuitting + g_bAudioDuringQuit, as the original side does).
+        done = ('r $t3 = 1; r $t5 = 4; .echo warm-up done: the view' if v['action'] is None else
+                'eb pirates64!g_bQuitting 1; eb pirates64!g_bAudioDuringQuit 1; r $t5 = 3; '
+                '.echo warm-up done: career quit to the main menu')
+        tick += ('.if (@$t5 == 2) { r $t11 = @$t11 + 1; .if (@$t11 >= 0n%d) { %s } }; '
+                 % (v['warm_frames'], done))
     lines.append('bp pirates64!RenderFrame "' + tick + '.if (@$t3) { r $t4 = @$t4 + 1; ' + flash +
                  '.if (@$t4 >= 0n%d) { .echo exiting; r rcx = 0; r rip = kernel32!ExitProcess } }; gc"' % frames)
     lines += ['g', 'kpn 40', 'q']

@@ -8,3 +8,4 @@
 ?MakeFlagship@@YAXH@Z	4e50	open	small			low	0 5/2 (comparedx3,storedx2 | storedx2)
 ?RemoveShipFromFleet@@YAXH@Z	4ca0	inlined	small			low	0 3/5 (storedx3 | storedx5)
 ?ShowCapturedLootScreen@@YAXHPAH0HHH_N@Z	53c0	match	small			low	1 2/1 (storedx2 | stored)
+?ShowCapturedLootScreen@@YAXHPAH0HHH_N@Z	53c0	match	params	arg0 arg4	arg2 arg1	medium	our parameters 0 and 4 are used as the original uses its 2 and 1: swapped (2.00 against 0.67)

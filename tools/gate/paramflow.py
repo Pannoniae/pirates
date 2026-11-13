@@ -29,7 +29,7 @@ def _full(ins, r):
     return FULL.get(ins.reg_name(r))
 
 
-def flow(seq, entry_regs, nslots, key_of_call):
+def flow(seq, entry_regs, nslots, key_of_call, pops=None):
     """seq: [(ins, refs)]; entry_regs: {reg: tag}; nslots: stack parameter slots to tag ('S0'..); key_of_call(ins,
     refs) -> callee key or None. -> {tag: Counter(uses)}"""
     uses = collections.defaultdict(collections.Counter)
@@ -120,9 +120,10 @@ def flow(seq, entry_regs, nslots, key_of_call):
                 use(v, ('call', key))
             for r in REGS:
                 if regs.get(r) is not None:
-                    use(regs[r], ('reg', key, r))
                     use(regs[r], ('call', key))
-            delta += 4 * len(pending)               # the callee or the caller's add esp: either way they are gone
+            # what the callee pops (ret N); a cdecl callee pops nothing and the caller's add esp follows
+            popped = pops(ins, refs, key, len(pending)) if pops else None
+            delta += 4 * len(pending) if popped is None else popped
             if not (len(ops) and ops[0].type == cx.X86_OP_IMM):
                 pass
             pending = []
@@ -187,7 +188,7 @@ def sim(a, b):
     return inter / union if union else 0.0
 
 
-def compare(ours, orig, nours, thiscall, norig_slots):
+def compare(ours, orig, nours, thiscall, norig_slots, types=None):
     """ours / orig: {tag: Counter}; nours: our stack parameter slots (P0..), thiscall: ours has THIS in ECX.
     -> (rows, mapping) where rows = [(what, ours, original, severity, note)], mapping = {our tag: original tag}."""
     mine = (['THIS'] if thiscall else []) + ['S%d' % i for i in range(nours)]
@@ -200,15 +201,51 @@ def compare(ours, orig, nours, thiscall, norig_slots):
         mapping[p] = q
         used.add(q)
     rows = []
-    stack = [(p, q) for p, q in mapping.items() if p.startswith('S') and q.startswith('S')]
+
+    def evidence(p, q):
+        # what the match rests on: a field read or written, a comparison, a global, a return; passing a value on to
+        # a callee is weak evidence when the original's LTCG moved that callee's arguments around
+        common = (ours.get(p) or collections.Counter()) & (orig.get(q) or collections.Counter())
+        return 'high' if any(u[0] not in ('arg', 'call') for u in common) else 'medium'
+
+    def sure(p, q):
+        # the partner is clearly the best for p, and p clearly the best for it: parameters passed straight on to one
+        # callee look alike, and an arbitrary pick among them is not evidence
+        others = sorted((score[(p, x)] for x in theirs if x != q), reverse=True)
+        back = sorted((score[(y, q)] for y in mine if y != p), reverse=True)
+        s_ = score[(p, q)]
+        if any(y != p and ours.get(y) == ours.get(p) for y in mine) or \
+                any(x != q and orig.get(x) == orig.get(q) for x in theirs):
+            return False                          # two parameters used alike (`*near = ...; *far = ...`): no evidence
+        return s_ >= 0.3 and s_ >= 1.5 * (others[0] if others else 0) and s_ >= 1.5 * (back[0] if back else 0)
+
+    stack = [(p, q) for p, q in mapping.items() if p.startswith('S') and q.startswith('S') and sure(p, q)]
+    same_type = lambda a, b: types is None or (a < len(types) and b < len(types) and types[a] == types[b])
+    # Only parameters of one type: a declaration reordered with all its callers is harmless (and would not compile
+    # with two types swapped at a call); the slip is two values of one type in each other's place.
+    used = [int(q[1:]) for q in orig if q.startswith('S')]
+    if used and max(used) + 1 == nours:
+        # the original keeps every parameter on the stack: positions must agree one to one; all of them one place
+        # off is the numbering (a parameter of another size), not a swap
+        shifts = {int(q[1:]) - int(p[1:]) for p, q in stack}
+        if len(shifts) == 1 and len(stack) >= 2:
+            return rows, {p: q for p, q in mapping.items() if sure(p, q)}
+        for p, q in stack:
+            a, b = int(p[1:]), int(q[1:])
+            if a != b and same_type(a, b):
+                rows.append(('params', 'arg%d' % a, 'arg%d' % b, evidence(p, q),
+                             'our parameter %d is used as the original uses its %d (%s): the values are swapped at the '
+                             'callee or at its callers' % (a, b, types[a] if types and a < len(types) else '?')))
+        return rows, {p: q for p, q in mapping.items() if sure(p, q)}
     for i, (p1, q1) in enumerate(stack):
         for p2, q2 in stack[i + 1:]:
             a1, a2, b1, b2 = int(p1[1:]), int(p2[1:]), int(q1[1:]), int(q2[1:])
-            if (a1 < a2) != (b1 < b2):
+            if (a1 < a2) != (b1 < b2) and same_type(a1, a2):
                 crossed = score[(p1, q1)] + score[(p2, q2)]
                 straight = score[(p1, q2)] + score[(p2, q1)]
                 if crossed > straight + 0.3:
-                    rows.append(('params', 'arg%d arg%d' % (a1, a2), 'arg%d arg%d' % (b1, b2), 'high',
+                    sev = 'high' if 'high' in (evidence(p1, q1), evidence(p2, q2)) else 'medium'
+                    rows.append(('params', 'arg%d arg%d' % (a1, a2), 'arg%d arg%d' % (b1, b2), sev,
                                  'our parameters %d and %d are used as the original uses its %d and %d: swapped '
                                  '(%.2f against %.2f)' % (a1, a2, b1, b2, crossed, straight)))
-    return rows, mapping
+    return rows, {p: q for p, q in mapping.items() if sure(p, q)}

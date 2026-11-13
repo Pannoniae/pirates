@@ -3115,6 +3115,32 @@ First findings (1024 x 768; ours = build\msbuild\x64\Release of 05:10 unless not
   reflection target in the original too (16-bit reflections are original behaviour), DXT1/3/5 textures.
 - The sailing keypad is identical to 0.1 px at 4:3 (glyph height 17, line step 12.8).
 
+### Later the same day: the game clock pinned, thirteen views
+
+- **Corrections**: the transition fade above is NOT a difference: it is time-based, and our frames were shorter in
+  the harness (the render lane measured 1.0 s on both against the wall clock). The fog / sky / clear colour and the
+  shipwright's light direction were time-of-day drift for the same reason. Both disappear with the clock pinned.
+- **The clock pin** (capture.py, default): the exe's own QueryPerformanceCounter import is pointed at a stub that
+  returns a counter the debugger advances by 1/30 s at every RenderFrame, on both sides. Frame N after a view's entry
+  is the same game time on both (checked with the screen flash: elapsed 0, 1/30, 2/30 ..., held 31 frames on each).
+  Developer screens (no InitializeWorld) arm the random pins at the view's entry: the land battle's map and troops are
+  then identical on both sides.
+- **Views**: sailing_town, open_sea, townmenu, tavern, shipwright, governor, merchant, mainmenu, landbattle,
+  shipbattle, duel, dance, sneak (README). Not reached: the pause menu's map page.
+- **Stage-0 filtering** (filters.py): ours is LINEAR everywhere (after the render lane's fix for the town interiors);
+  the original is POINT in the sailing view straight after the quick start, the land battle, the ship battle, the
+  duel, the dance and the sneak, LINEAR in town interiors and in open_sea (sailing after a town visit). Path-dependent
+  in the same scene: the render lane identified a state-cache desync. PNG pairs and 2x crops (sailing also at
+  1600 x 1200) are in build/render_oracle/traces/ for the user's choice.
+- **Open after the rerun** (README table): the sneak's black linear fog missing on our side (the original's town is
+  nearly black, ours fully lit); sampler CLAMP in the original vs WRAP in ours in the land battle, dance, duel and
+  sneak; the dance's stage 1 projected texture coordinates; the governor's stage 0 / 1 arguments (DIFFUSE / TEXTURE ->
+  CURRENT) and one character missing from its two render-target passes; the far billboards of atlas #6730e0f8; the
+  tavern crowd's 512 x 512 texture variants; the interface MIPFILTER; one assembled shader pair never created; the
+  open_sea ship position after leaving the town (logic). Ship battle and merchant match apart from filtering.
+- **Vertex data** (vbdiff.py): terrain cells, canopy, water and the tavern's characters are byte-identical except the
+  terrain blend weights, one LSB apart in a few vertices (rounding in the packer).
+
 ## 2026-11-13: strict gate (tools/gate/strict.py, checks/strict_findings.tsv)
 
 tucheck.py decides on callees, constants >= 0x100 and globals, as sets. It leaves out string literals, float
@@ -3154,3 +3180,31 @@ unknown arity); data the code reads (tables, initialisers of our own globals and
 is not compared; control flow and which branch a constant sits on are not compared; the resolver merges overloads by
 short name (all SceneModel constructors are baa30 to it); compiler-folded expressions can hide a wrong factor of 2
 (reported low).
+
+Second round (same day). The strict gate's own faults found while triaging, fixed in the tool: literals holding the
+font's glyph bytes (\x01 is the coin: "@NUM \x01") or only "\n" were not recognised on the original's side; an address
+taken as an immediate was scanned back into the preceding data; a plain-`ret` callee took the caller's earlier pushes;
+calls with distinct texts or one argument moved by LTCG were paired the wrong way round (calls now pair by shared
+strings first; a pool of a callee's constants equal over all its calls, or one 0 / -1 in another place, is low);
+registers that a loop writes no longer carry the constant they held on the way in. Remaining high rows: 39, all
+triaged in checks/strict_findings.tsv (no real error among them).
+
+**Parameter order (tools/gate/paramflow.py, kind `params`)**, the blind spot SetSkyColors went through. For each claimed
+function each parameter is followed through registers and stack slots from the entry, and its uses are collected
+(fields read / written through it, constants it is compared with, globals it is stored to, the callees and argument
+positions it is passed to, returned). Ours: the decorated signature's parameters; the original: its stack slots and
+the registers it reads before writing them. Each of our parameters is matched to the original source with the most
+uses in common (only clear matches; two parameters used alike are no evidence). Reported: two parameters of one type
+matched to the original's slots in the other order, or (when the original keeps all of them on the stack) one matched
+to another position; high when a field, comparison, global or return supports it, medium when only argument positions
+do; low when the callers' constants say the same reordering (declaration and callers moved together, harmless).
+Register arguments at call sites are now compared by position: the callers vote which original register holds which
+of our parameter slots (equal constants in at least 80 % of at least three calls; results/strict/_regvotes.tsv,
+learnt by one `--all` run and used by the next), and a constant we pass in a slot against another constant in its
+register is high. Validation: the pre-fix SetSkyColors (359b923) is reported (our parameter 0 used as the original's
+1, NiColor*), the fixed one is not; a swapped SafeGetAxisAlignedDistance(2000, 123 deg) planted in a copy of
+SneakDraw.cpp is reported (parameter 0 is in ecx: 123 deg there). Over the tree: 10 params rows, 3 of them consistent
+reorders (low), the rest checked against the decompiled originals: no swap (LTCG register parameters shifting the
+slots, parameters passed straight on to one callee).
+Still invisible: a swap between two non-constant arguments at a call site when the callee body is right (the callers'
+sources, locals or fields, are not compared), and a callee whose parameters are only passed on.

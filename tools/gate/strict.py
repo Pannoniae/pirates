@@ -206,8 +206,9 @@ def classify(ins, isimm, read, code_ptr, vkey):
 BYVALUE = {'class NiPoint3': 3, 'class NiPoint2': 2, 'class NiColor': 3, 'class NiColorA': 4, 'struct NiPoint3': 3}
 
 
-def dwords(text):
-    """An undecorated function's text -> stack dwords its parameters take, or None when unknown."""
+def dwords(text, types=None):
+    """An undecorated function's text -> stack dwords its parameters take, or None when unknown. types: a list that
+    receives each dword's parameter type."""
     i = text.find('(', text.find('__'))
     if i < 0:
         return None
@@ -232,6 +233,9 @@ def dwords(text):
         p = re.sub(r'\b(const|volatile)\b', '', p).strip()
         if p == '...':
             return None
+        if types is not None:
+            k = 2 if p in ('double', '__int64', 'unsigned __int64') else BYVALUE.get(p, 1)
+            types.extend([p] * k)
         if p.endswith(('*', '&')) or '(' in p:
             n += 1
         elif p in ('double', '__int64', 'unsigned __int64'):
@@ -332,8 +336,29 @@ class Ctx:
         for rva, nm in dict.items(names):
             if re.search(r'_vtbl(_\d+)?$', nm):
                 self.vtbl.setdefault(re.sub(r'_vtbl(_\d+)?$', '', nm), rva)
-        self.retn, self.orig_cache, self.argc, self.cc = {}, {}, {}, {}
+        self.retn, self.orig_cache, self.argc, self.cc, self.cdecl, self.ptypes = {}, {}, {}, {}, {}, {}
         self.tindex = None
+        self.regmap = load_regmap()
+        self.votes = load_votes()
+        self.votes_new = collections.defaultdict(lambda: collections.defaultdict(lambda: [0, 0]))
+
+    def regmap_votes(self, c):
+        """Our parameter slot -> the original's register, from the callers: the register holding the same constant
+        as that slot in at least 80 % of the calls where both are constants (and at least three such calls)."""
+        v = self.votes.get(c)
+        if not v:
+            return {}
+        best = {}
+        for (slot, reg), (n, agree) in v.items():
+            if n >= 3 and agree >= 0.8 * n and agree > best.get(slot, (None, 0))[1]:
+                best[slot] = (reg, agree)
+        regs = collections.Counter(r for r, _a in best.values())
+        return {slot: r for slot, (r, _a) in best.items() if regs[r] == 1 and not r.startswith('S')}
+
+    def callers_agree(self, c, slot, q):
+        """Do the callers' constants say that our slot is the original's stack slot q?"""
+        n, agree = self.votes.get(c, {}).get((slot, 'S%d' % q), (0, 0))
+        return n >= 2 and agree >= 0.8 * n
 
     def code_ptr(self, u):
         return (u - self.im.base) in self.im.starts       # a function's first byte: a table of code pointers
@@ -379,8 +404,10 @@ class Ctx:
         for k in range(0, len(todo), 200):
             r = vc71.run(['undname'] + todo[k:k + 200], cwd=cwd, check=False, capture=True)
             for dec, text in re.findall(r'Undecoration of :- "(.*)"\s*\nis :- "(.*)"', r.stdout):
-                self.argc[dec] = dwords(text)
+                self.ptypes[dec] = []
+                self.argc[dec] = dwords(text, self.ptypes[dec])
                 self.cc[dec] = '__thiscall' in text
+                self.cdecl[dec] = '__cdecl' in text
         for n in names_:
             self.argc.setdefault(n, None)
 
@@ -551,6 +578,8 @@ class Ev:
 def tokstr(ctx, t):
     if t == '*':
         return '*'
+    if t[0] == 'r':
+        return 'r:' + tokstr(ctx, t[1])
     k, v = t
     if k == 'i':
         return '%#x' % v if v >= 0x100 else str(v)
@@ -776,7 +805,7 @@ def events(seq, ctx, side):
             regs = []
             for r, st in sorted(track.items()):
                 if not st[1]:
-                    regs.append(('r', st[0]))
+                    regs.append(('r', st[0], r))
                     if st[0][0] == 'i' and st[0][1] < 0x100:
                         smalls.append(('regarg', st[0][1], st[2]))
                     st[1] = True
@@ -1153,6 +1182,7 @@ class Judge:
         allc = lambda x, r: collections.Counter(list(stack(x)) + [t[1] for t in r])
         desc = lambda xs, rs: '(%s)' % ', '.join([tokstr(ctx, t) for t in xs] + [tokstr(ctx, t) for t in rs])
         hi, lo, med = [], [], []
+        allpairs = []
         # every literal is on both sides (the string comparison above is clean): a call that differs in strings only
         # is two calls paired the wrong way round (varargs and register formats blur the pairing)
         same_strings = set(a.strs) == set(b.strs)
@@ -1186,6 +1216,7 @@ class Judge:
                         if same(p, q):
                             la.remove(p)
                             lb.remove(q)
+                            allpairs.append((c, p, q))
                             break
             # the same constants rotated by one place: an argument of a neighbouring call counted with this one
             # (merged stack clean-up, a register argument); a swap of two constants is not a rotation from three on
@@ -1205,6 +1236,7 @@ class Judge:
                              -abs(ia - ib), ia, ib)
                             for ia, p in enumerate(la) for ib, q in enumerate(lb)))
                 pairs.append((la.pop(best[2]), lb.pop(best[3])))
+            allpairs.extend((c, p_, q_) for p_, q_ in pairs)
             for k, ((i, xa, ra), (j, xb, rb)) in enumerate(pairs):
                 ma, mb = allc(xa, ra), allc(xb, rb)
                 where = '%s#%d' % (fname(c), [n for n, _x, _r in ga[c]].index(i))
@@ -1248,6 +1280,35 @@ class Judge:
                     med.append((where, desc(xa, ra), desc(xb, rb)))
                 else:
                     lo.append((where, desc(xa, ra), desc(xb, rb)))
+        # Register arguments by position: the callee's own body says which of its registers is which of our
+        # parameters (paramflow, ctx.regmap); a constant we pass there against another constant in that register.
+        for c, (i, xa, ra), (j, xb, rb) in allpairs:
+            if not isinstance(c, int):
+                continue
+            inreg = {t[2]: t[1] for t in rb}
+            # the callers vote: a constant of ours at slot p equal to the constant the original has in register R
+            for slot, t in enumerate(xa):
+                if t == '*' or (isinstance(t, tuple) and t[0] == 'alt'):
+                    continue
+                for reg, u in inreg.items():
+                    ctx.votes_new[c][(slot, reg)][0] += 1
+                    ctx.votes_new[c][(slot, reg)][1] += (u == t)
+                for q, u in enumerate(xb):                # and the original's stack slots
+                    if u != '*' and not (isinstance(u, tuple) and u[0] == 'alt'):
+                        ctx.votes_new[c][(slot, 'S%d' % q)][0] += 1
+                        ctx.votes_new[c][(slot, 'S%d' % q)][1] += (u == t)
+            rm = ctx.regmap_votes(c)
+            if not rm:
+                continue
+            ours_at = lambda sl: {x_[sl] for _n, x_, _r in ga[c] if sl < len(x_)}
+            for slot, reg in sorted(rm.items()):
+                if slot < len(xa) and xa[slot] != '*' and reg in inreg and inreg[reg] != xa[slot] \
+                        and not (isinstance(xa[slot], tuple) and xa[slot][0] == 'alt') \
+                        and inreg[reg] not in ours_at(slot):     # not just this call paired with another of them
+                    where = '%s#%d' % (fname(c), [n for n, _x, _r in ga[c]].index(i))
+                    hi.append((where, desc(xa, ra), desc(xb, rb),
+                               'parameter %d is in %s in the original: %s there, ours passes %s' % (
+                                   slot, reg, tokstr(ctx, inreg[reg]), tokstr(ctx, xa[slot]))))
         for where, x, y, why in hi:
             out.append(('args', '%s%s' % (where, x), '%s%s' % (where, y), 'high', why))
         for where, x, y in med:
@@ -1264,6 +1325,50 @@ class Judge:
 
 
 # --- driver ---------------------------------------------------------------------------------------------------------
+
+REGMAP = os.path.join(paths.RESULTS, 'strict', '_regmap.tsv')
+
+
+def load_regmap():
+    out = collections.defaultdict(dict)
+    if os.path.exists(REGMAP):
+        for line in open(REGMAP, encoding='utf-8'):
+            r = line.rstrip('\n').split('\t')
+            if len(r) == 3 and not line.startswith('#'):
+                out[int(r[0], 16)][int(r[1])] = r[2]
+    return out
+
+
+def save_regmap(ctx):
+    os.makedirs(os.path.dirname(REGMAP), exist_ok=True)
+    with open(REGMAP, 'w', encoding='utf-8', newline='\n') as f:
+        f.write('#callee rva\tour parameter slot\toriginal register (from the callee bodies, paramflow)\n')
+        for rva in sorted(ctx.regmap):
+            for slot, reg in sorted(ctx.regmap[rva].items()):
+                f.write('%x\t%d\t%s\n' % (rva, slot, reg))
+
+
+VOTES = os.path.join(paths.RESULTS, 'strict', '_regvotes.tsv')
+
+
+def load_votes():
+    out = collections.defaultdict(dict)
+    if os.path.exists(VOTES):
+        for line in open(VOTES, encoding='utf-8'):
+            r = line.rstrip('\n').split('\t')
+            if len(r) == 5 and not line.startswith('#'):
+                out[int(r[0], 16)][(int(r[1]), r[2])] = (int(r[3]), int(r[4]))
+    return out
+
+
+def save_votes(ctx):
+    with open(VOTES, 'w', encoding='utf-8', newline='\n') as f:
+        f.write('#callee rva\tour slot\toriginal register\tcalls with both constant\tof them equal\n')
+        for c in sorted(ctx.votes_new):
+            for (slot, reg), (n, agree) in sorted(ctx.votes_new[c].items()):
+                if agree:
+                    f.write('%x\t%d\t%s\t%d\t%d\n' % (c, slot, reg, n, agree))
+
 
 def call_key(ins, refs):
     for o, kind, val in refs:
@@ -1283,9 +1388,38 @@ def params_rows(ctx, sym, ours_seq, orig_seq):
     if n is None or n + (1 if ctx.cc.get(sym) else 0) < 2:
         return []
     this = bool(ctx.cc.get(sym))
-    uo = paramflow.flow(ours_seq, {'ecx': 'THIS'} if this else {}, n, call_key)
-    ug = paramflow.flow(orig_seq, {r: 'R_' + r for r in paramflow.REGS}, 12, call_key)
-    rows, mapping = paramflow.compare(uo, ug, n, this, 12)
+    def pops_ours(ins, refs, key, npend):
+        name = next((v[1] for o, k, v in refs if k == 'call'), None)
+        if name and ctx.argc.get(name) is not None:
+            return 0 if ctx.cdecl.get(name) else 4 * ctx.argc[name]
+        return None
+
+    def pops_orig(ins, refs, key, npend):
+        if isinstance(key, int) and key in ctx.im.fns:
+            return ctx.ret_bytes(key)
+        return None
+
+    uo = paramflow.flow(ours_seq, {'ecx': 'THIS'} if this else {}, n, call_key, pops_ours)
+    ug = paramflow.flow(orig_seq, {r: 'R_' + r for r in paramflow.REGS}, 12, call_key, pops_orig)
+    rows, mapping = paramflow.compare(uo, ug, n, this, 12, ctx.ptypes.get(sym))
+    rva = getattr(ctx, 'claim_rva', {}).get(sym)
+    if rva is not None:
+        # the callers' constants say the same reordering: declaration and callers moved together, harmless
+        kept = []
+        for r in rows:
+            pairs = list(zip([int(x[3:]) for x in r[1].split()], [int(x[3:]) for x in r[2].split()]))
+            if pairs and all(ctx.callers_agree(rva, a, b) for a, b in pairs):
+                kept.append(r[:3] + ('low', r[4] + '; the callers pass the values in that order too: consistent'))
+            else:
+                kept.append(r)
+        rows = kept
+    if rva is not None:
+        rm = {int(p[1:]): q[2:] for p, q in mapping.items() if p.startswith('S') and q.startswith('R_')}
+        if rm:
+            ctx.regmap[rva] = rm
+        else:
+            ctx.regmap.pop(rva, None)
+    ctx.last_params = (uo, ug, mapping)
     return rows
 
 
@@ -1345,6 +1479,7 @@ def run_file(ctx, src, show=None, quiet=False):
     ctx.learn_argc([nm for s in claims if s in owner for nm, _t in owner[s].funcs[s][1].values()] +
                    [s for s in claims if s in owner], OUT)
     verdicts = gate_verdicts(stem)
+    ctx.claim_rva = claims
     judge = Judge(ctx, {s: ob for ob in set(owner.values()) for s in ob.funcs})
     rows, stats = [], collections.Counter()
     for sym in sorted(claims):
@@ -1422,11 +1557,15 @@ def main():
             s = run_file(ctx, f, quiet=True)
             if s:
                 total.update(s)
+        save_regmap(ctx)
+        save_votes(ctx)
         print('total: %d functions, %d with differences; high %d, medium %d, low %d' % (
             total['functions'], total['with differences'], total['high'], total['medium'], total['low']))
         return
     for f in args:
         run_file(ctx, f, show=show, quiet=quiet)
+    if all(os.path.abspath(f).startswith(paths.SRC) for f in args):
+        save_regmap(ctx)                              # (not from scratch copies: they would teach it their slips)
 
 
 if __name__ == '__main__':

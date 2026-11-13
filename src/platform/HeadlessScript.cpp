@@ -10,6 +10,8 @@
 #include "platform/Application.h"
 #include "render/Renderer.h"
 
+#include <NiD3DRenderState.h>
+
 namespace {
 
 struct HeadlessAction {
@@ -156,6 +158,13 @@ void HookPolledKeys() {
 }  // namespace
 
 void StartHeadlessScript(HWND window, const char* commandLine) {
+    // Test runs only (render oracle): PIRATES_D3DX_RESYNC=0 leaves the engine's state cache as D3DX's state blocks
+    // leave it, as the original does (engine_changes.md 14), to compare the original's accidental states.
+    const char* resync = getenv("PIRATES_D3DX_RESYNC");
+    if (resync != NULL && resync[0] == '0') {
+        NiD3DRenderState::ms_bResyncAfterD3DX = false;
+        HeadlessLog("headless: D3DX state resync off");
+    }
     const char* option = strstr(commandLine, "/script=");
     if (option == NULL) {
         return;
