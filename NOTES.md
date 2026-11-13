@@ -2952,6 +2952,8 @@ its address; checked differences in checks/globals_audit.tsv. The image's .data 
 - Gamebryo 1.2.2 converts a 10.1 .kf's controlled blocks to interpolators; the particle emitter controllers with
   NiPSysEmitterCtlrData come out of it with neither controller nor interpolator (fx_candle_flame's lighting_dim).
   The modern build leaves those slots out; the effects do not animate until the engine port converts them.
+- Sound2D's construction (inlined in SoundPool<Sound2D>::Grow, 12ba00) clears m_hasParams (+0x78) with the rest;
+  ours did not, and a pooled sound from reused memory refused SetParams (seen loading a save, crash 11).
   **Wrong; corrected in the next entry.**
 
 ## 2026-11-13: the 10.1 particle emitter controllers on 1.2.2 (no engine gap; a double-emission bug in the port)

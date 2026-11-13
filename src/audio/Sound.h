@@ -234,6 +234,7 @@ struct Sound3DParams {
 class Sound2D : public Sound {
 public:
     Sound2D() {
+        m_hasParams = false;
         m_data = NULL;
         m_sample = -1;
         m_stream = -1;

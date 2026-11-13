@@ -30,13 +30,13 @@ workers were still writing; every number is a snapshot.
   (DoShipBattleCore), the duel (Duel), the land battle (SetUpLandBattle / PlaceLandTroops / RunLandBattle), the
   dance (Dance), the sneak demo (SneakAroundTown). Not reached yet: merchant, shipwright, treasure dig, saving from
   the pause menu.
-- **Open crash (11)**: loading the arrival autosave from the load page. The audio thread
-  (AudioQueue -> PlayMusicIfIdle -> PlayScript2D(95, Sailing_TownMusic) -> Sound2D::Open(NULL)) copies the file
-  name of `GetSoundDefine(soundId)`, which is NULL: soundId out of range. The original's Open (130980) does the
-  same NULL copy, and Audio2DScripts.csv's row 95 (Town_Main) and AudioDefines.csv's Town_Main are present, so
-  the id is valid when the tables are loaded: the likeliest cause is the audio thread running a queued command
-  while the main thread has the tables down (RunMainMenu's quit-to-menu / load path shuts the audio manager down
-  and inits it again). Not fixed yet.
+- **Crash 11, fixed**: loading the arrival autosave. Sound2D's constructor did not clear m_hasParams; the
+  original's (inlined in the pool's Grow, 12ba00) stores 0 at +0x78. A pooled Sound2D from reused heap memory
+  (the audio system's second Init after the load path's Shutdown) refused SetParams, kept default parameters
+  (soundId -1), and Open copied the file name of a NULL define. Not a race: the audio thread was not running
+  against torn-down tables (m_soundDefineCount 485, scripts reloaded). Transcription error. With the fix the save
+  loads into the town card and sailing. Builds for these runs go to build/devbuild (MSBuild with OutDir /
+  IntDir there), not build\msbuild\x64\Release.
 - No save made by the original exists on this machine (no `*.pirates_savegame` under Documents\My Games outside
   the test folders), so loading an original save is not tested.
 - **The DecRefCount pattern** (FNIFLoader, row 9): every other `DecRefCount()` in src/ (FAnimation's sequence
