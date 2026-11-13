@@ -3208,3 +3208,40 @@ reorders (low), the rest checked against the decompiled originals: no swap (LTCG
 slots, parameters passed straight on to one callee).
 Still invisible: a swap between two non-constant arguments at a call site when the callee body is right (the callers'
 sources, locals or fields, are not compared), and a callee whose parameters are only passed on.
+
+## 2026-11-13: render lane, third round: the D3DX leftovers proven, Map's default filter (checks/lanes/render.md)
+
+Pinned-clock oracle reruns closed the ship card (the card turns with time; same rig at the same frame, draws level-0
+equal) and the shipwright clock (time-of-day drift from unequal frame times). Not render faults:
+- Main menu text batch 42 -> 84 triangles: the version line; our FileVersion carries the build id
+  (tools/modern/stamp_version.ps1). Keeping it is the user's call.
+- Tavern crowd 256x256 -> 512x512: the PIRATES_BUGFIX CREW_SECOND_TEXTURE (the original's "crew_N_dds" misspelling
+  keeps the tavern-lit textures off). The strip-count rows are diff.py pairing skinned characters wrongly once the
+  textures differ. Identified by hashing unpacked DDS level 0 (build/tmp_render/ddshash.py).
+- Fire / glow / swirl quads present on one side only: random emission. Over 40 frames both sides draw the same systems
+  (build/tmp_render/particles.py: fire_03b 10 per frame, fire_03c 5, smoke 2) at the same rates.
+- **Every "original only" sampler / stage / fog state in dance, land battle, sneak, sailing is a D3DX state-block
+  leftover** (engine_changes.md 14). In the original's dumps the CLAMP + POINT sets for samplers 0..3, stage 1
+  TEXTURETRANSFORMFLAGS = PROJECTED and FOGENABLE = TRUE appear only inside D3DX's BeginStateBlock recordings
+  (calls ~5830..6030). IDirect3DStateBlock9::Apply (~6068..6073) leaves them on the device while the engine's cache
+  holds WRAP / LINEAR / DISABLE / FALSE. Proof: `PIRATES_D3DX_RESYNC=0` (read by platform/HeadlessScript under
+  /headlesstest only) sets NiD3DRenderState::ms_bResyncAfterD3DX = false. Captures
+  (build/tmp_render/cap_resync.py: own run folder, sides ours_dxvk_resync0 / _resync1) diffed against the original:
+  with the switch off, dance, land battle, sailing_town, tavern and governor show **no** address / filter-mag-min /
+  texture-transform / fog differences; with it on, they are the engine's requested values.
+- **Engine difference found on the way, ported**: the image's NiTexturingProperty::Map::Map() (0x1426D0) defaults to
+  FILTER_NEAREST; 1.2.2's to FILTER_BILERP. Every Map made by SetBaseTexture on a property without one (the
+  screen-transition quad, SetQuadTexture) sampled bilinear in ours. With the switch off this was the last difference:
+  the original's transition quad asks POINT, which happens to resync its cache (tavern, governor LINEAR afterwards).
+  port.patch, NiTexturingProperty.cpp.
+- The governor's stage-3 PROJECTED is NOT a leftover: the engine sets it explicitly (original call 343631), and
+  Firaxis's non-resetting DisableStage / ApplyTextureTransform keep it. engine_changes 13 stays right with the switch
+  on and off (no stage-3 difference in either capture).
+- Stage-argument rows (stage 1 ALPHAARG1 TEXTURE <-> CURRENT, stage 0 COLORARG2 / ALPHAARG2 DIFFUSE <-> CURRENT,
+  governor and tavern, both directions): inert. Stage 1 is COLOROP / ALPHAOP DISABLE on those draws (checked in the
+  governor dump), and on stage 0 D3DTA_CURRENT is the diffuse colour by definition. They are the previous draw's values
+  left in the cache, so they follow draw order. Suggested diff.py filter: drop args of disabled stages and treat
+  stage-0 CURRENT as DIFFUSE.
+- Still open: MIPFILTER LINEAR -> NONE on ~40 draws per view, independent of the switch (interface sheet
+  #6a7290c0, particle textures, the crew textures); the governor's player (pc_govm.kfm, player_head_yng.dds) is not drawn
+  at all in ours (see render.md hand-over).

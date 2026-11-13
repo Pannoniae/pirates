@@ -59,6 +59,17 @@ TESTS = {
         'src': ['game/GameGlobals.cpp', 'game/GameObjects.cpp', 'game/SaveGame.cpp', 'game/CityQueries.cpp',
                 'game/GameState.cpp', 'ui/MapScreen.cpp', 'platform/MovieAndGamepad.cpp'] + CORE,
     },
+    'sailing': {
+        'own': ['sailing.cpp', 'stubs_monthly.cpp'] + OWN,
+        'src': ['game/GameGlobals.cpp', 'game/GameObjects.cpp', 'sailing/MoveShip.cpp', 'sailing/WorldClock.cpp',
+                'sailing/FleetAndLandmarks.cpp', 'game/MonthlyUpdate.cpp', 'game/ShipSpawn.cpp', 'game/GameState.cpp',
+                'game/CrewAllocation.cpp', 'game/CityQueries.cpp', 'game/EventLog.cpp', 'game/CityEconomy.cpp',
+                'sailing/ShipNavigation.cpp', 'town/TownGossip.cpp', 'quest/Missions.cpp', 'sailing/MapShots.cpp',
+                'battle/BattleShipMotion.cpp'] + CORE,
+        # sailing.cpp replays DrawMapShip (FleetAndLandmarks.cpp) from the original's record: its definition is
+        # linked first and wins (checked against the map file after the link)
+        'replaces': ['DrawMapShip'],
+    },
 }
 
 # The build folder of the test being built: generated headers (the region table) are included from there.
@@ -209,9 +220,10 @@ def newest_input(s):
     return newest
 
 
-def link(objs, exe, env, log, without=()):
+def link(objs, exe, env, log, without=(), multiple=False):
     lib = [os.path.join(paths.BUILD, 'gamebryo', 'x86')]
-    cmd = ([tool('link', env), '/nologo', '/DEBUG', '/MACHINE:X86', '/SUBSYSTEM:CONSOLE', '/FORCE:UNRESOLVED', '/INCREMENTAL:NO',
+    force = '/FORCE' if multiple else '/FORCE:UNRESOLVED'
+    cmd = ([tool('link', env), '/nologo', '/DEBUG', '/MACHINE:X86', '/SUBSYSTEM:CONSOLE', force, '/INCREMENTAL:NO',
             '/MAP:' + os.path.splitext(exe)[0] + '.map', '/OUT:' + exe] + ['/LIBPATH:' + l for l in lib] + objs +
            GB + [l for l in SYSLIBS if l not in without])
     return run(cmd, env, os.path.dirname(exe), log)
@@ -379,7 +391,8 @@ def main():
     objs += write_state_table(out, env, a.verbose)
     exe = os.path.join(out, a.test + '.exe')
     gen = os.path.join(out, 'generated_globals.cpp')
-    r = link(objs, exe, env, log, t.get('without_libs', ()))
+    multiple = bool(t.get('replaces'))
+    r = link(objs, exe, env, log, t.get('without_libs', ()), multiple)
     syms = unresolved(r.stdout)
     raw = set()
     for _ in range(3):
@@ -387,7 +400,7 @@ def main():
         gobjs = compile_all([gen], os.path.join(out, 'obj'), env, a.verbose)
         if _failed:
             sys.exit('generated_globals.cpp failed to compile (see above)')
-        r = link(objs + gobjs, exe, env, log, t.get('without_libs', ()))
+        r = link(objs + gobjs, exe, env, log, t.get('without_libs', ()), multiple)
         more = unlinked_initialisers(r.stdout)
         if ALL_CLASS_VARIABLES in more:
             more.discard(ALL_CLASS_VARIABLES)
@@ -413,6 +426,29 @@ def main():
         print('  ' + l)
     if not os.path.exists(exe):
         sys.exit('link failed')
+    if multiple:
+        check_replaced(t, r.stdout, exe)
+
+
+def check_replaced(t, stdout, exe):
+    """A test that replaces src/ functions links with /FORCE: only those may be defined twice, and the test's own
+    definition must be the one linked."""
+    names = set(t['replaces'])
+    twice = set()
+    for l in stdout.splitlines():
+        if 'LNK2005' in l or 'LNK4006' in l:
+            m = re.search(r'(\S+) already defined', l)
+            twice.add(m.group(1) if m else l)
+    other = [s for s in twice if not any('?%s@@' % n in s for n in names)]
+    if other:
+        sys.exit('defined twice (not a replaced function): ' + ', '.join(sorted(other)))
+    own = {os.path.splitext(f)[0] + '.obj' for f in t['own']}
+    for line in open(os.path.splitext(exe)[0] + '.map'):
+        parts = line.split()
+        for n in names:
+            if (len(parts) >= 4 and parts[1].startswith('?%s@@' % n)
+                    and not any(parts[-1] == o or parts[-1].endswith('_' + o) for o in own)):
+                sys.exit('%s is linked from %s, not from the test' % (n, parts[-1]))
 
 
 if __name__ == '__main__':

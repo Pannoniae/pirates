@@ -361,6 +361,18 @@ render, stage and sampler states to the device after effect creation (NiD3DXEffe
 (NiD3DXEffectTechnique, which also validates without the state manager): LINEAR everywhere, what the game asks for.
 **Open decision for the user**: keep LINEAR (a visual fix, then under PIRATES_BUGFIX with a changelog line) or
 reproduce the original's accidental POINT.
+Proven 2026-11-13 (NOTES, render lane third round): the same leftovers are the original's CLAMP addressing on samplers
+0..3, stage 1 PROJECTED (dance) and FOGENABLE TRUE with black table fog (sneak menu). With
+`ms_bResyncAfterD3DX = false` (test runs: `PIRATES_D3DX_RESYNC=0` under /headlesstest) and §15, five views match the
+original in all four state families.
+
+## 15. NiTexturingProperty::Map's default filter (render oracle; ported 2026-11-13)
+
+The image's `Map::Map()` (0x1426D0) sets `FILTER_NEAREST`; 1.2.2's sets `FILTER_BILERP`. Maps made by the default
+constructor (`SetBaseTexture` / `SetBaseClampMode` on a property without a base map, and the game's own `new Map`
+calls) sampled bilinear in ours. Seen on the screen-transition quad (SetQuadTexture): the original asks POINT for it.
+port.patch: NiTexturingProperty.cpp. The constructor with arguments keeps 1.2.2's header default (`FILTER_BILERP`);
+whether 1.1.2's header had the same default is not established (its call sites in the image push the value).
 
 ## 9. NiFile: the game's files by default (2026-11-13, build lane; missed by the first inventory)
 

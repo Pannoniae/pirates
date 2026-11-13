@@ -21,13 +21,16 @@ Random state (msvcr71.dll's per-thread _holdrand, _tiddata + 0x14):
 Our side (tests/logic) applies the same rule, so the two runs consume one and the same LCG stream.
 """
 import argparse
+import csv
 import ctypes
+import ctypes.wintypes as wt
 import struct
 import json
 import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 
 import pefile
@@ -97,6 +100,17 @@ def prepare_run_dir():
 
 OTHER_GAMES = ('pirates64.exe', 'pirates32.exe', 'pirates!.exe')
 OTHER_GAMES_WAIT = 1800  # seconds
+OTHER_GAMES_POLL = 2     # seconds, during a run
+
+
+def other_games(own_pid=None):
+    """The Pirates! processes running that are not ours (own_pid: the debuggee)."""
+    out = subprocess.run(['tasklist', '/fo', 'csv', '/nh'], capture_output=True, text=True).stdout.lower()
+    running = set()
+    for row in csv.reader(out.splitlines()):
+        if len(row) > 1 and row[0] in OTHER_GAMES and row[1] != str(own_pid):
+            running.add('%s (%s)' % (row[0], row[1]))
+    return sorted(running)
 
 
 def wait_for_other_games(note):
@@ -105,8 +119,7 @@ def wait_for_other_games(note):
     end = time.time() + OTHER_GAMES_WAIT
     told = False
     while True:
-        out = subprocess.run(['tasklist', '/fo', 'csv', '/nh'], capture_output=True, text=True).stdout.lower()
-        running = sorted({g for g in OTHER_GAMES if '"%s"' % g in out})
+        running = other_games()
         if not running:
             return
         if not told:
@@ -373,6 +386,18 @@ class Run:
         except dbg.DebugError as e:
             self.note('%s at %x: %s' % (name, base, e))
 
+    other_game = None
+
+    def _watch_other_games(self, done):
+        """A Pirates! someone else starts during the run (the user sits down to play): ours is killed at once."""
+        while not done.wait(OTHER_GAMES_POLL):
+            running = other_games(self.d.pid)
+            if running and self.d.hproc_own:
+                self.other_game = ', '.join(running)
+                self.note('stopping: %s started' % self.other_game)
+                ctypes.windll.kernel32.TerminateProcess(wt.HANDLE(self.d.hproc_own), 1)
+                return
+
     def start(self, on_create=None):
         wait_for_other_games(self.note)
         self.d.on_load_dll = self._on_load_dll
@@ -391,7 +416,16 @@ class Run:
             if on_create:
                 on_create(d)
         self.d.on_create_process = create
-        result = self.d.run(timeout=self.timeout)
+        watch = threading.Event()
+        watcher = threading.Thread(target=self._watch_other_games, args=(watch,), daemon=True)
+        watcher.start()
+        try:
+            result = self.d.run(timeout=self.timeout)
+        finally:
+            watch.set()
+        if self.other_game:
+            result = 'stopped'
+            self.d.fault = 'another Pirates! started during the run: %s' % self.other_game
         self.meta.update({
             'scenario': self.scenario, 'side': 'original', 'seed': self.seed, 'result': result, 'fault': self.d.fault,
             'exe': paths.EXE, 'srand_calls': self.srand_calls, 'forced_returns': self.forced,
@@ -904,7 +938,7 @@ RVA_SAIL_POST_LOGIC = 0x72576      # after UpdateWorldShips returned
 RVA_DRAW_MAP_SHIP = 0x67430        # DrawMapShip(index): drawing, with writes into the ship (screen place, fade)
 RVA_IS_SURFACE_TYPE_AT = 0xe7760   # LandscapeManager::IsSurfaceTypeAt (this in EAX): al
 IAT_QUERY_PERFORMANCE_COUNTER = 0x2c011c
-SAIL_FPS = 30
+IAT_SLEEP = 0x2c017c
 SAIL_KEYS = {  # the scripted keyboard by script: the virtual keys held, from a frame on
     'calm': [],
     'left': [(1, (0x25, 0x64))],     # VK_LEFT, VK_NUMPAD4
@@ -984,6 +1018,13 @@ def run_sailing(seed, out_root, timeout, log, months=None, frames=300, script_na
             d.write(d.read_u32(ctx.Esp + 4), st['counter'].to_bytes(8, 'little'))
             d.force_return(ctx, 1, 4)
 
+    # The clock stands still within a frame; the frame's closing wait (Sleep(2) until FRAME_MS have passed) is what
+    # moves it, by the time asked for, without sleeping: every frame is the same length.
+    def sleep(d, tid, ctx):
+        if tid == r.game_tid and st['active']:
+            st['counter'] += st['freq'] * d.read_u32(ctx.Esp + 4) // 1000
+            d.force_return(ctx, 0, 4)
+
     def async_key(d, tid, ctx):
         if tid == r.game_tid and st['active']:
             d.force_return(ctx, 0x8000 if held(d.read_u32(ctx.Esp + 4) & 0xff) else 0, 4)
@@ -1003,7 +1044,7 @@ def run_sailing(seed, out_root, timeout, log, months=None, frames=300, script_na
             freq = int.from_bytes(d.read(BASE + sym['g_qpFrequency'], 8), 'little')
             counter = ctypes.c_longlong()
             ctypes.windll.kernel32.QueryPerformanceCounter(ctypes.byref(counter))
-            st.update(active=True, freq=freq, counter=counter.value, step=freq // SAIL_FPS)
+            st.update(active=True, freq=freq, counter=counter.value)
             r.meta['qp_frequency'] = freq
             st['last'] = snap.take()
         else:
@@ -1019,7 +1060,6 @@ def run_sailing(seed, out_root, timeout, log, months=None, frames=300, script_na
                 return
         st['frame'] += 1
         st['logic'] = False
-        st['counter'] += st['step']
         for at_frame, on in SAIL_SAILS.get(script_name, []):
             if st['frame'] == at_frame:
                 a = BASE + sym['g_player'] + flags_off
@@ -1074,6 +1114,7 @@ def run_sailing(seed, out_root, timeout, log, months=None, frames=300, script_na
             return
         d.clear(BASE + RVA_CAREER_STARTED)
         d.bp(d.read_u32(BASE + IAT_QUERY_PERFORMANCE_COUNTER), qpc)
+        d.bp(d.read_u32(BASE + IAT_SLEEP), sleep)
         d.bp(d.read_u32(BASE + IAT_GET_ASYNC_KEY_STATE), async_key)
         d.bp(BASE + RVA_SAIL_LOOP_TOP, loop_top)
         d.bp(BASE + RVA_SAIL_PRE_MOVE, pre_move)

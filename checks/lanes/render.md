@@ -34,6 +34,35 @@ textures and strip counts (a level-of-detail difference?); main menu: a text bat
 open_sea: CULLMODE / alpha / specular on a few draws; land battle: samplers 2 / 3 CLAMP vs WRAP, missing meshes;
 shipwright clouds (rand() layout); the ship card's model; the clock difference in the shipwright run.
 
+Third round (2026-11-13 morning; NOTES.md "render lane, third round"): ship card, shipwright clock: closed by the
+pinned clock. Main menu version line, tavern _tav textures (PIRATES_BUGFIX), particle quads: not faults. D3DX
+leftovers (CLAMP, POINT, stage-1 PROJECTED, fog on) proven with `PIRATES_D3DX_RESYNC=0`; Map's default filter ported
+(engine_changes 15).
+
+**Hand-over (render lane, next worker)**
+- Private build: `MSBuild pirates.vcxproj /m /p:Configuration=Release;Platform=x64;OutDir=<repo>\build\devbuild_render\x64\;IntDir=<repo>\build\devbuild_render\x64\obj\`
+  (MSBuild at D:\dev\ide\vsi\MSBuild\Current\Bin\amd64). Engine: edit build/gamebryo/src, `port.py build`, then
+  `port.py diff` (check `find build/gamebryo/src -newer port.patch` is empty before you start).
+- Captures of ours without disturbing the oracle worker: `python build/tmp_render/cap_resync.py <0|1> <view...>`
+  (run folder RenderOracleOurs_resync, sides ours_dxvk_resync0 / 1; the env var sets the resync switch).
+  `bash build/tmp_render/families.sh <side> <view...>` = diff.py's sampler / stage / fog rows.
+- Live headless runs with cdb breakpoints: build/run64_render (bpTOD.txt: SetTimeOfDay log; bpGOV.txt: governor scene
+  dump; bpDANCE.txt + dance_menu.txt: dance with the boxes answered; menu.txt: quick start). ShowTownCard answered by
+  `r rax` as capture.py does.
+- Texture identity: `python build/tmp_render/ddshash.py <hash8...>` (index of unpacked DDS level 0).
+- **Open 1: the governor's player is not drawn** (all three passes; original.png shows him at the right edge). In
+  ours the cue is animation 1000, `m_bDrawn` true, root world transform identity at the origin, root world bound
+  centre (-1, -52, 7) at frame 120 after SpeakToLeader. So Draw runs and nothing reaches D3D. Next: the skin / bone
+  world transforms under animation 1000 of pc_govm.kfm (is the sequence bound? NiControllerSequence activated?),
+  the leaves' world bounds and app-culled flags against the camera's frustum, and whether 06:05's capture had him
+  (the oracle says the 21 draws were missing then too).
+- Open 2: MIPFILTER LINEAR -> NONE on about 40 draws per view, whether the switch is on or off (interface sheet
+  #6a7290c0, particles, crew textures). Probably textures with one level, where 1.2.2 chooses NONE; check in
+  NiD3DTextureStage / the filter-mode table against the image before calling it inert.
+- Open 3: the four leftovers in normal play (which survive the first town visit) are not measured yet: the oracle
+  says sailing is LINEAR after a town visit.
+- HeadlessScript.cpp reads PIRATES_D3DX_RESYNC (test runs only, not an option).
+
 **Watch list**
 - Dithering: not reproduced. The back buffer is X8R8G8B8 (logged by `shot`), and no ordered pattern shows in shots of
   the same views. The user's pictures may come from his capture tool (OBS's graphics hook loads into pirates64.exe).

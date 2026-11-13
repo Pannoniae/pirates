@@ -13,10 +13,13 @@
 #include <string.h>
 
 #include "game/GameGlobals.h"
+#include "sailing/FleetAndLandmarks.h"
 #include "sailing/MoveShip.h"
 #include "sailing/WorldClock.h"
+#include "terrain/LandscapeConfig.h"
 
 #include "oracle_game.h"
+#include "oracle_rt.h"
 
 static const OracleRegion s_regions[] = {
 #include "regions_sailing.inc"
