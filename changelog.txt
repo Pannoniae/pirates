@@ -12,6 +12,7 @@ Fixes (always on)
 - Fixed dark speckled holes in the brightest parts of the governor's daughter's portrait and the other full-screen paintings. (game)
 - Fixed the copyright screen saying "Beta Version". (game)
 - Fixed bare sky and sea showing beside the town menu's picture, the lost city and the prison cell on wide screens. (game)
+- Fixed the last career's flattened ground staying around where you quit when you start another new career. (game)
 
 == 0.1.1 (2026-11-13) ==
 
