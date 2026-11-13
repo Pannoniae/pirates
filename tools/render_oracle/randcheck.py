@@ -131,11 +131,22 @@ def check(view, frames, exe_dir, log):
     runs, gates = {}, []
     for k in (1, 2):
         for side, tag in (('original', 'o'), ('ours', 'u')):
-            p = capture(side, view, frames, exe_dir)
             dst = os.path.join(d, '%s%d_state.tsv' % (tag, k))
+            for attempt in (1, 2, 3):
+                p = capture(side, view, frames, exe_dir)
+                got = rows(p)
+                meta = os.path.join(TRACES, view, ('original' if side == 'original' else 'ours_dxvk') + '.json')
+                if os.path.exists(meta):
+                    shutil.copyfile(meta, os.path.join(d, '%s%d_try%d.json' % (tag, k, attempt)))
+                if side == 'ours' and os.path.exists(OURS_LOG % view):
+                    shutil.copyfile(OURS_LOG % view, os.path.join(d, '%s%d_try%d_cdb.log' % (tag, k, attempt)))
+                if frames is None or len(got) >= frames:
+                    break
+                log('             %s run %d logged %d of %d frames (try %d): run again' % (side, k, len(got),
+                                                                                         frames, attempt))
             if os.path.exists(p):
                 shutil.copyfile(p, dst)
-            runs[tag + str(k)] = rows(dst) if os.path.exists(p) else []
+            runs[tag + str(k)] = rows(dst)
         gates.append(gate(view))
     o1, o2, u1, u2 = runs['o1'], runs['o2'], runs['u1'], runs['u2']
     ro, no = first_diff(o1, o2)

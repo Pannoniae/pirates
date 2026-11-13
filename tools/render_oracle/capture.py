@@ -171,6 +171,16 @@ IAT_TIME_GET_TIME = 0x2c0430      # WINMM!timeGetTime (GetTickCount, 2c00bc, is 
 TGT_FRAME_MS = 33                  # the pinned timeGetTime's frame base step (+1 ms per call within a frame)
 IAT_QUERY_PERFORMANCE_COUNTER = 0x2c011c  # KERNEL32!QueryPerformanceCounter in the exe's import table
 IAT_GET_ASYNC_KEY_STATE = 0x2c039c        # USER32!GetAsyncKeyState
+# The water sparkles' own random generators (WaterSparkle::m_seed) start at the sparkle's address (the constructor:
+# m_seed = this), so on both sides they differ run to run: when a sparkle appears, and whether it spawns a swirl
+# (the swirl is a particle system, "PCloud", a sphere emitter: 29 particles and 203 CRT rand calls a frame). Pinned
+# with the clock reset (the career's start, or the gate outside a career) to SPARKLE_SEED + i. Original: g_pWater
+# (32cd74) -> m_sparkles at +0x30, 0x3c each, m_seed +0x1c. Ours: from the PDB (+0x58, 0x50 each, m_seed +0x24).
+VA_WATER = 0x72cd74
+ORIG_SPARKLES, ORIG_SPARKLE_SIZE, ORIG_SPARKLE_SEED = 0x30, 0x3c, 0x1c
+OURS_SPARKLES, OURS_SPARKLE_SIZE, OURS_SPARKLE_SEED = 0x58, 0x50, 0x24
+SPARKLE_COUNT = 2
+SPARKLE_SEED = 0x5eed0
 # --real-keys turns it off. GetAsyncKeyState is global: without the pin, the user's keyboard and mouse buttons reach
 # both sides' runs (steering, Shift, the free camera's buttons).
 PIN_KEYS = [True]
@@ -248,17 +258,9 @@ def junction(link, target):
 
 
 def foreign_games():
-    """Pirates! processes not started from this repo's build folder (the user's own game)."""
-    ps = ("Get-Process -Name 'Pirates!','pirates64' -ErrorAction SilentlyContinue | "
-          "ForEach-Object { \"$($_.Id)`t$($_.Path)\" }")
-    out = subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True, text=True).stdout
-    build = os.path.normcase(paths.BUILD)
-    rows = []
-    for line in out.splitlines():
-        pid, _, path = line.partition('\t')
-        if not os.path.normcase(path).startswith(build):
-            rows.append((pid, path))
-    return rows
+    """The user's Pirates! processes: dump.py's rule (anything outside build/, or in build/msbuild/x64/Release, the
+    folder the user runs; the workers' harness runs under build/ are exempt)."""
+    return dump.other_games()
 
 
 def wait_for_user(max_wait):
@@ -329,9 +331,7 @@ TRACE_RAND_END = [None]  # --trace-rand N-M: from RenderFrame N to M + 1
 EXTRA_BP = [None]     # --extra-bp NAME (repeatable, ours only): log each entry of the function with its frame
 # Background model loads made foreground on both sides (--async-loads turns it off). A SceneModel loaded with
 # SMF_BACKGROUND goes to NiStream's background thread and is attached by its completion callback (on that thread)
-# whenever the load ends: in real time, not at a frame. The clouds (cloud00.nif's "PCloud", a sphere emitter, 29
-# particles and 203 rand calls a frame) start emitting at that moment, which made both sides disagree with
-# themselves from a random frame on, and changed game state (missions, wind) when it happened before a town's gate.
+# whenever the load ends: in real time, not at a frame.
 SYNC_LOADS = [True]
 RVA_SCENE_MODEL_LOAD = 0xbdca0   # SceneModel::Load: this ECX, path EAX, flags EBX (the only path to a background load)
 PARTICLES = [None]    # --particles N: log the particle updates / emissions of RenderFrames 1..N after the gate
@@ -461,6 +461,11 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         for name, size, value in CLOCK_STATE:
             d.write(BASE + state_rva(name), value.to_bytes(size, 'little'))
         r.note('clock reset to the never-run state (%s)' % why)
+        water = d.read_u32(VA_WATER)
+        if water:
+            for i in range(SPARKLE_COUNT):
+                d.write_u32(water + ORIG_SPARKLES + i * ORIG_SPARKLE_SIZE + ORIG_SPARKLE_SEED, SPARKLE_SEED + i)
+            r.note('water sparkle seeds pinned (%s)' % why)
 
     def gate_dump(d):
         # The whole .data (with .bss) at the gate, for gatediff.py.
@@ -816,6 +821,10 @@ def cdb_script(view, seed, frames, side='ours'):
         reset = ''.join(('%s pirates64!%s 0x%x; ' % (cmd[size], name, value)) if size in cmd else
                         ('f pirates64!%s L0n%d 0x%x; ' % (name, size, value)) for name, size, value in CLOCK_STATE) + \
             '.echo clock reset; '
+        # The water sparkles' seeds (see SPARKLE_SEED), when the water exists.
+        reset += ('.if (poi(pirates64!g_pWater) != 0) { %s.echo water sparkle seeds pinned }; ' % ''.join(
+            'ed poi(pirates64!g_pWater) + 0x%x 0x%x; ' % (OURS_SPARKLES + i * OURS_SPARKLE_SIZE + OURS_SPARKLE_SEED,
+                                                         SPARKLE_SEED + i) for i in range(SPARKLE_COUNT)))
         if v['gate'][1] != 'PlayCareer':
             lines.append('bp /1 pirates64!PlayCareer "%sgc"' % reset)
     gate_reset = reset if (v['gate'][1] == 'PlayCareer' or v['action'] not in (6, 0)) else ''
@@ -925,6 +934,11 @@ def cdb_script(view, seed, frames, side='ours'):
         # --extra-bp NAME: an EXTRABP line (thread, RenderFrame count) at every entry of pirates64!NAME. NAME:mod (a
         # NiPSysModifier method, this in RCX): also the modifier's name (+0x10) and its target system's (+0x20 -> +0x10).
         mod = spec.endswith(':mod')
+        if spec.endswith(':stack'):
+            # NAME:stack: the first entry only, with the stack (then the breakpoint goes).
+            lines.append('bp%d /1 pirates64!%s ".printf \\"EXTRABP %s %%x %%d STACK\\n\\", @$tid, @$t4; kpn 40; gc"'
+                         % (80 + k, spec[:-6], spec[:-6]))
+            continue
         name = spec[:-4] if mod else spec
         lines.append('bp%d pirates64!%s ".printf \\"EXTRABP %s %%x %%d%s\\n\\", @$tid, @$t4%s; gc"'
                      % (80 + k, name, name, ' %ma %ma' if mod else '',

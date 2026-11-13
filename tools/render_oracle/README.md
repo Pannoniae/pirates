@@ -37,7 +37,10 @@ Output: `build/render_oracle/traces/<view>/<side>.trace` (+ `.json`), side = `or
   InitializeWorld's entry, the k-th srand after it gets seed + k + 1. Every gameplay fix is off.
 - Both sides: the user's detail settings (DisplayShadows 1, TrilinearFiltering 1, DisableShaders 0,
   AdvancedLighting 1, WaterDetail 3, WorldDetail 5, ObjectDetail 2), windowed, AudioSystem 0, no intro.
-- Nothing launches while a Pirates!.exe / pirates64.exe not started from build\ is running (waits up to `--wait`).
+- Nothing launches while the user's Pirates!.exe / pirates64.exe is running (waits up to `--wait`), and the original's
+  run stops if one starts. The rule is tools/oracle/dump.py's `other_games`: an image outside build\, or in
+  build\msbuild\x64\Release (the folder the user runs), is the user's; the workers' runs elsewhere under build\
+  (run64_*, devbuild_*, render_oracle\, tmp_*) are not. A path not readable yet is asked again before it counts.
   The foreground window before / after is recorded (process id and title) so a change by the user is told apart.
 
 ### Views
@@ -101,13 +104,28 @@ QPC bases (g_qpCounter, g_rendererStartCounter), the unused gamepad timers, and 
 (e.g. g_sceneTimeMs: its base differs; it is used relative to later readings). Anything else is an entry-path
 difference to fix before believing a diff. Run it whenever a new view or entry path is added.
 
+### The water sparkles' seeds are pinned
+
+WaterSparkle has its own generator, seeded with the sparkle's address (`m_seed = this`, on both sides: the
+original's Water constructor at e24b0 does the same). When a sparkle appears, and whether it spawns a swirl, a
+particle system ("PCloud", a sphere emitter: 29 particles, 203 CRT rand calls a frame), so depended on the heap
+layout: each side disagreed with itself from a random frame on, and when it happened during a sail-in before a
+town's gate, game state at the gate differed too (g_missions, g_eventLog, the wind). capture.py writes
+SPARKLE_SEED + i into both sparkles' m_seed with the clock reset (the career's start, or the gate outside a career).
+
+### Keys are never held
+
+GetAsyncKeyState is global, so the user's keyboard and mouse buttons would reach both sides' runs (steering, Shift,
+the free camera). The original's import points at `xor eax, eax; ret 4`; ours has a breakpoint on
+user32!GetAsyncKeyState returning 0 (the headless script's own held keys are answered before it). `--real-keys`
+turns it off.
+
 ### Background loads are made foreground
 
 A SceneModel loaded with SMF_BACKGROUND goes to NiStream's background thread, and its completion callback (on that
-thread) attaches the model whenever the load ends: in real time, not at a frame. cloud00.nif's "PCloud" (a sphere
-emitter: 29 particles, 203 rand calls a frame) starts emitting at that moment, so without a pin each side disagrees
-with itself from a random frame on, and when it happens during the sail-in before a town's gate it changes game state
-(g_missions, g_eventLog, the wind). capture.py clears SMF_BACKGROUND at SceneModel::Load (the only path to a
+thread) attaches the model whenever the load ends: in real time, not at a frame. (It was first suspected for the
+PCloud stream above, which turned out to be the sparkles; it is kept because a model arriving at a real-time moment
+is the same kind of input.) capture.py clears SMF_BACKGROUND at SceneModel::Load (the only path to a
 background load on both sides: ours R8, the original EBX at rva bdca0), so every model loads at once, on both sides
 alike. `--async-loads` turns it off. The original's json records how many loads were converted.
 
@@ -127,7 +145,34 @@ state per frame), the gate diff of each pair (minus `GATE_NOISE`: pointers, buil
 frame ours parts from the original within the frames both reproduce, and rand()'s callers there on both sides
 (`--trace-rand N` or `N-M` in capture.py; the thread is marked when it is not the game's). Results:
 build/render_oracle/randcheck.txt; the runs' state files: build/render_oracle/randcheck/<view>/. `--extra-bp NAME`
-(ours) logs every entry of a function with its frame; `NAME:mod` also prints a NiPSysModifier's name and its system's.
+(ours) logs every entry of a function with its frame; `NAME:mod` also prints a NiPSysModifier's name and its system's;
+`NAME:stack` prints the stack of the first entry only. A run that logs fewer frames than asked is retried (up to 3
+tries; each try's json and cdb log are kept next to the state files).
+
+The pins and their switches (capture.py; all on by default):
+
+| pin | what | off with |
+|---|---|---|
+| clocks | QueryPerformanceCounter and timeGetTime imports -> stubs advanced per RenderFrame | `--real-clock` |
+| entry state | CLOCK_STATE and the water sparkles' seeds reset at the career's start / the gate | `--no-clock-reset` |
+| random | game-thread rand state seeded, k-th srand = seed + k + 1 | (always) |
+| keys | GetAsyncKeyState never held | `--real-keys` |
+| loads | SceneModel loads in the foreground | `--async-loads` |
+| D3DX resync | PIRATES_D3DX_RESYNC on ours | `--no-resync` |
+
+Results on the Release of 2026-11-13 13:24 (build/render_oracle/randcheck.txt has the details):
+
+| view | frames each side reproduces (original / ours) | identical to the original for | parts |
+|---|---|---|---|
+| sailing_town | 300 / 300 | 300 | - |
+| open_sea | 300 / 300 | 300 | - |
+| duel | 600 / 600 | 514 (the whole duel) | 515: the exit path after the duel (ours returns to the menu's intro scene) |
+| sneak | 200 / 200 | 200 | - (run without the sparkle pin) |
+| dance | 200 / 200 | 200 | - (run without the sparkle pin) |
+| shipbattle | 200 / 200 | 200 | - (run without the sparkle pin) |
+| landbattle | 200 / 200 | 200 | - (run without the sparkle pin) |
+| tavern | 300 / 264 | 264 | ours run 2: a sparkle swirl at 265 (unpinned then) |
+| governor, shipwright, townmenu, merchant | limited by the swirl | - | not rerun with the sparkle pin |
 
 ### Which exe
 
@@ -202,7 +247,7 @@ Rerun the view's captures and diff to update a row. "Open" = still in the stream
 | governor | one character (7 parts: the player, player_head_yng.dds + pc_rank_*) missing from the two 512x512 RT passes | original-only draws | not a difference: the player's walk-in cue runs on timeGetTime (now pinned); he was off-screen on ours |
 | sneak_warm | stencil shadow volumes (two-pass INCRSAT / DECRSAT, colour writes off) not drawn on ours | original-only untextured XYZ\|TEX1 pairs | open (render lane) |
 | sneak_warm | bump-mapped sidewalk (ts_s_sdewlk_d.dds + _norm, vs#70b22adb \| ps#399c6bfb, BINORMAL/TANGENT decl) not drawn on ours | original-only draws | open (render lane) |
-| duel, tavern (any scene with particle emitters) | the CRT rand stream parts after the first emissions: same particle counts and emit times, but 1.1.2's emitters draw more rand() values per particle than 1.2.2's (tavern frame 2: 158 vs 146 calls for 22 particles); the duel brawl's casualties follow (crew at 200: O 50/43, U 50/45) | `<side>_state.tsv` randState, `--particles`, `--trace-rand` | open (engine port: 1.1.2's draw sequence) |
+| duel, tavern (any scene with particle emitters) | the CRT rand stream parts after the first emissions: same particle counts and emit times, but 1.1.2's emitters draw more rand() values per particle than 1.2.2's (tavern frame 2: 158 vs 146 calls for 22 particles); the duel brawl's casualties follow (crew at 200: O 50/43, U 50/45) | `<side>_state.tsv` randState, `--particles`, `--trace-rand` | closed: 1.1.2's draw sequence ported and the clock rounded as the original's; the duel is identical for its 514 frames, crews included |
 | shipwright (all town scenes) | transition overlay fade | ours-only screen-copy quads | not a difference (time-based; identical under the pinned clock) |
 | shipwright, landbattle | far billboards from the 512x512 DXT5 atlas #6730e0f8 (uv outside the cell, WRAP) | ours-only draws (2 per pass) | open |
 | sailing_town, shipwright | fog / clear colour, sky dome texels, light direction | rs FOGCOLOR, clears, vsc c10 | not a difference (time-of-day drift; equal under the pinned clock) |
@@ -213,6 +258,9 @@ Rerun the view's captures and diff to update a row. "Open" = still in the stream
 | open_sea | the player's ship drifted from the first frame after "sail away" | `<side>_ship.tsv` | not a difference: the entry clock (fixed by the reset); now identical for 300 frames |
 | shipbattle | "Broadside Ready" vs "12 guns loaded" | HUD | known h (PIRATES_BUGFIX) |
 | shipwright | ship model on the ship card (sloop rig vs square rig) | PNG pair | open |
+| villain summary | as the original draws it | PNG pair | not a difference: original behaviour |
+| town card -> tavern | a hard cut, no fade | PNG sequence | not a difference: original behaviour |
+| town scenes | a white full-screen fade quad on ours | ours-only screen quad | closed: our bug, fixed |
 | sailing_town | terrain blend weights (COLOR1/2 streams) 1 LSB apart in a few vertices | `vbdiff.py` | open (rounding in the packer) |
 
 ## Limits
@@ -234,7 +282,7 @@ Rerun the view's captures and diff to update a row. "Open" = still in the stream
   the loose levels: read level 3 / 4 pairs with care.
 - The original's run ends with a fault in another thread during ExitProcess now and then (`fault` in the json); the
   trace is complete when `frames` reached the target.
-- Not compared yet: vertex buffer contents of matched draws (verts.py can rebuild them), texture contents uploaded at
-  run time beyond level 0, DXVK's own rendering (the stream through DXVK equals the stream through the system d3d9 for
+- Not compared: texture contents uploaded at run time beyond level 0 (vertex and index bytes of matched draws are,
+  by vbdiff.py), DXVK's own rendering (the stream through DXVK equals the stream through the system d3d9 for
   sailing_town; a replay through DXVK would need the 64-bit replayer under a 64-bit guard).
 - The 32-bit replayer replays our traces on the system D3D9 only.

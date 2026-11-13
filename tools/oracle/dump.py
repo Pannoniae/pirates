@@ -141,6 +141,13 @@ def other_games(own_pid=None):
     for row in csv.reader(out.splitlines()):
         if len(row) > 1 and row[0] in OTHER_GAMES and row[1] != str(own_pid):
             path = _image_path(int(row[1]))
+            for _ in range(5):
+                # Not readable yet (a process being created, e.g. a worker's run under its debugger): asked again
+                # before it counts as the user's.
+                if path is not None:
+                    break
+                time.sleep(0.2)
+                path = _image_path(int(row[1]))
             if path != _GONE and _users_game(path):
                 running.add('%s (%s, %s)' % (row[0], row[1], path))
     return sorted(running)
