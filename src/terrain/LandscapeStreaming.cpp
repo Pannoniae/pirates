@@ -77,6 +77,18 @@ void FLandscapeStreamController::AddLandscape(FLandscape* landscape)
 
 void StopLandscapeStreaming()
 {
+#ifdef PIRATES_BUGFIX
+    // The original takes g_landscapeMutex first and asks the thread to stop after. The thread holds the mutex for a
+    // whole pass, and LoadNextCells waits in it for a landscape's maps to be taken in, which only this thread's Update
+    // does: a quit while a cell waits for its maps (always, when a message box was up at sea) waited forever. The stop
+    // is asked for first; the thread's wait gives up on it and the pass ends, releasing the mutex. The thread is waited
+    // for after the last pass, so it cannot run another one while the landscapes are destroyed. Lock order: this
+    // thread takes g_landscapeMutex holding none of the controller's mutexes, and waits for the thread holding none.
+    FLandscapeStreamController* running = s_pStreamController;
+    if (running != NULL) {
+        running->RequestStop();
+    }
+#endif
     g_landscapeMutex.Lock();
     FLandscapeStreamController* controller = FLandscapeStreamController::GetStreamController();
     controller->m_landscapes.RemoveAll();
@@ -84,6 +96,12 @@ void StopLandscapeStreaming()
     controller->m_bFullPassPending = false;
     controller->Update(NULL);
     ReleaseMutex(g_landscapeMutex.m_handle);
+#ifdef PIRATES_BUGFIX
+    // Started (m_resumed, cleared again only by the thread's Exit, after m_exited is set) and not this thread.
+    if (controller->m_handle != NULL && (controller->m_resumed || controller->m_exited) && !controller->IsCurrent()) {
+        WaitForSingleObject(controller->m_handle, INFINITE);
+    }
+#endif
 }
 
 // ---- The controller
@@ -677,6 +695,15 @@ bool FLandscapeStreamController::LoadNextCells() {
         unsigned int key = context->m_requested.RemoveHead();
         unsigned short column = (unsigned short)(key >> 16);
         while (!static_cast<FLandscape*>(context->m_pContext->m_key)->m_bLoaded) {
+#ifdef PIRATES_BUGFIX
+            // Only the foreground's Update takes the maps in; once StopLandscapeStreaming has asked for the stop it
+            // waits for this pass to end instead. The cell stays asked for and is not loaded; the pass ends.
+            if (m_stopRequested) {
+                context->m_requested.AddHead(key);
+                ReleaseMutex(context->m_pContext->m_mutex.m_handle);
+                return false;
+            }
+#endif
             ReleaseMutex(context->m_pContext->m_mutex.m_handle);
             LoadNextContext();
             Thread::Pause(STREAM_CELLS_MAPS_WAIT_MS);

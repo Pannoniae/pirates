@@ -3691,3 +3691,92 @@ Result: 27 overlaps.
   PIRATES_MODERN symbols). buildcheck ui/MessageBox.h: 39 files, 0 fail. scan x64 of MessageBox.cpp and
   GameGlobals.cpp: both compile. tucheck MessageBox.cpp: verdicts unchanged. The logic tests (worldgen, monthly,
   landbattle, save 1..3; sailing 1; existing dumps, the original not run): all identical.
+- 2026-11-13, barmaid on the real path (build/run64_freeze*/realflow*.txt, realbp.txt; the town card forced to the
+  tavern, everything else by mouse and Enter, ControlScheme = 1): she is selected by a click on her in the 3D scene
+  at 16:9 (1920x1080), 16:10 (1920x1200), 21:9 (2560x1080, a window larger than the screen, so the client-to-back-buffer
+  mouse scaling is exercised), 4:3 (1440x1080) and 2560x1440: 57 selections, 0 misses. The scene is Hor+ at the
+  interface's height, so her picture and the HUD fifths line up at any aspect. The villain summary's sword closed it
+  12 of 12 times (16:9, 16:10, 21:9). Enter (WASD on) advanced every box and closed every ship-route map. Not
+  testable headless: real activation (/headlesstest forces m_bActive; a hidden desktop fails CreateDevice) and
+  borderless (/headlesstest forces windowed).
+
+## 2026-11-13: scene coverage, the hang watchdog's false positives (movies, loads) and its 20 MB dumps
+
+- Found by the menus coverage worker on a headless new career with SkipIntro=0 / SkipMovie=0: every Bink movie
+  longer than 10 s (PiratesOpening1.bik and PiratesOpening2.bik run about 100 s each) wrote pirates64_hang_*.txt and
+  a 20 MB .dmp, two per new career, in 0.1.1. The watchdog's "alive" was "RenderFrame swapped", and PlayBikMovie's
+  loop presents through the device itself. The stacks showed the frame thread in PlayBikMovie's Sleep.
+- Now (platform/CrashHandler.cpp, PIRATES_MODERN throughout): progress is a frame (RenderFrame), a movie frame
+  (BinkMovie::ShowFrame) or WaitForKey's poll (a still picture waiting for the player, unbounded by design). Work
+  that legitimately draws nothing for a while says so: WaitCursor (game/ShipSpawn.h; shown = busy, Restore / the
+  destructor end it) covers the original's own loading marks (InitializeWorld, PlayCareer's warm-up, PrepareSailing,
+  save and load, the scene set-ups, the model loads, the battles' set-ups), and WinMain marks the benchmark (the first
+  start, shaders on a cold cache) and CreateWorldScene. While busy the threshold is 60 s instead of 10 s. Nothing is
+  reported before 30 frames (the device, the start-up). Loops that pump messages and draw nothing are not counted as
+  progress on purpose (a stuck modal loop that only reads input is a hang to the player too).
+- The hang dump is MiniDumpNormal + thread info + unloaded modules (stacks only: the data segments, the world maps
+  being globals, were most of the 20 MB). At most 5 hang reports are kept beside the exe: older .txt / .dmp are
+  deleted before a new one is written.
+- Looked at and left: the dance's 3 s wait before it starts (under 10 s), device loss and alt-tab (the watchdog only
+  counts while the window is in front), the benchmark's offscreen draws (now busy).
+- Verified: build/tmp_scenes/menus/watchdog/ (spin: the freeze worker's forced spin at RenderFrame #600 still
+  reports; movies: four headless new careers with the movies on, no report; sneak: /mode=sneak, no report).
+
+## 2026-11-13: the quit deadlock (the game does not close after a quit at sea)
+
+- Found by the sea play-through worker's hang watchdog: WM_CLOSE while a message box was up at sea (the fame hint, the
+  post-battle news), 2 of 2; the process never ended and kept the single-instance mutex. Stacks
+  (build/tmp_quit/pirates64_hang_20261113_170552.txt): the main thread in DestroyWorldScene -> ~LandscapeManager ->
+  StopLandscapeStreaming, in WaitForSingleObject on g_landscapeMutex (the main thread is no game Thread: Current() is
+  NULL, a plain wait); the stream thread in FLandscapeStreamController::Run -> LoadNextCells (inlined), in Pause's
+  30 ms wait.
+- **The cycle**: the stream thread holds g_landscapeMutex for a whole pass (Run takes it with Lock(0); also
+  m_requireMutex during a full pass). LoadNextCells, for a cell of a landscape whose maps are not taken in yet, loops
+  "release the context mutex, LoadNextContext, 30 ms on its own stop event, retake the context mutex" until
+  FLandscape::m_bLoaded, which only OnContextLoaded sets, called from the foreground's Update (its m_mapsLoaded
+  pass). StopLandscapeStreaming takes g_landscapeMutex first and only then sets the stop flag and runs Update. So the
+  foreground waits for the mutex, the thread waits for the foreground's Update. Nothing sets the thread's stop event
+  but the thread's own Exit. While a box is up nothing calls UpdateStreaming, so any cell request of a landscape not
+  yet loaded at that moment (the post-battle box comes right after the jump back to sea) parks the thread in that loop,
+  and a quit from there always hangs.
+- **The original has it** (an original bug, transcription right): StopLandscapeStreaming ee510 (lock 0x72705c, then
+  +0x1c = 1, Exit if current, +0xcd = 0, Update(NULL), release), Run 116c70 and LoadNextCells 117b80 (the wait at
+  117c85..117d73 re-reads +0xa0 of the landscape each pass, no stop test; only the thread's own stop event ends it)
+  are ours instruction for instruction. ~LandscapeManager e6770 calls ee510 right after DeleteFeatures and
+  DeleteFlatSpots; its only caller is DestroyWorldScene 294c0, run once at the end of WinMain. Yesterday's pool lock
+  (s_cellPoolLock) is innermost and not involved; the watchdog changes no order.
+- **In play**: no freeze. While a box is up the thread sits in the loop holding g_landscapeMutex until the next
+  UpdateStreaming after the box. The foreground's takers of g_landscapeMutex that do not pump Update
+  (GetStreamController, AddLandscape, LoadLandscapeGlobals' paging radii, StopLandscapeStreaming, the controller's
+  destructor) run only in CreateWorldScene and at exit; RefreshLandscape (load, PrepareSailing) spins Update(NULL)
+  while it waits, which takes the maps in itself. Same in the original.
+- **Fix** (PIRATES_BUGFIX, LandscapeStreaming.cpp; the original's code is the #else): StopLandscapeStreaming asks the
+  thread to stop (s_pStreamController->RequestStop, without the mutex: GetStreamController takes it) before
+  waiting for g_landscapeMutex; LoadNextCells' maps wait, once a stop is asked for, puts the key back on m_requested,
+  releases the context mutex and returns false (LoadCell not called: nothing half-made; the cell context stays for the
+  destructor to free as before), so Run releases m_requireMutex and g_landscapeMutex and leaves its loop. After its
+  Update, StopLandscapeStreaming waits for the thread handle (when the thread was started: m_resumed, or m_exited once
+  Exit cleared it), so no pass can run while ~LandscapeManager shuts the terrains down (that window exists in the
+  original: a pass whose stop test came before the flag). Lock order relied on: g_landscapeMutex -> m_requireMutex
+  -> FFileBackgroundLoader::m_mutex / a context's mutex -> m_attachMutex -> s_cellPoolLock (the original's, unchanged);
+  the foreground takes g_landscapeMutex holding none of them and waits for the thread holding nothing; the thread ends
+  only from Run's loop test, holding nothing (its stop event is still set only by itself).
+- **The other threads at exit**: the audio thread (AudioManager::Shutdown drains the queue, then StopAndWait; the
+  thread's only lock, m_contextMutex, is short on both sides), FileCopyJob (StopAndWait sets the flag first, its loop
+  tests it), the file loads' s_fileLoadMutex (held only for a read, no wait on another thread inside), the WatchDog
+  (Config.ini) thread, the hang watchdog, the crash reporter and the headless script thread (detached loops on Sleep /
+  their own events; ExitProcess ends them): none waits on the main thread holding something it needs. Every quit (main
+  menu Quit, the pause menu, WM_CLOSE in any mode) ends g_app.Run and reaches DestroyWorldScene once; quit to the main
+  menu and a new career do not destroy the world scene.
+- **Proof**: build/tmp_quit/model.cpp (two threads, the same order; the thread made to be in the wait before the
+  quit): original order 5 / 5 rounds hung, fixed 500 / 500 returned. The game, headless (build/run64_quit: setup.ps1,
+  runone.ps1; /FXSLOAD= a sailing save of the sea worker's): forced state, forced_after.cdb (at the 60th
+  DrawMapCells: LandscapeManager::m_bActive = false, so no more UpdateStreaming, as under a box, and the stream
+  position moved to x 188000, a landscape not loaded; WM_CLOSE 3 s later): the exe without the fix (the sea worker's
+  of 16:00) hung 5 / 5 with the reported stacks; with the fix 20 / 20 ended with exit code 0, each through the new
+  stop in the maps wait and the thread join (breakpoints on both lines), about 0.3 s after the WM_CLOSE. Random WM_CLOSE
+  while turning (a held key; 9.3-25.7 s after start, so some during the load) on the fixed exe, no debugger
+  (stress.ps1, two folders in parallel): 125 / 125 ended with exit code 0, at most 2.1 s after the quit (median
+  0.44 s), no hang report (2 more were skipped: another worker's original game was running). The random runs show no
+  regression but cannot tell whether a request was pending at the quit; the forced runs are the proof for that state.
+  Gate: tucheck verdicts unchanged (results/gate/LandscapeStreaming.tsv identical); scan.py x64 compiles.

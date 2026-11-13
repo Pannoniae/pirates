@@ -2,7 +2,13 @@ Sid Meier's Pirates! rebuild: everything that differs from the original game (ne
 
 == after 0.1.1 ==
 
+Features
+- The town menu now cross-fades into and out of the tavern, merchant and shipwright, and back from the governor; SceneFades = 0 in Config.ini turns it off. (game, feature)
+- Enter now closes screens you can only leave, like the pirate summary the barmaid shows, the status, log and top ten pages and the Hall of Champions. (game, feature)
+
 Fixes (always on)
+- Fixed screen fades washing out to white and turning blocky at high resolutions. (game)
+- Fixed the game sometimes not closing when quit at sea, e.g. while a message was up. (game)
 - Fixed dark speckled holes in the brightest parts of the governor's daughter's portrait and the other full-screen paintings. (game)
 - Fixed the copyright screen saying "Beta Version". (game)
 - Fixed bare sky and sea showing beside the town menu's picture, the lost city and the prison cell on wide screens. (game)
