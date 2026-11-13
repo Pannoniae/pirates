@@ -143,7 +143,11 @@ extern "C" DWORD WINAPI OracleTimeGetTime(void)
     return g_oracleClock;
 }
 extern "C" DWORD(WINAPI* oracle_timeGetTime_import)(void) = OracleTimeGetTime;
+#ifdef _M_X64
+#pragma comment(linker, "/alternatename:__imp_timeGetTime=oracle_timeGetTime_import")
+#else
 #pragma comment(linker, "/alternatename:__imp__timeGetTime@0=_oracle_timeGetTime_import")
+#endif
 
 // ---- nothing drawn, nothing heard
 

@@ -69,6 +69,7 @@ unsigned char* s_image0 = NULL;  // the start .data image (its rva in s_image0Rv
 unsigned int s_image0Rva = 0;
 long s_image0Size = 0;
 int s_heldVk[2] = {0, 0};
+long long s_logicTicks = 0;  // QueryPerformanceCounter ticks spent in the logic (MoveShip(0), UpdateWorldShips)
 }  // namespace
 
 static bool LoadRecords(const char* path)
@@ -306,14 +307,6 @@ int main(int argc, char** argv)
         lastFrame = s_records[i].frame > lastFrame ? s_records[i].frame : lastFrame;
     }
     int logicFrames = 0;
-#ifdef PIRATES_MODERN
-    // The gameplay fixes: off (vanilla) unless ORACLE_FIXES=all (every fix on, the shipped default).
-    const char* fixes = getenv("ORACLE_FIXES");
-    bool allFixes = fixes != NULL && strcmp(fixes, "all") == 0;
-    for (int i = 0; i < FIX_COUNT; i++) {
-        g_fixEnabled[i] = allFixes;
-    }
-#endif
     for (s_frame = 1; s_frame <= lastFrame; s_frame++) {
         bool logic = false;
         for (int i = s_next; i < s_recordCount && s_records[i].frame <= s_frame; i++) {
@@ -323,10 +316,14 @@ int main(int argc, char** argv)
         }
         Next(REC_SEGMENT_A);
         if (logic) {
+            LARGE_INTEGER t0, t1;
+            QueryPerformanceCounter(&t0);
             MoveShip(0);
             if (!g_bQuitting) {
                 UpdateWorldShips();
             }
+            QueryPerformanceCounter(&t1);
+            s_logicTicks += t1.QuadPart - t0.QuadPart;
             WritePostLogic(post);
             logicFrames++;
             Next(REC_SEGMENT_B);
@@ -347,7 +344,10 @@ int main(int argc, char** argv)
     fprintf(f, "{\"scenario\": \"sailing\", \"side\": \"ours\", \"script\": \"%s\", \"result\": \"ok\", ", script);
     fprintf(f, "\"frames\": %d, \"logic_frames\": %d, \"regions_loaded\": %d, \"state_globals_loaded\": %d, ",
             lastFrame, logicFrames, loaded, state);
-    fprintf(f, "\"record_mismatches\": %d, \"records_left\": %d}\n", s_mismatches, s_recordCount - s_next);
+    LARGE_INTEGER frequency;
+    QueryPerformanceFrequency(&frequency);
+    fprintf(f, "\"record_mismatches\": %d, \"records_left\": %d, \"logic_ms\": %.3f}\n", s_mismatches,
+            s_recordCount - s_next, s_logicTicks * 1000.0 / frequency.QuadPart);
     fclose(f);
     printf("sailing %s: %d frames (%d with logic), %d record mismatches\n", script, lastFrame, logicFrames,
            s_mismatches);

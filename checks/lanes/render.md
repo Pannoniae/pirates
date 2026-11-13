@@ -57,12 +57,21 @@ leftovers (CLAMP, POINT, stage-1 PROJECTED, fog on) proven with `PIRATES_D3DX_RE
   ~1.7 s: absent; gov_c.png at ~14 s: standing at the right edge, as in the original) show him arriving. All 57 bones of
   every pc_govm KF bind (build/tmp/engine/bind_x64.tsv). To compare town scenes frame for frame, the oracle should pin
   timeGetTime as well.
-- Open 2: MIPFILTER LINEAR -> NONE on about 40 draws per view, whether the switch is on or off (interface sheet
+- Closed (fourth round, inert): MIPFILTER LINEAR -> NONE on about 40 draws per view, whether the switch is on or off (interface sheet
   #6a7290c0, particles, crew textures). Probably textures with one level, where 1.2.2 chooses NONE; check in
   NiD3DTextureStage / the filter-mode table against the image before calling it inert.
 - Open 3: the four leftovers in normal play (which survive the first town visit) are not measured yet: the oracle
   says sailing is LINEAR after a town visit.
 - HeadlessScript.cpp reads PIRATES_D3DX_RESYNC (test runs only, not an option).
+- Fourth round (NOTES 2026-11-13 "render lane, fourth round"): sneak shadows / sidewalk closed (an off-screen cell
+  row from the Angles out-of-table value, fixed in 67139f7); Open 2 (MIPFILTER) closed as inert (one level on both
+  sides everywhere); the particle rand() divergence is the harness clock (fix in capture.py, oracle worker).
+  Still open: the sneak_warm clear colour (black vs 0c0c59), which comes from the warm-up's quit / main-menu path.
+- Private oracle runs: build/tmp_render/cap_probe.py (player / camera probe), cap_rand.py (particle update owners),
+  cap_clock.py (ours with the clock reset at the gate), all in build/render_oracle/ProbeOursRender (never a folder
+  named RenderOracleOurs_*: the oracle worker's cleanup kills those). Analysis: stencil_draws.py / stencil_rt.py,
+  world_at.py, sidewalk_vis.py, mip_pairs.py, clears.py, tex_frames.py; xref_va.py (absolute-address references in
+  the gog exe, e.g. writes to a global).
 
 **Watch list**
 - Dithering: not reproduced. The back buffer is X8R8G8B8 (logged by `shot`), and no ordered pattern shows in shots of

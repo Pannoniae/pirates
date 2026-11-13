@@ -2,7 +2,7 @@
 // tests/logic/README.md; the original side forces the same ones (tools/oracle/dump.py, run_monthly).
 //
 //   ShowMessageBox      waits for a key or click: returns 0 at once (the original's is forced to return 0), counted
-//   QueuePlaySound2D    posts a sound to the audio thread: counted only
+//   QueuePlaySound2D/3D posts a sound to the audio thread: counted only
 //   audio objects       game/GameGlobals.cpp's g_audioManager / g_audioSystem: constructors without Miles
 
 #include <windows.h>
@@ -24,6 +24,11 @@ int ShowMessageBox(int, int, const char*, unsigned int, unsigned int, MessageBox
 }
 
 void QueuePlaySound2D(int, int, int, int, Sound2D**, float, int)
+{
+    g_stubSounds++;
+}
+
+void QueuePlaySound3D(int, NiPoint3, int, int, int, int, Sound3D**, float, int)
 {
     g_stubSounds++;
 }

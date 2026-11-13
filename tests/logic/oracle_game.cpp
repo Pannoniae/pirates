@@ -130,5 +130,31 @@ int OracleLoadState(const char* imagePath)
     // The tables the game computes at start-up, as this build computes them (the image holds the original's): a
     // float model that changes an entry then shows as a difference.
     CreateSinTable();
+#ifdef PIRATES_MODERN
+    // The gameplay fixes: off (vanilla) unless ORACLE_FIXES is "all" (every fix on, the shipped default) or a
+    // comma-separated list of fix indices (eGameplayFix).
+    const char* fixes = getenv("ORACLE_FIXES");
+    for (int i = 0; i < FIX_COUNT; i++) {
+        g_fixEnabled[i] = false;
+    }
+    if (fixes != NULL && strcmp(fixes, "all") == 0) {
+        for (int i = 0; i < FIX_COUNT; i++) {
+            g_fixEnabled[i] = true;
+        }
+    } else if (fixes != NULL) {
+        for (const char* p = fixes; *p != 0;) {
+            int i = atoi(p);
+            if (i >= 0 && i < FIX_COUNT) {
+                g_fixEnabled[i] = true;
+            }
+            while (*p != 0 && *p != ',') {
+                p++;
+            }
+            if (*p == ',') {
+                p++;
+            }
+        }
+    }
+#endif
     return loaded;
 }

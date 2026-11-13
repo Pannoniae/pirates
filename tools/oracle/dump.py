@@ -989,8 +989,12 @@ SAIL_KEYS = {  # the scripted keyboard by script: the virtual keys held, from a 
     'left': [(1, (0x25, 0x64))],     # VK_LEFT, VK_NUMPAD4
     'right': [(1, (0x27, 0x66))],    # VK_RIGHT, VK_NUMPAD6
     'sails': [],
+    'cardinal': [],
 }
 SAIL_SAILS = {'sails': [(60, False), (150, True)]}  # PGF_FullSails off / on at those frames (the 2 / 8 keys)
+# The flagship's heading at the start, by script: east + 5, as PlayCareer's DirectionToHeading(dir) + half turn + 5
+# gives for a cardinal direction (its north-south component falls in the sine table's last step)
+SAIL_START_HEADING = {'cardinal': 0x40000005}
 PGF_FULL_SAILS = 1
 
 
@@ -1048,7 +1052,8 @@ def run_sailing(seed, out_root, timeout, log, months=None, frames=300, script_na
     keys = SAIL_KEYS[script_name]
     st = {'frame': 0, 'active': False, 'records': [], 'depth': 0, 'pending': {}, 'snap': None, 'last': None,
           'logic': False}
-    sym = {n: symbols_rva(n) for n in ('g_qpFrequency', 'g_player')}
+    sym = {n: symbols_rva(n) for n in ('g_qpFrequency', 'g_player', 'g_ships')}
+    heading_off = variants.field_offset('Ship', 'heading')[0]
     flags_off = variants.field_offset('PlayerData', 'gameFlags')[0]
 
     def held(vk):
@@ -1101,6 +1106,8 @@ def run_sailing(seed, out_root, timeout, log, months=None, frames=300, script_na
                 return
             r.note('sailing from loop top %d (%s)' % (st['tops'], 'out of port' if st.get('left_port')
                                                        else 'no port visit'))
+            if script_name in SAIL_START_HEADING:
+                d.write_u32(BASE + sym['g_ships'] + heading_off, SAIL_START_HEADING[script_name])
             # The first frame: the state is dumped and everything pinned.
             r.dump('start')
             write_data_image(d, os.path.join(r.out, 'start'))

@@ -164,10 +164,19 @@ void OracleWrite(const char* dir, const OracleRegion* regions, size_t count)
     fprintf(manifest, "{\"regions\": [\n");
     for (size_t k = 0; k < count; k++) {
         const OracleRegion& r = regions[k];
-        size_t size = r.elemSize * r.count;
+        // In the original's element size: a type with text is 4 bytes longer here on x64 (its String), written as
+        // its 8 leading bytes and the 4-byte pointer's low half.
+        size_t fileElemSize = HasText(r) && sizeof(void*) == 8 ? r.elemSize - 4 : r.elemSize;
+        size_t size = fileElemSize * r.count;
         _snprintf(path, MAX_PATH, "%s\\%s.bin", dir, r.name);
         FILE* f = fopen(path, "wb");
-        fwrite(r.data, 1, size, f);
+        if (fileElemSize == r.elemSize) {
+            fwrite(r.data, 1, size, f);
+        } else {
+            for (size_t i = 0; i < r.count; i++) {
+                fwrite((const char*)r.data + i * r.elemSize, 1, fileElemSize, f);
+            }
+        }
         fclose(f);
         fprintf(manifest, " {\"name\": \"%s\", \"rva\": \"%s\", \"type\": \"%s\", \"count\": %u, \"size\": %u, \"role\": \"%s\"",
                 r.name, r.rva, r.type, (unsigned)r.count, (unsigned)size, r.role);
@@ -230,7 +239,8 @@ static LONG WINAPI CrashFilter(EXCEPTION_POINTERS* info)
     CONTEXT* c = info->ContextRecord;
     // /FORCE:UNRESOLVED resolves an undefined function to rva 0: address 0, or the image base when relocated.
     Address imageBase = (Address)(size_t)GetModuleHandleA(NULL);
-    if (address == 0 || c->CTX_IP == 0 || address == imageBase) {
+    // x64: a call through an unresolved __imp_ slot (resolved to the image base) jumps to the header's first bytes.
+    if (address == 0 || c->CTX_IP == 0 || address == imageBase || address == *(Address*)(size_t)imageBase) {
         // A call to an undefined function: the return address is on top of the stack.
         Address ret = *(Address*)(size_t)c->CTX_SP;
         fprintf(stderr, "  call to an unresolved function (address 0)\n");

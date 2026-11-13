@@ -100,3 +100,12 @@ that'd be nice"); built as a `[Map]` group the map page applies itself in the WA
 - `SurfDistance`: stays a toggle, like the other gameplay fixes ("Could make it a toggle, whatever").
 - The duel riposte's two difficulty tests: do not fix. The escort copying the flagship's battle damage: leave
   ("seems intended").
+- **Provisional, for the user** (lead, 2026-11-13): the distance function's read past the sine table
+  (`GetAxisAlignedDistance`, core/Angles.cpp): **A, reproduce** chosen over B (the former always-on fix, a smooth
+  999 for a length of 1000) and C (a special case for the exact end of the table). Facts: the original reads one int past
+  the table, the audio queue's first histogram count, 0 until a sound has played. In the last 0.35 degrees before
+  a cardinal heading its 32-bit product wraps: a sawtooth of 64 teeth, +/-0.8% (992 .. 1007 for 1000), and exactly
+  1000 at the cardinal heading itself, where ships mostly are (fleet and AI headings are multiples of 45 degrees).
+  B made the modern game differ from the original there (the sneak's look row, ship positions); A matches the
+  original before any sound; once sounds have played the original drifts with the count and no option reproduces
+  that.

@@ -85,7 +85,7 @@ BASE = 0x400000
 # our /mode= name for it, the function whose entry starts the frame count (gog rva; our symbol), and how many
 # RenderFrame calls after that entry the capture ends.
 VIEWS = {
-    'sailing_town': dict(action=6, mode='quickstart', gate=(0x71e00, 'PlayCareer'), frames=100,
+    'sailing_town': dict(action=6, mode='quickstart', gate=(0x71e00, 'PlayCareer'), frames=110,
                          about='quick start: at sea just outside the start town (islands, trees, town, water, HUD)'),
     # The start town's card (ShowTownCard, the first time it waits for a choice) answered by the debugger.
     'tavern': dict(action=6, mode='quickstart', town=1, gate=(0x6f60, 'VisitTavern'), frames=60,
@@ -140,17 +140,28 @@ for _base in ('tavern', 'shipwright', 'governor', 'merchant'):
     # Town views: the card after the warm-up's tavern gets the view's choice (no sailing in between).
     VIEWS[_base + '_warm'] = dict(VIEWS[_base], warm=True, warm_frames=0,
                                   about=VIEWS[_base]['about'] + ', after the warm-up\'s tavern visit')
-for _name, _page in (('map', 6), ('status', 1), ('fleet', 2), ('log', 4), ('treasuremaps', 5)):
-    # The pause menu's pages after the sailing warm-up: PauseMenu::Run(page) entered from a RenderFrame.
+# The pause menu's pages after the sailing warm-up: the sailing loop's next GetInput("Sail") answered with the key
+# that opens the page (INPUT_KEY_VIRTUAL 0x100 + VK_NEXT: map, + VK_END: fleet; F1 status, F4 log, F5 treasure maps
+# through PauseMenu::HandleKey).
+for _name, _key in (('map', 0x122), ('fleet', 0x123), ('status', 0x170), ('log', 0x173), ('treasuremaps', 0x174)):
     VIEWS[_name] = dict(action=None, mode='quickstart', gate=(0, None), frames=60, warm=True, warm_frames=WARM_FRAMES,
-                        pause_page=_page, about='the pause menu\'s page %d after the sailing warm-up' % _page)
+                        key=_key, about='the pause menu page opened by key %x after the sailing warm-up' % _key)
 VIEWS['sailing_warm'] = dict(action=None, mode='quickstart', gate=(0, None), frames=100, warm=True,
                              warm_frames=WARM_FRAMES, about='sailing 100 frames after the warm-up (tavern, sail away)')
 RVA_RENDER_FRAME = 0xd0cd0
-VA_SHIPS = 0x8142f8                # g_ships (Ship 1116 bytes; xPosHi +0xc, yPosHi +0x10, heading +0x14, speed +0x18)
-RVA_PAUSE_MENU_RUN = 0xb21a0       # PauseMenu::Run(page, bool, bool, bool): thiscall + ESI (PlayCareer 7303d)
+# Game state logged per frame after the gate on both sides (<side>_state.tsv): (column, global, byte offset, size).
+# Original addresses from tools/oracle/symbols.py; ours from the PDB. Inputs of the sailing step (wind, storms) and
+# the duel's crew counters.
+STATE = [('windFrom', 'g_windFromHeading', 0, 4), ('windSpeed', 'g_windSpeed', 0, 4),
+         ('windOffset', 'g_windOffset', 0, 4), ('windOffsetRate', 'g_windOffsetChangeRate', 0, 4),
+         ('stormX0', 'g_stormXMed', 0, 4), ('stormX1', 'g_stormXMed', 4, 4), ('stormX2', 'g_stormXMed', 8, 4),
+         ('stormY0', 'g_stormYMed', 0, 4), ('stormY1', 'g_stormYMed', 4, 4), ('stormY2', 'g_stormYMed', 8, 4),
+         ('stormDist', 'g_flagshipStormDistance', 0, 4), ('stormLevel', 'g_flagshipStormLevel', 0, 4),
+         ('sailTrimMs', 'g_ships', 0x4e, 2), ('duelCrew0', 'g_duelFighters', 0x40, 4),
+         ('duelCrew1', 'g_duelFighters', 0x4c + 0x40, 4)]
+VA_SHIPS = 0x8142f8               # g_ships (Ship 1116 bytes; xPosHi +0xc, yPosHi +0x10, heading +0x14, speed +0x18)
 VA_PAUSE_MENU = 0x8cabe8           # g_pPauseMenu
-VA_PAUSE_MENU_ESI = 0x85a0fc       # what PlayCareer loads into ESI for the call
+RVA_GET_INPUT = 0x2e1d0           # GetRawInput(group): plain RET, the raw key in EAX (GetInput maps it after)
 RVA_CHOOSE_TAVERN_PERSON = 0x6ce0  # ChooseTavernPerson(command): plain RET, the command chosen in EAX
 TC_LEAVE = 0x209                   # town/TownGossip.h TC_Leave
 VA_QUITTING = 0x8cac27             # g_bQuitting (RunMainMenu 2b92e clears it when g_bAudioDuringQuit is set)
@@ -297,6 +308,28 @@ class OriginalRun(dump.Run):
 k32 = ctypes.WinDLL('kernel32', use_last_error=True)
 CLOCK_HZ = 30   # the pinned game clock's frame rate: every RenderFrame is 1/30 s of game time on both sides
 PIN_CLOCK = [True]
+TRACE_RAND = [None]   # --trace-rand N: rand()'s callers between RenderFrame N and N + 1 after the gate
+PARTICLES = [None]    # --particles N: log the particle updates / emissions of RenderFrames 1..N after the gate
+CLOCK_RESET = [True]  # --no-clock-reset turns it off
+
+# The game's input-log clock in its never-run state (name, size, value). The two sides reach a view by different
+# paths (the original jumps from LoadGameModels into the menu switch, ours runs the real menu first), so the clock
+# would already hold menu frames on our side; it is reset on both sides at the career's start (PlayCareer's first
+# entry) and at the gate of views outside a career. g_bInitializeQpCounter = 1 makes the next GetElapsedSeconds take
+# its base again.
+CLOCK_STATE = [('g_currentScaledInputLogTimeSecs', 8, 0), ('g_currentScaledInputLogTimeMs', 4, 0),
+               ('g_previousInputLogTimeSecs', 8, 0), ('g_elapsedInputLogTimeSecs', 8, 0),
+               ('g_elapsedScaledInputLogTimeSecs', 8, 0), ('g_elapsedScaledInputLogTimeMs', 4, 0),
+               ('g_elapsedSeconds', 8, 0), ('g_bInitializeQpCounter', 1, 1)]
+RVA_PLAY_CAREER = 0x71e00
+
+# The original's particle functions (Firaxis' Gamebryo 1.1.2, 32-bit, thiscall) and layouts: NiObjectNET name +0xc,
+# NiAVObject parent +0x24 (one member more than the SDK's, see GetObjectByName 133ec0 / SetParent 133d50);
+# NiTimeController flags +0xc, scaled time +0x2c, last time +0x30, target +0x34;
+# NiParticleSystemController first-time +0xec, last emit +0xf0; NiPSysModifier name +0xc, target +0x14.
+RVA_PSC_UPDATE = 0x1ab4b0
+RVA_PSC_ADD_NEW_PARTICLE = 0x1a9060
+RVA_PSYS_EMIT_PARTICLES = 0x1af900
 
 
 def capture_original(view, seed, frames, timeout, answer_boxes=False):
@@ -344,6 +377,15 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         d.clear(BASE + dump.RVA_MENU_AFTER_MODELS)
         if pin:
             pin_clock(d)
+        # The jump to the switch skips the loop top (2b900), which initialises the pause menu: m_open (+0xc) = 0,
+        # m_shownPage (+4) = m_page (+0) = PMP_Status; and [0x85a11c] = 100. Done here (else the pause menu
+        # indexes its pages with garbage: the fault at 4b21f2).
+        pm = d.read_u32(VA_PAUSE_MENU)
+        if pm:
+            d.write(pm + 0xc, b'\x00')
+            d.write_u32(pm + 4, 1)
+            d.write_u32(pm, 1)
+        d.write_u32(0x85a11c, 100)
         if warm:
             # The warm-up: a quick start first; the view's own action comes from the menu's second pass.
             d.write(BASE + RVA_MENU_ACTIONS, bytes([6]), code=True)
@@ -363,9 +405,30 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         ctx.Ebp = 0
         ctx.Eip = BASE + RVA_MENU_SWITCH
 
+    def clock_reset(d, why):
+        if not CLOCK_RESET[0]:
+            return
+        for name, size, value in CLOCK_STATE:
+            d.write(BASE + state_rva(name), value.to_bytes(size, 'little'))
+        r.note('clock reset to the never-run state (%s)' % why)
+
+    def gate_dump(d):
+        # The whole .data (with .bss) at the gate, for gatediff.py.
+        rva, data = dump.data_section(d)
+        with open(os.path.join(TRACES, view, side_name('original') + '_gate.bin'), 'wb') as f:
+            f.write(rva.to_bytes(4, 'little') + data)
+
+    def career_start(d, tid, ctx):
+        d.clear(BASE + RVA_PLAY_CAREER)
+        clock_reset(d, 'career start')
+
     def gate(d, tid, ctx):
         if warm and st.get('phase') != 'view':
             return  # the warm-up's own visit (the tavern view's first tavern)
+        if v['gate'][0] == RVA_PLAY_CAREER:
+            clock_reset(d, 'career start')
+        elif v['action'] not in (6, 0):
+            clock_reset(d, 'view entry outside a career')
         d.clear(BASE + v['gate'][0])
         st['gate'] = True
         r.game_tid = r.game_tid or tid
@@ -387,17 +450,11 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         if st.get('phase') == 'sail':
             st['sail'] += 1
             if st['sail'] >= v['warm_frames']:
-                if v['action'] is None and v.get('pause_page'):
-                    # PauseMenu::Run(page, true, true, true) instead of this RenderFrame (thiscall, ECX the menu, ESI
-                    # [0x85a0fc] as PlayCareer passes it; it never returns: the capture ends inside).
-                    for k, val in enumerate((v['pause_page'], 1, 1, 1)):
-                        d.write_u32(ctx.Esp + 4 + 4 * k, val)
-                    ctx.Ecx = d.read_u32(VA_PAUSE_MENU)
-                    ctx.Esi = d.read_u32(VA_PAUSE_MENU_ESI)
-                    ctx.Eip = BASE + RVA_PAUSE_MENU_RUN
-                    st['phase'] = 'view'
-                    st['gate'] = True
-                    r.note('warm-up done: PauseMenu::Run(page %d)' % v['pause_page'])
+                if v['action'] is None and v.get('key'):
+                    # The sailing loop's next GetInput("Sail") returns the view's key (the pause menu page).
+                    st['phase'] = 'key'
+                    d.bp(BASE + RVA_GET_INPUT, get_input)
+                    r.note('warm-up done: the next GetInput returns key %x' % v['key'])
                     return
                 if v['action'] is None:
                     st['phase'] = 'view'
@@ -412,15 +469,35 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         if not st['gate']:
             return
         st['frames'] += 1
+        if st['frames'] == 1:
+            gate_dump(d)   # the state at the first RenderFrame after the gate (ours: the same point)
         # The player's ship (g_ships[0]): xPosHi, yPosHi, heading, speed, as the game holds them.
         x, y, hd, sp = struct.unpack('<iiii', d.read(VA_SHIPS + 0xc, 16))
         st.setdefault('ship', []).append((st['frames'], x, y, hd, sp))
+        row = [st['frames'], r.holdrand() or 0]
+        for _col, name, off, size in STATE:
+            raw = d.read(BASE + state_rva(name) + off, size)
+            row.append(int.from_bytes(raw, 'little', signed=True))
+        st.setdefault('state', []).append(tuple(row))
         # The screen-transition fade's clock: the previous frame's dt, the flash's elapsed and duration.
         dt = struct.unpack('<d', d.read(VA_ELAPSED_SCALED_SECS, 8))[0]
         flash = d.read_u32(VA_SCREEN_FLASH)
         if flash:
             dur, el = struct.unpack('<ff', d.read(flash, 8))
             st.setdefault('flash', []).append((st['frames'], dt, dur, el, d.read_u32(flash + 0xc) != 0))
+        if TRACE_RAND[0] is not None and r.crt is not None:
+            rand_entry = r.crt[0] - 5
+            if st['frames'] == TRACE_RAND[0]:
+                def rand_call(dd, t, c):
+                    caller = dd.read_u32(c.Esp) - BASE
+                    st.setdefault('rand_calls', []).append(dump.label_of(caller) if 0 < caller < 0x400000
+                                                           else '%x' % (caller + BASE))
+                d.bp(rand_entry, rand_call)
+            elif st['frames'] == TRACE_RAND[0] + 1:
+                d.clear(rand_entry)
+                r.meta['rand_calls'] = st.get('rand_calls', [])
+                r.note('rand calls between RenderFrame %d and %d: %d' % (TRACE_RAND[0], st['frames'],
+                                                                          len(st.get('rand_calls', []))))
         if st['frames'] < frames:
             return
         r.note('RenderFrame #%d after the view: ExitProcess (the wrapper flushes the trace)' % st['frames'])
@@ -481,6 +558,52 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         r.forced['ShowTownCard'] = 1
         d.force_return(ctx, v['town'])
 
+    def name_chain(d, obj, levels=8):
+        out = []
+        for _ in range(levels):
+            if not obj:
+                break
+            try:
+                nm = d.read_cstr(d.read_u32(obj + 0xc), 64)
+                out.append((nm or b'').decode('latin-1') or '?')
+                obj = d.read_u32(obj + 0x24)
+            except dbg.DebugError:
+                out.append('<bad>')
+                break
+        return '/'.join(out)
+
+    def particle_hit(kind):
+        def handler(d, tid, ctx):
+            if not st['gate'] or not (1 <= st['frames'] <= PARTICLES[0]):
+                return
+            this = ctx.Ecx
+            if kind == 'Update':
+                t = struct.unpack('<f', d.read(ctx.Esp + 4, 4))[0]
+                flags = int.from_bytes(d.read(this + 0xc, 2), 'little')
+                scaled, last = struct.unpack('<ff', d.read(this + 0x2c, 8))
+                first = d.read(this + 0xec, 1)[0]
+                last_emit = struct.unpack('<f', d.read(this + 0xf0, 4))[0]
+                target = d.read_u32(this + 0x34)
+                row = (st['frames'], kind, '%x' % this, '%.6g' % t, '%x' % flags, '%.6g' % scaled, '%.6g' % last,
+                       first, '%.6g' % last_emit, '%x' % target, name_chain(d, target))
+            elif kind == 'AddNewParticle':
+                row = (st['frames'], kind, '%x' % this, '', '', '', '', '', '', '', '')
+            else:
+                target = d.read_u32(this + 0x14)
+                row = (st['frames'], kind, '%x' % this, '', '', '', '', '', '', '%x' % target,
+                       name_chain(d, target))
+            st.setdefault('particles', []).append(row)
+        return handler
+
+    def get_input(d, tid, ctx):
+        if st.get('phase') != 'key':
+            return
+        d.clear(BASE + RVA_GET_INPUT)
+        st['phase'] = 'view'
+        st['gate'] = True
+        r.note('GetInput answered %x' % v['key'])
+        d.force_return(ctx, v['key'])
+
     def tavern_choice(d, tid, ctx):
         if st.get('phase') == 'tavern':
             r.note('warm-up: the tavern answered TC_Leave')
@@ -494,14 +617,23 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
             d.bp(BASE + RVA_SHOW_TOWN_CARD, town_card)
         if warm:
             d.bp(BASE + RVA_CHOOSE_TAVERN_PERSON, tavern_choice)
+        if PARTICLES[0]:
+            d.bp(BASE + RVA_PSC_UPDATE, particle_hit('Update'))
+            d.bp(BASE + RVA_PSC_ADD_NEW_PARTICLE, particle_hit('AddNewParticle'))
+            d.bp(BASE + RVA_PSYS_EMIT_PARTICLES, particle_hit('EmitParticles'))
         d.bp(BASE + dump.RVA_MENU_AFTER_MODELS, menu)
         if v['gate'][0]:
             d.bp(BASE + v['gate'][0], gate)
+        if v['gate'][0] != RVA_PLAY_CAREER:
+            d.bp(BASE + RVA_PLAY_CAREER, career_start)
         d.bp(BASE + RVA_RENDER_FRAME, render_frame)
 
     meta = r.start(on_create)
     write_flash(view, side_name('original'), st.get('flash', []))
     write_ship(view, side_name('original'), st.get('ship', []))
+    write_state(view, side_name('original'), st.get('state', []))
+    if PARTICLES[0]:
+        write_particles(view, side_name('original'), st.get('particles', []))
     meta.update({'view': view, 'frames': st['frames'], 'exited_by_us': st['exit'], 'exit_code': r.d.exit_code,
                  'trace': trace, 'trace_bytes': os.path.getsize(trace) if os.path.exists(trace) else None})
     with open(os.path.join(TRACES, view, side_name('original') + '.json'), 'w') as f:
@@ -537,7 +669,7 @@ def prepare_ours(exe_dir, dxvk):
     return env
 
 
-def cdb_script(view, seed, frames):
+def cdb_script(view, seed, frames, side='ours'):
     v = VIEWS[view]
     # $t1 the seed, $t0 the srand count, $t2: 0 not armed, 2 seed the next rand, 1 armed; $t3 view entered;
     # $t4 RenderFrame count after it. As dump.py: the state is written at the first rand after InitializeWorld's
@@ -550,6 +682,7 @@ def cdb_script(view, seed, frames):
         'sxi ld',
         'sxi out',
         'r $t0 = 0', 'r $t1 = 0n%d' % seed, 'r $t2 = 0', 'r $t3 = 0', 'r $t4 = 0',
+        'r $t12 = pirates64!g_ships - 0x28',
     ]
     step = 0
     if PIN_CLOCK[0]:
@@ -573,21 +706,31 @@ def cdb_script(view, seed, frames):
                   'dq pirates64!_imp_timeGetTime L1']
     lines += [
         'bp /1 pirates64!InitializeWorld ".echo InitializeWorld entered; r $t2 = 2; be 1; gc"',
-        'bp pirates64!rand+9 ".if (@$t2 == 2) { ed @rax+28 @$t1; r $t2 = 1; bd 1; .echo rand state seeded }; gc"',
+        'bp pirates64!rand+9 ".if (@$t2 == 2) { ed @rax+28 @$t1; r $t12 = @rax; r $t2 = 1; bd 1; .echo rand state seeded }; gc"',
         'bp pirates64!srand ".if (@$t2 == 1) { r rcx = @$t1 + @$t0 + 1; r $t0 = @$t0 + 1; .echo srand pinned }; gc"',
     ]
     warm = bool(v.get('warm'))
     ret = 'r rip = poi(@rsp); r rsp = @rsp + 8; '
+    # The input-log clock to its never-run state (CLOCK_STATE), as the original side does.
+    reset = ''
+    if CLOCK_RESET[0]:
+        cmd = {8: 'eq', 4: 'ed', 1: 'eb'}
+        reset = ''.join('%s pirates64!%s 0x%x; ' % (cmd[size], name, value) for name, size, value in CLOCK_STATE) + \
+            '.echo clock reset; '
+        if v['gate'][1] != 'PlayCareer':
+            lines.append('bp /1 pirates64!PlayCareer "%sgc"' % reset)
+    gate_reset = reset if (v['gate'][1] == 'PlayCareer' or v['action'] not in (6, 0)) else ''
     if v['gate'][1]:
         # Paths without InitializeWorld (the developer screens) arm the random pins at the view's entry; after the
         # warm-up they are armed again there (be 1: the rand+9 breakpoint disabled itself after the first seeding).
         arm = 'r $t2 = 2; be 1; ' if v['action'] not in (6, None) else ''
         if warm:
             # Counted only once the warm-up is over ($t5 4: the tavern view's first tavern is the warm-up's).
-            lines.append('bp pirates64!%s ".if ((@$t5 == 4) & (@$t3 == 0)) { r $t3 = 1; %s.echo view entered }; gc"'
-                         % (v['gate'][1], arm))
+            lines.append('bp pirates64!%s ".if ((@$t5 == 4) & (@$t3 == 0)) { r $t3 = 1; %s%s.echo view entered }; '
+                         'gc"' % (v['gate'][1], arm, gate_reset))
         else:
-            lines.append('bp /1 pirates64!%s "r $t3 = 1; %s.echo view entered; gc"' % (v['gate'][1], arm))
+            lines.append('bp /1 pirates64!%s "r $t3 = 1; %s%s.echo view entered; gc"' % (v['gate'][1], arm,
+                                                                                         gate_reset))
     if v.get('no_wait'):
         lines.append('bp pirates64!WaitForKey "r rax = 0; r rip = poi(@rsp); r rsp = @rsp + 8; gc"')
     if warm:
@@ -628,20 +771,59 @@ def cdb_script(view, seed, frames):
              'poi(poi(pirates64!g_pScreenFlash) + 10); '
              '.printf \\"SHIP %d %x %x %x %x\\n\\", @$t4, dwo(pirates64!g_ships + c), dwo(pirates64!g_ships + 10), '
              'dwo(pirates64!g_ships + 14), dwo(pirates64!g_ships + 18); ')
+    # The CRT rand state first ($t12: the ptd the rand+9 breakpoint saw; before the first seeding it points at
+    # g_ships - 0x28, so the value is meaningless but readable).
+    flash += ('.printf \\"STATE %d %x' + ' %x' * len(STATE) + '\\n\\", @$t4, dwo(@$t12 + 0x28), ' +
+              ', '.join('%s(pirates64!%s + 0x%x)' % ('wo' if size == 2 else 'dwo', name, off)
+                        for _c, name, off, size in STATE) + '; ')
     tick = ('eq @$t9+10 qwo(@$t9+10)+0n%d; ed @$t9+60 dwo(@$t9+60)+0n%d; ' % (step, TGT_FRAME_MS)
             if step else '')
+    if PARTICLES[0]:
+        # The particle updates / emissions of RenderFrames 1..N: PART records (Gamebryo 1.2.2 x64 layouts:
+        # NiObjectNET name +0x10, NiAVObject parent +0x38; NiTimeController flags +0x10, last time +0x28, scaled time
+        # +0x30, target +0x38; NiParticleSystemController first-time +0x114, last emit +0x118; NiPSysModifier
+        # target +0x20). The time argument is xmm1's low float.
+        def chain(levels=8):
+            s = ''
+            for _ in range(levels):
+                s = ('.if (@$t13) { .if (poi(@$t13 + 0x10)) { .printf \\" /%ma\\", poi(@$t13 + 0x10) }; '
+                     'r $t13 = poi(@$t13 + 0x38); ' + s + '}; ')
+            return s
+        when = '(@$t3 != 0) & (@$t4 >= 1) & (@$t4 <= 0n%d)' % PARTICLES[0]
+        lines.append('bp pirates64!NiParticleSystemController::Update ".if (%s) { r $t13 = poi(@rcx + 0x38); '
+                     '.printf \\"PART %%d Update %%p %%x %%x %%x %%x %%x %%x %%p NAMES\\", @$t4, @rcx, '
+                     '@xmm1l & 0xffffffff, wo(@rcx + 0x10), dwo(@rcx + 0x30), dwo(@rcx + 0x28), by(@rcx + 0x114), '
+                     'dwo(@rcx + 0x118), @$t13; %s.printf \\" END\\" }; gc"' % (when, chain()))
+        lines.append('bp pirates64!NiParticleSystemController::AddNewParticle ".if (%s) { '
+                     '.printf \\"PART %%d AddNewParticle %%p 0 0 0 0 0 0 0 NAMES END\\", @$t4, @rcx }; gc"' % when)
+        lines.append('bp pirates64!NiPSysEmitter::EmitParticles ".if (%s) { r $t13 = poi(@rcx + 0x20); '
+                     '.printf \\"PART %%d EmitParticles %%p 0 0 0 0 0 0 %%p NAMES\\", @$t4, @rcx, @$t13; '
+                     '%s.printf \\" END\\" }; gc"' % (when, chain()))
+    if TRACE_RAND[0] is not None:
+        # rand()'s callers between RenderFrame N and N + 1 after the gate ($t4 == N meanwhile): RANDCALL lines.
+        lines.append('bp pirates64!rand ".if ((@$t3 != 0) & (@$t4 == 0n%d)) { .printf \\"RANDCALL \\"; '
+                     'ln poi(@rsp) }; gc"' % TRACE_RAND[0])
     if warm:
         # Sailing after the warm-up's "sail away": after warm_frames, the view (sailing_warm) or the career quit to
         # the main menu (g_bQuitting + g_bAudioDuringQuit, as the original side does).
-        page = v.get('pause_page')
-        done = ('r rcx = poi(pirates64!g_pPauseMenu); r rdx = 0n%d; r r8 = 1; r r9 = 1; eq @rsp+28 1; '
-                'r rip = pirates64!PauseMenu::Run; r $t3 = 1; r $t5 = 4; .echo warm-up done: the pause menu page'
-                % page if page else
+        key = v.get('key')
+        if key:
+            # The sailing loop's next GetInput returns the view's key ($t5 5 -> 4).
+            lines.append('bp pirates64!GetRawInput ".if (@$t5 == 5) { r $t5 = 4; r $t3 = 1; r rax = 0x%x; ' % key + ret +
+                         '.echo GetInput answered }; gc"')
+        done = ('r $t5 = 5; .echo warm-up done: the key next' if key else
                 'r $t3 = 1; r $t5 = 4; .echo warm-up done: the view' if v['action'] is None else
                 'eb pirates64!g_bQuitting 1; eb pirates64!g_bAudioDuringQuit 1; r $t5 = 3; '
                 '.echo warm-up done: career quit to the main menu')
         tick += ('.if (@$t5 == 2) { r $t11 = @$t11 + 1; .if (@$t11 >= 0n%d) { %s } }; '
                  % (v['warm_frames'], done))
+    # The whole .data (with .bss) at the first RenderFrame after the gate, for gatediff.py.
+    import pefile
+    pe = pefile.PE(os.path.join(OURS_DIR, 'pirates64.exe'), fast_load=True)
+    sec = [s for s in pe.sections if s.Name.rstrip(b'\0') == b'.data'][0]
+    gate_bin = os.path.join(TRACES, view, side + '_gate.bin').replace('\\', '/')
+    flash = ('.if (@$t4 == 1) { .writemem \\"%s\\" pirates64+0x%x L?0x%x }; '
+             % (gate_bin, sec.VirtualAddress, sec.Misc_VirtualSize)) + flash
     lines.append('bp pirates64!RenderFrame "' + tick + '.if (@$t3) { r $t4 = @$t4 + 1; ' + flash +
                  '.if (@$t4 >= 0n%d) { .echo exiting; r rcx = 0; r rip = kernel32!ExitProcess } }; gc"' % frames)
     lines += ['g', 'kpn 40', 'q']
@@ -679,6 +861,79 @@ def parse_ship(log):
     for m in re.finditer(r'SHIP (\d+) ([0-9a-f]+) ([0-9a-f]+) ([0-9a-f]+) ([0-9a-f]+)', text):
         vals = [int(g, 16) for g in m.groups()[1:]]
         rows.append((int(m.group(1)),) + tuple(v - (1 << 32) if v >= 1 << 31 else v for v in vals))
+    return rows
+
+
+_state_rvas = {}
+
+
+def state_rva(name):
+    if name not in _state_rvas:
+        import symbols
+        _state_rvas[name] = symbols.rva(name)
+    return _state_rvas[name]
+
+
+def parse_state(log):
+    """The STATE records cdb printed: [(frame, values...)] (signed, per STATE's sizes)."""
+    import re
+    rows = []
+    if not os.path.exists(log):
+        return rows
+    text = open(log, encoding='utf-8', errors='replace').read()
+    # STATE <frame> <rand state> <STATE values...>
+    pat = r'STATE (\d+) ([0-9a-f]+)' + r' ([0-9a-f]+)' * len(STATE)
+    for m in re.finditer(pat, text):
+        vals = []
+        for (_c, _n, _o, size), g in zip(STATE, m.groups()[2:]):
+            v = int(g, 16) & ((1 << (8 * size)) - 1)
+            vals.append(v - (1 << (8 * size)) if v >= 1 << (8 * size - 1) else v)
+        rows.append((int(m.group(1)), int(m.group(2), 16) & 0xffffffff) + tuple(vals))
+    return rows
+
+
+def write_state(view, side, rows):
+    """traces/<view>/<side>_state.tsv: per frame after the gate, the STATE globals."""
+    with open(os.path.join(TRACES, view, side + '_state.tsv'), 'w') as f:
+        f.write('frame\trandState\t' + '\t'.join(c for c, _n, _o, _s in STATE) + '\n')
+        for row in rows:
+            f.write('\t'.join(str(x) for x in row) + '\n')
+
+
+PARTICLE_COLUMNS = ('frame', 'call', 'this', 'time', 'flags', 'scaledTime', 'lastTime', 'firstTime', 'lastEmit',
+                    'target', 'target names (up to the root)')
+
+
+def write_particles(view, side, rows):
+    """traces/<view>/<side>_particles.tsv: every particle update / emission of the logged frames, in call order."""
+    with open(os.path.join(TRACES, view, side + '_particles.tsv'), 'w', encoding='utf-8') as f:
+        f.write('\t'.join(PARTICLE_COLUMNS) + '\n')
+        for row in rows:
+            f.write('\t'.join(str(x) for x in row) + '\n')
+
+
+def parse_particles(log):
+    """The PART records cdb printed (ours): rows as write_particles takes them."""
+    import re
+    rows = []
+    if not os.path.exists(log):
+        return rows
+    text = open(log, encoding='utf-8', errors='replace').read()
+    for m in re.finditer(r'PART (\d+) (\w+) ([0-9a-f`]+) ([0-9a-f]+) ([0-9a-f]+) ([0-9a-f]+) ([0-9a-f]+) ([0-9a-f]+) '
+                         r'([0-9a-f]+) ([0-9a-f`]+) NAMES(.*?) END', text):
+        fr, kind, this, t, flags, scaled, last, first, last_emit, target, names = m.groups()
+
+        def fl(h):
+            return '%.6g' % struct.unpack('<f', (int(h, 16) & 0xffffffff).to_bytes(4, 'little'))[0]
+        if kind == 'Update':
+            rows.append((int(fr), kind, this.replace('`', ''), fl(t), '%x' % (int(flags, 16) & 0xffff), fl(scaled),
+                         fl(last), int(first, 16) & 0xff, fl(last_emit), target.replace('`', ''),
+                         '/'.join(n for n in names.split(' /') if n.strip()).strip()))
+        elif kind == 'AddNewParticle':
+            rows.append((int(fr), kind, this.replace('`', ''), '', '', '', '', '', '', '', ''))
+        else:
+            rows.append((int(fr), kind, this.replace('`', ''), '', '', '', '', '', '', target.replace('`', ''),
+                         '/'.join(n for n in names.split(' /') if n.strip()).strip()))
     return rows
 
 
@@ -724,7 +979,7 @@ def capture_ours(view, seed, frames, timeout, exe_dir, dxvk, no_resync=False):
     env['TRACE_FILE'] = trace
     script = os.path.join(OURS_DIR, 'cdb_%s.txt' % view)
     with open(script, 'w') as f:
-        f.write('\n'.join(cdb_script(view, seed, frames)) + '\n')
+        f.write('\n'.join(cdb_script(view, seed, frames, side)) + '\n')
     log = os.path.join(OURS_DIR, 'cdb_%s.log' % view)
     if os.path.exists(log):
         os.remove(log)
@@ -764,6 +1019,9 @@ def capture_ours(view, seed, frames, timeout, exe_dir, dxvk, no_resync=False):
     note_foreground(meta, fg)
     write_flash(view, side, parse_flash(log))
     write_ship(view, side, parse_ship(log))
+    write_state(view, side, parse_state(log))
+    if PARTICLES[0]:
+        write_particles(view, side, parse_particles(log))
     with open(os.path.join(TRACES, view, side + '.json'), 'w') as f:
         json.dump(meta, f, indent=1)
     return meta
@@ -784,6 +1042,11 @@ def main():
     p.add_argument('--frames', type=int)
     p.add_argument('--timeout', type=float, default=240)
     p.add_argument('--dxvk', action='store_true', help='ours: chain the wrapper to DXVK instead of the system d3d9')
+    p.add_argument('--no-clock-reset', action='store_true',
+                   help='do not reset the input-log clock at the career start / the gate (CLOCK_STATE)')
+    p.add_argument('--particles', type=int, help='log particle updates / emissions of RenderFrames 1..N '
+                   '(<side>_particles.tsv)')
+    p.add_argument('--trace-rand', type=int, help='log rand()\'s callers between RenderFrame N and N + 1')
     p.add_argument('--no-resync', action='store_true', help='ours: PIRATES_D3DX_RESYNC=0 (side <side>_noresync)')
     p.add_argument('--real-clock', action='store_true',
                    help='do not pin the game clock (default: every RenderFrame is 1/30 s of game time on both sides)')
@@ -794,6 +1057,9 @@ def main():
     a = p.parse_args()
     SIZE[:] = [int(x) for x in a.size.lower().split('x')]
     PIN_CLOCK[0] = not a.real_clock
+    TRACE_RAND[0] = a.trace_rand
+    PARTICLES[0] = a.particles
+    CLOCK_RESET[0] = not a.no_clock_reset
     if a.side == 'views':
         for k, v in VIEWS.items():
             print('%-14s %s' % (k, v['about']))

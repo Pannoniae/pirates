@@ -3141,6 +3141,35 @@ First findings (1024 x 768; ours = build\msbuild\x64\Release of 05:10 unless not
 - **Vertex data** (vbdiff.py): terrain cells, canopy, water and the tavern's characters are byte-identical except the
   terrain blend weights, one LSB apart in a few vertices (rounding in the packer).
 
+### Overnight: warm-up, both clocks, the particle draw count
+
+- **Warm-up views** (`<view>_warm`): quick start, the town card -> tavern, ChooseTavernPerson -> TC_Leave, the card ->
+  sail away, 150 sailing frames, the career quit to the main menu (g_bQuitting + g_bAudioDuringQuit), the menu's
+  box answered with the view's developer action (the action table patched on both sides). The original's D3DX
+  start-up leftovers (POINT, CLAMP, stage-1 PROJECTED, black table fog) are gone after it: sneak_warm, landbattle_warm,
+  dance_warm match ours in filtering, addressing, transform flags and fog; with the 08:05 build sneak_warm matches
+  draw for draw (410 / 410).
+- **timeGetTime pinned too** (+1 ms a call, +33 ms a RenderFrame) besides QPC: the town-scene cue animations run on it
+  (the governor's "missing character" was the player still walking in).
+- **The pause-menu pages** (map, status, fleet, log, treasure maps) by answering GetRawInput with the page's key after
+  the sailing warm-up. The original side needed the pause menu's initialisation that the jump to the menu switch
+  skips (2b900: m_open 0, m_shownPage = m_page = 1, [0x85a11c] = 100): without it, PauseMenu::Run faults at b21f2.
+- **World-state drift**: with both clocks pinned the CRT rand state is equal for the first RenderFrames after
+  PlayCareer and differs from RenderFrame 3 (15 rand calls in the original, 110 in ours between frames 2 and 3).
+  The extra draws are Gamebryo's particle emitters on the game thread (both engines draw particles from the game's
+  rand(): in the duel 9037 / ~8850 calls in one frame). Per call (`--particles N`, traces/sailing_town/
+  *_particles.tsv): the same 32 NiParticleSystemController::Update calls on the reef sprays per frame on both
+  sides, but at RenderFrame 2 the original passes time 0 (flags 0x28, last time -0.00132704), ours 0.466 (flags
+  0x08, last time 0): ours adds 8 particles and starts the ships' bow froth one frame earlier. The ship drift in
+  open_sea, the duel brawl's casualties (both sides change at frame 102: original crew1 49 -> 48, ours crew0 50 -> 46)
+  and the different opponent after the warm-up all follow from it.
+- **PIRATES_BUGFIX in the picture**: the ship battle's "Broadside Ready" (the original overwrites it with "N guns
+  loaded"); listed as known differences h / i with the sine table.
+- Firaxis' engine has one member more in NiObject than the 1.1.2 SDK: NiObjectNET name at +0xc, NiAVObject parent at
+  +0x24 (GetObjectByName 133ec0, SetParent 133d50).
+- Tools: texname.py (texture hash -> unpacked/ file), camera.py, `--trace-rand N`, `--particles N`, `--no-resync`,
+  `<side>_ship.tsv` / `_state.tsv` (wind, storms, sail trim, duel crews, the CRT rand state per frame).
+
 ## 2026-11-13: strict gate (tools/gate/strict.py, checks/strict_findings.tsv)
 
 tucheck.py decides on callees, constants >= 0x100 and globals, as sets. It leaves out string literals, float
@@ -3300,7 +3329,8 @@ Kept, but notes:
 - The GetAxisAlignedDistance out-of-bounds read (Angles.cpp, class 1) does change a stored value: the int past
   g_sinTable is the AudioQueue delay histogram's bucket 0 (0x8c70b0); monthly.desertion / repairs / starving show
   g_ships[21].yPosHi 800-1600 hi units off at one phase, random state equal. Kept as class 1: an off switch could not
-  reproduce the original's value either.
+  reproduce the original's value either. **Superseded later the same day**: see "2026-11-13: the sine table's
+  last step" below.
 - RemoveShipFromFleet's wake (GameState.cpp) is class 2, not 1 (what is drawn only).
 - Inert on the shipped data (fix kept, changelog bullet removed): the advanced-lighting blur layers (DrawWorldBlur
   never runs: m_pBlur goes through DrawReflectiveBlur), the HUD player colour texture (PlayerColorTex, 4e8fb0, is only
@@ -3316,3 +3346,38 @@ gameplay fix on alone, first difference the intended one with the random state e
 class 1 / 2 blocks on, monthly and worldgen 20 seeds each and save 10 seeds identical except the intended wake ages
 and the Angles position above; ArtifactVillages, CrewOverflow, FleeingTraderHeading on: identical (their paths are
 not reached, rand() consumption equal). Scripts: build/tmp_bugfix/G4a/fixon.py, G4b/mkpatch.py.
+
+## 2026-11-13: render lane, fourth round: sneak shadows / sidewalk, mip filters, the particle rand() divergence
+
+None of the four items was a render fault; no game, engine or port.patch change came out of this round.
+- **Sneak "missing" shadow volumes and bump-mapped sidewalk.** Ours drew both (42 volume pairs + the darkening fan
+  against the original's 51; 54 of the 58 sidewalk strips). The 36 original-only draws (4 sidewalk strips + 8 light
+  passes, 9 volume pairs, 6 window-glow Displays) were all one row of town cells beyond the top edge of the screen
+  (sidewalks at NDC y 1.15..1.51, volume origins at y >= 8261). DrawSneakCells draws cells within 8 of
+  lookY / 1000, and lookY = player.y + SafeGetAxisAlignedDistance(heading + quarter, 1000). With the player at
+  (16000, 0) heading 0 (cdb probe), the original's GetAxisAlignedDistance(0x3fffffff, 1000) gives 1000 (next = 0 past
+  the table, the product wraps), the old PIRATES_BUGFIX gave 999. So the original's look cell is 1 and ours was 0,
+  and the camera target was 2 units off. Closed by 67139f7 (Angles: the original's path); sneak_warm then matched
+  410 / 410. Shadow volumes are drawn in ours wherever the original draws them (sneak, duel; land battle and sailing
+  have only the fan). The duel_warm's 3 missing pairs belong to background objects at other positions (game state,
+  the known "background fighters" row). Normal-mapped (BINORMAL / TANGENT) draws exist only in the sneak.
+- **MIPFILTER LINEAR -> NONE** (sneak, sailing, land battle, tavern, ship battle, duel, governor, main menu warm
+  views, matched draws): every texture involved has one level on both sides (interface sheets, fx sprites, the tavern
+  set's own textures, window glow), so it is inert (README known c). Mechanism: 1.2.2's
+  NiD3DTextureStage::ModifyFilterMode sets D3DTEXF_NONE for a texture without mipmaps, while the original leaves the
+  requested LINEAR. Exceptions: none apart from alignment mispairs (the textures differ) and a 4x4 blank sail emblem
+  (1 level vs 3). Script: build/tmp_render/mip_pairs.py.
+- **The particle rand() divergence (open_sea etc.) is the oracle harness, not the engine.** The original's particle
+  code calls the same msvcr71 rand() as the game (NiUnitRandom 1a8990, NiPSysBoxEmitter 1ba270, EmitParticles
+  1af900, AddNewParticle 1a9060, all through IAT 0x6c0304; the duel frame has 9037 calls, most from emitters). In
+  sailing_town frame 2 ours emitted from the reef sprays (reef_anim_*.nif's SuperSpray01..04, old-style controllers)
+  because their time argument (g_currentScaledInputLogTimeMs, DrawMapCellFeatures) was 0.466 s against the
+  original's 0. The original side skips the main menu, so its clock is in the never-run state at PlayCareer; ours
+  runs menu.txt through the real menu first. Resetting ours' clock at the gate (build/tmp_render/cap_clock.py:
+  scaled secs / ms 0, previous 0, g_bInitializeQpCounter 1) gives 15 rand() calls at frame 2, all game code, as the
+  original. The fix belongs in capture.py. In real play both games' clocks at career start depend on the menu time.
+- The sneak_warm clear colour (black vs 0c0c59): the original spends 53 frames between the warm-up's quit and the
+  sneak in a screen with the 512x512 world-glow pass and black clears; ours 13 frames without it. A difference in the
+  quit / main-menu path before it is a render one (build/tmp_render/clears.py). Open.
+- Harness hazard: capture.py's cleanup kills pirates64 under `<OURS_DIR>*`, so sibling run folders named
+  RenderOracleOurs_<x> are killed by the oracle worker's runs; private runs use build/render_oracle/ProbeOursRender.

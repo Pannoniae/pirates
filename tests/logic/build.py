@@ -388,6 +388,7 @@ def main():
     # folder's name lists them, build/oracle/logic/<test>[-x64][-fast][-BUGFIX][-MODERN].
     ap.add_argument('--x64', action='store_true', help='x64, with whole-program optimisation (/GL, /LTCG)')
     ap.add_argument('--fast', action='store_true', help="the modern build's float model: /fp:fast /arch:AVX2")
+    ap.add_argument('--avx2', action='store_true', help='/arch:AVX2 with /fp:precise (what /fp:precise would cost)')
     ap.add_argument('--bugfix', action='store_true', help='PIRATES_BUGFIX')
     ap.add_argument('--modern', action='store_true', help='PIRATES_MODERN')
     a = ap.parse_args()
@@ -403,6 +404,9 @@ def main():
         CFLAGS[CFLAGS.index('/fp:precise')] = '/fp:fast'
         CFLAGS.append('/arch:AVX2')
         suffix += '-fast'
+    elif a.avx2:
+        CFLAGS.append('/arch:AVX2')
+        suffix += '-avx2'
     if a.bugfix:
         DEFINES.append('PIRATES_BUGFIX')
         suffix += '-BUGFIX'

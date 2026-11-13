@@ -27,6 +27,12 @@ LAND_FRAMES = {'landbattle': 600, 'landbattle.attack': 600, 'landbattle.concede'
 LAND_DUMP_EVERY = 30
 
 
+def build_suffix(flags):
+    """build.py's folder suffix for its variant flags."""
+    names = [('x64', '-x64'), ('fast', '-fast'), ('bugfix', '-BUGFIX'), ('modern', '-MODERN')]
+    return ''.join(s for f, s in names if f in flags)
+
+
 def month_seed(seed):
     return (seed * 1000 + 1) & 0xffffffff  # tools/oracle/dump.py run_monthly
 
@@ -100,7 +106,7 @@ def run_scenario(scenario, seeds, a, times):
 
     t = time.time()
     test = scenario.split('.')[0]  # monthly.<variant> runs the monthly test
-    cmd = [py, os.path.join(HERE, 'build.py'), test]
+    cmd = [py, os.path.join(HERE, 'build.py'), test] + ['--' + f for f in a.build]
     for p in a.patch:
         cmd += ['--patch', p]
     if subprocess.run(cmd, stdout=subprocess.DEVNULL).returncode:
@@ -108,8 +114,9 @@ def run_scenario(scenario, seeds, a, times):
         return False
     times['%s: build' % scenario] = time.time() - t
 
-    side = 'ours-patched' if a.patch else 'ours'
-    exe = os.path.join(paths.BUILD, 'oracle', 'logic', test + ('-patched' if a.patch else ''), test + '.exe')
+    suffix = ('-patched' if a.patch else '') + build_suffix(a.build)
+    side = 'ours' + suffix
+    exe = os.path.join(paths.BUILD, 'oracle', 'logic', test + suffix, test + '.exe')
     ok = True
     t_run = t_cmp = 0.0
     for s in seeds:
@@ -162,6 +169,8 @@ def main():
     ap.add_argument('--months', type=int, default=24)
     ap.add_argument('--redump', action='store_true')
     ap.add_argument('--patch', action='append', default=[])
+    ap.add_argument('--build', action='append', default=[], choices=['x64', 'fast', 'bugfix', 'modern'],
+                    help="build.py's variant flags (repeatable): our side is then ours-<variant>")
     ap.add_argument('--max', type=int, default=6)
     ap.add_argument('-v', '--verbose', action='store_true', help='print every comparison in full')
     a = ap.parse_args()
