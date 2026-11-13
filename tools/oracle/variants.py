@@ -71,9 +71,11 @@ def field_offset(type_name, field):
     raise KeyError('%s has no field %r' % (type_name, field))
 
 
-def apply(scenario, variant, data):
+def apply(scenario, variant, data, target=None):
     """data: {region name: bytearray}. Edits them in place; returns the names of the regions changed."""
     spec = {name: (rva, typ, count) for name, rva, typ, count, _r in regions.SCENARIOS[scenario]}
+    spec.update({name: (rva, typ, count) for name, rva, typ, count, _r in regions.SCENARIOS.get(target, [])}
+                if target else {})
     changed = set()
     for op in VARIANTS[scenario][variant]:
         kind, region = op[0], op[1]

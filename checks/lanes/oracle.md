@@ -3,6 +3,38 @@
 How to run, what is skipped and stubbed: `tests/logic/README.md`. Tools: `tools/oracle/` (dbg, dump, regions,
 layouts, symbols, compare, disasm). No Ghidra.
 
+## State (2026-11-13, night: the land battle to its end, the save round trip)
+
+`run.py` scenarios now: worldgen, monthly (+ repairs, desertion, starving), landbattle (+ attack, concede, rout),
+save (+ save.repairs). **20 seeds each, all identical**, as of this entry:
+
+- **landbattle seeds 13 and 15** (open in the previous entry): a harness artefact, not a game difference. The test
+  stubbed the land sounds, and PlayLandFigureDeathSound / PlayLandUnitFireSound ask the ground's height for the
+  sound's position: one engine query fewer on our side, so the replay of the recorded answers slid by one and the next
+  animation length came back 0. The land sounds are now linked (audio/LandBattleSounds.cpp), stubbed below that. No
+  src/ change; 20 / 20.
+- **Fire orders** (landbattle.attack): the original now also calls DrawLandBattle each frame (it is what fills the
+  fire-target list); its writes into .data and the random state after it are recorded per frame and replayed on our
+  side, which does not draw (README). The script orders fire whenever the selected unit has a target. Units fire and
+  figures fall (the strike and death animations are in the record; in seeds 3 and 9, of the five compared, the attack run differs from
+  the advance run from then on). On the way: `g_landFireTargets` is declared without a size, so the state table had
+  left it out; unsized externs now take their definition's size (tools/oracle/state_globals.py), and build.py gives
+  one that nothing defines zeroed storage of that size.
+- **The end of a battle**: landbattle.concede (the Q key at frame 30: the defenders win, decided at frames 88..363)
+  and landbattle.rout (the defenders' panic set to the rout level at frame 30: the party wins, frames 86..280), both
+  run until decided and compare the final state (units: figures, panic, positions; outcome; camera; message state):
+  20 / 20 each. What the caller does with the result (the town's sack, the crew's losses) is not in the scenario.
+- **Save round trip** (save, save.repairs): the original's own SaveGame (1ee0, called on the game thread with a full
+  path) of the career's start state, and with the repairs variant (a four-ship fleet, seven deliveries): our SaveGame
+  of the same state is **byte-identical** (1,028,0xx bytes, 20 seeds each); our LoadSavedGame reading the original's
+  file restores all 35 saved regions exactly. So no load/save data difference on the logic side; the x64 autosave
+  crash the build worker sees is not in the save data.
+- **Desktop**: one more guard: the original's single-instance check is answered "only one" at once (fdbe0, ret 4):
+  with the user's pirates64.exe running, the original would otherwise restore and front that window, then quit.
+
+Build tooling learned on the way: a variable whose class's inline constructor calls something not linked now gets
+zeroed storage too (build.py), as the game's `g_app` in the save test.
+
 ## State (2026-11-13, evening: variants and the land battle)
 
 Scenarios in `run.py --all`: worldgen, monthly, monthly.repairs, monthly.desertion, monthly.starving, landbattle.

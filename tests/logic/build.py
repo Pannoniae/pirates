@@ -252,6 +252,19 @@ def declaring_header(name):
     return hits
 
 
+def unsized_extern(header, name):
+    """For `extern T name[];` (no size): the size of its definition in src/ as a C++ expression (tools/oracle/
+    state_globals.py), or 4096 bytes when nothing defines it; None for a sized declaration."""
+    text = open(os.path.join(paths.SRC, header), encoding='utf-8', errors='replace').read()
+    m = re.search(r'^\s*extern\s+(?!const\b)((?:enum\s+|unsigned\s+|signed\s+|struct\s+)*\w+)\s+%s\s*\[\s*\]' % re.escape(name),
+                  text, re.M)
+    if not m:
+        return None
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'oracle'))
+    import state_globals
+    return state_globals.definition_size(m.group(1), name) or '4096'
+
+
 def gen_globals(syms, env, path, raw=()):
     """Variables only: ?name@@3... (global) and ?name@Class@@2... (static member). A variable in `raw` (its
     constructor is not linked) gets zeroed storage of its size under its decorated name instead (/alternatename),
@@ -270,10 +283,13 @@ def gen_globals(syms, env, path, raw=()):
                 skipped.append((s, dem.get(s, s), 'no extern in src/'))
                 continue
             headers.append(hs[0])
-            if name in raw:
-                raws.append('extern "C" { alignas(16) unsigned char oracle_raw_%s[sizeof(%s)]; }' % (name, name))
+            unsized = unsized_extern(hs[0], name)
+            if name in raw or unsized:
+                size = unsized or 'sizeof(%s)' % name
+                raws.append('extern "C" { alignas(16) unsigned char oracle_raw_%s[%s]; }' % (name, size))
                 raws.append('#pragma comment(linker, "/alternatename:%s=_oracle_raw_%s")' % (s, name))
-                defs.append('// %s: raw storage (constructor not linked)' % name)
+                defs.append('// %s: raw storage (%s)' % (name, 'declared without a size' if unsized
+                                                         else 'constructor not linked'))
             else:
                 defs.append('decltype(%s) %s;' % (name, name))
         elif sm:
@@ -287,8 +303,19 @@ def gen_globals(syms, env, path, raw=()):
 
 
 def unlinked_initialisers(link_out):
-    """Generated variables whose dynamic initialiser calls something undefined."""
-    return set(re.findall(r"dynamic initializer for '(\w+)''", link_out))
+    """Variables whose construction calls something undefined: their dynamic initialiser does, or the constructor
+    of their class (an inline constructor calling a base's that is not linked)."""
+    names = set(re.findall(r"dynamic initializer for '(\w+)''", link_out))
+    # A constructor reached from the generated file (an inline one, calling a base's or a member's that is not
+    # linked): which variable it builds is not named, so every class-typed variable defined there gets zeroed
+    # storage (for a plain struct that is what its definition would give anyway).
+    if re.search(r'generated_globals\.obj : error LNK2019: [^\n]*referenced in function "public: __thiscall (\w+)::\1\(',
+                 link_out):
+        names.add(ALL_CLASS_VARIABLES)
+    return names
+
+
+ALL_CLASS_VARIABLES = '*classes*'
 
 
 def write_state_table(out, env, verbose):
@@ -361,7 +388,12 @@ def main():
         if _failed:
             sys.exit('generated_globals.cpp failed to compile (see above)')
         r = link(objs + gobjs, exe, env, log, t.get('without_libs', ()))
-        more = unlinked_initialisers(r.stdout) - raw
+        more = unlinked_initialisers(r.stdout)
+        if ALL_CLASS_VARIABLES in more:
+            more.discard(ALL_CLASS_VARIABLES)
+            demangled = undname(syms, env)
+            more |= set(re.findall(r'^(?:class|struct) \w+ (\w+)$', '\n'.join(demangled.values()), re.M))
+        more -= raw
         if not more:
             break
         raw |= more

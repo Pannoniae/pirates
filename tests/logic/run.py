@@ -21,7 +21,7 @@ import compare  # noqa: E402
 from pirlib import paths  # noqa: E402
 
 SCENARIOS = ['worldgen', 'monthly', 'monthly.repairs', 'monthly.desertion', 'monthly.starving', 'landbattle',
-             'landbattle.attack', 'landbattle.concede', 'landbattle.rout', 'save']
+             'landbattle.attack', 'landbattle.concede', 'landbattle.rout', 'save', 'save.repairs']
 # Land battles: frames at most (the attack and concede scripts run until the battle is decided) and between dumps.
 LAND_FRAMES = {'landbattle': 600, 'landbattle.attack': 600, 'landbattle.concede': 3000, 'landbattle.rout': 3000}
 LAND_DUMP_EVERY = 30
@@ -35,7 +35,7 @@ def have_dump(scenario, seed, months):
     root = os.path.join(paths.BUILD, 'oracle', scenario, str(seed), 'original')
     if scenario.startswith('landbattle'):
         return os.path.exists(os.path.join(root, 'run.json')) and os.path.exists(os.path.join(root, 'start'))
-    if scenario == 'save':
+    if scenario.startswith('save'):
         return os.path.exists(os.path.join(root, 'original.pirates_savegame'))
     last = 'after' if scenario == 'worldgen' else 'month%02d' % months
     return os.path.exists(os.path.join(root, last, 'manifest.json'))
@@ -45,7 +45,7 @@ def run_ours(scenario, seed, exe, side, months):
     root = os.path.join(paths.BUILD, 'oracle', scenario, str(seed))
     if scenario == 'worldgen':
         cmd = [exe, str(seed), paths.ROOT, os.path.join(root, 'original', 'before'), os.path.join(root, side, 'after')]
-    elif scenario == 'save':
+    elif scenario.startswith('save'):
         cmd = [exe, paths.ROOT, os.path.join(root, 'original', 'start'), os.path.join(root, side),
                os.path.join(root, 'original', 'original.pirates_savegame')]
     elif scenario.startswith('landbattle'):
@@ -58,10 +58,10 @@ def run_ours(scenario, seed, exe, side, months):
     return subprocess.run(cmd, stdout=subprocess.DEVNULL).returncode
 
 
-def compare_save_files(seed, side):
+def compare_save_files(scenario, seed, side):
     """Our save file against the original's, byte for byte: [] when equal, else one 'phase' naming the first
     difference."""
-    root = os.path.join(paths.BUILD, 'oracle', 'save', str(seed))
+    root = os.path.join(paths.BUILD, 'oracle', scenario, str(seed))
     a = open(os.path.join(root, 'original', 'original.pirates_savegame'), 'rb').read()
     pb = os.path.join(root, side, 'ours.pirates_savegame')
     b = open(pb, 'rb').read() if os.path.exists(pb) else b''
@@ -76,7 +76,7 @@ def compare_save_files(seed, side):
 
 
 def phases(scenario, months, seed=None):
-    if scenario == 'save':
+    if scenario.startswith('save'):
         return ['loaded']
     if scenario.startswith('landbattle'):
         import json
@@ -122,11 +122,11 @@ def run_scenario(scenario, seeds, a, times):
             continue
         t = time.time()
         bad = []
-        if scenario == 'save':
-            bad += compare_save_files(s, side)
+        if scenario.startswith('save'):
+            bad += compare_save_files(scenario, s, side)
         for ph in phases(scenario, a.months, s):
             out = [] if not a.verbose else None
-            if scenario == 'save':
+            if scenario.startswith('save'):
                 # our loader's reading of the original's file against the original's state
                 rep = compare.compare(scenario, s, 'start', 'original', side, a.max, phase_b='loaded', roles=['out'],
                                       out=(lambda _l: None) if not a.verbose else print)

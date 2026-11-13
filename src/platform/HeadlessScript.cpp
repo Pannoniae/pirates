@@ -23,6 +23,9 @@ HWND s_headlessWindow;
 HeadlessAction* s_headlessActions;
 int s_headlessActionCount;
 volatile LONG s_headlessHeld[256];
+// A `shot` action's file, taken by the next HeadlessCaptureFrame.
+CRITICAL_SECTION s_shotLock;
+char s_shotPath[32];
 
 int HeadlessVirtualKey(const char* name) {
     static const struct {
@@ -104,6 +107,10 @@ DWORD WINAPI HeadlessScriptThread(void*) {
             PostMessageA(s_headlessWindow, WM_LBUTTONUP, 0, point);
         } else if (strcmp(action.verb, "quit") == 0) {
             PostMessageA(s_headlessWindow, WM_CLOSE, 0, 0);
+        } else if (strcmp(action.verb, "shot") == 0) {
+            EnterCriticalSection(&s_shotLock);
+            strcpy(s_shotPath, action.arg);
+            LeaveCriticalSection(&s_shotLock);
         }
     }
     HeadlessLog("headless: script done");

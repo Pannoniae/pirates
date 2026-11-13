@@ -126,6 +126,7 @@ def dump_regions(d, spec, out_dir, roles):
 
 # Addresses in the original (gog rvas) the drivers use.
 RVA_PLAY_BIK_MOVIE = 0xabb50       # PlayBikMovie: returned from at once
+RVA_CHECK_SINGLE_INSTANCE = 0xfdbe0  # CheckSingleInstance(mutex name in EAX, ...; HANDLE* on the stack, ret 4)
 RVA_SET_NUM_LOCK = 0xb0560         # SetNumLock (argument in BL): returned from at once
 DESKTOP = None                      # a desktop of its own does not work: see Run.OFF_SCREEN
 RVA_WAIT_WHILE_INACTIVE = 0x2c000  # WaitWhileInactive: returned from at once
@@ -314,6 +315,11 @@ class Run:
             d.write_u32(ctx.Esp + 16, self.OFF_SCREEN)
         d.write_u32(ctx.Esp + 28, flags | self.SWP_NOACTIVATE | self.SWP_NOZORDER)
 
+    def _single_instance(self, d, tid, ctx):
+        d.write_u32(d.read_u32(ctx.Esp + 4), 0)  # *mutex: none
+        self.forced['CheckSingleInstance'] = self.forced.get('CheckSingleInstance', 0) + 1
+        d.force_return(ctx, 1, 4)  # it pops its one stack argument (ret 4)
+
     def _message_box(self, d, tid, ctx):
         """A message box would wait for a click nobody can give: noted with its text, and answered OK."""
         text = d.read_cstr(d.read_u32(ctx.Esp + 8), 512)
@@ -350,6 +356,10 @@ class Run:
         def create(d):
             # Num Lock: WinMain sets it from the state it read and restores it at exit; nothing of it here.
             d.bp(BASE + RVA_SET_NUM_LOCK, self.force('SetNumLock'))
+            # The single-instance check: with another Pirates! running (the user's own game, which shares the
+            # mutex name) it would restore and bring that game's window to the front, then quit. It answers
+            # "this is the only one" at once and touches nothing.
+            d.bp(BASE + RVA_CHECK_SINGLE_INSTANCE, self._single_instance)
             d.bp(BASE + RVA_PLAY_BIK_MOVIE, self.force('PlayBikMovie'))
             d.bp(BASE + RVA_WAIT_WHILE_INACTIVE, self.force('WaitWhileInactive'))
             d.bp(BASE + RVA_MENU_AFTER_MODELS, self._menu_to_new_game)
@@ -820,10 +830,10 @@ def symbols_rva(name):
 RVA_SAVE_GAME = 0x1ee0             # SaveGame(name, confirmOverwriteGraphic, showFeedback): cdecl
 
 
-def run_save(seed, out_root, timeout, log, months=None, **_):
+def run_save(seed, out_root, timeout, log, months=None, variant=None, **_):
     """The career's start state, dumped, then the original's own SaveGame of it, called on the game thread into
     build/oracle/save/<seed>/original/original.pirates_savegame (a full path: the game then uses it as given)."""
-    r = Run('save', seed, out_root, timeout, log)
+    r = Run('save' + ('.' + variant if variant else ''), seed, out_root, timeout, log)
     path = os.path.join(r.out, 'original.pirates_savegame')
     st = {'saved': None}
 
@@ -832,6 +842,10 @@ def run_save(seed, out_root, timeout, log, months=None, **_):
             return
         d.clear(BASE + RVA_CAREER_STARTED)
         r.dump('start')
+        if variant:
+            # a richer career to save: the monthly variant's edits (a fleet, deliveries, ...)
+            apply_variant(d, r, 'monthly', variant)
+            r.dump('start')
         write_data_image(d, os.path.join(r.out, 'start'))
         st['saved'] = dbg.copy_ctx(ctx)
         # The name, below the call frame dbg.call builds.
@@ -859,8 +873,9 @@ def run_save(seed, out_root, timeout, log, months=None, **_):
 def _runner(scenario):
     if scenario == 'worldgen':
         return run_worldgen
-    if scenario == 'save':
-        return run_save
+    if scenario.startswith('save'):
+        variant = scenario.partition('.')[2] or None
+        return lambda *a, **k: run_save(*a, variant=variant, **k)
     if scenario.startswith('landbattle'):
         name = scenario.partition('.')[2] or 'advance'
         return lambda *a, **k: run_landbattle(*a, script_name=name, **k)

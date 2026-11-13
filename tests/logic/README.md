@@ -68,6 +68,9 @@ anything, or touch the keyboard state. `dump.py`:
 - creates top-level windows at (-32000, -32000) with `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` (no taskbar button),
   turns every showing `ShowWindow` into `SW_SHOWNOACTIVATE`, keeps `MoveWindow` / `SetWindowPos` off-screen and
   non-activating;
+- answers the game's single-instance check (`CheckSingleInstance`, fdbe0) with "the only one" at once: with another
+  Pirates! running (the user's own game, or our pirates64.exe, which shares the mutex name) the original would restore
+  that window, bring it to the front and quit;
 - answers `MessageBoxA` with OK (its text is logged: a box would wait for a click nobody can give);
 - records the screen size and the foreground window before and after every seed and warns if either changed.
 

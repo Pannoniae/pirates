@@ -2719,6 +2719,12 @@ side only):
   seen place, 33445; GetAxisAlignedDistance's read past g_sinTable is the audio delay histogram's first count in the
   original, now 0: open question for sound-on play), 18 of 20 seeds identical; 13 and 15 localised to the firing
   cycle, not fixed (checks/lanes/oracle.md). OrderLandUnit reads Ctrl from the live keyboard: pinned on both sides.
+- **Night**: land battle seeds 13 / 15 were the harness (the stubbed land sounds skip a ground-height query the
+  replay must see); fire orders (DrawLandBattle called in the original, its writes and random draws replayed),
+  concede and rout scripts to the end of the battle, all 20 / 20. Save round trip: our SaveGame of the original's
+  career state is byte-identical to the original's own save (with and without a fleet and deliveries, 20 seeds each)
+  and our LoadSavedGame restores the original's file exactly. The original's single-instance check is stubbed (it
+  would front the user's running pirates64.exe). checks/lanes/oracle.md.
 - **Desktop**: the original never shows on or touches the user's desktop: windowed device (checked at CreateDevice),
   windows off-screen and never activated, no display-mode / Num Lock / focus / cursor calls. A desktop of its own is
   not an option: Direct3D 9 cannot create a device there ("Unable to initialize DirectX").
