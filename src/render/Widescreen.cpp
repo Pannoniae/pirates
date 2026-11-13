@@ -116,6 +116,69 @@ LPARAM MapMouseLParam(LPARAM lParam) {
     return MAKELPARAM(x, y);
 }
 
+bool g_bHudAnchor = true;
+int g_hudDrawShiftX;
+int g_hudDrawShiftY;
+
+// The HUD anchor box's width in back-buffer pixels: the screen's, at most 16:9 of its height and at most the current
+// scene's cap, never narrower than the interface rectangle.
+static int GetHudAnchorPixelWidth() {
+    int width = g_windowWidth;
+    int widest = (int)(g_windowHeight * HUD_ANCHOR_MAX_ASPECT);
+    if (width > widest) {
+        width = widest;
+    }
+    float cap = s_sceneAspectCaps[g_cameraDepth];
+    if (cap > 0.0f) {
+        int capped = (int)(g_windowHeight * cap + 0.5f);
+        if (width > capped) {
+            width = capped;
+        }
+    }
+    if (width < GetInterfacePixelWidth()) {
+        width = GetInterfacePixelWidth();
+    }
+    return width;
+}
+
+// TEMPORARY (2026-11-13): anchoring is half-done; every shift is 0 until it is finished. Remove with the last site.
+static const bool s_bHudAnchorFinished = false;
+
+int GetHudAnchorShiftX(int anchor) {
+    if (!s_bHudAnchorFinished || !g_bHudAnchor ||(anchor & (HUD_ANCHOR_LEFT | HUD_ANCHOR_RIGHT)) == 0) {
+        return 0;
+    }
+    int pixelWidth = GetInterfacePixelWidth();
+    int shift = (GetHudAnchorPixelWidth() - pixelWidth) * g_interfaceWidth / (2 * pixelWidth);
+    return (anchor & HUD_ANCHOR_LEFT) ? -shift : shift;
+}
+
+int GetHudAnchorShiftY(int anchor) {
+    if (!s_bHudAnchorFinished || !g_bHudAnchor ||(anchor & (HUD_ANCHOR_TOP | HUD_ANCHOR_BOTTOM)) == 0) {
+        return 0;
+    }
+    int pixelHeight = GetInterfacePixelHeight();
+    int shift = (g_windowHeight - pixelHeight) * g_interfaceHeight / (2 * pixelHeight);
+    return (anchor & HUD_ANCHOR_TOP) ? -shift : shift;
+}
+
+HudAnchorScope::HudAnchorScope(int anchor) {
+    m_savedX = g_hudDrawShiftX;
+    m_savedY = g_hudDrawShiftY;
+    g_hudDrawShiftX = GetHudAnchorShiftX(anchor);
+    g_hudDrawShiftY = GetHudAnchorShiftY(anchor);
+}
+
+void HudAnchorScope::Anchor(int anchor) {
+    g_hudDrawShiftX = GetHudAnchorShiftX(anchor);
+    g_hudDrawShiftY = GetHudAnchorShiftY(anchor);
+}
+
+HudAnchorScope::~HudAnchorScope() {
+    g_hudDrawShiftX = m_savedX;
+    g_hudDrawShiftY = m_savedY;
+}
+
 void SetSceneAspectCap(int cameraDepth, float cap) {
     s_sceneAspectCaps[cameraDepth] = cap;
 }

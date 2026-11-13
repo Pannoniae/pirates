@@ -1,27 +1,19 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
 ??0BinkMovie@@QAE@XZ	abc50	match	vtable	?$NiTArray@PAVSubtitle@@	PTR_FUN_0070c03c	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ??0Subtitle@@QAE@ABV?$BasicString@D@@@Z	ac660	match	small			low	0 2/7 (storedx2 | comparedx5,storedx2)
-??0Subtitle@@QAE@ABV?$BasicString@D@@@Z	ac660	match	args			low	constant on one side only: string_setFromSubstringFromCharS#0 ours(*, *) orig(*, 44); string_setFromSubstringFromCharS#1 ours(*, *) orig(*, 44); string_setFromSubstringFromCharS#2 ours(*, *) orig(*, 44); string_setFromSubstringFromCharS#3 ours(*, *) orig(*, 44)
+??0Subtitle@@QAE@ABV?$BasicString@D@@@Z	ac660	match	args			low	constant on one side only: string_setFromSubstringFromCharS#3 ours(*, *) orig(*, 44); string_setFromSubstringFromCharS#2 ours(*, *) orig(*, 44); string_setFromSubstringFromCharS#1 ours(*, *) orig(*, 44); string_setFromSubstringFromCharS#0 ours(*, *) orig(*, 44)
 ?Clear@MovieSubtitles@@QAEXXZ	ac200	match	small			low	0 14/11 (comparedx4,storedx10 | comparedx4,storedx7)
-?GetInputLogTime@@YANXZ	accc0	match	string	"/Si"		high	
-?GetInputLogTime@@YANXZ	accc0	match	vtable		DAT_0070c058	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?GetInputLogTime@@YANXZ	accc0	match	small			low	3 2/1 (compared,stored | compared)
-?GetInputLogTime@@YANXZ	accc0	match	args	OpenInputLog#0("/Si", "rb")	OpenInputLog#0("rb", r:vt:DAT_0070c058)	high	different constants
 ?GetInputLogTime@@YANXZ	accc0	match	order	fread OpenInputLog GetElapsedSeconds	OpenInputLog GetElapsedSeconds fread	low	same callees, another order from call 1
 ?Load@MovieSubtitles@@QAEXV?$BasicString@D@@@Z	ac4b0	match	vtable		PTR_FUN_00704c70	low	also stored by FUN_0045a050
 ?Load@MovieSubtitles@@QAEXV?$BasicString@D@@@Z	ac4b0	match	vtable	?$NiTArray@V?$BasicString@D@@		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?Load@MovieSubtitles@@QAEXV?$BasicString@D@@@Z	ac4b0	match	small			low	0 11/10 (comparedx10,stored | comparedx8,regarg,stored)
-?Load@MovieSubtitles@@QAEXV?$BasicString@D@@@Z	ac4b0	match	args			low	constant on one side only: FUN_0045a050#0 ours() orig(r:0)
 ?LogGamepadInput@@YAXXZ	acb90	match	small			low	1 8/5 (compared,pushedx6,stored | compared,pushedx4)
 ?LogGamepadInput@@YAXXZ	acb90	match	args			low	constant on one side only: ind#4 ours(*, 8, 1, *) orig(*, 8, *, *); SetGamepadChannelState#0 ours(1, *, *) orig(*)
 ?Open@BinkMovie@@QAE_NPBDM@Z	abce0	match	small			low	0 12/14 (comparedx2,pushedx9,stored | comparedx2,pushedx10,regarg,stored)
-?Open@BinkMovie@@QAE_NPBDM@Z	abce0	match	args			low	constant on one side only: OutputRemarksF2#0 ours(*, "Bink error: %s", *, *, *, *, *, *) orig("Bink error: %s", *, r:0); ind+48#0 ours(*, *, *) orig(*, 0, *)
-?OpenInputLog@@YAPAU_iobuf@@PBD0@Z	acb00	match	string	"D:\"		high	
-?OpenInputLog@@YAPAU_iobuf@@PBD0@Z	acb00	match	vtable		DAT_0070c060	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-?OpenInputLog@@YAPAU_iobuf@@PBD0@Z	acb00	match	args	strncpy#0(*, "D:\", 3)	strncpy#0(*, vt:DAT_0070c060, 3)	high	different constants
+?Open@BinkMovie@@QAE_NPBDM@Z	abce0	match	args			low	constant on one side only: ind+48#0 ours(*, *, *) orig(*, 0, *)
 ?PlayBikMovie@@YA_NPBDM@Z	abb50	open	vtable		PTR_FUN_0070c03c	low	also stored by FUN_004abc50
 ?PlayBikMovie@@YA_NPBDM@Z	abb50	open	vtable	?$NiTArray@PAVSubtitle@@		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?PlayBikMovie@@YA_NPBDM@Z	abb50	open	small			low	0 1/5 (pushed | compared,pushedx2,storedx2)
 ?Update@MovieSubtitles@@QAEXXZ	ac340	match	order	FUN_004ac2b0 ftol2 FUN_004ac2b0	ftol2 FUN_004ac2b0 FUN_004ac2b0	low	same callees, another order from call 4
-?UpdateGamepadRumble@@YAXXZ	acda0	match	float	1		high	
-?UpdateGamepads@@YAX_N@Z	aca20	match	args			low	constant on one side only: SetGamepadChannelState#0 ours(0, *, *) orig(*, r:0, r:0)
+?UpdateGamepadRumble@@YAXXZ	acda0	match	float			low	+1: ours inlines FUN_004acd50

@@ -16,6 +16,7 @@
 #include "render/SceneModel.h"
 #include "render/SceneModelSetup.h"
 #include "render/Sky.h"
+#include "render/Widescreen.h"
 #include "sailing/SailingLoop.h"
 #include "terrain/LandscapeConfig.h"
 

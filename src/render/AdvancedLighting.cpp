@@ -12,6 +12,9 @@
 #include "render/FrameRender.h"
 #include "render/HudDraw.h"
 #include "render/Renderer.h"
+#ifdef PIRATES_MODERN
+#include "render/Widescreen.h"
+#endif
 
 AdvancedLighting* g_pAdvancedLighting;
 
@@ -33,8 +36,21 @@ static inline void PrepareAdditiveQuad(NiTriStrips* quad) {
 
 // A quad of the whole texture over the interface, moved by offset pixels and grown by offset each way.
 static inline NiTriStrips* AdvancedLightingQuad(NiTexture* texture, int offset, unsigned int colour) {
+#ifdef PIRATES_MODERN
+    // Widescreen: the render textures hold the whole (Hor+) screen, so the quads cover the whole screen, not the 4:3
+    // interface inside it. Over the interface only, the glow was the wide view squeezed into the 4:3 box (a shifted,
+    // shrunk second image: the "ghosts") and the darkening stopped at the box's edges (a seam).
+    int screenX;
+    int screenY;
+    int screenWidth;
+    int screenHeight;
+    GetHudScreenRect(&screenX, &screenY, &screenWidth, &screenHeight);
+    return DrawHudQuad(texture, 0, 0, ADVANCED_LIGHTING_TEXTURE_SIZE, ADVANCED_LIGHTING_TEXTURE_SIZE, screenX + offset,
+                       screenY + offset, screenWidth + offset, screenHeight + offset, colour, 0);
+#else
     return DrawHudQuad(texture, 0, 0, ADVANCED_LIGHTING_TEXTURE_SIZE, ADVANCED_LIGHTING_TEXTURE_SIZE, offset, offset,
                     g_interfaceWidth + offset, g_interfaceHeight + offset, colour, 0);
+#endif
 }
 
 AdvancedLighting::~AdvancedLighting() {

@@ -3,13 +3,11 @@
 ?PlayDuelFountainSound@@YAXPAVSceneModel@@HHHH@Z	a74d0	match	args			low	constant on one side only: FUN_004baaa0#1 ours() orig(0, 1); Update#0 ours(0, 1) orig(); ind+40#0 ours("dummy_audio_01") orig(*)
 ?PlayDuelPhaseMusic@@YAXHHHH@Z	a69b0	match	small	4(stored)		medium	
 ?PlayDuelPhaseMusic@@YAXHHHH@Z	a69b0	match	small			low	1 10/6 (compared,pushedx4,storedx5 | compared,pushedx3,storedx2); 2 8/7 (comparedx5,pushedx3 | comparedx5,pushedx2); 3 3/1 (pushedx2,stored | pushed); 109 5/4 (pushedx5 | pushedx4); 129 4/3 (pushedx4 | regargx3); 130 2/4 (compared,pushed | compared,regargx3); 131 1/3 (pushed | pushedx3)
-?PlayDuelPhaseMusic@@YAXHHHH@Z	a69b0	match	args	FUN_004a2080#2(130, 131, 1|2, 1)	FUN_004a2080#2(131, 2, 1, r:130)	high	different constants
 ?StartDanceSounds@@YAXXZ	a7610	open	small	10(pushed)		medium	
 ?StartDanceSounds@@YAXXZ	a7610	open	small			low	-0(pushed): via FUN_00498850; -11(pushed): via FUN_00498850; -40(pushed): via FUN_00498850
 ?StartDuelFireSounds@@YAXPAVSceneModel@@HHHH@Z	a6fc0	inlined+	string			low	-"The audio manager has not been properly initialized yet": via UnkAudio1
 ?StartDuelFireSounds@@YAXPAVSceneModel@@HHHH@Z	a6fc0	inlined+	small			low	0 1/3 (stored | pushed,storedx2); -1(pushed,regarg): via UnkAudio1
-?StartDuelSounds@@YAXHHH_N@Z	a6710	match	small	6(stored)		medium	
-?StartDuelSounds@@YAXHHH_N@Z	a6710	match	small			low	0 4/5 (pushed,storedx3 | compared,pushed,storedx3)
+?StartDuelSounds@@YAXHHH_N@Z	a6710	match	small			low	0 4/5 (pushed,storedx3 | compared,pushed,storedx3); +6(stored): ours inlines FUN_004a72c0
 ?StartShipBattleSounds@@YAXXZ	a4a40	open	string			low	counts ours/original: "The audio manager has not been properly initialized yet" 1/12
 ?StartShipBattleSounds@@YAXXZ	a4a40	open	float			low	counts ours/original: -1 5/1, 1 2/1
 ?StartShipBattleSounds@@YAXXZ	a4a40	open	small	76(pushed) 83(pushed)		medium	
@@ -21,7 +19,7 @@
 ?StopShipBattleSounds@@YAXXZ	a5270	inlined+	args			low	constant on one side only: FUN_004986e0#0 ours(1, *) orig(*, *)
 ?UpdateDuelSounds@@YAXXZ	a6d50	match	small			low	1 2/1 (pushedx2 | pushed)
 ?UpdateDuelSounds@@YAXXZ	a6d50	match	args			low	constant on one side only: FUN_004987a0#0 ours(1, *, *, *, *, *, *) orig(*, *, *, *, *, *, *)
-?UpdateShipBattleSounds@@YAXHPAVSceneModel@@@Z	a5740	open	string		"The audio manager has not been properly initialized yet"	high	
+?UpdateShipBattleSounds@@YAXHPAVSceneModel@@@Z	a5740	open	string			low	-"The audio manager has not been properly initialized yet": via UnkAudio1
 ?UpdateShipBattleSounds@@YAXHPAVSceneModel@@@Z	a5740	open	float			low	counts ours/original: -1 6/3, 0 4/1, 0.5 1/2, 1 2/3
 ?UpdateShipBattleSounds@@YAXHPAVSceneModel@@@Z	a5740	open	small	45(pushed) 66(pushedx2)		medium	
 ?UpdateShipBattleSounds@@YAXHPAVSceneModel@@@Z	a5740	open	small			low	-0(pushed,stored): via FUN_004a0040; 1 6/2 (pushedx6 | pushed,regarg); 55 3/2 (pushedx3 | pushedx2)

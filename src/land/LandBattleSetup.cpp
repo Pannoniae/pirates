@@ -18,6 +18,7 @@
 #include "render/InterfaceTexture.h"
 #include "render/SceneModel.h"
 #include "render/Sky.h"
+#include "render/Widescreen.h"
 
 static const unsigned int s_placementHighlightColour = 0xc0204080;
 // The troop placement menu's click regions.

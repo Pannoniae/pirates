@@ -1,15 +1,13 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
 ??4SaveSlotInfo@@QAEAAU0@ABU0@@Z	b6de0	inlined+	small			low	-0(storedx5): via string_setS
-?ReadSaveSlot@@YA?AUSaveSlotInfo@@H@Z	b5d90	match	args			low	constant on one side only: string_setFromSubstringFromCharS#0 ours(*, *) orig(*, 124); string_setFromSubstringFromCharS#1 ours(*, *) orig(*, 124); string_setFromSubstringFromCharS#2 ours(*, *) orig(*, 124)
+?ReadSaveSlot@@YA?AUSaveSlotInfo@@H@Z	b5d90	match	args			low	constant on one side only: string_setFromSubstringFromCharS#2 ours(*, *) orig(*, 124); string_setFromSubstringFromCharS#1 ours(*, *) orig(*, 124); string_setFromSubstringFromCharS#0 ours(*, *) orig(*, 124)
 ?RunFilesPage@@YA_N_N@Z	b5a40	match	small			low	0 4/12 (comparedx2,pushed,stored | pushedx10,regarg,stored)
 ?RunFilesPage@@YA_N_N@Z	b5a40	match	args			low	constant on one side only: FUN_004b6070#1 ours(*) orig(0); kHudQuad#0 ours(*, *, *, *, *, *, *, *, 24, 0xc0204080, 160, r:0xffffcc00) orig(0, 0, 0, 0, 0, *, *, *, 24, 0xc0204080, 160, r:0xffffcc00); ftol2#0 ours(12, *) orig(12, 0, *, *); DrawHudText#0 ours(*, *, *, *, 100, *, 1, 0xffffffff, *) orig(*, *, *, 100, *, 1, 0xffffffff, 0, r:0); FUN_004b2760#0 ours(*, *) orig(0); FUN_004b6f60#0 ours(*) orig(0)
 ?RunLoadGamePage@@YA_N_N@Z	b6070	open	vtable		PTR_FUN_006fd14c	low	also stored by UnkShowMsgOrAskPlayer
 ?RunLoadGamePage@@YA_N_N@Z	b6070	open	vtable	NiRefObject SceneModel		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-?RunLoadGamePage@@YA_N_N@Z	b6070	open	small	27(compared)		medium	
-?RunLoadGamePage@@YA_N_N@Z	b6070	open	small			low	0 96/90 (comparedx5,pushedx72,regarg,storedx18 | comparedx5,pushedx58,regargx13,storedx14); 18 1/2 (compared | comparedx2); 19 8/9 (comparedx7,stored | comparedx8,stored)
-?RunLoadGamePage@@YA_N_N@Z	b6070	open	args			low	constant on one side only: FUN_004b20f0#0 ours(0) orig(); FUN_004b5d90#0 ours(*) orig(*, 0); LoadSavedGame#0 ours(0, *, 0, 1, 0) orig(*, *, 1, *, r:0); FUN_004b2170#0 ours(r:0) orig()
-?RunSaveGamePage@@YA_N_N@Z	b6f60	open	vtable		PTR_FUN_006fd14c	low	also stored by FUN_004d0cd0
+?RunLoadGamePage@@YA_N_N@Z	b6070	open	small			low	0 96/90 (comparedx5,pushedx72,regarg,storedx18 | comparedx5,pushedx58,regargx13,storedx14); 18 1/2 (compared | comparedx2); 19 8/9 (comparedx7,stored | comparedx8,stored); +27(compared): ours inlines UnkShowMsgOrAskPlayer
+?RunLoadGamePage@@YA_N_N@Z	b6070	open	args			low	constant on one side only: FUN_004b20f0#0 ours(0) orig(); FUN_004b5d90#0 ours(*) orig(*, 0); LoadSavedGame#0 ours(0, *, 0, 1, 0) orig(*, *, 1, *, r:0)
+?RunSaveGamePage@@YA_N_N@Z	b6f60	open	vtable		PTR_FUN_006fd14c	low	also stored by SaveGame
 ?RunSaveGamePage@@YA_N_N@Z	b6f60	open	vtable	NiRefObject SceneModel		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-?RunSaveGamePage@@YA_N_N@Z	b6f60	open	small	27(compared)		medium	
-?RunSaveGamePage@@YA_N_N@Z	b6f60	open	small			low	0 93/84 (comparedx8,pushedx65,storedx20 | comparedx4,pushedx53,regargx12,storedx15); 15 2/3 (comparedx2 | comparedx3); 85 2/3 (pushedx2 | pushedx3)
+?RunSaveGamePage@@YA_N_N@Z	b6f60	open	small			low	0 93/84 (comparedx8,pushedx65,storedx20 | comparedx4,pushedx53,regargx12,storedx15); 15 2/3 (comparedx2 | comparedx3); +27(compared): ours inlines SaveGame; 85 2/3 (pushedx2 | pushedx3)
 ?RunSaveGamePage@@YA_N_N@Z	b6f60	open	args			low	constant on one side only: FUN_004b20f0#0 ours(0) orig(); FUN_004b5d90#0 ours(*) orig(*, 0)

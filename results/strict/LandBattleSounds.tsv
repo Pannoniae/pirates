@@ -1,17 +1,15 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
-?GetLandFigureSoundPosition@@YA?AVNiPoint3@@PAULandUnit@@H@Z	a9020	match	small	1(pushed)		medium	
+?GetLandFigureSoundPosition@@YA?AVNiPoint3@@PAULandUnit@@H@Z	a9020	match	small			low	+1(pushed): ours inlines FUN_004e7510
 ?GetLandFigureSoundPosition@@YA?AVNiPoint3@@PAULandUnit@@H@Z	a9020	match	args			low	constant on one side only: FUN_004e7510#0 ours(1, *, *, 0) orig(*, *, 0)
 ?PlayLandEnemySightedSound@@YAXXZ	a93b0	match	float			low	counts ours/original: -1 9/21
 ?PlayLandUnitFireSound@@YAXPAULandUnit@@H_N@Z	a90a0	open	small	167(pushed)		medium	
 ?PlayLandUnitFireSound@@YAXPAULandUnit@@H_N@Z	a90a0	open	small			low	0 4/6 (pushedx3,stored | comparedx3,pushedx2,stored); 1 4/1 (pushedx4 | regarg)
-?PlayLandUnitFireSound@@YAXPAULandUnit@@H_N@Z	a90a0	open	args			low	constant on one side only: ind+18#0 ours() orig(*, r:0xffffffff)
 ?PlayLandUnitRoutSound@@YAXPAULandUnit@@_N@Z	a9270	match	args			low	constant on one side only: FUN_004a9020#0 ours(*, *) orig(0, *)
 ?StartLandBattleSounds@@YAXXZ	a86a0	inlined+	small	12(pushed)		medium	
 ?StartLandBattleSounds@@YAXXZ	a86a0	inlined+	small			low	0 5/1 (comparedx2,storedx3 | stored); -1(pushed,regarg,storedx2): via FUN_00498850; -13(pushed): via FUN_00498850; -40(pushed): via FUN_00498850
 ?StopLandBattleSounds@@YAXXZ	a88d0	open	small	12(pushed)		medium	
 ?StopLandBattleSounds@@YAXXZ	a88d0	open	small			low	0 1/2 (compared | compared,pushed); 40 1/2 (pushed | pushedx2)
 ?UpdateLandBattleMusic@@YAXXZ	a92d0	match	small			low	0 2/5 (pushed,stored | comparedx3,pushed,stored)
-?UpdateLandBattleSounds@@YAXHH@Z	a8a70	match	small	1(pushedx2)		medium	
+?UpdateLandBattleSounds@@YAXHH@Z	a8a70	match	small			low	+1(pushedx2): ours inlines FUN_004987a0
 ?UpdateLandBattleSounds@@YAXHH@Z	a8a70	match	args			low	constant on one side only: FUN_004e7510#0 ours(1, *, *, 0) orig(*, *, 0); FUN_004987a0#0 ours(1, *, *, *, *, *, *) orig(*, *, *, *, *, *, *)
 ?UpdateLandUnitSounds@@YAXXZ	a8cc0	open	string			low	-"The audio manager has not been properly initialized yet": via FUN_00488b00
-?UpdateLandUnitSounds@@YAXXZ	a8cc0	open	args			low	constant on one side only: FUN_004a8ed0#0 ours(*, r:16) orig(); FUN_00489040#0 ours(*, *, 0.25, r:16) orig(*, *, 0.25)

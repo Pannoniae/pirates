@@ -30,6 +30,7 @@
 #include "render/ShadowProjector.h"
 #include "render/Sky.h"
 #include "render/TimedEffects.h"
+#include "render/Widescreen.h"
 #include "terrain/FLandscape.h"
 #include "terrain/FLandscapeCells.h"
 #include "ui/FxDragAndDrop.h"
@@ -959,7 +960,13 @@ SceneModel* DrawHudModel(SceneModel* model, int x, int y, float scale, float rot
                 model->Attach(100);
                 float depth = NextHudModelDepth();
                 model->m_pRoot->SetScale(fabsf(scale * 0.01f));
+#ifdef PIRATES_MODERN
+                // HUD anchoring: moved with its group (HudAnchorScope); vanilla has no anchoring.
+                model->m_pRoot->SetTranslate(x + g_hudDrawShiftX - g_interfaceWidth / 2, -depth,
+                                             -(y + g_hudDrawShiftY - g_interfaceHeight / 2));
+#else
                 model->m_pRoot->SetTranslate(x - g_interfaceWidth / 2, -depth, -(y - g_interfaceHeight / 2));
+#endif
                 if (rotation == 0.0f) {
                     model->m_pRoot->SetRotate(NiMatrix3::IDENTITY);
                 } else {

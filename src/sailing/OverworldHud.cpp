@@ -14,6 +14,7 @@
 #include "render/InterfaceTexture.h"
 #include "render/SceneModel.h"
 #include "render/Sky.h"
+#include "render/Widescreen.h"
 #include "sailing/SailingLoop.h"
 #include "ui/CareerScreen.h"
 
@@ -40,7 +41,13 @@ static const int s_hudNorthUpRoseHeading = 1;
 
 static __forceinline bool IsHudIconHovered(int x)
 {
+#ifdef PIRATES_MODERN
+    // HUD anchoring: the icon is drawn moved by the scope's shift; the cursor is compared in the layout's units.
+    return GetRoughDistanceFromComponents(g_cursorX - g_hudDrawShiftX - x + 1, g_cursorY - g_hudDrawShiftY - 19) <=
+           s_hudIconHoverRange;
+#else
     return GetRoughDistanceFromComponents(g_cursorX - x + 1, g_cursorY - 19) <= s_hudIconHoverRange;
+#endif
 }
 
 void OverworldHudDraw()
@@ -64,6 +71,11 @@ void OverworldHudDraw()
     int tooltipFramesBefore = g_hudTooltipFrames;
     int windSpeed = g_windSpeed = CalculateWindSpeed(g_ships[0].xPosHi, g_ships[0].yPosHi, 1);
 
+#ifdef PIRATES_MODERN
+    // HUD anchoring: the notice at the bottom, the quest icons at the top left, the compass group (with its plates,
+    // the fame banner and the date) at the bottom left of the view. Vanilla lays them out in the 640 x 480 space.
+    HudAnchorScope anchor(HUD_ANCHOR_BOTTOM);
+#endif
     if (g_transientMessageLife) {
         int stripHeight = g_hudHeight / 6;
         int width = 256;
@@ -75,6 +87,9 @@ void OverworldHudDraw()
                     s_hudNoticeColour, HUD_ALIGN_LEFT, 200, 0);
     }
 
+#ifdef PIRATES_MODERN
+    anchor.Anchor(HUD_ANCHOR_LEFT | HUD_ANCHOR_TOP);
+#endif
     g_strBuffer[0] = '\0';
     int x = s_hudIconsLeft;
     if (g_hudQuestIconCount != 0) {
@@ -204,6 +219,9 @@ void OverworldHudDraw()
         widest = width;
     }
 
+#ifdef PIRATES_MODERN
+    anchor.Anchor(HUD_ANCHOR_LEFT | HUD_ANCHOR_BOTTOM);
+#endif
     int compassX = g_hudWidth / 13;
     int compassY = g_hudHeight - g_hudHeight / 7;
     int frameX = compassX - 47;
@@ -275,6 +293,10 @@ void OverworldHudDraw()
         }
     }
     g_hudPrevHoverId = g_hudHoverId;
+#ifdef PIRATES_MODERN
+    // The tooltip belongs to a quest icon.
+    anchor.Anchor(HUD_ANCHOR_LEFT | HUD_ANCHOR_TOP);
+#endif
     if (g_hudTooltipFrames > tooltipFramesBefore) {
         if (g_hudTooltipFrames > s_hudTooltipDelayFrames && tooltip.Length() != 0) {
             g_hudTextSize = 67;
@@ -290,6 +312,9 @@ void OverworldHudDraw()
         g_hudTooltipFrames = 0;
     }
 
+#ifdef PIRATES_MODERN
+    anchor.Anchor(HUD_ANCHOR_LEFT | HUD_ANCHOR_BOTTOM);
+#endif
     int ticks = g_elapsedGameTicks;
     int year = g_elapsedYears + g_eraStartYear;
     g_textFormatter.SetText("@MONTH @NUM, @NUM", ticks / TICKS_PER_MONTH % 12, GetDayOfMonth(ticks), year);

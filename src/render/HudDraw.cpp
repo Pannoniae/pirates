@@ -209,9 +209,16 @@ void DrawHudText(FFont* font, const char* text, int x, int y, int size, unsigned
         g_hudTextSize = 100;
         return;
     }
+#ifdef PIRATES_MODERN
+    // HUD anchoring: moved with its group (HudAnchorScope); vanilla has no anchoring.
+    float left = (float)(x + g_hudDrawShiftX) - g_interfaceWidth / 2;
+    bool wrap = (align & HUD_ALIGN_WRAP) == HUD_ALIGN_WRAP;
+    float top = (float)(y + g_hudDrawShiftY) - g_interfaceHeight / 2;
+#else
     float left = (float)x - g_interfaceWidth / 2;
     bool wrap = (align & HUD_ALIGN_WRAP) == HUD_ALIGN_WRAP;
     float top = (float)y - g_interfaceHeight / 2;
+#endif
     align &= ~HUD_ALIGN_WRAP;
     float depth = NextHudModelDepth();
     NiColorA color = ArgbToColor(colour);
@@ -293,8 +300,14 @@ void DrawHudImage(const char* name, int u, int v, int srcWidth, int srcHeight, i
 
 NiTriStrips* DrawHudQuad(NiTexture* texture, int u, int v, int srcWidth, int srcHeight, int x, int y, int width,
                       int height, unsigned int colour, int flags) {
+#ifdef PIRATES_MODERN
+    // HUD anchoring: moved with its group (HudAnchorScope); vanilla has no anchoring.
+    float left = (float)(x + g_hudDrawShiftX) - g_interfaceWidth / 2;
+    float top = (float)(y + g_hudDrawShiftY) - g_interfaceHeight / 2;
+#else
     float left = (float)x - g_interfaceWidth / 2;
     float top = (float)y - g_interfaceHeight / 2;
+#endif
     float depth = NextHudModelDepth();
     NiColorA color = ArgbToColor(colour);
     NiPoint3* vertices = new NiPoint3[4];

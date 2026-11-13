@@ -101,6 +101,62 @@ Controller classes in the shipped .kf files (all 8,610, `build/tmp/engineport/kf
 NiPSysEmitter{InitialRadius,Speed,PlanarAngle,Declination,LifeSpan}Ctlr 184 / 13. No NiGeomMorpherController.
 Every one of them has one interpolator except NiPSysEmitterCtlr (two).
 
+## 1.1.2 -> 1.2.2 differences the game depends on (2026-11-13, static verification)
+
+Engine evolution, not Firaxis edits (those are docs/engine_changes.md). Scripts: `build/tmp_engine_verify/`. The
+1.2.2 documentation was extracted to `build/tmp_engine_verify/chm12/` (`What_s_New_in_Gamebryo/...`).
+
+**Enums, value by value** (`enumdiff2.py`: every enum of the 1.1.2 SDK headers against 1.2.2's, each `#if` branch
+separately; `enumpick.py`: the render-relevant classes). Identical: NiTexturingProperty (ApplyMode, ClampMode,
+FilterMode, map indices), NiAlphaProperty (AlphaFunction, TestFunction, flag masks), NiZBufferProperty,
+NiStencilProperty, NiVertexColorProperty (SourceVertexMode, LightingMode), NiFogProperty, NiDitherProperty,
+NiShadeProperty, NiSpecularProperty, NiWireframeProperty, NiPixelFormat (1.2.2 appends RENDERERSPECIFIC),
+NiTexture::FormatPrefs (PixelLayout, AlphaFormat, MipFlag), NiRenderer::ClearFlags and caps, NiDX9Renderer
+(FlagType, FrameBufferFormat, DepthStencilFormat, FramebufferMode (+1 appended), TexFormat, TexUsage, SwapEffect,
+PresentationInterval), NiD3DShaderDeclaration (ShaderParameter, ShaderParameterType DX9 branch,
+ShaderParameterUsage, Tesselator), NiRendererExtraData RED types, the NSB enums (render states, stage / sampler
+states, packing-def types), NiD3DShaderConstantMapEntry, NiShaderAttributeDesc, NiD3DSCM_Pixel's defined mappings.
+Different:
+- `NiD3DSCM_Vertex::Vertex_DefinedMappings`: 1.2.2 inserts 32 texture-transform mappings before
+  `SCMV_DEF_MATRIXTYPE_COUNT`, so LIGHT_POS_WS.. CONSTS_* move +32. Harmless: NSB constant maps carry the mapping by
+  name (`NSBCM_Entry::m_pszKey`), and 1.2.2's `SetupPredefinedEntry` resolves the key with
+  `LookUpPredefinedMapping`. No game code uses an SCMV value.
+- `DeviceDesc::DEVDESC_NUM` 5 -> 7 (two REF entries appended), `DisplayFormatInfo::DEPTH_STENCIL_NUM` 7 -> 9,
+  NiD3DRenderState's array-size constants: counts only. src/ passes named enumerators (render/Renderer.cpp
+  `Create(..., FBFMT_X8R8G8B8, DSFMT_D24S8)`, the FormatPrefs in Water / Reflection / FShadowManager / FTrail /
+  ShadowProjector / LoadTexture), so no raw number depends on 1.1.2 numbering.
+Nothing here explains dithering: the 16-bit choices (Water.cpp and Reflection.cpp `HIGH_COLOR_16`) are the
+original's, and `FBFMT_X8R8G8B8` means the same in both.
+
+**Shader data**: 1.2.2 reads NSB 1.6 (the game's files; its NSB_VERSION is 1.7 and the loader branches on the read
+version). Global constants: `RegisterGlobalShaderConstant` / `UpdateGlobalShaderConstant` /
+`NiD3DGlobalConstantEntry::SetData` behave as the image's (0x1BE160, 0x1BE280, 0x1C9CD0: same realloc-on-grow,
+same "update before any shader registered it does nothing"). Effect pass order: the same (engine_changes.md
+section 3). Vertex packing: the game's packers are reached by the same keys (engine_changes.md section 8).
+
+**Behaviour changes in 1.2 / 1.2.2's release notes that touch what the game does** (not measured; candidates when
+a symptom matches):
+- "NiD3DShaderDeclaration packing functions will now consistently pack the vertex buffers with 0.0f values (or
+  1.0f for colours) if the input stream is NULL". A shader declaration asking for colours that a mesh lacks now
+  gets white, where 1.1.2 packed something else (not established what).
+- "Fixed a bug that allowed the contributions of multiple ambient lights to go beyond 1.0": scenes with several
+  ambient lights (render/FrameRender lights them all) can come out darker than the original.
+- "Fixed the projection matrix used for rendering NiScreenPolygon objects so the depth is set correctly when
+  used with orthogonal cameras" (render/FShadowManager's screen polygon).
+- NiSCMExtraData: 1.2 caches a geometry's extra data for ATTRIBUTE constants at `AttachShader`, so extra data
+  added or replaced afterwards is not seen until `SetupSCMExtraData`. The game's only extra-data replacement
+  (terrain/Terrain.cpp canopy "CXD") happens before `AttachShader`, and the canopy shader reads globals, not that
+  attribute.
+- `NiRangeLODData` picks by camera Z depth instead of distance; `NiSpotLight`'s default exponent is 1 (NIF-loaded
+  lights stream theirs).
+- `SetRenderTarget(NiRenderedTexture*)` exists in 1.2.2 with the 1.1.2 meaning (no render-target groups in
+  1.2.x). Both refuse while a scene is open: 1.2.2 tests `m_bSceneOpen`, the image (0x1C0D30) tests +0x44C, set
+  by BeginPaint 0x1C6BE0 and cleared by EndPaint 0x1C1090.
+
+Not done statically: a comparison of 1.2.2's `NiDX9TextureData::FindMatchingPixelFormat` / default texture formats
+with the image's, `NiAlphaAccumulator` sorting, NiScreenTexture coordinate conventions, and the NiD3DXEffect
+annotation parser (only three .fx files ship: DanceReflection_ps11, OceanWaterEMBM_ps11(_GF3)).
+
 ## Watch list for the first run
 
 | Path | Where to look | Wrong would look like |

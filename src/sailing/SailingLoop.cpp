@@ -32,6 +32,7 @@
 #include "render/Sky.h"
 #include "render/Wake.h"
 #include "render/Water.h"
+#include "render/Widescreen.h"
 #include "sailing/Dolphins.h"
 #include "sailing/FleetAndLandmarks.h"
 #include "sailing/LandingParty.h"
@@ -967,6 +968,11 @@ static void DrawKeypadKeyLabel(unsigned int mode, int i, int x, int y, int key)
 
 unsigned int DrawKeypad(unsigned int highlight, unsigned int expanded, unsigned int mode)
 {
+#ifdef PIRATES_MODERN
+    // HUD anchoring: the keypad (and its minimised tab) at the bottom right corner of the view, with its click
+    // regions; vanilla's is at the 640 x 480 layout's corner.
+    HudAnchorScope anchor(HUD_ANCHOR_RIGHT | HUD_ANCHOR_BOTTOM);
+#endif
     if (!g_bKeypadExpanded && !expanded) {
         int left = g_hudWidth - g_keypadMinimized.m_width * 74 / 100 - 2;
         int top = g_hudHeight - g_keypadMinimized.m_height * 74 / 100 - 3;
@@ -1065,9 +1071,17 @@ unsigned int DrawKeypad(unsigned int highlight, unsigned int expanded, unsigned 
         if (highlight & (1 << i)) {
             DrawHudModel(&g_keypadButtons[KPB_Dimmed], half + x, half + y, 62.5f, 0.0f);
         }
+#ifdef PIRATES_MODERN
+        // HUD anchoring: the key is drawn moved by the scope's shift; the cursor is compared in the layout's units.
+        if (GetRoughDistanceFromComponents(g_cursorX - g_hudDrawShiftX - half - x,
+                                           g_cursorY - g_hudDrawShiftY - half - y) <= 10) {
+            g_hudHoverId = i + KEYPAD_HOVER_KEY;
+        }
+#else
         if (GetRoughDistanceFromComponents(g_cursorX - half - x, g_cursorY - half - y) <= 10) {
             g_hudHoverId = i + KEYPAD_HOVER_KEY;
         }
+#endif
     }
     RemoveClickRegion(KEYPAD_REGION_MINIMIZED);
     AddKeypadRegion(KEYPAD_REGION_MINIMIZE, left + key * 2, top - 16, left + key * 2 + key, top - 16 + 14);

@@ -1,21 +1,19 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
 ??0CanopyPool@@QAE@V?$NiPointer@VNiAVObject@@@@I@Z	ee1c0	match	vtable	?$NiTPointerList@V?$NiPointer@VNiAVObject@@@@	PTR_FUN_0070fce8	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-??0TerrainShaderChoiceUC@@QAE@H@Z	f0230	match	vtable	TerrainShaderChoiceUC	PTR_FUN_00710328	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?BuildLayers@FadingShaderCell@@UAEXAAV?$NiTArray@PAM@@AAV?$NiTMap@EG@@@Z	ee9c0	inlined	small			low	0 12/13 (comparedx6,pushedx2,storedx4 | comparedx5,pushedx4,storedx4); 48 2/1 (compared,pushed | compared); 49 2/1 (compared,pushed | compared)
-?BuildLayers@FadingShaderCell@@UAEXAAV?$NiTArray@PAM@@AAV?$NiTMap@EG@@@Z	ee9c0	inlined	args			low	constant on one side only: ind+c#0 ours(*, *, *, *, *, 0) orig(0, 0, *, *, *, 0); FUN_004effc0#0 ours(48, 0) orig(0); FUN_004effc0#1 ours(49, 1) orig(1)
+?BuildLayers@FadingShaderCell@@UAEXAAV?$NiTArray@PAM@@AAV?$NiTMap@EG@@@Z	ee9c0	inlined	args			low	constant on one side only: ind+c#0 ours(*, *, *, *, *, 0) orig(0, 0, *, *, *, 0); FUN_004effc0#1 ours(49, 1) orig(1); FUN_004effc0#0 ours(48, 0) orig(0)
 ?CreateCell@FadingFixedFunctionRenderMode@@UAEPAVFLandscapeCell@@PAVFLandscape@@IIII@Z	edb50	match	vtable	?$NiTArray@PAVCellLayerBuilder@@ FadingFixedFunctionCell FixedFunctionCell	PTR_FUN_0070fd80 PTR_FUN_00712788 PTR_FUN_00712790	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?CreateCell@FadingFixedFunctionRenderMode@@UAEPAVFLandscapeCell@@PAVFLandscape@@IIII@Z	edb50	match	small			low	1 2/1 (pushed,stored | stored)
 ?CreateCell@FadingFixedFunctionRenderMode@@UAEPAVFLandscapeCell@@PAVFLandscape@@IIII@Z	edb50	match	args			low	constant on one side only: struct2_resize#0 ours(1) orig(*)
-?CreateCell@FadingShaderRenderMode@@UAEPAVFLandscapeCell@@PAVFLandscape@@IIII@Z	edac0	match	vtable	FadingShaderCell	PTR_FUN_0070fdd4	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?CreateCell@FixedFunctionRenderMode@@UAEPAVFLandscapeCell@@PAVFLandscape@@IIII@Z	ee460	match	vtable	?$NiTArray@PAVCellLayerBuilder@@ FixedFunctionCell	PTR_FUN_00712788 PTR_FUN_00712790	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?CreateCell@FixedFunctionRenderMode@@UAEPAVFLandscapeCell@@PAVFLandscape@@IIII@Z	ee460	match	small			low	1 2/1 (pushed,stored | stored)
 ?CreateCell@FixedFunctionRenderMode@@UAEPAVFLandscapeCell@@PAVFLandscape@@IIII@Z	ee460	match	args			low	constant on one side only: struct2_resize#0 ours(1) orig(*)
 ?CreateTerrainShaders@@YAXXZ	eee00	inlined	vtable	?$NiTPointerList@PAVNiShader@@	PTR_FUN_0071037c PTR_FUN_00710388 PTR_FUN_007103a4	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?CreateTerrainShaders@@YAXXZ	eee00	inlined	small		148(pushed)	medium	
-?CreateTerrainShaders@@YAXXZ	eee00	inlined	args	string_format#0(*, *, *, r:0)	string_format#0(*, 2)	high	different constants
+?CreateTerrainShaders@@YAXXZ	eee00	inlined	args			low	constant on one side only: string_format#0 ours(*, *, *, r:0) orig(*, 2)
 ?GetFixedFunctionRenderMode@@YAPAVLandscapeRenderMode@@XZ	ee430	identical	vtable	FixedFunctionRenderMode	PTR_FUN_0070fdd0	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?GetShaderRenderMode@@YAPAVLandscapeRenderMode@@XZ	ee3c0	identical	vtable	ShaderRenderMode	PTR_FUN_0070fd44	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-?PackFloat3ToUByte4@@YAIAAUPackingParameters@@@Z	ef100	match	float	127.5		high	
+?PackFloat3ToUByte4@@YAIAAUPackingParameters@@@Z	ef100	match	float	127.5		low	related: 255 folded with 2 (the other side adds the value to itself)
 ?PackFloat3ToUByte4@@YAIAAUPackingParameters@@@Z	ef100	match	float			low	counts ours/original: 0.5 9/12, 255 3/6
 ?PackFloat3ToUByte4@@YAIAAUPackingParameters@@@Z	ef100	match	float			low	width (4 float, 8 double): 0.5 ours 8, original 4/8
 ?PackFloat3ToUByte4@@YAIAAUPackingParameters@@@Z	ef100	match	small			low	0 6/7 (comparedx3,storedx3 | comparedx4,storedx3)

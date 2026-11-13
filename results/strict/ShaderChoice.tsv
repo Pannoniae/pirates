@@ -1,6 +1,1 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
-??0EnvironmentMapShaderChoice@@QAE@XZ	d4720	match	vtable	EnvironmentMapShaderChoice	PTR_FUN_0070df34	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-??0OceanWaterShaderChoice@@QAE@XZ	d48e0	match	vtable	OceanWaterShaderChoice	PTR_FUN_0070df34	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-??0SailShaderChoice@@QAE@XZ	d4950	match	vtable	SailShaderChoice	PTR_FUN_0070df34	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-??0ShipHullShaderChoice@@QAE@XZ	d4890	open	string	"TShipHull_11"		high	
-??0ShipHullShaderChoice@@QAE@XZ	d4890	open	vtable	ShipHullShaderChoice	PTR_FUN_0070df34	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)

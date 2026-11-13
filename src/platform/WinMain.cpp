@@ -186,6 +186,9 @@ static void WriteModernOptions(IniFile* ini);
 static const char* const CONFIG_CONTROL_SCHEME = "ControlScheme";
 // The monitor, in [Modern]: platform/Application.h's g_monitor (0 the primary, N the N-th of GetMonitorList).
 static const char* const CONFIG_MONITOR = "Monitor";
+// The HUD on a wide screen, in [Modern]: render/Widescreen.h's g_bHudAnchor (1 at the screen's edges, 0 in the
+// centred 4:3 box).
+static const char* const CONFIG_HUD_ANCHOR = "HudAnchor";
 
 // The release is unpacked into the game's folder, beside the original's exe. Our Config.ini lives there too (the
 // original keeps its own in My Games, so the two never collide); an unwritable game folder falls back to
@@ -542,6 +545,11 @@ static void LoadModernOptions(IniFile* ini, const String& path) {
         missing = true;
     }
     g_monitorSetting = g_monitor;
+    if (ini->GetInt(CONFIG_HUD_ANCHOR, &value)) {
+        g_bHudAnchor = value != 0;
+    } else {
+        missing = true;
+    }
     if (missing) {
         WriteModernOptions(ini);
         ini->Save(path.m_chars, false);
@@ -559,6 +567,7 @@ static void WriteModernOptions(IniFile* ini) {
     WriteConfigInt(ini, CONFIG_CREATE_SHORTCUTS, s_createShortcuts);
     WriteConfigInt(ini, CONFIG_CONTROL_SCHEME, g_controlScheme);
     WriteConfigInt(ini, CONFIG_MONITOR, g_monitorSetting);
+    WriteConfigBool(ini, CONFIG_HUD_ANCHOR, g_bHudAnchor);
 }
 #endif
 

@@ -1,13 +1,4 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
-??0CsvTable@@QAE@HH_N@Z	fadc0	match	args			low	constant on one side only: operator_new#1 ours(*) orig(*, r:0)
-?Load@CsvTable@@QAE_NPBD@Z	faef0	inlined	vtable		PTR_FUN_006f5814	low	also stored by FUN_00412b40
-?Load@CsvTable@@QAE_NPBD@Z	faef0	inlined	vtable	TextFileStream		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?Load@CsvTable@@QAE_NPBD@Z	faef0	inlined	small			low	0 12/10 (comparedx4,pushedx5,regargx2,stored | comparedx2,pushedx5,regargx3); 1 6/5 (compared,pushedx5 | compared,pushedx4); 34 4/5 (comparedx4 | comparedx4,pushed)
-?Load@CsvTable@@QAE_NPBD@Z	faef0	inlined	args			low	constant on one side only: FUN_004fb190#0 ours(*, 0, *, r:0) orig(*, r:0); FUN_004fb190#1 ours(*, 0, *, r:0) orig(*, r:0)
-?LoadCueFile@CueList@@QAEHPBD@Z	fb210	open	vtable		PTR_FUN_006f583c	low	also stored by FUN_00412d10
-?LoadCueFile@CueList@@QAEHPBD@Z	fb210	open	vtable		stream	low	also stored by FUN_00412d10
-?LoadCueFile@CueList@@QAEHPBD@Z	fb210	open	vtable	AssetStream FileStream		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?LoadCueFile@CueList@@QAEHPBD@Z	fb210	open	small			low	0 9/11 (comparedx4,pushed,storedx4 | comparedx5,pushed,regarg,storedx4); 4 6/8 (comparedx3,pushedx3 | comparedx3,pushedx3,regargx2)
-?LoadCueFile@CueList@@QAEHPBD@Z	fb210	open	args			low	constant on one side only: operator_delete#0 ours(*, r:0xffffffff) orig(*); FUN_004f4de0#1 ours() orig(r:0)
 ?LoadWaveCues@CueList@@QAEHPAD@Z	fb400	match	small			low	0 20/14 (comparedx6,pushedx10,storedx4 | pushedx9,regarg,storedx4)
-?LoadWaveCues@CueList@@QAEHPAD@Z	fb400	match	args			low	constant on one side only: mmioRead#2 ours(*, *, 24) orig(*, *, 24, r:0)

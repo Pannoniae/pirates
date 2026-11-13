@@ -11,8 +11,7 @@
 ?MoveSelectionDown@Shipwright@@QAEX_N00@Z	d8090	open	small			low	0 35/17 (pushedx33,storedx2 | pushedx15,regargx2); 1 3/4 (compared,storedx2 | regargx3,stored); 2 2/4 (compared,stored | regargx2,storedx2); 7 9/3 (pushedx9 | pushedx3); -54(pushedx3): via FUN_0042e730
 ?MoveSelectionUp@Shipwright@@QAEX_N00@Z	d8270	open	float		-1	low	related: negated of 1
 ?MoveSelectionUp@Shipwright@@QAEX_N00@Z	d8270	open	float			low	counts ours/original: 1 32/16
-?MoveSelectionUp@Shipwright@@QAEX_N00@Z	d8270	open	small		54(pushedx3)	medium	
-?MoveSelectionUp@Shipwright@@QAEX_N00@Z	d8270	open	small			low	0 42/23 (pushedx39,storedx3 | pushedx20,regargx2,stored); 1 2/3 (compared,stored | regargx2,stored); 2 4/5 (compared,storedx3 | compared,regargx2,storedx2); 5 9/1 (pushedx9 | regarg); 7 9/4 (pushedx9 | pushedx4)
+?MoveSelectionUp@Shipwright@@QAEX_N00@Z	d8270	open	small			low	0 42/23 (pushedx39,storedx3 | pushedx20,regargx2,stored); 1 2/3 (compared,stored | regargx2,stored); 2 4/5 (compared,storedx3 | compared,regargx2,storedx2); 5 9/1 (pushedx9 | regarg); 7 9/4 (pushedx9 | pushedx4); -54(pushedx3): via FUN_0042e730
 ?OnEvent@ShipwrightListener@@UAE_NPAVFxWidget@@HHH@Z	d5910	inlined+	float		-1	low	related: negated of 1
 ?OnEvent@ShipwrightListener@@UAE_NPAVFxWidget@@HHH@Z	d5910	inlined+	float			low	counts ours/original: 1 8/6
 ?OnEvent@ShipwrightListener@@UAE_NPAVFxWidget@@HHH@Z	d5910	inlined+	small	5(pushed)		medium	
@@ -22,18 +21,16 @@
 ?Open@Shipwright@@QAEXXZ	d5bd0	open	small			low	0 79/72 (comparedx29,pushedx36,storedx14 | comparedx23,pushedx35,storedx14); -3(comparedx2): via FUN_00482a00; -10(compared): via FUN_0045a120
 ?Open@Shipwright@@QAEXXZ	d5bd0	open	args			low	constant on one side only: LoadCursorA#0 ours(0, 0x7f02) orig(*, 0x7f02, *); ind+0#5 ours(1, "shadow_01") orig(1); FUN_004c1000#0 ours(*, *) orig("shadow_01")
 ?Run@Shipwright@@QAEXXZ	d6600	open	string			low	counts ours/original: "" 1/2
-?Run@Shipwright@@QAEXXZ	d6600	open	float		-1	high	
-?Run@Shipwright@@QAEXXZ	d6600	open	vtable		PTR_FUN_006fd14c	low	also stored by FUN_004bb500
+?Run@Shipwright@@QAEXXZ	d6600	open	float			low	--1: via FUN_0042e730
+?Run@Shipwright@@QAEXXZ	d6600	open	vtable		PTR_FUN_006fd14c	low	also stored by UnkShowMsgOrAskPlayer
 ?Run@Shipwright@@QAEXXZ	d6600	open	vtable	NiRefObject SceneModel		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-?Run@Shipwright@@QAEXXZ	d6600	open	small		6(compared,stored) 46(pushed) 53(pushed)	medium	
-?Run@Shipwright@@QAEXXZ	d6600	open	small			low	0 92/104 (comparedx9,pushedx70,regargx3,storedx10 | comparedx6,pushedx65,regargx15,storedx18); 2 2/4 (compared,stored | comparedx2,storedx2); 3 2/1 (compared,pushed | compared); 4 5/4 (compared,pushedx3,stored | compared,pushed,regarg,stored); 48 1/2 (pushed | pushedx2); 65 4/5 (pushedx3,stored | pushedx3,storedx2)
-?Run@Shipwright@@QAEXXZ	d6600	open	args			low	constant on one side only: FUN_004d8570#2 ours(*, r:0) orig(*); struct1_setF#9 ours(*, "@UPGRADE", *) orig("@UPGRADE", 0, r:121); struct1_setF#11 ours(*, "Sell\n@NUM gold", *) orig("Sell\n@NUM gold", *, r:1); DrawHudText#8 ours(0, *, *, *, 55, 0xffffffff, 1, 0xffffffff, 0) orig(*, *, 121, 55, 0xffffffff, 1, 0xffffffff, 0, r:0); WordWrap#4 ours(48, *) orig(48, 0); FUN_0042c6f0#0 ours(*, *, r:1) orig(); FUN_0042fee0#0 ours(*, 0, *, 11) orig(*, 11); FUN_004d8270#0 ours(*, *, *, r:0) orig(*); FUN_004d8090#0 ours(*, *, *, r:0) orig(*); UnkShowMsgOrAskPlayer#0 ours(*, *, "", *, 0xffffffff, *, *, 0xffffffff, *, *) orig(*, *, "", 0, 0xffffffff, *, 0, 0xffffffff, 0, 0)
+?Run@Shipwright@@QAEXXZ	d6600	open	small			low	0 92/104 (comparedx9,pushedx70,regargx3,storedx10 | comparedx6,pushedx65,regargx15,storedx18); 2 2/4 (compared,stored | comparedx2,storedx2); 3 2/1 (compared,pushed | compared); 4 5/4 (compared,pushedx3,stored | compared,pushed,regarg,stored); -6(compared,stored): via struct1_setF; -46(pushed): via FUN_0042e730; 48 1/2 (pushed | pushedx2); -53(pushed): via FUN_0042e730; 65 4/5 (pushedx3,stored | pushedx3,storedx2)
+?Run@Shipwright@@QAEXXZ	d6600	open	args			low	constant on one side only: struct1_setF#9 ours(*, "@UPGRADE", *) orig("@UPGRADE", 0, r:121); DrawHudText#8 ours(0, *, *, *, 55, 0xffffffff, 1, 0xffffffff, 0) orig(*, *, 121, 55, 0xffffffff, 1, 0xffffffff, 0, r:0); WordWrap#4 ours(48, *) orig(48, 0); FUN_0042fee0#0 ours(*, 0, *, 11) orig(*, 11); UnkShowMsgOrAskPlayer#0 ours(*, *, "", *, 0xffffffff, *, *, 0xffffffff, *, *) orig(*, *, "", 0, 0xffffffff, *, 0, 0xffffffff, 0, 0)
 ?Select@Shipwright@@QAEXH@Z	d84c0	inlined+	float			low	--1: via FUN_0042e730
 ?Select@Shipwright@@QAEXH@Z	d84c0	inlined+	small	5(pushed)		medium	
 ?Select@Shipwright@@QAEXH@Z	d84c0	inlined+	small			low	-54(pushed): via FUN_0042e730
 ?SelectShip@Shipwright@@QAEXH@Z	d8570	inlined+	float			low	--1: via FUN_0042e730
 ?SelectShip@Shipwright@@QAEXH@Z	d8570	inlined+	small	4(pushed)		medium	
 ?SelectShip@Shipwright@@QAEXH@Z	d8570	inlined+	small			low	0 11/12 (pushedx10,stored | pushedx8,regargx3,stored); +3(pushed): ours inlines UnkPlaySound1; -46(pushed): via FUN_0042e730; -53(pushed): via FUN_0042e730
-?UpdateButtons@Shipwright@@QAEXXZ	d86d0	match	small		10(compared)	medium	
-?UpdateButtons@Shipwright@@QAEXXZ	d86d0	match	small			low	0 11/7 (compared,pushedx9,stored | compared,pushedx5,stored)
+?UpdateButtons@Shipwright@@QAEXXZ	d86d0	match	small			low	0 11/7 (compared,pushedx9,stored | compared,pushedx5,stored); -10(compared): via FUN_004d8ba0
 ?UpdateButtons@Shipwright@@QAEXXZ	d86d0	match	args			low	constant on one side only: FUN_004d8ba0#0 ours(*, 0) orig(*); ind+0#0 ours(1, 0, *) orig(1); FUN_004d8e70#0 ours(0, *, *, *) orig()

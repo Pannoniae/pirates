@@ -29,6 +29,7 @@
 #include "render/FrameRender.h"
 #include "render/HudDraw.h"
 #include "render/SceneModel.h"
+#include "render/Widescreen.h"
 #include "sailing/SailingLoop.h"
 #include "ui/FxWidgets.h"
 

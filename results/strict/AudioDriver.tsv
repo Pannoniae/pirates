@@ -1,7 +1,4 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
-?CountVoices@AudioDriver@@UAE_NXZ	12ec90	match	args			low	constant on one side only: ind#0 ours(*, *, *, r:0) orig(*)
-?Create3DSamples@AudioDriver@@UAE_NXZ	12ef50	match	args			low	constant on one side only: ind#0 ours(*) orig(*, r:0)
-?CreateSamples@AudioDriver@@UAE_NXZ	12ee80	match	args			low	constant on one side only: ind#0 ours(*, *, r:0) orig(*)
 ?GetLoopCount@AudioDriver@@UAE_NHHPAH@Z	12e270	inlined	small		0(pushedx2)	medium	
 ?GetPan@AudioDriver@@UAE_NHHPAM@Z	12e600	inlined	small		0(pushed)	medium	
 ?GetPlaybackRate@AudioDriver@@UAE_NHHPAH@Z	12e0d0	inlined	small		0(pushedx2)	medium	

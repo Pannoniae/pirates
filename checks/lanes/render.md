@@ -3,6 +3,34 @@
 The game's own rendering code on the engine: wakes, water, sparkle, sky, lighting, ship models and shaders, HUD
 drawing. The engine is a modified Gamebryo 1.1.2 (NOTES.md, 2026-11-12/13).
 
+## First real run of the x64 build: the user's sailing / tavern / shipwright symptoms, 2026-11-13 (render fix lane)
+
+**How to look at a frame headless**: `/script=` action `<ms> shot <file>` (platform/HeadlessScript, PIRATES_MODERN)
+saves the next RenderFrame's back buffer before Present as a 24-bit .bmp in the working directory (it also logs the
+back-buffer format: X8R8G8B8 here). Harness copy with its own run folder: `build/run64_render/run.ps1 -GameConfig
+(Get-Content build/run64_render/cfg_user.txt)` (the user's detail settings: WorldDetail 5, WaterDetail 3,
+AdvancedLighting 1, DisplayShadows 1, windowed 1280 x 720); scripts there: `sail.txt` (new career -> town menu -> Sail
+away -> sailing), `wright.txt` (-> shipwright), `tavern.txt` (-> town tavern). Shots: build/tmp_render/before, after.
+
+| Symptom | Cause | Fix | Pictures |
+|---|---|---|---|
+| no ground on islands, only floating canopies | (1) every NSB shader ran without its vertex / pixel shader: engine change 12 (1.2.2's "as given" shader file lookup against the game's name-only asset index); (2) a PIRATES_BUGFIX in LoadLandscapeGlobals turned terrain fading off, which takes the shader path the original never runs (no packers registered, no TTerrain shaders loaded) | port.patch (NiD3DShaderProgramFactory.cpp); LandscapeConfig.cpp back to the original | before/sailing_island.png, after/a128.png, after/island_crop.png |
+| red / black canopies | the same: TCanopy without its shaders | (engine fix) | same |
+| white speckle over the sea | the same: TOceanWaterSparkle_11 without its shaders | (engine fix) | before/water_zoom.png, after/water_zoom.png |
+| ghosts (tavern, shipwright), seam a fifth in from the left | AdvancedLighting's darken / glow quads covered the 4:3 interface only; the render texture holds the whole Hor+ screen, so the glow was the wide view squeezed into the box (a shifted copy) and the darkening stopped at the box | AdvancedLightingQuad covers GetHudScreenRect under PIRATES_MODERN | before/shipwright_ghost.png, after/shipwright.png, after/tavern.png |
+
+**Watch list**
+- Dithering: not reproduced. The back buffer is X8R8G8B8 (logged by `shot`), and no ordered pattern shows in shots of
+  the same views. The user's pictures may come from his capture tool (OBS's graphics hook loads into pirates64.exe).
+- Shipwright: the colour streaks on the horizon were not reproduced, before or after the fixes (the set is
+  uncapped, so its sides show the dock). If they come back, suspect the glow render texture (512 x 512, cleared only
+  through the camera's viewport).
+- Water at WaterDetail 3: TOceanWaterEMBM_11 (effect) and TOceanWaterSparkle_11 attach (cdb: AttachShader returns
+  true for all of them). No comparison with the original has been made yet: the render oracle worker's capture decides.
+  engine_changes.md 10 (texture-transform flags) is the first suspect if the reflection looks wrong.
+- The non-fading terrain shader path (ShaderRenderMode) is dead in the original and broken in the same way there:
+  never select it.
+
 ## u100 render/Wake, 2026-11-13 (wave 3)
 
 State: 10 functions written: 1 identical, 7 match, 2 open, 0 inlined. 12 functions in the range not written (not

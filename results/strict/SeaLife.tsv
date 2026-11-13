@@ -6,7 +6,7 @@
 ??0SeaGull@@QAE@XZ	97430	match	small			low	0 17/16 (comparedx2,pushedx9,storedx6 | comparedx2,pushedx8,storedx6)
 ??0SeaGull@@QAE@XZ	97430	match	args			low	constant on one side only: FUN_004bdca0#0 ours("parrot.kfm", 0, *, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0) orig(*, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0, r:"parrot.kfm")
 ?Update@SeaDolphin@@UAEXXZ	96820	open	float			low	width (4 float, 8 double): 0.1 ours 8, original 4; 180 ours 8, original 4; 360 ours 8, original 4
-?Update@SeaDolphin@@UAEXXZ	96820	open	args			low	constant on one side only: ftol2#3 ours(*, 0, 0, *, *, 150) orig(*, 0, 0, *, *); ftol2#7 ours(0, 0, 0, 0xffffffff, *, 150) orig(0, 0, 0, 0xffffffff, *); FUN_004bbc10#0 ours(*, *) orig(*, *, r:150); FUN_004bbc10#1 ours(*, *) orig(*, *, r:150)
+?Update@SeaDolphin@@UAEXXZ	96820	open	args			low	constant on one side only: ftol2#7 ours(0, 0, 0, 0xffffffff, *, 150) orig(0, 0, 0, 0xffffffff, *); ftol2#3 ours(*, 0, 0, *, *, 150) orig(*, 0, 0, *, *)
 ?Update@SeaGull@@UAEXXZ	975a0	match	float	-57.29578	57.29578	low	related: negated
 ?Update@SeaGull@@UAEXXZ	975a0	match	float	1.193046e+07	-1.193046e+07	low	related: negated
-?Update@SeaGull@@UAEXXZ	975a0	match	args			low	constant on one side only: ftol2#0 ours(0, 0, *, *, 150) orig(0, 0, *, *); FUN_004bbc10#0 ours(*, *) orig(*, *, r:150)
+?Update@SeaGull@@UAEXXZ	975a0	match	args			low	constant on one side only: ftol2#0 ours(0, 0, *, *, 150) orig(0, 0, *, *)

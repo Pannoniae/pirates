@@ -1,11 +1,11 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
 ?CreateVillainModel@@YAPAVSceneModel@@H@Z	4a4e0	match	vtable	NiRefObject SceneModel	PTR_FUN_006fd14c	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?CreateVillainModel@@YAPAVSceneModel@@H@Z	4a4e0	match	args			low	constant on one side only: string_set#0 ours("bart_roberts.kfm"|"blackbeard.kfm"|"evil_foreigner_s03.kfm"|"evil_foreigner_s04.kfm"|"henry_morgan.kfm"|"jack_rackham.kfm"|"jean_lafitte.kfm"|"lolonnais.kfm"|"quest_degenerate.kfm"|"quest_embezzler.kfm"|"quest_extortionist.kfm"|"quest_spy.kfm"|"quest_traitor.kfm"|"roc_brasiliano.kfm"|"stede_bonnet.kfm"|"uber_villain.kfm"|"william_kidd.kfm") orig()
-?GetVillainQuestInfo@@YAHHH@Z	497d0	match	args			low	constant on one side only: ind#0 ours(*, *, *, *) orig(*, r:0)
 ?GetVillainQuestInfo@@YAHHH@Z	497d0	match	order	struct1_setF struct1_appendF struct1_setF struct1_setF	struct1_appendF struct1_setF struct1_setF struct1_setF	low	same callees, another order from call 6
-?ShowVillainQuestSummary@@YAXH@Z	4a710	open	string	"\n"		high	
-?ShowVillainQuestSummary@@YAXH@Z	4a710	open	float	0.2 0.3	0.2 0.3	high	
-?ShowVillainQuestSummary@@YAXH@Z	4a710	open	vtable		PTR_FUN_006fd14c	low	also stored by FUN_004bb500
+?ShowVillainQuestSummary@@YAXH@Z	4a710	open	string	"\n"		low	stored as an immediate on the other side
+?ShowVillainQuestSummary@@YAXH@Z	4a710	open	float	0.2 0.3	0.3	high	
+?ShowVillainQuestSummary@@YAXH@Z	4a710	open	float			low	-0.2: via FUN_004d0cd0
+?ShowVillainQuestSummary@@YAXH@Z	4a710	open	vtable		PTR_FUN_006fd14c	low	also stored by FUN_0044a4e0
 ?ShowVillainQuestSummary@@YAXH@Z	4a710	open	vtable	NiRefObject SceneModel		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?ShowVillainQuestSummary@@YAXH@Z	4a710	open	small	128(pushed)		medium	
 ?ShowVillainQuestSummary@@YAXH@Z	4a710	open	small			low	0 98/101 (comparedx11,pushedx69,storedx18 | comparedx12,pushedx56,regargx13,storedx20); 1 20/23 (comparedx2,pushedx14,storedx4 | comparedx2,pushedx14,storedx7)

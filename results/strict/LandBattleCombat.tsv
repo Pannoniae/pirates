@@ -1,8 +1,8 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
-?UpdateLandBattleSide@@YAXH@Z	36c30	open	float	0.03055556	0.008333334	low	related: folded with 3.666667
+?UpdateLandBattleSide@@YAXH@Z	36c30	open	float	0.03055556	0.008333334 3.666667	low	related: folded
 ?UpdateLandBattleSide@@YAXH@Z	36c30	open	float	-1000		low	related: negated of 1000
-?UpdateLandBattleSide@@YAXH@Z	36c30	open	float	0	3.666667	high	
+?UpdateLandBattleSide@@YAXH@Z	36c30	open	float	0		low	0.0 materialised differently
 ?UpdateLandBattleSide@@YAXH@Z	36c30	open	float			low	counts ours/original: 1000 3/4
 ?UpdateLandBattleSide@@YAXH@Z	36c30	open	small	125(pushedx2)		medium	
 ?UpdateLandBattleSide@@YAXH@Z	36c30	open	small			low	0 63/56 (comparedx25,pushedx19,storedx19 | comparedx19,pushedx17,regargx3,storedx17); 1 19/16 (comparedx11,pushedx3,storedx5 | comparedx11,storedx5); 4 1/3 (compared | compared,pushedx2); 12 1/2 (compared | comparedx2); 75 4/6 (storedx4 | pushedx2,storedx4); 100 24/21 (comparedx20,storedx4 | comparedx17,storedx4)
-?UpdateLandBattleSide@@YAXH@Z	36c30	open	args			low	constant on one side only: FUN_004e7510#0 ours(1, *, *, 0) orig(*, *, 0); FUN_004e7510#1 ours(1, *, *, 0) orig(*, *, 0); FUN_004e7510#2 ours(1, *, *, 0) orig(*, *, 0); FUN_00431bc0#0 ours(*, *, *, *, *, 0, *, *) orig(*, *, *, *, *)
+?UpdateLandBattleSide@@YAXH@Z	36c30	open	args			low	constant on one side only: FUN_004e7510#2 ours(1, *, *, 0) orig(*, *, 0); FUN_004e7510#1 ours(1, *, *, 0) orig(*, *, 0); FUN_004e7510#0 ours(1, *, *, 0) orig(*, *, 0); FUN_00431bc0#0 ours(*, *, *, *, *, 0, *, *) orig(*, *, *, *, *)

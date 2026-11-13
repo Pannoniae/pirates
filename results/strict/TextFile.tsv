@@ -1,8 +1,5 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
-??1TextFileStream@@UAE@XZ	12b40	identical	vtable	FileStream		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-??1TextFileStream@@UAE@XZ	12b40	identical	vtable		stream	high	
 ?DetectEncoding@TextFileStream@@QAEXXZ	f8110	match	small			low	2 3/2 (compared,pushed,regarg | compared,pushed)
-?DetectEncoding@TextFileStream@@QAEXXZ	f8110	match	args			low	constant on one side only: FUN_004f1220#0 ours(3, 0, r:3) orig(3, 0); FUN_004f1220#1 ours(2, 0, r:2) orig(2, 0)
 ?LoadText@TextFileStream@@QAEXXZ	f8250	inlined	small			low	0 8/12 (pushed,storedx7 | comparedx4,pushed,storedx7)
 ?ReadChar@TextFileStream@@QAE_NPAD@Z	f8980	match	small			low	1 4/3 (comparedx2,pushedx2 | comparedx2,pushed)
 ?ReadChar@TextFileStream@@QAE_NPAD@Z	f8980	match	args			low	constant on one side only: FUN_004fe190#0 ours(1, *, *) orig(*)
@@ -14,5 +11,4 @@
 ?ReadLineWide@TextFileStream@@QAEHPAV?$BasicString@G@@@Z	f85e0	inlined+	small			low	0 3/2 (storedx3 | storedx2); +2(compared,pushedx2): ours inlines FUN_004f8a00; 10 2/3 (compared,pushed | compared,pushed,regarg)
 ?ReadTextLines@@YAIPAV?$NiTArray@V?$BasicString@D@@@@PAVTextFileStream@@_N@Z	fa6c0	open	string			low	-"%S": via FUN_004f1810
 ?ReadTextLines@@YAIPAV?$NiTArray@V?$BasicString@D@@@@PAVTextFileStream@@_N@Z	fa6c0	open	small			low	0 4/3 (compared,pushedx2,regarg | pushedx2,stored)
-?ReadTextLines@@YAIPAV?$NiTArray@V?$BasicString@D@@@@PAVTextFileStream@@_N@Z	fa6c0	open	args			low	constant on one side only: FUN_004b9650#0 ours(r:0) orig(*, *, *)
 ?WriteLine@TextFileStream@@QAEHPAV?$BasicString@D@@@Z	f87c0	match	order	FUN_004f8830 FUN_004f3b00 FUN_004f8880 operator_delete	FUN_004f3b00 FUN_004f8880 operator_delete FUN_004f8830	low	same callees, another order from call 0

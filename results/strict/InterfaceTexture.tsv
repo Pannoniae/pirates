@@ -4,6 +4,4 @@
 ?CreateTgaTexture@@YAPAVNiTexture@@PBDHHPAH1@Z	cd860	match	args			low	constant on one side only: NiPixelData#0 ours(*, *, *, *) orig(*, *, *, 1)
 ?DecodePcx@@YA_NPBEH@Z	cd340	match	small			low	0 3/7 (comparedx3 | comparedx5,storedx2)
 ?LoadInterfaceTexture@@YAPAVNiTexture@@PBDHHPAH1@Z	cddf0	match	small			low	0 2/3 (compared,pushed | comparedx2,pushed)
-?LoadPcx@@YA_NPBD@Z	cd5d0	inlined+	vtable	AssetStream FileStream	PTR_FUN_006f583c	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-?LoadPcx@@YA_NPBD@Z	cd5d0	inlined+	vtable		stream	high	
 ?LoadPcx@@YA_NPBD@Z	cd5d0	inlined+	small			low	0 3/5 (comparedx2,pushed | comparedx4,pushed)

@@ -351,7 +351,7 @@ class Ctx:
 
     def find_table(self, entries):
         """Our vtable's slots as rvas (None where unknown) -> the original's vtable with those slots, if exactly one."""
-        known = [(k, e) for k, e in enumerate(entries) if isinstance(e, int)]
+        known = [(k, e) for k, e in enumerate(entries) if isinstance(e, int) and e in self.im.starts]   # not __purecall's import
         if not known:
             return None
         if self.tindex is None:
@@ -365,10 +365,8 @@ class Ctx:
         for k, e in known:
             for a in self.tindex.get(e, ()):
                 votes[a - 4 * k] += 1
-        best = votes.most_common(2)
-        if not best or best[0][1] < max(1, 0.6 * len(known)) or (len(best) > 1 and best[1][1] == best[0][1]):
-            return None
-        return best[0][0]
+        good = [a for a, n in votes.items() if n >= max(2, len(known) - 1)]
+        return good[0] if len(good) == 1 else None    # two candidates: a class that overrides nothing we know of
 
     def learn_argc(self, names_, cwd):
         """Our callees' decorated names -> how many stack dwords each takes (self.argc), from undname."""
@@ -453,9 +451,11 @@ class Ctx:
                         tok = ('f', (f32(struct.unpack('<d', bytes.fromhex(hx)[::-1])[0]), 8))
                 elif name.startswith('??_7'):
                     cls = name[4:].split('@@6B')[0]
+                    a = res.by.get(name)                  # by the exact name: short() of ??_7?$T@ is nonsense
                     key = a if a is not None else self.vtbl.get(cls.lstrip('?$').split('@')[0] if not cls.startswith('?$') else cls)
                     if key is None:
-                        key = self.find_table([res(e) for e in o.table(name)]) or cls
+                        key = self.find_table([res.by.get(e, res.by.get('??_G' + e[4:]) if e.startswith('??_E') else None)
+                                                    for e in o.table(name)]) or cls
                     tok = ('v', key)
                 elif a is not None and self.im.rdata[0] <= a < self.im.rdata[1]:
                     if a in self.im.iat:
@@ -508,11 +508,14 @@ class Ctx:
                         sn = T.short(re.sub(r'^PTR_', '', nm).rsplit('_', 1)[0] if nm.startswith('PTR_') else nm)
                     refs.append((o, 'call', (sn if sn in T.OPERATORS.values() or imported else v, None)))
                     continue
-                if kind == 'a' and o == enc.imm_offset and ins.mnemonic in ('or', 'and', 'test', 'xor'):
-                    continue                          # a large mask that happens to look like an address
                 tok = None
                 if im.rdata[0] <= v < im.rdata[1]:
                     tok = classify(ins, o == enc.imm_offset, self.orig_read(v), self.code_ptr, v)
+                if kind == 'a' and o == enc.imm_offset and ins.mnemonic in ('or', 'and', 'test', 'xor'):
+                    # a large mask that happens to look like an address, unless it is a string: `c ? "x" : NULL`
+                    # is `sbb eax, eax; not eax; and eax, offset "x"`
+                    if not (tok and tok[0] == 's'):
+                        continue
                 refs.append((o, 'tok', tok))
             out.append((ins, refs))
             p += d[0]
@@ -523,12 +526,13 @@ class Ctx:
 # --- events ------------------------------------------------------------------------------------------------------
 
 class Ev:
-    __slots__ = ('strs', 'flts', 'vts', 'small', 'calls', 'n', 'imms')
+    __slots__ = ('strs', 'flts', 'vts', 'small', 'calls', 'n', 'imms', 'cname')
 
     def __init__(self):
         self.imms = set()
         self.strs, self.flts, self.vts, self.small = (collections.Counter() for _ in range(4))
         self.calls = []
+        self.cname = {}                               # ours: callee key -> decorated name
 
 
 def tokstr(ctx, t):
@@ -732,6 +736,8 @@ def events(seq, ctx, side):
                         smalls.append(('regarg', st[0][1], st[2]))
                     st[1] = True
             ev.calls.append((key, args, tuple(regs)))
+            if call_name:
+                ev.cname[key] = call_name
             for r in VOLATILE:
                 track.pop(r, None)
             if m == 'jmp':
@@ -785,9 +791,37 @@ def events(seq, ctx, side):
 # --- comparison ----------------------------------------------------------------------------------------------------
 
 class Judge:
-    def __init__(self, ctx):
+    def __init__(self, ctx, owner=None):
         self.ctx = ctx
-        self.fp = {}
+        self.owner = owner or {}                      # our decorated names -> the object holding the body
+        self.fp, self.fpo = {}, {}
+
+    def footprint_ours(self, name):
+        """The same from our own body of a helper (one that is inline in a header: the original has no copy)."""
+        if name in self.fpo:
+            return self.fpo[name]
+        self.fpo[name] = None
+        out = {'string': set(), 'float': set(), 'vtable': set(), 'small': set(), 'calls': set()}
+        frontier, seen = [name], {name}
+        for _ in range(DEPTH):
+            nxt = []
+            for f in frontier:
+                o = self.owner.get(f)
+                if o is None or f not in o.funcs:
+                    continue
+                e = events(self.ctx.ours(o, f), self.ctx, 'ours')
+                out['string'].update(e.strs)
+                out['float'].update(v for v, w in e.flts)
+                out['vtable'].update(e.vts)
+                out['small'].update(v for c, v in e.small)
+                for c, n in e.cname.items():
+                    out['calls'].add(c)
+                    if n not in seen:
+                        seen.add(n)
+                        nxt.append(n)
+            frontier = nxt
+        self.fpo[name] = out
+        return out
 
     def footprint(self, rva):
         """kind -> set of keys in an original function's body and the bodies it calls, to DEPTH."""
@@ -816,9 +850,13 @@ class Judge:
         self.fp[rva] = out
         return out
 
-    def explain(self, kind, key, helpers):
+    def explain(self, kind, key, helpers, names=None):
         for x in helpers:
-            fp = self.footprint(x)
+            fp = self.footprint(x) if isinstance(x, int) else None
+            if fp and key in fp[kind]:
+                return x
+            n = (names or {}).get(x)
+            fp = self.footprint_ours(n) if n else None
             if fp and key in fp[kind]:
                 return x
         return None
@@ -829,8 +867,9 @@ class Judge:
         out = []
         ca = collections.Counter(c for c, _x, _r in a.calls)
         cb = collections.Counter(c for c, _x, _r in b.calls)
-        fwd = sorted((x for x in set(ca) - set(cb) if isinstance(x, int) and x != rva), key=str)   # the original inlined x
+        fwd = sorted((x for x in set(ca) - set(cb) if x != rva), key=str)   # the original inlined x (its body: the original's, or ours)
         rev = sorted((x for x in set(cb) - set(ca) if isinstance(x, int) and x != rva), key=str)   # ours inlined x
+        common = sorted((x for x in set(ca) & set(cb) if x != rva), key=str)                  # one copy inlined, another called
         fname = lambda k: T.short(ctx.names[k]) if isinstance(k, int) and k in ctx.names else ('%x' % k if isinstance(k, int) else k)
 
         def multiset(kind, A, B, show, keyf=lambda k: k, related=None):
@@ -844,6 +883,18 @@ class Judge:
             only_b = sorted(set(kb) - set(ka), key=str)
             # related values (c / -c / 1/c; a product the other side folded)
             if related:
+                # c = y * z or y / z, with y and z only on the other side (one compiler folded the product)
+                for mine, other, a_side in ((only_a, only_b, True), (only_b, only_a, False)):
+                    for x in list(mine):
+                        hit = next(((y, z) for y in other for z in other
+                                    if z is not y and y and z and (close(x, y * z) or close(x, y / z))), None)
+                        if hit:
+                            y, z = hit
+                            out.append((kind, show(x) if a_side else '%s %s' % (show(y), show(z)),
+                                        '%s %s' % (show(y), show(z)) if a_side else show(x), 'low', 'related: folded'))
+                            mine.remove(x)
+                            other.remove(y)
+                            other.remove(z)
                 for x in list(only_a):
                     for y in list(only_b):
                         why = related(x, y, ka, kb)
@@ -852,31 +903,47 @@ class Judge:
                             only_a.remove(x)
                             only_b.remove(y)
                             break
-                # c against -c or 1/c that the other side has more often; c = y * z, both y and z only on the other side
-                for mine, other, km, ko, a_side in ((only_a, only_b, ka, kb, True), (only_b, only_a, kb, ka, False)):
+                # c against -c or 1/c that the other side has more often
+                for mine, km, ko, a_side in ((only_a, ka, kb, True), (only_b, kb, ka, False)):
                     for x in list(mine):
+                        y = next((y for y in ko if ko[y] > km[y] and y and x and (x == -y or abs(x * y - 1.0) < 1e-6)), None)
+                        if y is not None:
+                            why = 'related: %s of %.7g' % ('negated' if x == -y else 'reciprocal', y)
+                            out.append((kind, show(x) if a_side else '', '' if a_side else show(x), 'low', why))
+                            mine.remove(x)
+            if kind == 'float':
+                for mine, a_side in ((only_a, True), (only_b, False)):
+                    if 0.0 in mine:                   # fldz, a stored integer 0 (`mov [esp+x], 0; fld [esp+x]`), a constant
+                        out.append((kind, '0' if a_side else '', '' if a_side else '0', 'low', '0.0 materialised differently'))
+                        mine.remove(0.0)
+                    for x in list(mine):
+                        if x == 0.0 or x == 4294967296.0:
+                            continue
+                        others = set(kb if a_side else ka)
+                        mine_all = set(ka if a_side else kb)
                         why = ''
-                        for y in ko:
-                            if ko[y] > km[y] and y and x and (x == -y or abs(x * y - 1.0) < 1e-6):
-                                why = 'related: %s of %.7g' % ('negated' if x == -y else 'reciprocal', y)
+                        for y in others:
+                            if not y:
+                                continue
+                            r = x / y
+                            if abs(r - 1.0) < 3e-7:
+                                why = 'related: %.7g rounded differently' % y
+                            elif y in mine_all and any(abs(r - k) < 1e-5 for k in range(2, 17)):
+                                why = 'related: %d x %.7g, %.7g on both sides (an unrolled loop)' % (round(r), y, y)
+                            elif abs(r - 2.0) < 1e-6 or abs(r - 0.5) < 1e-6:
+                                why = 'related: %.7g folded with 2 (the other side adds the value to itself)' % y
+                            if why:
                                 break
-                        if not why:
-                            for y in list(other):
-                                for z in other:
-                                    if z is not y and y and z and (close(x, y * z) or close(x, y / z)):
-                                        why = 'related: %.7g folded from %.7g and %.7g' % (x, y, z)
-                                        other.remove(y)
-                                        other.remove(z)
-                                        break
-                                if why:
-                                    break
                         if why:
                             out.append((kind, show(x) if a_side else '', '' if a_side else show(x), 'low', why))
                             mine.remove(x)
+                    if 4294967296.0 in mine:          # 2^32: cl's fix-up after fild of an unsigned int
+                        out.append((kind, '4294967296' if a_side else '', '' if a_side else '4294967296', 'medium',
+                                    'an unsigned to float conversion on one side only: check the signedness of the operand'))
+                        mine.remove(4294967296.0)
             if kind == 'vtable':
                 # a vtable a constructor both sides call also stores (the original's ICF folds an empty subclass's
                 # vtable into its base's: `new Derived` stores the base's vtable again after the base constructor)
-                common = [x for x in set(ca) & set(cb) if isinstance(x, int) and x != rva]
                 for side, lst in ((only_a, rev + common), (only_b, fwd + common)):
                     for x in list(lst and side):
                         h = self.explain(kind, x, lst)
@@ -885,9 +952,16 @@ class Judge:
                                         'low', 'also stored by %s' % fname(h)))
                             side.remove(x)
                 # a vtable of ours the names do not know against an unnamed table of the original
+                for x in [x for x in only_a if not isinstance(x, int)]:     # our class name inside the original's name for it
+                    y = next((y for y in only_b if isinstance(y, int) and x.lower() in ctx.vname(y).lower()), None)
+                    if y is not None:
+                        only_a.remove(x)
+                        only_b.remove(y)
                 ua = [x for x in only_a if not isinstance(x, int)]
                 ub = [x for x in only_b if isinstance(x, int) and not ctx.names.get(x, '').endswith('_vtbl')
                       and not re.search(r'_vtbl_\d+$', ctx.names.get(x, ''))]
+                # a vtable of ours not found in the original stands against one of the original's, named or not
+                ub += [x for x in only_b if isinstance(x, int) and x not in ub][:max(0, len(ua) - len(ub))]
                 if ua or ub:
                     # the names cannot say: a base class's vtable stored by an inlined constructor and overwritten
                     # by the derived one's (one compiler drops the dead store), or one table under two names
@@ -908,13 +982,13 @@ class Judge:
                             mine.remove(x)
             hard_a, hard_b, notes = [], [], []
             for x in only_a:
-                h = self.explain(kind, x, rev)
+                h = self.explain(kind, x, rev + common, a.cname)
                 if h is not None:
                     notes.append('+%s: ours inlines %s' % (show(x), fname(h)))
                 else:
                     hard_a.append(x)
             for x in only_b:
-                h = self.explain(kind, x, fwd)
+                h = self.explain(kind, x, fwd + common, a.cname)
                 if h is not None:
                     notes.append('-%s: via %s' % (show(x), fname(h)))
                 else:
@@ -969,12 +1043,20 @@ class Judge:
             tb[v] += n
         cls_of = lambda E, v: ','.join('%s%s' % (c, '' if n == 1 else 'x%d' % n) for (c, vv), n in sorted(E.small.items()) if vv == v)
         hard_a, hard_b, notes = [], [], []
+        # `x < 16` against `x <= 15`: a bound compared only, one apart, as often on each side
+        only_cmp = lambda E, v: all(c == 'compared' for (c, vv) in E.small if vv == v)
+        for v in sorted(set(ta) - set(tb)):
+            for w in (v + 1, v - 1):
+                if w in tb and w not in ta and tb[w] == ta[v] and only_cmp(a, v) and only_cmp(b, w):
+                    notes.append('compared %d against %d (< against <=)' % (v, w))
+                    del ta[v], tb[w]
+                    break
         for v in sorted(set(ta) | set(tb)):
             if ta[v] == tb[v]:
                 continue
             if v not in tb or v not in ta:
                 side = 'a' if v not in tb else 'b'
-                h = self.explain('small', v, rev if side == 'a' else fwd)
+                h = self.explain('small', v, (rev if side == "a" else fwd) + common, a.cname)
                 text = '%d(%s)' % (v, cls_of(a if side == 'a' else b, v))
                 if h is not None:
                     notes.append(('+' if side == 'a' else '-') + text + (': ours inlines ' if side == 'a' else ': via ') + fname(h))
@@ -1017,12 +1099,49 @@ class Judge:
                             la.remove(p)
                             lb.remove(q)
                             break
-            for k, ((i, xa, ra), (j, xb, rb)) in enumerate(zip(la, lb)):
+            # the same constants rotated by one place: an argument of a neighbouring call counted with this one
+            # (merged stack clean-up, a register argument); a swap of two constants is not a rotation from three on
+            rot = lambda u, v: len(u) >= 3 and len(u) == len(v) and u != v and (u[1:] + u[:1] == v or u[-1:] + u[:-1] == v)
+            for p in list(la):
+                for q in lb:
+                    if rot(stack(p[1]), stack(q[1])):
+                        lo.append(('%s#%d' % (fname(c), [n for n, _x, _r in ga[c]].index(p[0])), desc(*p[1:]) + ' rotated', desc(*q[1:])))
+                        la.remove(p)
+                        lb.remove(q)
+                        break
+            # what is left pairs by the constants it shares, then in code order
+            pairs = []
+            while la and lb:
+                best = max(((sum((allc(*p[1:]) & allc(*q[1:])).values()), -abs(ia - ib), ia, ib)
+                            for ia, p in enumerate(la) for ib, q in enumerate(lb)))
+                pairs.append((la.pop(best[2]), lb.pop(best[3])))
+            for k, ((i, xa, ra), (j, xb, rb)) in enumerate(pairs):
                 ma, mb = allc(xa, ra), allc(xb, rb)
                 where = '%s#%d' % (fname(c), [n for n, _x, _r in ga[c]].index(i))
+                sa_, sb_ = collections.Counter(stack(xa)), collections.Counter(stack(xb))
+                oa, ob = sa_ - sb_, sb_ - sa_
+                oa -= collections.Counter(t[1] for t in rb)          # in a register on the other side
+                ob -= collections.Counter(t[1] for t in ra)
+                for mine, other in ((oa, ob), (ob, oa)):             # one of the values two paths push
+                    for t in list(mine):
+                        if isinstance(t, tuple) and t[0] == 'alt':
+                            m = next((u for u in other if other[u] > 0 and (u in t[1] or u == '*')), None) \
+                                or ('*' if '*' in t[1] else None)
+                            if m is not None:
+                                mine[t] -= 1
+                                if m in other:
+                                    other[m] -= 1
+                    mine += collections.Counter()
+                    other += collections.Counter()
+                oa += collections.Counter()
+                ob += collections.Counter()
+                if not oa and not ob:
+                    if sa_ == sb_ and stack(xa) != stack(xb) and len(stack(xa)) == len(stack(xb)):
+                        hi.append((where, desc(xa, ra), desc(xb, rb), 'same constants, another order'))
+                    continue
                 if ma == mb:
-                    hi.append((where, desc(xa, ra), desc(xb, rb), 'same constants, another order'))
-                elif (ma - mb) and (mb - ma):
+                    lo.append((where, desc(xa, ra), desc(xb, rb)))
+                elif oa and ob:
                     hi.append((where, desc(xa, ra), desc(xb, rb), 'different constants'))
                 else:
                     lo.append((where, desc(xa, ra), desc(xb, rb)))
@@ -1095,7 +1214,7 @@ def run_file(ctx, src, show=None, quiet=False):
         return None
     ctx.learn_argc([nm for s in claims if s in owner for nm, _t in owner[s].funcs[s][1].values()], OUT)
     verdicts = gate_verdicts(stem)
-    judge = Judge(ctx)
+    judge = Judge(ctx, {s: ob for ob in set(owner.values()) for s in ob.funcs})
     rows, stats = [], collections.Counter()
     for sym in sorted(claims):
         if sym not in owner:

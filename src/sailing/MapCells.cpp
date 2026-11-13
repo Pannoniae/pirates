@@ -17,6 +17,7 @@
 #include "render/HudDraw.h"
 #include "render/SceneModel.h"
 #include "render/Sky.h"
+#include "render/Widescreen.h"
 #include "sailing/FleetAndLandmarks.h"
 #include "sailing/LandingParty.h"
 #include "sailing/MapShots.h"

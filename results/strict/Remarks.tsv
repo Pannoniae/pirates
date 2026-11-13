@@ -1,3 +1,3 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
-?OutputRemarksVF@@YA_NPBDH0PAD@Z	f8e40	open	small	0(stored)		medium	
+?OutputRemarksVF@@YA_NPBDH0PAD@Z	f8e40	open	small			low	+0(stored): ours inlines FUN_004f8b80
 ?ParseRemarkOptions@@YAXPBD@Z	f8cf0	match	args			low	constant on one side only: FUN_004f8c10#0 ours(0, *) orig()

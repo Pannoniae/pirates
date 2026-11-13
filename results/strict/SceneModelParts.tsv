@@ -1,14 +1,13 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
-??_GSceneModelLoad@@UAEPAXI@Z	c2ea0	match	vtable	SceneModelLoad	PTR_FUN_0070d01c PTR_FUN_0070d030	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+??_GSceneModelLoad@@UAEPAXI@Z	c2ea0	match	vtable		PTR_FUN_0070d01c	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?CollectLights@SceneModel@@QAEXPAVNiAVObject@@@Z	bf320	open	small			low	-0(compared): via SetAt
-?DrawProjected@SceneModel@@QAEPAV1@HHHHPBD_N@Z	c1ac0	open	string	""		high	
-?DrawProjected@SceneModel@@QAEPAV1@HHHHPBD_N@Z	c1ac0	open	float	0.0135	0.01	low	related: folded with 1.35
+?DrawProjected@SceneModel@@QAEPAV1@HHHHPBD_N@Z	c1ac0	open	string	""		low	stored as an immediate on the other side
+?DrawProjected@SceneModel@@QAEPAV1@HHHHPBD_N@Z	c1ac0	open	float	0.0135	0.01 1.35	low	related: folded
 ?DrawProjected@SceneModel@@QAEPAV1@HHHHPBD_N@Z	c1ac0	open	float	0.0625	0.125	low	related: folded with 0.5
-?DrawProjected@SceneModel@@QAEPAV1@HHHHPBD_N@Z	c1ac0	open	float		1.35	high	
 ?DrawProjected@SceneModel@@QAEPAV1@HHHHPBD_N@Z	c1ac0	open	float			low	counts ours/original: 0.5 4/5
 ?DrawProjected@SceneModel@@QAEPAV1@HHHHPBD_N@Z	c1ac0	open	small			low	0 9/13 (comparedx3,pushedx6 | comparedx8,pushedx4,regarg); 1 13/15 (pushedx10,storedx3 | pushedx12,storedx3); +28(pushed): ours inlines FUN_004c2d20
 ?EmptyNode@SceneModel@@QAEXPAVNiNode@@@Z	c0e60	open	small			low	-0(storedx2): via FUN_004ab1c0; 1 1/2 (pushed | pushed,stored)
 ?RebindAnimations@SceneModel@@QAEXXZ	c0c60	inlined+	small			low	0 9/3 (comparedx8,stored | comparedx3)
 ?SetOpacity@SceneModel@@QAEXH_N@Z	c2200	inlined	float			low	counts ours/original: 0 1/2
-?SetOpacity@SceneModel@@QAEXH_N@Z	c2200	inlined	args			low	constant on one side only: FUN_004baaa0#6 ours() orig(0); FUN_004baaa0#7 ours() orig(0); GetProperty#0 ours(0) orig(); GetProperty#1 ours(0) orig()
+?SetOpacity@SceneModel@@QAEXH_N@Z	c2200	inlined	args			low	constant on one side only: FUN_004baaa0#7 ours() orig(0); FUN_004baaa0#6 ours() orig(0); GetProperty#1 ours(0) orig(); GetProperty#0 ours(0) orig()
 ?SortParts@SceneModel@@QAEXPAVNiAVObject@@@Z	bf130	open	vtable	?$NiTArray@PAVNiAVObject@@	PTR_FUN_0070d028	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)

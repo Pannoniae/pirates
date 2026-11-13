@@ -13,16 +13,18 @@ identical-twin search, `secdiff.py` / `sbs.py` instruction diffs, `memref.py` / 
 
 ## Summary
 
-| # | Change (as a source edit) | In 1.2.2? |
-|---|---|---|
-| 1 | `NiAVObject` gains a virtual after `UpdateDownwardPass`: an update pass that skips app-culled children | no |
-| 2 | `NiAVObject::UpdateWorldData` is compiled in the game's LTCG band (0xDB0A0); same semantics | n/a |
-| 3 | `NiD3DShader` gains a virtual before `ResetPasses` (empty; `NiD3DXEffectShader` calls `ID3DXEffect::CommitChanges`), called by `RenderPoints` before the draw | no |
-| 4 | Renderer and effect library compiled against DirectX 9.0c headers; effect passes ported to `BeginPass`/`EndPass` | yes, differently |
-| 5 | `NiDX9Renderer`: new `NiTexturePtr` at 0x608 (1x1 white texture), new `D3DCAPS9` at 0x644 filled by `InitializeDeviceCaps` from the device; sizeof 0x760 -> 0x8A0 | caps: yes, elsewhere in the class; texture: no |
-| 6 | `NiDX9TextureManager`: new `bool` at 0x10; when set, every texture is replaced by the renderer's white texture | no |
-| 7 | `NiGeometryBufferData`: new dword at 0x30 (before `m_eType`), used as `StartIndex` of `DrawIndexedPrimitive` in `DrawPrimitive`; sizeof 0x44 -> 0x48 | no (1.2.2 adds other fields) |
-| 8 | `NiD3DShaderDeclaration::PackingParameters`: new first member (the entry's `ShaderParameter`), set by `PackEntry`; `RegisterPackingFunction` added; the game registers four packers, one reads the new member | Register...: yes; member: no |
+| # | Change (as a source edit) | In 1.2.2? | Live in the game? (2026-11-13 verification) |
+|---|---|---|---|
+| 1 | `NiAVObject` gains a virtual after `UpdateDownwardPass`: an update pass that skips app-culled children | no | **LIVE**, ported (port.patch; NiNode and NiSwitchNode bodies re-read against 0x13AEF0 / 0x160DA0: same) |
+| 2 | `NiAVObject::UpdateWorldData` is compiled in the game's LTCG band (0xDB0A0); same semantics | n/a | n/a |
+| 3 | `NiD3DShader` gains a virtual before `ResetPasses` (empty; `NiD3DXEffectShader` calls `ID3DXEffect::CommitChanges`), called by `RenderPoints` before the draw | no | **DEAD**: its only call is on `m_spDefaultShader` (renderer +0x898, set only by ctor / InitToDefault / Create), whose body is the empty `ret` |
+| 4 | Renderer and effect library compiled against DirectX 9.0c headers; effect passes ported to `BeginPass`/`EndPass` | yes, differently | equivalent: both set the effect's parameters before `BeginPass` (below) |
+| 5 | `NiDX9Renderer`: new `NiTexturePtr` at 0x608 (1x1 white texture), new `D3DCAPS9` at 0x644 filled by `InitializeDeviceCaps` from the device; sizeof 0x760 -> 0x8A0 | caps: yes, elsewhere in the class; texture: no | texture **DEAD** (read only through change 6's flag); caps: 1.2.2's own |
+| 6 | `NiDX9TextureManager`: new `bool` at 0x10; when set, every texture is replaced by the renderer's white texture | no | **DEAD**: its setter (vtable slot 5, 0x1D2400) is never called |
+| 7 | `NiGeometryBufferData`: new dword at 0x30 (before `m_eType`), used as `StartIndex` of `DrawIndexedPrimitive` in `DrawPrimitive`; sizeof 0x44 -> 0x48 | no (1.2.2 adds other fields) | **DEAD** (always 0 at draw); the dropped per-array accumulation differs only for more than one strip array, which no drawn geometry has |
+| 8 | `NiD3DShaderDeclaration::PackingParameters`: new first member (the entry's `ShaderParameter`), set by `PackEntry`; `RegisterPackingFunction` added; the game registers four packers, one reads the new member | Register...: yes; member: no | **LIVE**, ported (PackEntry sets it; 1.2.2 reaches the registered packers through the same table keys) |
+| 10 | `NiD3DPass::SetupShaderPrograms` (0x1BED60) no longer resets `D3DTSS_TEXTURETRANSFORMFLAGS` to DISABLE per stage when a vertex shader is set (only `TEXCOORDINDEX = i`) | yes, differently (keeps PROJECTED, disables the rest) | live, equivalent for the pass's own stages (below) |
+| 11 | `NiDX9SourceTextureData::Create` (0x1CEC10) takes the replacement-data format as `TEX_RGBA8888` (index 5) instead of the renderer's `m_eReplacementDataFormat` | no | equivalent on any device where RGBA8888 is the last RGB/RGBA render-target format (below) |
 
 Everything else in the residue is SDK code that the classifier paired with the wrong section, compiler-generated
 static initialisers/destructors, or not established (listed at the end).
@@ -120,6 +122,24 @@ Proposed name: `CommitChanges()`.
   register, in the renderer band).
 - `NiD3DDefaultShader::UpdatePipeline` (0x1D53A0) calls `ResetPasses` at +0x5C (SDK +0x58): the only B row.
 
+**Live? DEAD (2026-11-13, exhaustive).** The call at 0x1C3705 loads `[renderer+0x898]`: `m_spDefaultShader`. A raw
+scan of every 0x898 displacement in .text finds it written only by the ctor (0x1C5706), `InitToDefault` (0x1C061B)
+and `Create` (0x1C62CB, the `NiD3DDefaultShader` made at init). Slot 22 of that class is the shared empty `ret`
+(0x97420). The effect shader's override is unreachable. Nothing to port.
+
+**Pass order (image vs 1.2.2), every draw path.** Image `DrawPrimitive` (0x1C4270): PreProcessPipeline (+0x14:
+effect `SetTechnique`), UpdatePipeline (+0x18), FirstPass (+0x30: `Begin(&n, 3)`), then per pass:
+SetupRenderingPass (+0x1C), SetupTransformations (+0x20: the model transform, then every effect parameter through
+`NiD3DXEffectParameter::SetParameter` 0x1E33D0), PrepareGeometryForRendering (+0x28), SetupShaderPrograms (+0x24:
+`BeginPass(i)`), the constant manager commit (`[renderState+0x227C]->+4`), the draw, NextPass (+0x34: `EndPass`,
+`End` after the last); PostProcessPipeline (+0x2C). `DrawSkinnedPrimitive` (0x1C4450) is the same, per partition.
+1.2.2 has the same order, sets the parameters in the same `SetupTransformations`, and adds `CommitChanges` right
+after `BeginPass` and `EndPass` in `PostRender`. No path in either engine sets an effect parameter between
+`BeginPass` and the draw, and no game code sets ID3DXEffect parameters (src/ has none; the game's shaders are NSB
+programs, only three .fx files ship). 1.2.2's `Begin` flags add `D3DXFX_DONOTSAVESAMPLERSTATE`, a no-op next to
+`DONOTSAVESTATE`. One difference: for a multi-partition skinned mesh on an effect shader, the image calls `BeginPass`
+again per partition without `EndPass` (EndPass only in NextPass), 1.2.2 ends each. No game effect is skinned.
+
 **(d) To reproduce.** Declare `virtual void CommitChanges() {}` in NiD3DShader before `ResetPasses`; override in
 NiD3DXEffectShader as `m_pkD3DXEffect->CommitChanges();`; in `NiDX9Renderer::RenderPoints` call
 `m_spDefaultShader->CommitChanges()` after the constant commit and before `DrawIndexedPrimitive`.
@@ -188,7 +208,17 @@ rebuilt (any engine or game code touching a member past 0x604 moves).
 
 **(b) Established.** Ctor 0x1D23C0 adds `mov byte ptr [esi+0x10], 0`; allocation `push 0x14` at 0x1C6321 (SDK 0x10);
 `PrepareTextureForRendering` (0x1D2460) starts with `if (this->+0x10) return renderer->[0x608]->renderer data->...`.
-No writer of the flag found in the engine (the game, or nothing, sets it: not searched exhaustively).
+
+**Live? DEAD (2026-11-13, exhaustive; `build/tmp_engine_verify/rawins.py 0x5d8 0x608`).** The flag's only writer
+besides the ctor is a setter, `mov al,[esp+4]; mov [ecx+0x10],al; ret 4` at 0x1D2400. It is slot 5 (+0x14) of the
+manager's vtable (0x2C869C: dtor, 0x1D2380, PrepareTextureForRendering, PrecacheTexture, GetFormatFromTexture,
+setter). The address occurs nowhere else in the image. The manager is reached only through `renderer+0x5D8`. Every
+32-bit 0x5D8 in .text was decoded: the stores in InitToDefault, the dtor and Create, and loads at 0x1BF860
+(a renderer virtual forwarding to slot +0xC), 0x1C248E (dtor), 0x1CB60D (`NiD3DTextureStage::ApplyTexture`, slot
++8), 0x1D3D2F (`SaveProjectedTexture`, slot +0x10) and 0x1E3E83 (an effect-parameter texture fetch Ghidra left
+outside any function, slot +8). None calls slot +0x14, and no game function loads the manager. `[renderer+0x608]`
+is read only by `PrepareTextureForRendering` (0x1D248B) and by `InitializeTextureDefaults` / the dtor. The white
+texture is never used. Nothing to port.
 
 **(d)** Add the member, the initialiser and the early return.
 
@@ -210,7 +240,32 @@ different fields (`m_bSoftwareVP`, `m_uiMaxVertCount`, `m_uiMaxTriCount`), so th
 0x1D9230, 0x1D92D0, 0x1D9900, 0x1D99F0.
 
 **(d)** Add the member, zero it in the ctor, and in `DrawPrimitive` use it as the start index (dropping the
-per-array accumulation). Who sets it non-zero is open (probably game code).
+per-array accumulation).
+
+**Live? DEAD (2026-11-13; `build/tmp_engine_verify/gbdwrite.py`).** Writers: (1) whole image, any register loaded
+from `[x+0x38]` (`NiGeometryData::m_pkBuffData`), followed through register copies, then used as the base of a
+dword store at +0x30. The only hit is 0x126FD2 in `FTerrainTriShape::RenderImmediate` (0x126F70). (2) Every dword
+store at +0x30 in the renderer band 0x1BE000..0x1F0000 (80) was classified. On a buffer data, the only stores are
+the zeroing in the inline ctor (0x1D8C10) and in the `AddObject` overloads (0x1D8DC0, 0x1D9230, 0x1D92D0,
+0x1D9900, 0x1D99F0: `xor esi,esi`). The rest are other classes (NiVBSet, shader, constant-map and NSB objects, the
+RenderLines vertex copy at 0x1C3A5B). FTerrainTriShape writes `m_levels[m_level].startIndex`. `m_level` (+0xCE) is
+written only by its ctor (0x126EBE, 0) and by the clamp to `levelCount - 1`. `m_levels[0].startIndex` is 0, so the
+field is 0 at every draw; terrain/FLandscapeCells' no-op under PIRATES_MODERN is equivalent.
+
+**How the two engines draw strips.** Image `DrawPrimitive` (0x1C4270), with an index buffer (`[gbd+0x28]`): for
+`i < m_uiNumArrays` (+0x3C), primitives = `m_pusArrayLengths[i] - 2` (+0x40), or `m_uiTriCount` (+0x38) without
+lengths. Then `DrawIndexedPrimitive(m_eType (+0x34), m_uiBaseVertexIndex (+0x2C), 0, m_uiVertCount (+0x10),
+[gbd+0x30], primitives)`: every array starts at the same index. Without an index buffer:
+`DrawPrimitive(type, base vertex, tri count)`. The pack side is not changed (PrePackGeometryBuffer 0x1C4C90 and
+PackGeometryBuffer 0x1C1730 store the counts, the lengths and the concatenated index array at the +4 offsets, then
+pack through the index-buffer manager 0x1D0850 as the SDK does). So for a multi-strip `NiTriStrips` the image draws
+strip 0's indices once per array, with each array's length: a Firaxis bug, not a different layout.
+`DrawSkinnedPrimitive` (0x1C4450) keeps the SDK's running start index (`lea eax,[edx+ebp+2]` at 0x1C4677).
+1.2.2's `DrawPrimitive` and `DrawSkinnedPrimitive` both accumulate `start += count + 2` from 0. They draw
+identically whenever `m_uiNumArrays` is 1: `NiTriShape` always, and every shipped `NiTriStripsData` (5,638, none
+with more than one strip, engine.md's nifload). The game's own strips have 0 or 1 strip (engine.md). The
+EngineExtras.h comment ("1.2.2 draws every index buffer from its first index") is imprecise, not wrong in effect: 1.2.2
+draws array 0 from index 0, and there is only ever one array.
 
 ## 8. Vertex packing: PackingParameters, RegisterPackingFunction, game packers
 
@@ -238,6 +293,52 @@ on `params.m_eInput == 0`. 1.2.2's `PackingParameters` is identical to 1.1.2's, 
 
 **(d)** Add the member first in `PackingParameters`, set it in `PackEntry`, port `RegisterPackingFunction` from
 1.2.2 with an `InitializePackingFunctions()` call at its start.
+
+**Live? LIVE, ported (2026-11-13).** The game's registration is src/terrain/TerrainShader.cpp `CreateTerrainShaders`
+(`SPTYPE_UBYTE4` = 5 with `RED_NITYPE_FLOAT1..4`). Its packers write `UBYTE4` from 1-4 floats `* 255`. The
+float3 one (image 0xEF100) branches on `m_eInput`: position (0) is scaled by the landscape's inverse scales, which
+it finds by `g_pLandscapeByVertices[m_pvInData]`; normal (3) is mapped `(n + 1) / 2 * 255`; the rest is `* 255`.
+That matches the image's three branches (0xEF100, `cmp eax, 3` at 0xEF361). 1.2.2's `PackEntry` sets `m_eInput`
+(port.patch), passes `pkData->GetVertices()` as `m_pvInData` for positions (the lookup key the game registered),
+and looks up `ms_pkPackFunctions[m_eType]->m_kPackFunctions[uiDataType]`, the same key as 1.1.2.
+`ShaderParameterType` (DX9 branch), `ShaderParameter`, `ShaderParameterUsage`, `RED_NITYPE_*` and NSB's
+`NiD3DPackingDefType` are value-identical between the 1.1.2 SDK and 1.2.2 (`build/tmp_engine_verify/enumdiff2.py`,
+which compares each `#if` branch separately). `NiDX9ShaderDeclaration::PackUntransformedVB` packs a position entry
+through `PackEntry` whatever its type (its `assert(m_eType == SPTYPE_FLOAT3)` is debug-only). Not established: 1.2.2
+packs only the elements whose dirty flags are set; whether the image's pack gates the same way was not read.
+
+## 10. NiD3DPass: texture-transform flags left alone with vertex shaders (found 2026-11-13)
+
+`NiD3DPass::SetupShaderPrograms` (0x1BED60) against the eval SDK's (`sbs.py`): with a vertex shader, the SDK loops
+over the blend stages setting `D3DTSS_TEXCOORDINDEX = i` (`push 0xb`) and `D3DTSS_TEXTURETRANSFORMFLAGS = DISABLE`
+(`push 0x18`, 0). The image keeps only the first. A stage's own flags (from the NSB pass's stage states) survive
+into the programmable draw, so `D3DTTFF_PROJECTED`, which ps_1_x texture reads honour, works. 1.2.2 does it
+differently: per stage it sets DISABLE, or PROJECTED when the pass's stage group has the PROJECTED bit. For the
+pass's own stages the two agree (count bits are ignored with vertex shaders). They differ for stages at or beyond
+the pass's stage count: the image leaves whatever the previous draw set there, 1.2.2 resets to DISABLE. Nothing to
+port unless a shader samples a stage it does not declare. If a projected look (reflections, EMBM water) is wrong,
+check this first.
+
+## 11. NiDX9SourceTextureData::Create: replacement format fixed (found 2026-11-13)
+
+0x1CEC10 against the SDK: where the SDK takes the replacement data's format as
+`ppkPixFmts[renderer->m_eReplacementDataFormat]` (`[edi+0x5A0]` as the index into the array at +0x468), the image
+reads element 5 (`[esi+0x14]`, `TEX_RGBA8888`) on all three replacement paths (file not found, bad dimensions,
+failed convert). 1.2.2 uses `GetReplacementDataFormat()`, which `Initialize` sets to the last RGB/RGBA format
+supported as a rendered texture. Formats after 5 are palettised, compressed or bump, so that is 5 on any current
+device. Equivalent; nothing to port.
+
+## 12. Shader program files: no "as given" lookup (found on the running game, 2026-11-13, render lane; ported)
+
+The image's `ResolveShaderFileName` (0x1C8860) always builds `<program directory><name><ext>` and asks the game's
+`AssetMissing` (fca80) whether that exists. 1.2.2 first tries the name as given through `NiFile::Access`, and the game
+installs `AssetFile::Accessible`, which finds a file by name alone. So the bare `VSTerrain_2BP1_11.vsh` that an NSB
+pass asks for was "found", and `D3DXAssembleShaderFromFile` got the bare name, which it cannot open from the working
+directory. **Every NSB pass therefore ran with no vertex or pixel shader**: terrain invisible (UBYTE4-packed positions
+on the fixed-function pipe), canopies red / black, sparkle dense white, hulls unshaded. Established with cdb on
+pirates64.exe (`NiD3DShaderProgramCreatorAsm::CreateVertexShaderFromFile` received `"VSShipHull_11.vsh"`) and by the
+fix. port.patch: the as-given test is removed (`NiD3DShaderProgramFactory.cpp`). The program directory is
+`assets/shaders/fx/DX9` (InitEngine's `SetShaderProgramFileDirectory`, as in the image at d2950).
 
 ## 9. NiFile: the game's files by default (2026-11-13, build lane; missed by the first inventory)
 
@@ -498,10 +599,17 @@ edits on top, or Firaxis backporting; the image does not say which. The file for
 
 ## Not established
 
-1. Who sets `NiDX9TextureManager`'s new flag (change 6) and the new `NiGeometryBufferData` field (change 7) to a
-   non-default value; the game band was not scanned for either.
-2. Whether `DrawPrimitive` dropping the per-array start index accumulation (change 7) matters: only if some
-   geometry has more than one strip array at draw time.
+1. ~~Who sets the flag (change 6) and the start index (change 7)~~: settled 2026-11-13, nobody for the flag, only
+   FTerrainTriShape (always 0) for the index (sections 6, 7).
+2. ~~Whether dropping the accumulation matters~~: settled, no drawn geometry has more than one strip array (section 7).
+2a. Of the "related" list below, re-read on 2026-11-13: 0x1BED60 (change 10), 0x1CEC10 (change 11), 0x1C8860
+   (`ResolveShaderFileName`, port.patch), 0x1BF9E0 (`SetD3DFilterMode`, port.patch), 0x1CA9E0 (change 5's +0x140
+   offsets only), 0x1D6280 (SDM shutdown: an extra out-of-line call, otherwise the same stores), 0x1EAFA0
+   (`ProcessVertexMapEntry`: the global's attribute type comes from an out-of-line `GetAttributeType(flags)`
+   (0x5DE0C0, presumably what the ten 41-byte lookups at 0x1DE120.. are) instead of the inlined table; register
+   allocation otherwise; not read to the end). Still not read: 0x1DEA30..0x1DEEB0 (HLSL constant setters: the
+   game's programs are assembly, so unused), 0x1DFAF0, 0x1E9330, 0x1EABE0, 0x1EC630, 0x1ED2B0, 0x1E6680, and the
+   NiCollision / NiMain rows.
 3. In `RenderPoints` the SDK stores a pointer into `m_pusArrayLengths` (0x3C) and the image into 0x44 (where the
    +4 rule puts `m_pusIndexArray`); either the call changed or the member order differs. Not resolved.
 4. The rest of change 2: 0xDAFC0 (the rotation product) not read; equivalence with `NiTransform::operator*` is

@@ -7,6 +7,7 @@
 
 #include "game/GameGlobals.h"
 #include "game/GameTypes.h"
+#include "render/Widescreen.h"
 
 class AdvancedLighting;
 class NiCamera;
@@ -70,10 +71,19 @@ extern short g_clickRegionIds[CLICK_REGION_MAX];
 __forceinline void AddClickRegion(int id, int x0, int y0, int x1, int y1) {
     int i = g_clickRegionCount++;
     g_clickRegionIds[i] = (short)id;
+#ifdef PIRATES_MODERN
+    // HUD anchoring: the region moves with the group drawn in the same HudAnchorScope, so a click lands where the
+    // group is drawn. Vanilla has no anchoring.
+    g_clickRegionX0[i] = (short)(x0 + g_hudDrawShiftX);
+    g_clickRegionY0[i] = (short)(y0 + g_hudDrawShiftY);
+    g_clickRegionX1[i] = (short)(x1 + g_hudDrawShiftX);
+    g_clickRegionY1[i] = (short)(y1 + g_hudDrawShiftY);
+#else
     g_clickRegionX0[i] = (short)x0;
     g_clickRegionY0[i] = (short)y0;
     g_clickRegionX1[i] = (short)x1;
     g_clickRegionY1[i] = (short)y1;
+#endif
 }
 
 void AddClickRegionSized(int id, int x, int y, int width, int height);

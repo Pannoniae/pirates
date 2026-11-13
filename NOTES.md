@@ -3036,3 +3036,26 @@ Met on the way, not changed:
   g_wakeFunctions (not g_spSparkleBaseTexture), 303's destructor is g_blowoutModels'; 248..251 and 267..270 are the
   game's NameRecord arrays, not engine statics.
 - Gate: TextFormat, DuelSetup, SceneModel, Wake, LogScreen compared with HEAD's copies: no verdict changed.
+
+## 2026-11-13: the first real run's render faults (checks/lanes/render.md, render fix lane)
+
+The user's first run of pirates64.exe (2560 x 1440, WorldDetail 5, WaterDetail 3, AdvancedLighting 1) showed islands
+without ground, red / black canopies, dense white sparkle, and ghosts in town scenes. Reproduced headless with his
+settings at 1280 x 720; each cause was found on the running game and checked against the image:
+- **NSB shaders without their programs** (engine): 1.2.2's `ResolveShaderFileName` first accepts the file name as
+  given if `NiFile::Access` finds it. The game's `AssetFile::Accessible` finds files by bare name, so D3DX got
+  `"VSShipHull_11.vsh"` without a directory and failed. The image's 1c8860 always puts the program directory in front.
+  Every NSB pass (terrain, canopy, sparkle, hull, town sneak) drew on the fixed-function pipe. Fixed in port.patch;
+  engine_changes.md 12.
+- **Terrain fading turned off by a "bugfix"**: LoadLandscapeGlobals (e80c0) reads NumCausticImages into the same
+  variable as FadingEnabled, so with the shipped ini (FadingEnabled 0, 32 caustic images) fading is always on.
+  The PIRATES_BUGFIX that separated the two selected ShaderRenderMode, a path the original never runs: LoadLandscape
+  (e6ac0) calls CreateTerrainShaders (eee00: the four UBYTE4 packers, the TTerrain shaders) only for the fading
+  modes, so the cells' positions went out unpacked. Restored to the original; kept with a comment, since it is not a
+  bug the player can see.
+- **Glow ghosts** (PIRATES_MODERN, widescreen): AdvancedLighting's quads covered the 4:3 interface, while the render
+  texture holds the whole Hor+ screen. Now they cover GetHudScreenRect.
+- Not reproduced: the dithering (the back buffer is X8R8G8B8) and the shipwright's horizon streaks.
+- The keypad labels over the icons look the same at 960 x 720 (4:3, where the widescreen helpers return vanilla's
+  values), and DrawKeypad's y + 15 / y + 23 at size 50 match 73b70. So the overlap is the original's layout, not a
+  widescreen change.

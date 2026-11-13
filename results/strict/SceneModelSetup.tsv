@@ -3,17 +3,10 @@
 ?DressPlayerModel@@YAXPAVSceneModel@@W4eRank@@W4eNation@@H@Z	bcd90	match	small			low	0 34/36 (pushedx34 | pushedx33,regargx3); 1 45/47 (compared,pushedx44 | compared,pushedx46)
 ?DressPlayerModel@@YAXPAVSceneModel@@W4eRank@@W4eNation@@H@Z	bcd90	match	args			low	constant on one side only: ind+40#0 ours("PC_rank:0", 8) orig("PC_rank:0"); ind+40#2 ours(*) orig("PC hat admiral shadow"); GetProperty#0 ours() orig(8)
 ?LoadAnimations@@YAXPAVSceneModel@@IZZ	be140	match	small			low	0 1/2 (stored | pushed,stored); 1 3/5 (pushedx3 | pushedx5)
-?LoadNifFile@SceneModel@@QAE_NPBD@Z	bdfc0	match	vtable	SceneModelLoad	PTR_FUN_0070d030	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?LoadQuad@SceneModel@@QAE_NPBDHHHHIEHHHH@Z	be3f0	inlined+	small			low	0 26/31 (comparedx7,pushedx5,storedx14 | comparedx11,pushedx6,storedx14); -28(pushed): via FUN_004aad20
-?RemoveShadow@SceneModel@@QAE_NPAVNiAVObject@@@Z	bdb30	match	args			low	constant on one side only: FUN_004c30a0#0 ours(*, r:0) orig()
 ?SetLowDetailModel@SceneModel@@QAE_NPBD@Z	bdd90	match	vtable	NiRefObject SceneModel	PTR_FUN_006fd14c	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-?SetQuadTexture@@YAXPAVSceneModel@@PAVNiTexture@@@Z	bd640	match	small	0(regarg)		medium	
-?SetSailSpread@SceneModel@@QAEXH@Z	bcb60	match	args			low	constant on one side only: FUN_004baaa0#0 ours() orig("Sails_F", 7, *); FUN_004baaa0#1 ours() orig("Sails_U", 7, *); FUN_004baaa0#2 ours() orig("Sail_U", 6, *); FUN_00501d90#0 ours(*, "Sails_F", 7, *) orig(*); FUN_00501d90#1 ours(*, "Sails_U", 7, *) orig(*); FUN_00501d90#2 ours(*, "Sail_U", 6, *) orig(*)
-?SetShipNation@SceneModel@@QAEXPBD_N1@Z	bc7e0	inlined	string	"eng" "fre" "ind" "ship_sail_emblem_lrg_*" "ship_sail_emblem_sml_*" "spa"		high	
-?SetShipNation@SceneModel@@QAEXPBD_N1@Z	bc7e0	inlined	vtable		DAT_006fe0b0 DAT_007082cc DAT_007082d0 DAT_007082d4	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-?SetShipNation@SceneModel@@QAEXPBD_N1@Z	bc7e0	inlined	args	ind#1(*, "eng")	ind#1(*, vt:DAT_007082d0)	high	different constants
-?SetShipNation@SceneModel@@QAEXPBD_N1@Z	bc7e0	inlined	args	ind#2(*, "fre")	ind#2(*, vt:DAT_006fe0b0)	high	different constants
-?SetShipNation@SceneModel@@QAEXPBD_N1@Z	bc7e0	inlined	args	ind#4(*, "spa")	ind#4(*, vt:DAT_007082d4)	high	different constants
-?SetShipNation@SceneModel@@QAEXPBD_N1@Z	bc7e0	inlined	args	ind#5(*, "ind")	ind#5(*, vt:DAT_007082cc)	high	different constants
+?SetQuadTexture@@YAXPAVSceneModel@@PAVNiTexture@@@Z	bd640	match	small			low	+0(regarg): ours inlines FUN_00534130
+?SetSailSpread@SceneModel@@QAEXH@Z	bcb60	match	args			low	constant on one side only: FUN_004baaa0#2 ours() orig("Sail_U", 6, *); FUN_004baaa0#1 ours() orig("Sails_U", 7, *); FUN_004baaa0#0 ours() orig("Sails_F", 7, *); FUN_00501d90#2 ours(*, "Sail_U", 6, *) orig(*); FUN_00501d90#1 ours(*, "Sails_U", 7, *) orig(*); FUN_00501d90#0 ours(*, "Sails_F", 7, *) orig(*)
+?SetShipNation@SceneModel@@QAEXPBD_N1@Z	bc7e0	inlined	string			low	+"ship_sail_emblem_lrg_*": ours inlines FUN_004bca20; +"ship_sail_emblem_sml_*": ours inlines FUN_004bca20
 ?TurnSailsWithMainSail@SceneModel@@QAEXXZ	bcc10	match	string			low	counts ours/original: "Dummy" 2/1
 ?TurnSailsWithMainSail@SceneModel@@QAEXXZ	bcc10	match	small			low	5 2/1 (pushedx2 | pushed)

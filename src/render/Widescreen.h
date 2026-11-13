@@ -57,6 +57,52 @@ void MapMouseToHud(int x, int y, int* hudX, int* hudY);
 // clamped to the back buffer.
 LPARAM MapMouseLParam(LPARAM lParam);
 
+// ---- HUD anchoring (Config.ini [Modern] HudAnchor)
+//
+// The original lays the HUD out in the 640 x 480 space, so in the centred interface rectangle a wide screen's corner
+// groups (the compass and its plates, the keypad, the battle panels) float inward. With anchoring on, a group laid
+// out against an edge is drawn against the same edge of the HUD anchor box: the visible view (the screen, or a capped
+// scene's centre) at most 16:9 wide (user, 2026-11-13: "Capping at 16:9 makes sense"), centred, full height. On a
+// screen narrower than 4:3 the top and bottom edges move out the same way. Things that point at the world (the
+// off-screen city names) use the true screen border (GetHudScreenRect) instead.
+
+// Which edges a group is laid out against (a corner is two).
+enum eHudAnchor {
+    HUD_ANCHOR_NONE = 0,
+    HUD_ANCHOR_LEFT = 0x1,
+    HUD_ANCHOR_RIGHT = 0x2,
+    HUD_ANCHOR_TOP = 0x4,
+    HUD_ANCHOR_BOTTOM = 0x8,
+};
+// The widest the anchor box gets: 16:9.
+const float HUD_ANCHOR_MAX_ASPECT = 16.0f / 9.0f;
+
+// Config.ini [Modern] HudAnchor: true (the default) anchors, false keeps the whole HUD in the centred 4:3 box.
+extern bool g_bHudAnchor;
+
+// How far (HUD units) a group laid out against the anchor's edges moves to reach the anchor box's: negative to the
+// left / up, positive to the right / down; 0 at 4:3, with anchoring off, and in a scene capped at 4:3.
+int GetHudAnchorShiftX(int anchor);
+int GetHudAnchorShiftY(int anchor);
+
+// While one exists, DrawHudQuad, DrawHudText, DrawHudModel and AddClickRegion place what they draw or register moved
+// by the anchor's shift, so a group's drawing and its click regions move together. Scopes nest; the innermost wins.
+class HudAnchorScope {
+public:
+    explicit HudAnchorScope(int anchor);
+    ~HudAnchorScope();
+    // Moves what follows to another anchor (for a function that draws several groups in turn).
+    void Anchor(int anchor);
+
+private:
+    int m_savedX;
+    int m_savedY;
+};
+// The current scope's shift (0 outside any): what the HUD primitives add, and what a hover test that reads g_cursorX
+// itself takes off the cursor.
+extern int g_hudDrawShiftX;
+extern int g_hudDrawShiftY;
+
 // The aspect cap of the scene seen through the camera at this depth of the camera stack (0: none). PushCamera clears
 // it, PushModelCamera sets SET_SCENE_ASPECT_CAP.
 void SetSceneAspectCap(int cameraDepth, float cap);

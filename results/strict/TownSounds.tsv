@@ -16,5 +16,5 @@
 ?StopTownSounds@@YAX_N@Z	a7a40	open	small	11(pushed)		medium	
 ?StopTownSounds@@YAX_N@Z	a7a40	open	small			low	0 1/2 (stored | pushed,stored); +1(pushed): ours inlines FUN_0049aed0; -40(pushed): via FUN_00498a50
 ?StopTownSounds@@YAX_N@Z	a7a40	open	args			low	constant on one side only: FUN_004986e0#0 ours(1, *) orig(*, *)
-?UpdateTownListener@@YAXXZ	a7bc0	open	small	1(pushed)		medium	
+?UpdateTownListener@@YAXXZ	a7bc0	open	small			low	+1(pushed): ours inlines FUN_004987a0
 ?UpdateTownListener@@YAXXZ	a7bc0	open	args			low	constant on one side only: FUN_004987a0#0 ours(1, *, *, *, *, *, *) orig(*, *, *, *, *, *, *)

@@ -4,16 +4,14 @@
 ?Draw@TradeScreen@@QAEXXZ	de1e0	match	float	-0.01		low	related: negated of 0.01
 ?Draw@TradeScreen@@QAEXXZ	de1e0	match	float			low	counts ours/original: 0.01 5/6
 ?Draw@TradeScreen@@QAEXXZ	de1e0	match	small			low	0 92/90 (comparedx5,pushedx85,storedx2 | comparedx5,pushedx61,regargx22,storedx2); 1 11/12 (comparedx2,pushedx7,storedx2 | comparedx2,pushedx8,storedx2); 2 4/5 (pushedx4 | pushedx3,regargx2); 5 1/2 (compared | compared,pushed); 8 2/1 (comparedx2 | compared); 100 12/13 (pushedx7,storedx5 | pushedx8,storedx5)
-?Draw@TradeScreen@@QAEXXZ	de1e0	match	args			low	constant on one side only: struct1_setF#4 ours(*, *, *) orig("@NUM gold"|"@NUM tons", *); struct1_setF#5 ours(*, *, *) orig("@NUM gold"|"@NUM guns"|"@NUM tons", *); struct1_setF#10 ours(*, *, *) orig("Total cargo: @NUM tons"|"Total stock: @NUM tons", *); DrawHudText#5 ours(0, *, *, *, 100, 0xffffffff, *, 0xffffffff, 0) orig(*, *|5, *, 100, 0xffffffff, 1|2, 0xffffffff, 0, r:0); DrawHudText#19 ours(0, *, *, *, 51, *, 4, *, 0) orig(*, *, *, 51, 0xffffffff, 4, 0xffffffff, 0, r:0); FUN_0042fee0#0 ours(*, 0, *, 22) orig(*, 22); CalculateCrewRequirement#0 ours(0, r:0) orig(r:0)
+?Draw@TradeScreen@@QAEXXZ	de1e0	match	args			low	constant on one side only: struct1_setF#10 ours(*, *, *) orig("Total cargo: @NUM tons"|"Total stock: @NUM tons", *); struct1_setF#5 ours(*, *, *) orig("@NUM gold"|"@NUM guns"|"@NUM tons", *); struct1_setF#4 ours(*, *, *) orig("@NUM gold"|"@NUM tons", *); DrawHudText#5 ours(0, *, *, *, 100, 0xffffffff, *, 0xffffffff, 0) orig(*, *|5, *, 100, 0xffffffff, 1|2, 0xffffffff, 0, r:0); DrawHudText#19 ours(0, *, *, *, 51, *, 4, *, 0) orig(*, *, *, 51, 0xffffffff, 4, 0xffffffff, 0, r:0); FUN_0042fee0#0 ours(*, 0, *, 22) orig(*, 22)
 ?DumpCargoToFit@TradeScreen@@QAEXXZ	e0700	open	small			low	0 10/14 (comparedx8,regarg,stored | comparedx8,regargx2,storedx4)
-?DumpCargoToFit@TradeScreen@@QAEXXZ	e0700	open	args	GetAvailableCargoSpace#1(*, r:0x190)	GetAvailableCargoSpace#1(*, r:0)	high	different constants
-?NextRow@TradeScreen@@QAEXXZ	e01e0	match	small		1(stored)	medium	
+?NextRow@TradeScreen@@QAEXXZ	e01e0	match	small			low	-1(stored): via FUN_004889c0
 ?OnEvent@TradeScreenListener@@UAE_NPAVFxWidget@@HHH@Z	dcdb0	match	small			low	0 10/7 (pushedx10 | pushedx7); 1 2/1 (pushedx2 | pushed)
-?OnEvent@TradeScreenListener@@UAE_NPAVFxWidget@@HHH@Z	dcdb0	match	args			low	constant on one side only: FUN_004e00d0#0 ours(1, 0) orig(); FUN_004e00d0#1 ours(0, 0) orig()
+?OnEvent@TradeScreenListener@@UAE_NPAVFxWidget@@HHH@Z	dcdb0	match	args			low	constant on one side only: FUN_004e00d0#1 ours(0, 0) orig(); FUN_004e00d0#0 ours(1, 0) orig()
 ?OnEvent@TradeScreenListener@@UAE_NPAVFxWidget@@HHH@Z	dcdb0	match	order	FUN_004e00d0 FUN_004e00d0 FUN_00506040 FUN_004dfec0	FUN_00506040 FUN_004dfec0 FUN_00506040 FUN_00506040	low	same callees, another order from call 0
 ?Open@TradeScreen@@QAEXXZ	dd0c0	match	vtable	TradeScreenListener	PTR_FUN_0070f1bc	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-?Open@TradeScreen@@QAEXXZ	dd0c0	match	small	3(pushed)		medium	
-?Open@TradeScreen@@QAEXXZ	dd0c0	match	small			low	0 8/18 (pushedx6,storedx2 | pushedx15,storedx3)
+?Open@TradeScreen@@QAEXXZ	dd0c0	match	small			low	0 8/18 (pushedx6,storedx2 | pushedx15,storedx3); +3(pushed): ours inlines FUN_00485380
 ?Open@TradeScreen@@QAEXXZ	dd0c0	match	args			low	constant on one side only: FUN_004e00d0#0 ours(*, 1) orig()
 ?PreviousRow@TradeScreen@@QAEXXZ	e02a0	match	small		6(stored)	medium	
 ?Run@TradeScreen@@QAEXXZ	dd8f0	open	string			low	+"%s_%03X": ours inlines GetInputWithMap1
@@ -21,5 +19,5 @@
 ?Run@TradeScreen@@QAEXXZ	dd8f0	open	float			low	counts ours/original: -1 4/3, 1.6 2/3
 ?Run@TradeScreen@@QAEXXZ	dd8f0	open	small	128(pushed)		medium	
 ?Run@TradeScreen@@QAEXXZ	dd8f0	open	small			low	0 22/19 (comparedx7,pushedx11,storedx4 | comparedx5,pushedx8,regargx2,storedx4); 1 21/15 (comparedx5,pushedx9,storedx7 | comparedx4,pushedx5,regarg,storedx5); 4 2/3 (compared,pushed | compared,regargx2); 6 7/6 (comparedx7 | comparedx6); 45 2/1 (pushedx2 | pushed); 56 2/1 (pushedx2 | pushed)
-?Run@TradeScreen@@QAEXXZ	dd8f0	open	args			low	constant on one side only: FUN_004c2810#0 ours(*, 128) orig(*, *); FUN_004dff30#2 ours(*) orig(r:1); UnkPlaySound1#0 ours(45, 0xffffffff, 0xffffffff, 0xffffffff, 0, -1, 0xffffffff) orig(45, 0xffffffff, 0xffffffff, -1, r:0); GetAvailableCargoSpace#0 ours(*, r:1) orig(*); FUN_004e00d0#0 ours(*|1, 1) orig()
+?Run@TradeScreen@@QAEXXZ	dd8f0	open	args			low	constant on one side only: FUN_004c2810#0 ours(*, 128) orig(*, *); UnkPlaySound1#0 ours(45, 0xffffffff, 0xffffffff, 0xffffffff, 0, -1, 0xffffffff) orig(45, 0xffffffff, 0xffffffff, -1, r:0); FUN_004e00d0#0 ours(*|1, 1) orig()
 ?Sell@TradeScreen@@QAEX_NH@Z	dff80	match	order	FUN_004889c0 UnkPlaySound1	UnkPlaySound1 FUN_004889c0	low	same callees, another order from call 0

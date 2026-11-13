@@ -3,7 +3,6 @@
 ??0LandscapeManager@@QAE@MMMMMMM@Z	e65a0	match	vtable	?$NiTMap@EPAV?$BasicString@D@@ ?$NiTMapBase@V?$DFALL@PAV?$BasicString@D@@@@EPAV?$BasicString@D@@ ?$NiTPointerList@PAULandscapeFeature@@ ?$NiTPointerList@PAULandscapeFlatSpot@@	PTR_FUN_0070fd00 PTR_FUN_0070fd0c PTR_FUN_0070fd28 PTR_FUN_0070fdc4	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ??1LandscapeManager@@QAE@XZ	e6770	open	vtable	?$NiTListBase@V?$NiTPointerAllocator@I@@PAULandscapeFeature@@ ?$NiTListBase@V?$NiTPointerAllocator@I@@PAULandscapeFlatSpot@@ ?$NiTListBase@V?$NiTPointerAllocator@I@@V?$NiPointer@VNiAVObject@@@@ ?$NiTMap@EPAV?$BasicString@D@@ ?$NiTMapBase@V?$DFALL@PAV?$BasicString@D@@@@EPAV?$BasicString@D@@ ?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAULandscapeFeature@@ ?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAULandscapeFlatSpot@@ ?$NiTPointerListBase@V?$NiTPointerAllocator@I@@V?$NiPointer@VNiAVObject@@@@	PTR_FUN_0070fcf4 PTR_FUN_0070fd00 PTR_FUN_0070fd0c PTR_FUN_0070fd28 PTR_FUN_0070fdc4 PTR_FUN_0070fe20	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ??1LandscapeManager@@QAE@XZ	e6770	open	small			low	0 21/27 (comparedx9,storedx12 | comparedx14,regarg,storedx12)
-??1LandscapeManager@@QAE@XZ	e6770	open	args			low	constant on one side only: stringint_map_clear#5 ours() orig(r:0)
 ?AddFeature@LandscapeManager@@QAEX_NMMMM@Z	ed370	match	small			low	0 15/14 (storedx15 | storedx14)
 ?DeleteFeatures@LandscapeManager@@QAEXXZ	e8560	inlined	small			low	-0(storedx3): via FUN_00522010
 ?DeleteFlatSpots@LandscapeManager@@QAEXXZ	e8500	inlined	small			low	-0(storedx3): via FUN_00522010
@@ -18,19 +17,12 @@
 ?PrepareTerrains@LandscapeManager@@QAEX_N@Z	ed490	open	float			low	counts ours/original: 500 2/1
 ?PrepareTerrains@LandscapeManager@@QAEX_N@Z	ed490	open	small		9(compared)	medium	
 ?PrepareTerrains@LandscapeManager@@QAEX_N@Z	ed490	open	small			low	0 15/10 (comparedx4,pushed,storedx10 | storedx10)
-?PrepareTerrains@LandscapeManager@@QAEX_N@Z	ed490	open	args			low	constant on one side only: FUN_004e9740#0 ours(0, r:0) orig(*, *, *, *, *, *, *, *, *, *, *, *, *, r:0); operator_new#0 ours(16, r:5) orig(16); FUN_004ec270#0 ours() orig(r:0)
-?ProbeLand@LandscapeManager@@QAEEHHH@Z	e7060	open	string		"Context expected, but not found for 0x%x" "Querying non-existant context (context=0x%x)."	high	
+?ProbeLand@LandscapeManager@@QAEEHHH@Z	e7060	open	string			low	-"Context expected, but not found for 0x%x": via FUN_005196c0; -"Querying non-existant context (context=0x%x).": via FUN_005196c0
 ?ProbeLand@LandscapeManager@@QAEEHHH@Z	e7060	open	float			low	counts ours/original: 1 3/5
-?ProbeLand@LandscapeManager@@QAEEHHH@Z	e7060	open	small		2(regargx2)	medium	
-?ProbeLand@LandscapeManager@@QAEEHHH@Z	e7060	open	small			low	0 2/3 (compared,pushed | compared,pushed,regarg)
-?ProbeLand@LandscapeManager@@QAEEHHH@Z	e7060	open	args			low	constant on one side only: FUN_00519880#0 ours(*) orig(r:0)
+?ProbeLand@LandscapeManager@@QAEEHHH@Z	e7060	open	small			low	0 2/3 (compared,pushed | compared,pushed,regarg); -2(regargx2): via FUN_005196c0
 ?RestoreNavTextures@LandscapeManager@@QAEXXZ	e8ea0	inlined+	small			low	0 5/1 (compared,storedx4 | stored)
 ?UpdateStreaming@LandscapeManager@@QAEXHH@Z	e7950	match	small			low	0 4/2 (pushed,storedx3 | storedx2)
-?UpdateStreaming@LandscapeManager@@QAEXHH@Z	e7950	match	args			low	constant on one side only: FUN_00515cb0#0 ours(*) orig(*, r:0)
 ?UseLBTextures@LandscapeManager@@QAEXXZ	e8860	inlined	small			low	0 7/3 (comparedx5,storedx2 | compared,storedx2)
-?UseLBTextures@LandscapeManager@@QAEXXZ	e8860	inlined	args			low	constant on one side only: CIfmod#1 ours() orig(r:0)
-?UseLPTextures@LandscapeManager@@QAEXXZ	e8b60	open	small	1(storedx2) 8(compared)	9(compared)	medium	
-?UseLPTextures@LandscapeManager@@QAEXXZ	e8b60	open	small			low	0 12/13 (compared,storedx11 | comparedx2,storedx11)
-?UseLPTextures@LandscapeManager@@QAEXXZ	e8b60	open	args			low	constant on one side only: CIfmod#0 ours(r:0) orig()
+?UseLPTextures@LandscapeManager@@QAEXXZ	e8b60	open	small			low	compared 8 against 9 (< against <=); 0 12/13 (compared,storedx11 | comparedx2,storedx11); +1(storedx2): ours inlines FUN_00511f10
 ?UseNavTextures@LandscapeManager@@QAEXXZ	e8a10	inlined+	float			low	-1: via FUN_004e8ea0
 ?UseNavTextures@LandscapeManager@@QAEXXZ	e8a10	inlined+	small			low	-0(stored): via FUN_004e8ea0; +1(stored): ours inlines FUN_00516e10; -10(stored): via FUN_004e8ea0
