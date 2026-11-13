@@ -551,7 +551,6 @@ MusicPlayer m_volume / m_taperVolume / m_cues, CanCrossFade, FindCue; AudioListe
 g_bMessagePictureIsModel	ui/MessageBox.h	set by SetMessagePicture for pictures 0..99 and villains below 30; no reader found
 g_messagePictureModels / PIC_MODEL	ui/MessageBox.h	the 0..99 pictures are clones of 4d5e58[i]; what the array holds not looked up (its loader)
 g_bNoCopyrightNotice	ui/MessageBox.h	one test before the copyright lines; who sets it unknown
-g_bReleaseBuild	ui/MessageBox.h	0 formats "Beta Version"; one reader
 DrawContinueButton	ui/MessageBox.h	the "Continue" tip; callers use it as a screen's exit button
 RandomPirateEnding	src/duel/DuelIntro.h	the three endings are known only as animation ranges (0x5e7.., 0x5f7.., 0x600..), not what they show
 TPF_PirateEnding0 / 2 / 3	src/game/GameTypes.h	the flags 4 / 8 / 16 PlayDuelVictory records from the ending; the career page reads them back

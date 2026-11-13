@@ -27,7 +27,7 @@ g_landmarkModels	label-inside	g_dolphinSplashModel (4dd280) is [LANDMARK_MODEL_D
 g_questIcons	label-inside	g_topPiratePortraits (4d4658) is [QI_FirstTopPirate]; the top-ten page now draws those (globals audit)
 g_burningSmokeModels	label-inside	g_shipDamageSmokeModel (4cd5d8) is [BURNING_SMOKE_MEDIUM]; no source uses that name
 g_battleButtonModels	dead-branch	28 slots by button id, never loaded; the only button (7, the compass) is drawn by its own branch. In the original the array's later slots are other models (g_menuBulletDownModel at [4])
-g_app	label-inside	g_bAppActive (326b3c) is a PiratesApp member
+g_app	label-inside	g_bAppActive (326b3c) is a PiratesApp member; g_bReleaseBuild (326b74) is m_version.major (+0x3c): MessageBox now reads the member (alias audit)
 g_playerName	label-inside	the database's label at +8 is the stringp's text
 g_threadSlot	label-inside	g_threadTlsIndex (326c28) is the TlsSlot's index member
 g_timedEffects	label-inside	the image's g_duelTimeStep (3268ec) is overrideMs (+0x10, Duel's store at 41e979); Duel now writes the member (globals audit)

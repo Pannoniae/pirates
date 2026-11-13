@@ -1095,4 +1095,3 @@ int g_bMessagePictureIsModel;
 int g_continueButtonAnimation = -1;
 int g_continueButtonAnimationMs;
 bool g_bNoCopyrightNotice = true;
-short g_bReleaseBuild;

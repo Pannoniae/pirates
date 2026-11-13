@@ -109,6 +109,15 @@ image's (link order), which changes only which remark group gets which level fro
 > added" was read as 0xadded). Removed externs, so regenerated: g_topPiratePortraits, g_dolphinSplashModel,
 > g_bPassingTime, g_duelTimeStep (each a member or element of another global in the image; NOTES "globals audit").
 > The audit itself: `python tools/modern/audit_globals.py` (checks/globals_audit.tsv).
+>
+> **Alias audit (2026-11-13, evening):** `python tools/modern/audit_aliases.py [--no-compile] [--orphans] [--gate]`
+> finds one original variable under two of our names: every data symbol of the tree, compiled with cl 13.10, with
+> its gog rva and its size in the ORIGINAL's layout (audit_globals.py measures with the modern compiler, whose
+> std::vector / std::string are smaller: our AudioSystem is 0x764 there and 0x79c in the original, which is how
+> g_musicPositionMs at +0x798 slipped through), and every symbol at or inside another's extent, with the member at
+> that offset. Exit 1 on an overlap not in checks/alias_audit.tsv. Rerun after adding a global or changing a class
+> of a global object. Output in build/tmp_alias/ (aliases.tsv, symbols.tsv, extents.tsv; orphans.tsv and
+> gate_pairs.tsv with the options).
 
 `pirates64.exe` links and runs headless from WinMain to the main menu: 60 frames of ShowMessageBox's loop with
 DrawMainMenuTitle, no crash, nothing on the user's desktop (foreground window unchanged, no stray process).

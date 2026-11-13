@@ -763,7 +763,7 @@ int ShowMessageBox(int x, int y, const char* image, unsigned int disabledOptions
                         s_copyrightTextSize, s_copyrightColour, HUD_ALIGN_WRAP | HUD_ALIGN_CENTRED,
                         s_copyrightWrapWidth, 0);
             String version;
-            version.Format(g_bReleaseBuild != 0 ? "Version %s\n" : "Beta Version %s\n",
+            version.Format(g_app.m_version.major < 1 ? "Beta Version %s\n" : "Version %s\n",
                            g_versionText.m_chars);
             g_hudTextSize = s_copyrightTextSize;
             DrawHudText(NULL, version.m_chars, g_hudWidth - g_hudWidth / 32,

@@ -85,6 +85,5 @@ extern SceneModel g_continueButtonModel;
 extern int g_continueButtonAnimation;           // 7 while the cursor is over it, else 0
 extern int g_continueButtonAnimationMs;
 extern bool g_bNoCopyrightNotice;               // the pause menu's boxes leave out the copyright lines
-extern short g_bReleaseBuild;                   // 0 shows "Beta Version"
 
 #endif

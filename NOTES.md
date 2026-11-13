@@ -3639,3 +3639,55 @@ None of the four items was a render fault; no game, engine or port.patch change 
   only to copy its context and stack, then walked from the copy) and .dmp beside the exe (or %TEMP%). Once per hang,
   at most 3 a run. The game is never stopped. In headless runs it also prints "pirates64: no frame for N ms, hang
   report ..." to the debugger. Tested by spinning the main thread from cdb (build/run64_freeze2/hang.txt).
+- 2026-11-13, pcx: the dark dots on the daughter's face in the dance box are the original's own (render oracle,
+  build/tmp_freeze/pcx/cap_pcx.py: its replayed frame shows them). DecodePcx gives index 0xFF alpha 0 and DrawHudQuad
+  alpha-tests it away; in five of the seven shipped pictures 255 is a bright colour inside the subject, never a key
+  region (where255.py). Fixed under PIRATES_BUGFIX (every index opaque); composites before / after over grey:
+  build/tmp_freeze/pcx/*_before.png / *_after.png. Our decoder equals Pillow on all seven (ours.py).
+
+## 2026-11-13: alias audit (tools/modern/audit_aliases.py, checks/alias_audit.tsv)
+
+The bug class: one original variable, two names in our source, each used by different functions (the dance's
+g_musicPositionMs). Why yesterday's globals audit missed that one: it measures every object with the MODERN x86
+compiler, and VC14's std::vector is 12 bytes where VC7.1's is 16. Our AudioSystem is 0x764 there and 0x79c under cl
+13.10, which agrees with the layout check (m_startPosition at 0x798). So 4ed510 lay "past" the object. (The previous
+entry's 0x7a4 is only the gap to g_soundDataPool. +0x79c is never accessed, and +0x7a0 is a remark-group id that the
+static initialiser 2bbe60 writes and nothing reads. No member is missing.)
+
+The new tool compiles every source with cl 13.10. It takes each data symbol's size from sizeof under that compiler
+(1293 of 1311 symbols; the other 18 are local statics, sized by their gap). It then reports every symbol that
+starts at or inside another's extent, names the member / element at that offset (resolved by the 13.10 compiler: types
+and offsets read back through error messages), and lists the original functions that reach the address.
+Result: 27 overlaps.
+
+- **g_bReleaseBuild (326b74) is g_app.m_version.major (+0x3c).** Ours was a separate short that nothing set, so the
+  version line under the copyright notice on the pauseMenuBG screens (ShowMessageBox, 30ea0) always read "Beta
+  Version 1.0.2.0". The original tests `major >= 1` (`cmp word [726b74], 1; jae`), the same test OptionsMenu
+  already made on the member. Fixed: MessageBox reads the member; the extern and the definition are gone.
+  Yesterday's audit had g_app as "label-inside" for g_bAppActive and did not see that a source defined a second
+  name inside it. The gate could not see it either: it resolves both names to 326b74.
+- The other 26 were already judged yesterday (globals_audit.tsv) and are now rows of checks/alias_audit.tsv, plus
+  6 automatic ones:
+  - FX_INTERFACE_WIDTH / HEIGHT: a const in a header, one copy per source (6 pairs).
+  - Read-only copies with equal values: g_duelMoveAnims row 10 = g_duelStagePlacements[0]; TownScene's
+    s_merchantModelFormat and s_bLeaderScenePirate* = CrewModels' tables.
+  - Our buffers longer than the original's (separate variables in both): g_duelNumberText, g_soundFilePath.
+  - Storage the original shares between the plunder and leader scenes (never active at once).
+  - g_battleButtonModels: in the original 4d1058 is one 68-model array (static initialiser 2ba4d0) that the game
+    names in parts; the only battle button is drawn by its own branch, so the 28 slots are never read.
+- Extents (build/tmp_alias/extents.tsv): the original's absolute accesses past the end of one of our symbols, before
+  the next label. All of them are static initialisers' stores (unnamed remark-group ids, engine RTTI objects),
+  local-static guard words, or the overlaps above. No class object of ours is shorter than the original's use of it.
+- Orphans (--orphans): .data the original names absolutely and we have no symbol for. Gamebryo's statics,
+  local-static guard words, one string, and 327060, which is BackgroundLoader's s_fileLoadMutex (FFileLoader::Load
+  119110 locks it; a separate mutex, not an alias). Its names row (u124) holds the modern decorated name, while cl
+  13.10 emits a file static as `_s_x`; the tool now also looks a static up by its identifier.
+- The unmapped symbols (598): `$S` guards, VC7.1's iostream statics, and read-only constants the original has as
+  immediates. None are mutable game state apart from s_fileLoadMutex.
+- The gate's `-X +Y` globals (--gate, results/gate/*.tsv, 12 hours old): 24 rows after removing same-object pairs and
+  loop end pointers. Every one is inlining (the callee's globals counted in one side only) or a stale row; none is
+  a function of ours on a different variable than its original.
+- Verified: audit_aliases exits 0. audit_globals has no new problems (its 17 unmapped are other workers' new
+  PIRATES_MODERN symbols). buildcheck ui/MessageBox.h: 39 files, 0 fail. scan x64 of MessageBox.cpp and
+  GameGlobals.cpp: both compile. tucheck MessageBox.cpp: verdicts unchanged. The logic tests (worldgen, monthly,
+  landbattle, save 1..3; sailing 1; existing dumps, the original not run): all identical.

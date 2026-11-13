@@ -92,7 +92,8 @@ paths for out-of-range items / portraits, the last option line without '\n'.
 ### Names unsure
 
 checks/provisional_names.tsv: g_bMessagePictureIsModel (set, never read here), g_bNoCopyrightNotice,
-g_bReleaseBuild, PIC_MODEL / g_messagePictureModels (what the 0..99 pictures are), the portrait ranges.
+PIC_MODEL / g_messagePictureModels (what the 0..99 pictures are), the portrait ranges. (g_bReleaseBuild was a
+second name for g_app.m_version.major, 326b74, merged 2026-11-13.)
 
 ### Next
 
