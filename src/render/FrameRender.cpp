@@ -13,6 +13,7 @@
 #include "game/GameTypes.h"
 #include "input/Input.h"
 #include "menu/PauseMenu.h"
+#include "platform/HeadlessScript.h"
 #include "platform/MovieAndGamepad.h"
 #include "platform/WinMain.h"
 #include "render/AdvancedLighting.h"
@@ -278,6 +279,7 @@ void RenderFrame(bool keepHud, float flashDuration, const NiPoint3* lightCentre)
             // Widescreen: black beside a 4:3 painting and past an authored set's aspect cap. Vanilla has a 4:3
             // screen and nothing beside.
             DrawAspectBars();
+            HeadlessCaptureFrame();
 #endif
             g_spCamera->SwapBuffers();
         }

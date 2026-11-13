@@ -1,0 +1,8 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+?CheckLandPathsToGate@@YA_N_N@Z	3a800	match	small			low	0 7/13 (pushedx7 | comparedx3,pushedx10)
+?CheckLandPathsToGate@@YA_N_N@Z	3a800	match	args			low	constant on one side only: FUN_00502e10#0 ours(0, 0, 13, 9, *, *, *) orig(0, 13, 9, 0, 0, 0)
+?GetLandPathDirection@@YAHHHHH@Z	39fe0	match	order	FUN_00502cd0 FUN_00502e10 FUN_00502c80 FUN_00431910	FUN_00502c80 FUN_00502cd0 FUN_00502e10 FUN_00431910	low	same callees, another order from call 0
+?OpenLandBattleScene@@YAXXZ	3a240	open	small	165(pushed)		medium	
+?OpenLandBattleScene@@YAXXZ	3a240	open	small			low	0 6/2 (pushedx5,stored | pushed,stored); 1 2/1 (pushedx2 | regarg)
+?RunLandBattle@@YA?AUDuelOutcome@@H@Z	38e30	open	small			low	1 17/29 (comparedx5,pushedx9,storedx3 | comparedx6,pushedx19,regarg,storedx3); 100 8/6 (comparedx4,pushed,storedx3 | comparedx3,pushed,storedx2)
+?RunLandBattle@@YA?AUDuelOutcome@@H@Z	38e30	open	args			low	constant on one side only: UnkPlaySound1#0 ours(170, 0xffffffff, 0xffffffff, 0xffffffff, 0, -1, 0xffffffff) orig(170, 0xffffffff, 0xffffffff, -1, r:0); UnkPlaySound1#2 ours(173, 0xffffffff, 0xffffffff, 0xffffffff, 0, -1, 0xffffffff) orig(173, 0xffffffff, 0xffffffff, -1, r:0); FUN_0043a0c0#0 ours(*, 0|1) orig(); FUN_004aa230#0 ours(1) orig(); FUN_00498570#0 ours(1, 1) orig(); ind+0#0 ours(*) orig(1); ind+0#1 ours(*) orig(1); ind+0#2 ours(*) orig(1); ind+0#3 ours(*) orig(1); ind+0#4 ours(*) orig(1); ind+0#5 ours(*, r:26) orig(1, r:26); ind+0#6 ours(*) orig(1); ind+0#7 ours(*) orig(1); ind+0#8 ours(*) orig(1); ind+0#9 ours(*) orig(1); ind+0#10 ours(*) orig(1); ind+0#11 ours(*) orig(1); ind+0#12 ours(*) orig(1); ind+0#13 ours(*, r:12) orig(1, r:12); ind+0#14 ours(*) orig(1)

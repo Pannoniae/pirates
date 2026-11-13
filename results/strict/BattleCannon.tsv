@@ -1,0 +1,10 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+?CheckBattleShipsOnReef@@YAXHH@Z	78410	match	small			low	0 5/4 (compared,pushedx4 | pushedx4)
+?MoveBattleShip@@YAXHH_N@Z	77500	open	small			low	0 2/8 (pushed,stored | comparedx4,pushed,regarg,storedx2)
+?MoveBattleShip@@YAXHH_N@Z	77500	open	args			low	constant on one side only: UnkPlaySound1#0 ours(75, 0xffffffff, 0xffffffff, 0xffffffff, *, -1, 0xffffffff) orig(75, 0xffffffff, 0xffffffff, -1, r:0, r:0xffffffff, r:0xffffffff)
+?RunBattleShipAI@@YAHHH@Z	78730	open	small		7(compared)	medium	
+?RunBattleShipAI@@YAHHH@Z	78730	open	small			low	0 39/45 (pushedx31,regarg,storedx7 | comparedx3,pushedx32,regargx2,storedx8); 2 7/8 (comparedx4,storedx3 | comparedx4,storedx4); 100 13/14 (comparedx13 | comparedx14)
+?RunBattleShipAI@@YAHHH@Z	78730	open	args	struct1_appendF#1(*, " Board"|" Strike")	struct1_appendF#1(" Board")	high	different constants
+?RunBattleShipAI@@YAHHH@Z	78730	open	args	FUN_00485380#0(*, *|0xffffffff, 0)	FUN_00485380#0(*, 0xffffffff, 0)	high	different constants
+?RunBattleShipAI@@YAHHH@Z	78730	open	args			low	constant on one side only: rand#2 ours(r:0) orig(); FUN_004afe00#1 ours(*) orig(*, 0); AddLogEvent#0 ours(48, *, *, *) orig(48, *, 0, 0); EndShipGroupMission#0 ours(*, *) orig(*, 0)
+?ShowCrewOnDeck@@YAXPAVSceneModel@@HH@Z	78690	match	args			low	constant on one side only: FUN_004baaa0#0 ours() orig("D_Crew_", 7, 1, *); FUN_004dad10#0 ours(*, "D_Crew_", 7, 1, *) orig(*)

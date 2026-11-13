@@ -1,0 +1,12 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+?DuelFightersFree@@YAHXZ	19a60	open	small		40(compared) 47(compared) 66(compared) 69(compared) 80(compared) 83(compared)	medium	
+?DuelTestMenu@@YAXXZ	19370	open	small			low	0 51/31 (pushedx47,storedx4 | pushedx27,storedx4); 5 1/2 (compared | comparedx2)
+?DuelTestMenu@@YAXXZ	19370	open	args			low	constant on one side only: UnkShowMsgOrAskPlayer#4 ours(*, *, "mutiny.pcx", 0, 0xffffffff, 0, 0, 0xffffffff, 0, 0) orig(*, *, "mutiny.pcx", *, 0xffffffff, *, *, 0xffffffff, *, *); UnkShowMsgOrAskPlayer#5 ours(*, *, "mutiny.pcx", 0, 0xffffffff, 0, 0, 0xffffffff, 0, 0) orig(*, *, "mutiny.pcx", *, 0xffffffff, *, *, 0xffffffff, *, *); UnkShowMsgOrAskPlayer#7 ours(*, *, "mutiny.pcx", 0, 0xffffffff, 0, 0, 0xffffffff, 0, 0) orig(*, *, "mutiny.pcx", *, 0xffffffff, *, *, 0xffffffff, *, *); UnkShowMsgOrAskPlayer#8 ours(*, *, "mutiny.pcx", 0, 0xffffffff, 0, 0, 0xffffffff, 0, 0) orig(*, *, "mutiny.pcx", *, 0xffffffff, *, *, 0xffffffff, *, *)
+?InitDuelWaterReflection@@YAXPAVNiNode@@PAVReflection@@@Z	19de0	match	small	10(compared)	11(compared)	medium	
+?LoadTavernInterface@@YAPAVSceneModel@@H@Z	19cc0	match	small			low	0 32/35 (pushedx32 | pushedx32,regargx3); 1 5/1 (pushedx4,stored | stored)
+?LoadTavernInterface@@YAPAVSceneModel@@H@Z	19cc0	match	args	FUN_004baa30#0(*, "tav_d_iface.nif", 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0, 1)	FUN_004baa30#0(*, "tav_d_iface.nif", 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0, r:0)	high	different constants
+?LoadTavernInterface@@YAPAVSceneModel@@H@Z	19cc0	match	args	FUN_004baa30#1(*, "tav_f_iface.nif", 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0, 1)	FUN_004baa30#1(*, "tav_e_iface.nif", 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0, r:0)	high	different constants
+?LoadTavernInterface@@YAPAVSceneModel@@H@Z	19cc0	match	args	FUN_004baa30#2(*, "tav_e_iface.nif", 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0, 1)	FUN_004baa30#2(*, "tav_f_iface.nif"|"tav_s_iface.nif", 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0, r:0)	high	different constants
+?ReleaseDuelWaterReflection@@YAXPAVReflection@@@Z	19e90	match	small	10(compared)	11(compared)	medium	
+?RenderDuelWaterReflection@@YAXPAVReflection@@PAVNiAVObject@@@Z	19ec0	match	small	10(compared)	11(compared)	medium	
+?RenderDuelWaterReflection@@YAXPAVReflection@@PAVNiAVObject@@@Z	19ec0	match	args			low	constant on one side only: ind+70#0 ours(*, *) orig(*, 1); ind+70#1 ours(*, *) orig(*, 1)

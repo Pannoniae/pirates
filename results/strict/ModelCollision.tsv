@@ -1,0 +1,5 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+?ModelsCollide@@YA_NPAVSceneModel@@0@Z	c1a50	match	args			low	constant on one side only: FUN_004baaa0#0 ours() orig(1, 0xffffffff, 1); FUN_004baaa0#1 ours() orig(1, 0xffffffff, 1); AddCollider#0 ours(*, 1, 0xffffffff, 1) orig(*); AddCollidee#0 ours(*, 1, 0xffffffff, 1) orig(*)
+?SetCollisionBox@@YAXPAVSceneModel@@_N1PAVNiPoint3@@PBV2@@Z	c1360	inlined	small			low	2 3/2 (pushedx2,stored | pushed,stored)
+?ShowBoundingBox@@YAXPAVSceneModel@@@Z	c1480	inlined+	small			low	1 21/19 (compared,pushedx8,storedx12 | compared,pushedx6,storedx12)
+?ShowBoundingBox@@YAXPAVSceneModel@@@Z	c1480	inlined+	args			low	constant on one side only: ind+70#0 ours(*, *) orig(*, 1)

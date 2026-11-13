@@ -1,0 +1,24 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+??4PediaStyle@@QAEAAU0@ABU0@@Z	ccb10	inlined+	small			low	-0(stored): via string_setS
+?DrawArticle@Pedia@@QAEXXZ	c6070	inlined+	small	37(pushed)		medium	
+?DrawArticle@Pedia@@QAEXXZ	c6070	inlined+	small			low	0 24/59 (pushedx11,regargx2,storedx11 | comparedx15,pushedx8,regargx4,storedx32)
+?DrawArticle@Pedia@@QAEXXZ	c6070	inlined+	args			low	constant on one side only: FUN_0042c610#0 ours(5) orig(); FUN_004ccf60#0 ours(37) orig()
+?DrawStyledText@Pedia@@QAEXHABUPediaStyle@@PAIABV?$BasicString@D@@PAH3@Z	c69f0	inlined+	float			low	--1: via FUN_0042e730
+?DrawStyledText@Pedia@@QAEXHABUPediaStyle@@PAIABV?$BasicString@D@@PAH3@Z	c69f0	inlined+	float			low	counts ours/original: 0.01 1/3
+?DrawStyledText@Pedia@@QAEXHABUPediaStyle@@PAIABV?$BasicString@D@@PAH3@Z	c69f0	inlined+	small	5(pushed)		medium	
+?DrawStyledText@Pedia@@QAEXHABUPediaStyle@@PAIABV?$BasicString@D@@PAH3@Z	c69f0	inlined+	small			low	-54(pushed): via FUN_0042e730; 67 13/12 (pushedx4,regarg,storedx8 | pushedx4,storedx8)
+?DrawStyledText@Pedia@@QAEXHABUPediaStyle@@PAIABV?$BasicString@D@@PAH3@Z	c69f0	inlined+	args			low	constant on one side only: string_setS2#0 ours(*, r:67) orig(*, *)
+?DrawTaggedText@Pedia@@QAE_NV?$BasicString@D@@PAH111@Z	c6e90	open	string	"/"		high	
+?DrawTaggedText@Pedia@@QAE_NV?$BasicString@D@@PAH111@Z	c6e90	open	small	1(pushed)		medium	
+?DrawTaggedText@Pedia@@QAE_NV?$BasicString@D@@PAH111@Z	c6e90	open	small			low	0 5/18 (storedx5 | comparedx5,storedx13)
+?HandleArticleInput@Pedia@@QAEXH@Z	c79c0	open	float		-1	high	
+?HandleArticleInput@Pedia@@QAEXH@Z	c79c0	open	small	2(pushedx2)	45(pushedx3) 46(pushed) 54(pushed)	medium	
+?HandleArticleInput@Pedia@@QAEXH@Z	c79c0	open	small			low	0 12/18 (storedx12 | regargx4,storedx14); 1 5/7 (pushedx4,stored | regargx5,storedx2); +3(pushed): ours inlines UnkPlaySound1; 5 7/3 (comparedx2,pushedx5 | comparedx2,regarg)
+?OpenArticle@Pedia@@QAEXV?$BasicString@D@@@Z	c5d60	inlined+	vtable	NiRefObject SceneModel	PTR_FUN_006fd14c	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+?OpenArticle@Pedia@@QAEXV?$BasicString@D@@@Z	c5d60	inlined+	small			low	0 20/17 (comparedx6,pushedx6,storedx8 | comparedx4,pushedx4,storedx9)
+?OpenArticle@Pedia@@QAEXV?$BasicString@D@@@Z	c5d60	inlined+	args			low	constant on one side only: FUN_004bdca0#0 ours("PediaAlpha2.dds", 0, *, 0, 0, *, *, 0xffffffff, 0, 0, 0x400, 0x300) orig(*, 0, 0, *, *, 0xffffffff, 0, 0, 0x400, 0x300, r:"PediaAlpha2.dds")
+?ParseColour@@YAXV?$BasicString@D@@PAI@Z	c7520	inlined+	string	"RED"		high	
+?ParseColour@@YAXV?$BasicString@D@@PAI@Z	c7520	inlined+	vtable		DAT_0070daa0	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+?ParseColour@@YAXV?$BasicString@D@@PAI@Z	c7520	inlined+	small			low	-0(stored): via string_setS
+?ParseColour@@YAXV?$BasicString@D@@PAI@Z	c7520	inlined+	args	ind#4(*, "RED")	ind#4(*, vt:DAT_0070daa0)	high	different constants
+?ParseLink@@YAXV?$BasicString@D@@PAV1@@Z	c78b0	open	small		0(stored)	medium	

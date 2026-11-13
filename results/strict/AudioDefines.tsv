@@ -1,0 +1,15 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+?LoadAudio2DScripts@@YA_NXZ	99810	open	small	1(pushed)		medium	
+?LoadAudio2DScripts@@YA_NXZ	99810	open	small			low	0 1/9 (stored | regargx8,stored)
+?LoadAudio2DScripts@@YA_NXZ	99810	open	args			low	constant on one side only: FUN_004fadc0#0 ours(0x137, 16, 1) orig(r:0x137, r:16)
+?LoadAudio3DScripts@@YA_NXZ	9a010	open	small	1(pushed)		medium	
+?LoadAudio3DScripts@@YA_NXZ	9a010	open	small			low	0 1/15 (stored | regargx14,stored); 244 2/1 (compared,stored | stored)
+?LoadAudio3DScripts@@YA_NXZ	9a010	open	args			low	constant on one side only: FUN_004fadc0#0 ours(245, 22, 1) orig(r:245, r:22); ind#0 ours(*, "Script ID") orig(*, "Script ID", r:0); ind#8 ours(*, "Min Time Delay") orig(*); ind#9 ours(*, "Max Time Delay") orig(*); ind#10 ours(*, "Start Position") orig(*); ind#11 ours(*, "End Position") orig(*); operator_new#2 ours(32) orig(32, r:0)
+?LoadAudioDefines@@YA_NXZ	98b50	open	small		48(compared)	medium	
+?LoadAudioDefines@@YA_NXZ	98b50	open	small			low	0 76/41 (comparedx68,storedx8 | comparedx3,regargx25,storedx13); 1 3/2 (compared,pushedx2 | comparedx2); 3 4/2 (comparedx2,pushed,regarg | comparedx2); 4 4/2 (comparedx2,pushed,regarg | comparedx2); 5 5/3 (comparedx2,regarg,storedx2 | compared,storedx2); 16 1/2 (pushed | compared,pushed); 20 1/2 (pushed | compared,pushed); 28 3/2 (compared,regarg,stored | compared,stored)
+?LoadAudioDefines@@YA_NXZ	98b50	open	args	operator_new#7(24)	operator_new#7(32, r:0, r:0)	high	different constants
+?LoadAudioDefines@@YA_NXZ	98b50	open	args	operator_new#10(32)	operator_new#10(24, r:1)	high	different constants
+?LoadAudioDefines@@YA_NXZ	98b50	open	args			low	constant on one side only: FUN_004fadc0#0 ours(0x204, 32, 1) orig(r:0x204, r:32); ind#8 ours(*, "In Duel Deck0") orig(*); ind#9 ours(*, "In Duel Deck1") orig(*); ind#10 ours(*, "In Duel Deck2") orig(*); ind#11 ours(*, "In Duel Pool0") orig(*); ind#12 ours(*, "In Duel Pool1") orig(*); ind#13 ours(*, "In Duel Tavern") orig(*); ind#14 ours(*, "In Duel Rampart") orig(*); ind#15 ours(*, "In Dance") orig(*); ind#16 ours(*, "In Carib") orig(*); ind#17 ours(*, "In LandBattle") orig(*); ind#18 ours(*, "In DuelCapt1") orig(*); ind#19 ours(*, "In DuelCapt2") orig(*); ind#20 ours(*, "In DuelCapt3") orig(*); ind#21 ours(*, "In DuelCapt4") orig(*); ind#22 ours(*, "In DuelPir1") orig(*); ind#23 ours(*, "In DuelPir2") orig(*); ind#24 ours(*, "In DuelUber") orig(*); ind#25 ours(*, "In Mansion Generic") orig(*); ind#26 ours(*, "In Mansion Dau") orig(*); ind#27 ours(*, "In Mansion Gov") orig(*); ind#28 ours(*, "In Tavern") orig(*); ind#29 ours(*, "In Tavern Speech") orig(*); ind#30 ours(*, "In Tavern Strange") orig(*); ind#31 ours(*, "In Opening") orig(*); operator_new#14 ours(32) orig(32, r:0)
+?LoadSoundScapes@@YA_NXZ	9aa50	open	small		60(compared)	medium	
+?LoadSoundScapes@@YA_NXZ	9aa50	open	small			low	0 15/1 (comparedx13,storedx2 | stored); 15 2/1 (compared,stored | stored)
+?LoadSoundScapes@@YA_NXZ	9aa50	open	args			low	constant on one side only: FUN_004fadc0#0 ours(16, 23, 1) orig(r:16, r:23)

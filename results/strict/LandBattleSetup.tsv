@@ -1,0 +1,4 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+?AddLandUnit@@YAXHHHHHH@Z	31c80	open	small			low	0 4/1 (comparedx4 | compared); 16 2/1 (comparedx2 | compared)
+?PlaceLandTroops@@YAXH@Z	31ed0	match	small	16(comparedx2)	15(comparedx2)	medium	
+?StartLandTurn@@YAXH@Z	31840	open	small			low	0 25/7 (storedx25 | storedx7)

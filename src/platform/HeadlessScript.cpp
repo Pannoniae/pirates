@@ -8,6 +8,7 @@
 
 #include "menu/MainMenu.h"
 #include "platform/Application.h"
+#include "render/Renderer.h"
 
 namespace {
 
@@ -26,6 +27,7 @@ volatile LONG s_headlessHeld[256];
 // A `shot` action's file, taken by the next HeadlessCaptureFrame.
 CRITICAL_SECTION s_shotLock;
 char s_shotPath[32];
+bool s_bShotLockReady;
 
 int HeadlessVirtualKey(const char* name) {
     static const struct {
@@ -200,6 +202,8 @@ void StartHeadlessScript(HWND window, const char* commandLine) {
     }
     fclose(file);
     s_headlessWindow = window;
+    InitializeCriticalSection(&s_shotLock);
+    s_bShotLockReady = true;
     HookPolledKeys();
     HeadlessLog("headless: %d actions from %s", s_headlessActionCount, path);
     CloseHandle(CreateThread(NULL, 0, HeadlessScriptThread, NULL, 0, NULL));
@@ -237,5 +241,86 @@ int HeadlessMainMenuAction() {
 
 bool HeadlessKeyHeld(int virtualKey) {
     return s_headlessHeld[virtualKey & 0xff] != 0;
+}
+
+void HeadlessCaptureFrame() {
+    if (!s_bShotLockReady) {
+        return;
+    }
+    char path[sizeof(s_shotPath)];
+    EnterCriticalSection(&s_shotLock);
+    strcpy(path, s_shotPath);
+    s_shotPath[0] = '\0';
+    LeaveCriticalSection(&s_shotLock);
+    if (path[0] == '\0') {
+        return;
+    }
+    LPDIRECT3DDEVICE9 device = GetD3DDevice();
+    IDirect3DSurface9* back = NULL;
+    IDirect3DSurface9* copy = NULL;
+    D3DSURFACE_DESC desc;
+    if (FAILED(device->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &back))) {
+        HeadlessLog("headless: shot %s: no back buffer", path);
+        return;
+    }
+    back->GetDesc(&desc);
+    HRESULT hr = device->CreateOffscreenPlainSurface(desc.Width, desc.Height, desc.Format, D3DPOOL_SYSTEMMEM, &copy,
+                                                     NULL);
+    if (SUCCEEDED(hr)) {
+        hr = device->GetRenderTargetData(back, copy);
+    }
+    D3DLOCKED_RECT locked;
+    if (SUCCEEDED(hr)) {
+        hr = copy->LockRect(&locked, NULL, D3DLOCK_READONLY);
+    }
+    if (FAILED(hr)) {
+        HeadlessLog("headless: shot %s: copy failed %08x (format %d)", path, (unsigned)hr, (int)desc.Format);
+    } else {
+        FILE* file = fopen(path, "wb");
+        if (file != NULL) {
+            unsigned int stride = (desc.Width * 3 + 3) & ~3u;
+            BITMAPFILEHEADER fileHeader = {};
+            BITMAPINFOHEADER info = {};
+            fileHeader.bfType = 0x4d42;
+            fileHeader.bfOffBits = sizeof(fileHeader) + sizeof(info);
+            fileHeader.bfSize = fileHeader.bfOffBits + stride * desc.Height;
+            info.biSize = sizeof(info);
+            info.biWidth = (LONG)desc.Width;
+            info.biHeight = (LONG)desc.Height;
+            info.biPlanes = 1;
+            info.biBitCount = 24;
+            fwrite(&fileHeader, sizeof(fileHeader), 1, file);
+            fwrite(&info, sizeof(info), 1, file);
+            unsigned char* row = (unsigned char*)calloc(stride, 1);
+            for (unsigned int y = desc.Height; y-- > 0;) {
+                const unsigned char* source = (const unsigned char*)locked.pBits + y * locked.Pitch;
+                for (unsigned int x = 0; x < desc.Width; x++) {
+                    unsigned char* pixel = row + x * 3;
+                    if (desc.Format == D3DFMT_R5G6B5) {
+                        unsigned int v = ((const unsigned short*)source)[x];
+                        pixel[0] = (unsigned char)((v & 0x1f) * 255 / 31);
+                        pixel[1] = (unsigned char)(((v >> 5) & 0x3f) * 255 / 63);
+                        pixel[2] = (unsigned char)((v >> 11) * 255 / 31);
+                    } else if (desc.Format == D3DFMT_X1R5G5B5 || desc.Format == D3DFMT_A1R5G5B5) {
+                        unsigned int v = ((const unsigned short*)source)[x];
+                        pixel[0] = (unsigned char)((v & 0x1f) * 255 / 31);
+                        pixel[1] = (unsigned char)(((v >> 5) & 0x1f) * 255 / 31);
+                        pixel[2] = (unsigned char)(((v >> 10) & 0x1f) * 255 / 31);
+                    } else {
+                        memcpy(pixel, source + x * 4, 3);
+                    }
+                }
+                fwrite(row, stride, 1, file);
+            }
+            free(row);
+            fclose(file);
+        }
+        copy->UnlockRect();
+        HeadlessLog("headless: shot %s: %ux%u format %d", path, desc.Width, desc.Height, (int)desc.Format);
+    }
+    if (copy != NULL) {
+        copy->Release();
+    }
+    back->Release();
 }
 #endif

@@ -1,0 +1,10 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+?TruncateTextToWidth@@YA_NHPAVFFont@@@Z	87fd0	open	string	""		high	
+?TruncateTextToWidth@@YA_NHPAVFFont@@@Z	87fd0	open	small		133(compared)	medium	
+?TruncateTextToWidth@@YA_NHPAVFFont@@@Z	87fd0	open	small			low	0 2/5 (pushed,stored | pushed,storedx4)
+?TruncateTextToWidth@@YA_NHPAVFFont@@@Z	87fd0	open	args			low	constant on one side only: FUN_004aef70#1 ours(*, "") orig(*)
+?WordWrap@@YAHHH@Z	879f0	open	string	"\n"		high	
+?WordWrap@@YAHHH@Z	879f0	open	small			low	0 2/3 (pushedx2 | regargx2,stored); 10 4/3 (compared,pushedx3 | compared,pushedx2); 32 4/3 (pushedx2,storedx2 | pushed,storedx2)
+?WordWrap@@YAHHH@Z	879f0	open	args			low	constant on one side only: FUN_004f20d0#0 ours("\n", *) orig(*, *, *); FUN_004f1b70#0 ours(32) orig(); FUN_004f24f0#0 ours(10, 0) orig(*, r:0)
+?WordWrapToThreeLines@@YAHH@Z	87e90	open	float			low	counts ours/original: 0.01 1/2
+?WordWrapToThreeLines@@YAHH@Z	87e90	open	small			low	0 3/4 (pushedx3 | pushedx4)

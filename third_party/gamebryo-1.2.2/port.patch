@@ -599,7 +599,25 @@
          NULL, NULL, pcEntryPoint, pcShaderTarget, 
 --- a/CoreLibs/NiDX9Renderer/NiD3DShaderProgramFactory.cpp
 +++ b/CoreLibs/NiDX9Renderer/NiD3DShaderProgramFactory.cpp
-@@ -869,3 +869,22 @@
+@@ -562,13 +562,10 @@
+ bool NiD3DShaderProgramFactory::ResolveShaderFileName(
+     const char* pcOriginalName, char* pcTrueName)
+ {
+-    // See if the file exists as-is
+-    if (NiFile::Access(pcOriginalName, NiFile::READ_ONLY))
+-    {
+-        strcpy(pcTrueName, pcOriginalName);
+-        return true;
+-    }
+-    else
++    // Pirates: 1.1.2 (image 0x1C8860) never tries the name as given: the file name and extension always go after
++    // the program directory. The game's NiFile access test (AssetFile::Accessible) finds files by name alone, so
++    // 1.2.2's "as-is" test accepted a bare "VSTerrain_2BP1_11.vsh", which D3DX then failed to open from the working
++    // directory: every NSB pass ran without its vertex and pixel shaders.
+     {
+         if (!ms_pkFactory)
+         {
+@@ -869,3 +866,22 @@
  //---------------------------------------------------------------------------
  #endif  //#if defined(_XBOX)
  //---------------------------------------------------------------------------

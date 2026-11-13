@@ -1,0 +1,5 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+?CreateMendozaQuest@@YAHH@Z	4bfe0	inlined	small			low	0 3/2 (pushedx2,stored | pushed,stored); -5(compared): via GetRandomDuelingSkill
+?HandleMissionOutcome@@YAXHW4eMissionStatus@@@Z	4d2e0	open	small			low	1 35/34 (comparedx17,pushedx15,storedx3 | comparedx20,pushedx6,regargx5,storedx3)
+?HandleMissionOutcome@@YAXHW4eMissionStatus@@@Z	4d2e0	open	args	struct1_setF#21(*, "The evil Mr. @NPCNAME emerges from hiding below decks. ", *, *, *)	struct1_setF#21("The evil @EVILNAME emerges from hiding below decks. "|"The evil @TOP10 emerges from hiding below decks. "|"The evil Mr. @NPCNAME emerges from hiding below decks. ", *, *, *)	high	different constants
+?HandleMissionOutcome@@YAXHW4eMissionStatus@@@Z	4d2e0	open	args			low	constant on one side only: FUN_004a3f10#0 ours(1) orig(); GiveMapPiece#0 ours(1, *, *, 1, 1) orig(*, *, *, *, *)

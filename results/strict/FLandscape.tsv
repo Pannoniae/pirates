@@ -1,0 +1,20 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+??0FLandscape@@QAE@XZ	111900	match	vtable	FLandscape	PTR_FUN_00711868	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+??_GFLandscape@@UAEPAXI@Z	1119c0	inlined	vtable	FLandscape	PTR_FUN_00711868	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+??_GFLandscape@@UAEPAXI@Z	1119c0	inlined	small		1(pushed)	medium	
+?AllocateTerrainCells@FLandscape@@QAEHXZ	112590	open	small			low	0 3/1 (regarg,storedx2 | stored)
+?AllocateTerrainCells@FLandscape@@QAEHXZ	112590	open	args			low	constant on one side only: operator_new#2 ours(*, r:0) orig(*)
+?AttachCell@FLandscape@@QAEXII@Z	112d70	open	small			low	0 2/1 (pushed,stored | pushed)
+?CreateCell@FLandscape@@QAEPAVFLandscapeCell@@IIII@Z	112b00	open	small			low	112 2/3 (pushedx2 | pushedx3)
+?InterpolateHeight@FLandscape@@SAMABVNiPoint3@@IIPBEMMMHPAV2@@Z	113010	match	float			low	counts ours/original: 1.5 3/4
+?InterpolateHeight@FLandscape@@SAMABVNiPoint3@@IIPBEMMMHPAV2@@Z	113010	match	float			low	width (4 float, 8 double): 0 ours 4/8, original 4
+?Load@LandscapeShadowMap@@QAEXPBD@Z	113c00	match	small			low	0 1/2 (pushed | pushed,regarg)
+?Load@LandscapeShadowMap@@QAEXPBD@Z	113c00	match	args			low	constant on one side only: FUN_0054aad0#0 ours() orig(r:0)
+?LoadLandscapeTexture@@YAHPBDH@Z	111f90	match	small			low	1 3/2 (pushedx3 | pushedx2)
+?SetLandscapeTexture@@YAHEPAVNiTexture@@@Z	1120c0	match	small			low	1 2/1 (pushedx2 | pushed)
+?SetShadowMap@FLandscape@@QAEHPBDH@Z	112180	match	small			low	1 4/2 (pushedx4 | pushedx2)
+?SetShadowMap@FLandscape@@QAEHPBDH@Z	112180	match	args			low	constant on one side only: FUN_00512240#0 ours(1) orig(); FUN_00512240#1 ours(1) orig()
+?Shutdown@FLandscape@@QAEHXZ	111c80	open	vtable		PTR_FUN_00712730 PTR_FUN_0071274c	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+?Shutdown@FLandscape@@QAEHXZ	111c80	open	small			low	1 3/2 (pushedx3 | pushedx2)
+?UnloadMaps@FLandscape@@QAEHXZ	112870	match	small			low	0 17/12 (comparedx11,pushed,storedx5 | comparedx8,storedx4)
+?UnloadMaps@FLandscape@@QAEHXZ	112870	match	args			low	constant on one side only: Update#0 ours(0, 1) orig(*, 1)

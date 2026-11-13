@@ -1,0 +1,12 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+?CreatePortraitModel@@YA?AV?$NiPointer@VSceneModel@@@@H@Z	2f100	match	vtable	NiRefObject SceneModel	PTR_FUN_006fd14c	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+?CreateSpecialItemModel@@YA?AV?$NiPointer@VSceneModel@@@@H@Z	2e900	match	vtable	NiRefObject SceneModel	PTR_FUN_006fd14c	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+?DrawContinueButton@@YAXH_NHH@Z	2fee0	match	float			low	width (4 float, 8 double): 1000 ours 8, original 4
+?DrawMessagePicture@@YAXXZ	2fc70	match	float			low	counts ours/original: 2 2/1
+?DrawMessagePicture@@YAXXZ	2fc70	match	small			low	0 10/8 (pushedx10 | pushedx8)
+?SetMessagePicture@@YAXHH@Z	2f7d0	match	small			low	0 78/74 (pushedx77,stored | pushedx68,regargx5,stored); 1 7/8 (pushedx5,storedx2 | pushedx6,storedx2)
+?SetMessagePicture@@YAXHH@Z	2f7d0	match	args	FUN_004baa30#0(*, "major_icon.dds", 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0, 0)	FUN_004baa30#0(*, "admiral_icon.dds"|"count_icon.dds"|"duke_icon.dds"|"major_icon.dds", 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0, r:0)	high	different constants
+?ShowMessageBox@@YAHHHPBDIIP6AXXZP6AXH@ZH_N3@Z	30190	inlined+	float			low	counts ours/original: -1 4/5
+?ShowMessageBox@@YAHHHPBDIIP6AXXZP6AXH@ZH_N3@Z	30190	inlined+	vtable		PTR_FUN_006fd14c	low	also stored by FUN_004baa30
+?ShowMessageBox@@YAHHHPBDIIP6AXXZP6AXH@ZH_N3@Z	30190	inlined+	small			low	0 70/74 (comparedx10,pushedx53,storedx7 | comparedx10,pushedx43,regargx7,storedx14); 54 3/4 (pushedx3 | pushedx4)
+?ShowMessageBox@@YAHHHPBDIIP6AXXZP6AXH@ZH_N3@Z	30190	inlined+	args			low	constant on one side only: GetRawInput#2 ours(0) orig(*); strnicmp#0 ours(*, "dds", 3, r:0xffffffff) orig(*, "dds", 3); FUN_0042fee0#0 ours(*, 0, *, 0xffffffff) orig(*, 0xffffffff); string_format#0 ours(*, *, *) orig("Beta Version %s\n"|"Version %s\n", *)

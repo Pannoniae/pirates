@@ -1,0 +1,30 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+??0BackgroundContext@@QAE@XZ	119da0	match	vtable	?$NiTArray@PAD ?$NiTArray@PAVFFileLoader@@	PTR_FUN_007115f4 PTR_FUN_00711fe0	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+??0FBMPLoader@@QAE@PBD@Z	11a610	match	vtable	FBMPLoader	PTR_FUN_00712014	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+??0FFileBackgroundLoader@@QAE@PAVFFileLoaderFactory@@@Z	118450	match	vtable	?$NiTMapBase@V?$NiTPointerAllocator@I@@PAXPAUBackgroundContext@@ ?$NiTMapBase@V?$NiTPointerAllocator@I@@PAXPAX ?$NiTPointerList@PAUBackgroundContext@@ ?$NiTPointerMap@PAXPAUBackgroundContext@@ ?$NiTPointerMap@PAXPAX FFileBackgroundLoader	PTR_FUN_007119f8 PTR_FUN_00711a10 PTR_FUN_00711a30 PTR_FUN_00711a70 PTR_FUN_00711ac8 PTR_FUN_00711b00	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+??0FFileLoader@@QAE@PBD_N@Z	118f10	inlined	vtable	AssetStream FFileLoader FileStream	PTR_FUN_006f583c PTR_FUN_0071202c	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+??0FFileLoader@@QAE@PBD_N@Z	118f10	inlined	vtable		stream	high	
+??0FFileLoader@@QAE@PBD_N@Z	118f10	inlined	small			low	0 10/20 (storedx10 | comparedx6,pushedx3,storedx11)
+??0FFileLoader@@QAE@PBD_N@Z	118f10	inlined	args			low	constant on one side only: FUN_004f4b20#0 ours(*, 1, *, 0x8000) orig(*, 1, 0, 0x8000); ind#0 ours(*, "Loading Error", *) orig(*, "Loading Error", 0); ind+8#0 ours(*, 1, *, 0x8000) orig(*, 1, 0, 0x8000)
+??0FNIFLoader@@QAE@PBD@Z	11a310	match	vtable	FNIFLoader	PTR_FUN_00711fe4	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+??1FFileBackgroundLoader@@UAE@XZ	1193c0	open	vtable	?$NiTListBase@V?$NiTPointerAllocator@I@@PAUBackgroundContext@@ ?$NiTMapBase@V?$NiTPointerAllocator@I@@PAXPAUBackgroundContext@@ ?$NiTMapBase@V?$NiTPointerAllocator@I@@PAXPAX ?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAUBackgroundContext@@ ?$NiTPointerMap@PAXPAUBackgroundContext@@ ?$NiTPointerMap@PAXPAX FFileBackgroundLoader	PTR_FUN_00710994 PTR_FUN_00710aac PTR_FUN_007115f4 PTR_FUN_007119f8 PTR_FUN_00711a10 PTR_FUN_00711a30 PTR_FUN_00711a58 PTR_FUN_00711a70 PTR_FUN_00711ac8 PTR_FUN_00711b00 PTR_FUN_00711fe0	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+??1FFileBackgroundLoader@@UAE@XZ	1193c0	open	vtable			low	counts ours/original: PTR_FUN_007109b0 1/2
+??1FFileBackgroundLoader@@UAE@XZ	1193c0	open	small			low	0 2/7 (compared,stored | comparedx3,storedx4)
+??1FFileLoader@@UAE@XZ	11a540	match	vtable	AssetStream FFileLoader FileStream	PTR_FUN_006f583c PTR_FUN_0071202c	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+??1FFileLoader@@UAE@XZ	11a540	match	vtable		stream	high	
+??_GFBMPLoader@@UAEPAXI@Z	11a650	identical	vtable	FBMPLoader	PTR_FUN_00712014	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+??_GFNIFLoader@@UAEPAXI@Z	11a4f0	identical	vtable	FNIFLoader	PTR_FUN_00711fe4	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+??_GFTGALoader@@UAEPAXI@Z	11a5c0	identical	vtable	FTGALoader	PTR_FUN_00711ffc	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+?CopyBuffer@FFileBackgroundLoader@@QAE_NPAXIPAPAX@Z	1198f0	inlined+	small			low	3 2/3 (compared,pushed | compared,regarg,stored)
+?Create@FFileLoaderFactory@@UAEPAVFFileLoader@@PBD@Z	1192d0	match	vtable	FTGALoader	PTR_FUN_00711ffc	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+?GetContext@FFileBackgroundLoader@@QAEPAUBackgroundContext@@PAX_N1@Z	119ca0	inlined+	small			low	0 15/7 (comparedx7,storedx8 | comparedx5,storedx2)
+?IsContextFinished@FFileBackgroundLoader@@QAE_NPAX@Z	1196c0	inlined+	small	1(compared)		medium	
+?IsContextFinished@FFileBackgroundLoader@@QAE_NPAX@Z	1196c0	inlined+	args			low	constant on one side only: ReleaseMutex#2 ours(*, r:0) orig(*)
+?Load@FFileLoader@@UAEXXZ	119110	open	string		"Caught unhandled exception while loading file (%s)\n"	high	
+?Load@FFileLoader@@UAEXXZ	119110	open	string			low	counts ours/original: "Loading Error" 1/2
+?Load@FFileLoader@@UAEXXZ	119110	open	small		1(stored) 2(compared)	medium	
+?Load@FFileLoader@@UAEXXZ	119110	open	small			low	0 1/2 (pushed | pushedx2); 3 1/2 (stored | regarg,stored)
+?Load@FFileLoader@@UAEXXZ	119110	open	args			low	constant on one side only: TlsGetValue#0 ours(*) orig(*, *, *, *, *, *, 0xffffffff); WaitForSingleObject#0 ours(*, 0xffffffff) orig(*, 0xffffffff, *, *, *, *, *, 0xffffffff); ind+20#0 ours(*, *, *, *, *, *, *, 0xffffffff) orig(*, *)
+?MakeIndexedFilePath@@YAPADPBDPADH@Z	11a700	match	string	""		high	
+?Run@FFileBackgroundLoader@@UAEXXZ	119e10	inlined+	small			low	0 10/4 (comparedx3,pushedx2,regargx2,storedx3 | compared,pushedx2,stored); 3 1/2 (compared | compared,stored)
+?Run@FFileBackgroundLoader@@UAEXXZ	119e10	inlined+	args			low	constant on one side only: ind#0 ours(*, *, *, *, r:0) orig(*); WaitForSingleObject#0 ours(*, 0xffffffff, r:0) orig(*, 0xffffffff)

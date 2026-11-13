@@ -1,0 +1,17 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+?DrawMapCellFeatures@@YAXPBH0PAH_N@Z	65db0	open	float			low	counts ours/original: -2 4/3
+?DrawMapCellFeatures@@YAXPBH0PAH_N@Z	65db0	open	small		99(compared)	medium	
+?DrawMapCellFeatures@@YAXPBH0PAH_N@Z	65db0	open	small			low	0 55/54 (pushedx54,stored | pushedx53,stored); 1 16/10 (comparedx3,pushedx13 | comparedx3,pushedx7)
+?DrawMapCellFeatures@@YAXPBH0PAH_N@Z	65db0	open	args	ftol2#1(*, *, 0xfffffff6, *)	ftol2#1(0, 0, *)	high	different constants
+?DrawMapCellFeatures@@YAXPBH0PAH_N@Z	65db0	open	args	DrawWorldText#1(*, -2, *, *, 125|250, 0, -2, *, 0x2bc|200, 12, 0)	DrawWorldText#1(*, *, 250, 0, -2, *, 0x2bc, 12, 0, r:-2)	high	different constants
+?DrawMapCellFeatures@@YAXPBH0PAH_N@Z	65db0	open	args	FUN_004bbc10#3(*, *, *, 0xffffffd8|0xffffffe2, *, *|0, *|0, 0xffffffff, 0, *)	FUN_004bbc10#3(*, *, *, 0xffffffd8, *, 0, *)	high	different constants
+?DrawMapCellFeatures@@YAXPBH0PAH_N@Z	65db0	open	args	FUN_004bbc10#5(*, *, *, *, *, 0, 0, 0xffffffff, 0, *)	FUN_004bbc10#5(*, *, *, *, *|-2|0, 0, 0, 0|0xffffffff, *|0)	high	different constants
+?DrawMapCellFeatures@@YAXPBH0PAH_N@Z	65db0	open	args			low	constant on one side only: struct1_setF#1 ours(*, "@NUM", *, 0) orig("@NUM", *); ftol2#0 ours(0, 0, *, 12, 0) orig(12, 0); DrawWorldText#0 ours(*, *) orig(*, *, 0xfffffff6, *); FUN_004e7510#0 ours(1, *, *, 1) orig(*, *, 1); FUN_004e7510#1 ours(1, *, *, 1) orig(*, *, 1); FUN_004e7510#2 ours(1, *, *, 1) orig(*, *, 1); FUN_004e7510#3 ours(1, *, *, 1) orig(*, *, 1); FUN_004e7510#4 ours(1, *, *, 1) orig(*, *, 1); FUN_004e7510#5 ours(1, *, *, 1) orig(*, *, 1); SafeGetAxisAlignedDistance#0 ours(*, 0x15555555) orig(0xffffffff, 0, r:0x15555555); FUN_004dadc0#0 ours(*, 0, 0) orig(0, 0, 0)
+?DrawMapShip@@YAXH@Z	67430	open	float			low	width (4 float, 8 double): 1000 ours 8, original 4
+?DrawMapShip@@YAXH@Z	67430	open	small	5(compared)	6(compared)	medium	
+?DrawMapShip@@YAXH@Z	67430	open	small			low	0 8/9 (comparedx3,pushedx4,stored | comparedx3,pushedx5,stored); 8 6/7 (comparedx6 | comparedx7)
+?DrawMapShip@@YAXH@Z	67430	open	args			low	constant on one side only: FUN_004bc250#0 ours(*) orig(*|0)
+?EnterPort@@YAXH@Z	66f00	open	small			low	0 3/8 (pushedx2,stored | pushedx3,storedx5); -100(compared): via FindActivePirateHunter
+?EnterPort@@YAXH@Z	66f00	open	args			low	constant on one side only: FUN_004e7510#0 ours(1, *, *, 1) orig(*, *, 1); OutputSoundRemarksF#0 ours(1, "The audio manager has not been properly initialized yet") orig("The audio manager has not been properly initialized yet", 0, r:1)
+?GetSailTrimTime@@YAHHHHHH@Z	5b770	open	float	0		high	
+?GetSailTrimTime@@YAHHHHHH@Z	5b770	open	small			low	0 3/2 (pushed,storedx2 | regarg,stored)

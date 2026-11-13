@@ -1,0 +1,9 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+?GenerateSneakMap@@YAXXZ	894d0	open	small	5(compared)	4(compared,storedx5) 24(compared)	medium	
+?GenerateSneakMap@@YAXXZ	894d0	open	small			low	0 8/4 (storedx8 | storedx4); 48 8/7 (comparedx8 | comparedx7)
+?GenerateSneakMap@@YAXXZ	894d0	open	args			low	constant on one side only: ind#4 ours() orig(r:0)
+?UpdateSneakPlayerAndGuards@@YAXXZ	89e70	open	float		1000	high	
+?UpdateSneakPlayerAndGuards@@YAXXZ	89e70	open	small	20(stored)		medium	
+?UpdateSneakPlayerAndGuards@@YAXXZ	89e70	open	small			low	0 53/49 (comparedx20,pushedx11,storedx22 | comparedx21,pushedx4,regargx3,storedx21); 21 4/5 (comparedx2,storedx2 | comparedx2,storedx3); 100 8/6 (comparedx3,storedx5 | comparedx3,storedx3)
+?UpdateSneakTownspeople@@YAXXZ	899f0	open	float			low	-1000: via FUN_004bc160
+?UpdateSneakTownspeople@@YAXXZ	899f0	open	small			low	0 7/6 (pushed,storedx6 | storedx6)

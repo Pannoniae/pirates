@@ -1,0 +1,12 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+?OpenGamepads@@YA_NXZ	f02c0	open	args			low	constant on one side only: OutputGamepadRemarksF2#0 ours("Opening GamePad[%d] (0x%X)", *, 1, r:1) orig("Opening GamePad[%d] (0x%X)", 0, 1, r:1, r:4)
+?PollGamepads@@YAXXZ	f0320	open	small			low	0 3/1 (comparedx2,stored | stored); 1 5/4 (pushed,regargx2,storedx2 | pushed,regarg,storedx2)
+?PollGamepads@@YAXXZ	f0320	open	args	OutputGamepadRemarksF2#1("Opening GamePad[%d] (0x%X)", *, 1, r:1)	OutputGamepadRemarksF2#1("Opening GamePad[%d] (0x%X)", 0, 1)	high	different constants
+?PollGamepads@@YAXXZ	f0320	open	args			low	constant on one side only: OutputGamepadRemarksF2#0 ours("Closing GamePad[%d]", *, r:1) orig("Closing GamePad[%d]", 0, *, r:1)
+?ShowGamepadReconnectScreen@@YAXPAK@Z	f0560	open	vtable		PTR_FUN_006fd14c	low	also stored by FUN_004d0cd0
+?ShowGamepadReconnectScreen@@YAXPAK@Z	f0560	open	vtable	NiRefObject SceneModel		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+?ShowGamepadReconnectScreen@@YAXPAK@Z	f0560	open	small			low	0 66/61 (comparedx23,pushedx31,storedx12 | comparedx17,pushedx26,regargx5,storedx13); 1 9/7 (pushedx6,regargx2,stored | pushedx5,regarg,stored)
+?ShowGamepadReconnectScreen@@YAXPAK@Z	f0560	open	args			low	constant on one side only: OutputGamepadRemarksF2#1 ours("Opening GamePad[%d] (0x%X)", 0, 1, r:1) orig("Opening GamePad[%d] (0x%X)", 0, 1)
+?UpdateGamepadChannels@@YAXXZ	f0420	open	small		1(regarg)	medium	
+?UpdateGamepadChannels@@YAXXZ	f0420	open	args	SetGamepadChannelState#0(*, 0, *)	SetGamepadChannelState#0(*, r:1)	high	different constants
+?UpdateGamepadChannels@@YAXXZ	f0420	open	args			low	constant on one side only: SetGamepadChannelState#1 ours(*, 8, *) orig(*)

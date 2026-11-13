@@ -1,0 +1,20 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+?ChooseSignupOptions@@YA_NXZ	6eb00	open	small	32(compared)		medium	
+?ChooseSignupOptions@@YA_NXZ	6eb00	open	small			low	9 1/2 (stored | compared,stored); 14 1/2 (stored | compared,stored); 27 3/2 (comparedx3 | comparedx2)
+?ChooseSignupOptions@@YA_NXZ	6eb00	open	args			low	constant on one side only: FUN_0046e300#0 ours(0, r:0xffffffff, r:0xffffffff) orig(0)
+?DrawSignupHint@@YAXH_N@Z	6e080	match	args	struct1_appendF#7(*, "A well outfitted force can even attempt to capture the ..."|"Because of her military weakness, Spain's ships and tow..."|"Take advantage of pirate amnesties when offered, so you..."|"The reputed riches, pleasant climate, and emptiness of ...")	struct1_appendF#7("The reputed riches, pleasant climate, and emptiness of ...")	high	different constants
+?DrawSignupSheet@@YAX_N@Z	6e300	open	small	68(pushed,regarg)		medium	
+?DrawSignupSheet@@YAX_N@Z	6e300	open	args	kHudQuad#4(*, 0, 0, *, *, 250, 248, 16, 16, *, 0)	kHudQuad#4(*, 0, 0, *, *, 250, 126, 16, 16, *, 0)	high	different constants
+?DrawSignupSheet@@YAX_N@Z	6e300	open	args	kHudQuad#5(*, 0, 0, *, *, 250, 248, 16, 16, *, 0)	kHudQuad#5(*, 0, 0, *, *, 250, 126, 16, 16, *, 0)	high	different constants
+?DrawSignupSheet@@YAX_N@Z	6e300	open	args			low	constant on one side only: struct1_setF#3 ours(*, "@DIFFICULTY", *) orig("@DIFFICULTY", 0, r:126); struct1_setF#5 ours(*, "@SPECIALSKILL", 0, r:248) orig("@SPECIALSKILL", *)
+?EnterPlayerName@@YAXXZ	70b90	inlined	string			low	counts ours/original: "_" 2/1
+?EnterPlayerName@@YAXXZ	70b90	inlined	small	4(pushed,regarg) 68(pushedx2,regarg)	95(compared)	medium	
+?EnterPlayerName@@YAXXZ	70b90	inlined	small			low	0 17/18 (pushedx13,storedx4 | pushedx10,regargx3,storedx5); 3 4/1 (pushed,regargx3 | pushed)
+?EnterPlayerName@@YAXXZ	70b90	inlined	args			low	constant on one side only: string_setLength#1 ours(*, r:3) orig(); FUN_0042e730#0 ours(4) orig(); FUN_00476050#0 ours(*, r:4) orig(); string_clear#0 ours(r:3) orig(); isalnum#0 ours(*, r:3) orig(*)
+?EnterShipName@@YAXH@Z	71120	inlined+	string			low	counts ours/original: "_" 3/2
+?EnterShipName@@YAXH@Z	71120	inlined+	float		-0.01	low	related: negated of 0.01
+?EnterShipName@@YAXH@Z	71120	inlined+	float			low	counts ours/original: 0.01 5/1
+?EnterShipName@@YAXH@Z	71120	inlined+	small	3(regargx2) 4(regarg)	95(compared)	medium	
+?EnterShipName@@YAXH@Z	71120	inlined+	small			low	0 26/37 (comparedx8,pushedx13,storedx5 | comparedx6,pushedx18,regargx4,storedx9)
+?EnterShipName@@YAXH@Z	71120	inlined+	args	MeasureText#1(*, "_", *)	MeasureText#1(*, *, 0)	high	different constants
+?EnterShipName@@YAXH@Z	71120	inlined+	args			low	constant on one side only: GetRawInput#0 ours(*) orig(0); FUN_004cddf0#0 ours("pauseMenuBG.dds", *, *, *, *) orig("pauseMenuBG.dds", 0, 0, *, *, *); kHudQuad#0 ours(*, *, *, *, *, *, *, *, *, 0xffffffff, *) orig(*, 0, 0, *, *, 0, 0, *, *, 0xffffffff, 0); MeasureText#0 ours(*, *, *) orig(*, "_", 0); ftol2#2 ours(*, 138) orig(); FUN_004881b0#0 ours(*, *) orig(*, 138); FUN_00476050#0 ours(*, r:4) orig(); isalnum#0 ours(*, r:3) orig(*)

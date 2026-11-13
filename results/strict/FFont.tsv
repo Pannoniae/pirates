@@ -1,0 +1,22 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+?AddQuad@FFontText@@QAEXMMMMMMMMVNiColorA@@@Z	10ade0	match	small		0(storedx4)	medium	
+?BuildFontText@@YAXPAVFFont@@VNiPoint3@@PBDHPAVFFontText@@_NVNiColorA@@@Z	108fa0	match	small	63(pushed)		medium	
+?BuildFontText@@YAXPAVFFont@@VNiPoint3@@PBDHPAVFFontText@@_NVNiColorA@@@Z	108fa0	match	small			low	10 2/3 (comparedx2 | comparedx3); 32 1/2 (compared | comparedx2)
+?CountGlyphs@FFont@@QAEIPBD@Z	10a010	match	args			low	constant on one side only: FUN_0050a180#0 ours(*, 0, 1) orig(*, 1)
+?CreateFromImage@FFont@@QAEXPBDPBG_N@Z	108360	inlined+	small			low	0 7/8 (storedx7 | pushed,storedx7); -28(pushed): via FUN_004aad20
+?Load@FFont@@QAEXPBD@Z	108670	open	vtable	?$NiTMap@GPAUFontGlyph@@ ?$NiTMapBase@V?$DFALL@PAUFontGlyph@@@@GPAUFontGlyph@@ AssetStream FileStream	PTR_FUN_006f583c PTR_FUN_007115bc PTR_FUN_007115d8	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+?Load@FFont@@QAEXPBD@Z	108670	open	vtable		stream	high	
+?Load@FFont@@QAEXPBD@Z	108670	open	small			low	0 28/34 (comparedx16,pushedx2,regarg,storedx9 | comparedx19,pushed,regargx2,storedx12); 4 4/8 (pushedx4 | pushedx4,regargx4)
+?MeasureText@@YAMPAVFFont@@PBD_N@Z	109500	match	small	63(pushed)		medium	
+?MeasureText@@YAMPAVFFont@@PBD_N@Z	109500	match	args			low	constant on one side only: FUN_0050a180#0 ours(*, 0, 1) orig(*, 1)
+?ParseMarkup@FFont@@QAEIPBDI_N@Z	10a180	match	args			low	constant on one side only: atoi#0 ours(*, r:0, r:11) orig(*, *, *, r:0)
+?ReadGlyphs@FFont@@QAEXPBG_N@Z	109970	open	vtable		PTR_FUN_007115bc PTR_FUN_007115d8	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+?ReadGlyphs@FFont@@QAEXPBG_N@Z	109970	open	small			low	32 3/1 (pushedx3 | regarg)
+?ReadGlyphs@FFont@@QAEXPBG_N@Z	109970	open	args			low	constant on one side only: wcslen#0 ours(*, *, *, *, *, r:0) orig(*, *, *, *, *); FUN_00509f90#0 ours(*, 0) orig(*, *); ind+4#0 ours(32, r:0) orig(*, r:0); ind+8#0 ours(32, *) orig(*, *)
+?Reserve@FFontText@@QAEXI_N@Z	10a7c0	match	small			low	0 4/12 (pushedx4 | pushedx12); 1 4/7 (pushedx2,storedx2 | pushedx5,storedx2)
+?SetText@FFontText@@QAEXPBD@Z	10a6d0	match	args			low	constant on one side only: ind+70#0 ours(*, *, *) orig(*, 1)
+?UpdateGeometry@FFontText@@QAEXXZ	10ac30	inlined+	small			low	1 4/3 (pushedx4 | pushedx3)
+?VisibleCharacters@FFont@@QAE?AV?$BasicString@D@@PBD@Z	10a070	open	small			low	0 1/4 (stored | storedx4)
+?VisibleCharacters@FFont@@QAE?AV?$BasicString@D@@PBD@Z	10a070	open	args			low	constant on one side only: FUN_0050a180#0 ours(*, 0, 1) orig(*, 1)
+?WrapText@@YAMPAVFFont@@MPBDPAD@Z	109720	match	small	63(pushed)		medium	
+?WrapText@@YAMPAVFFont@@MPBDPAD@Z	109720	match	args			low	constant on one side only: FUN_0050a180#0 ours(*, 0, 1) orig(*, 1)

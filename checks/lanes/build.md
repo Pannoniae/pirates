@@ -30,6 +30,14 @@ workers were still writing; every number is a snapshot.
   (DoShipBattleCore), the duel (Duel), the land battle (SetUpLandBattle / PlaceLandTroops / RunLandBattle), the
   dance (Dance), the sneak demo (SneakAroundTown). Not reached yet: merchant, shipwright, treasure dig, saving from
   the pause menu.
+- **More modes, no crash** (build/devbuild, 2026-11-13 04:00-04:55): the merchant (TradeScreen::Run) and the
+  shipwright (Shipwright::Run), reached by forcing the town card's return in cdb (build/run64/force_town.txt:
+  a one-shot breakpoint on ShowTownCard's return address sets RAX); the status screen and the ship-route map;
+  the landing party (MoveLandingParty); quit to the main menu with its autosave (quit.pirates_savegame) and that
+  save loaded back through the load page; a second career after a developer screen in the same process; a clean
+  exit from the main menu's Quit ("Releasing Binary Shaders!", no crash on shutdown); and a 12-minute soak
+  (build/run64/soak.txt: steering, Enter, Down, Space, no Escape) through towns and sailing. Not reached:
+  the treasure dig, and the sailing quick save (S did not write a file in the one try; not looked into).
 - **Crash 11, fixed**: loading the arrival autosave. Sound2D's constructor did not clear m_hasParams; the
   original's (inlined in the pool's Grow, 12ba00) stores 0 at +0x78. A pooled Sound2D from reused heap memory
   (the audio system's second Init after the load path's Shutdown) refused SetParams, kept default parameters

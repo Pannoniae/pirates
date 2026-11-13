@@ -1,0 +1,23 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+?PlayLostCityScene@@YAXPAVSceneModel@@@Z	4fa40	open	float	0		high	
+?PlayLostCityScene@@YAXPAVSceneModel@@@Z	4fa40	open	float			low	width (4 float, 8 double): -1000 ours 8, original 4; 1000 ours 4/8, original 4
+?PlayLostCityScene@@YAXPAVSceneModel@@@Z	4fa40	open	vtable		PTR_FUN_006fd14c	low	also stored by FUN_004af680
+?PlayLostCityScene@@YAXPAVSceneModel@@@Z	4fa40	open	vtable	NiRefObject SceneModel		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+?PlayLostCityScene@@YAXPAVSceneModel@@@Z	4fa40	open	small	101(pushedx6) 103(compared)	102(compared)	medium	
+?PlayLostCityScene@@YAXPAVSceneModel@@@Z	4fa40	open	args	draw_call#1(*, *, *, *, *, 100, 101)	draw_call#1(*, *, *, *, 100, *, 0)	high	different constants
+?PlayLostCityScene@@YAXPAVSceneModel@@@Z	4fa40	open	args	draw_call#2(*, *, *, *, *, 100, 101)	draw_call#2(*, *, *, *, 100, *, 0)	high	different constants
+?PlayLostCityScene@@YAXPAVSceneModel@@@Z	4fa40	open	args	draw_call#3(*, *, *, *, *, 100, 101)	draw_call#3(*, *, *, *, 100, *, 0)	high	different constants
+?PlayLostCityScene@@YAXPAVSceneModel@@@Z	4fa40	open	args	draw_call#4(*, *, *, *, *, 100, 101)	draw_call#4(*, *, *, *, 100, *, 0)	high	different constants
+?PlayLostCityScene@@YAXPAVSceneModel@@@Z	4fa40	open	args			low	constant on one side only: ftol2#1 ours("shadow_01") orig(); ftol2#3 ours(*, 0, 0, 0, 0, 0) orig(); FUN_004baaa0#1 ours() orig(0, 1); Update#0 ours(0, 1) orig(); FUN_004c1000#0 ours(*, *) orig("shadow_01"); FUN_004bc0d0#0 ours(101, r:0) orig(r:0); draw_call#0 ours(*, *, *, *, *, 100, *) orig(*, *, *, *, 100, *, 0); FUN_004bbe10#0 ours(101, 0) orig(*, 0)
+?PlayWeddingScene@@YAXHPAVSceneModel@@0@Z	4f150	open	float			low	+0: ours inlines FUN_004ff590
+?PlayWeddingScene@@YAXHPAVSceneModel@@0@Z	4f150	open	float			low	width (4 float, 8 double): -1000 ours 8, original 4; 1000 ours 4/8, original 4
+?PlayWeddingScene@@YAXHPAVSceneModel@@0@Z	4f150	open	vtable		PTR_FUN_006fd14c	low	also stored by FUN_004af680
+?PlayWeddingScene@@YAXHPAVSceneModel@@0@Z	4f150	open	vtable	NiRefObject SceneModel		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+?PlayWeddingScene@@YAXHPAVSceneModel@@0@Z	4f150	open	small			low	0 172/166 (comparedx41,pushedx106,regarg,storedx24 | comparedx33,pushedx101,regargx6,storedx26); 1 17/19 (pushedx13,storedx4 | pushedx13,storedx6)
+?PlayWeddingScene@@YAXHPAVSceneModel@@0@Z	4f150	open	args	draw_call#0(0, 0, 0, *, 0, 100, 0)	draw_call#0(0, 0, 0, *, 100, 0, 0)	high	same constants, another order
+?PlayWeddingScene@@YAXHPAVSceneModel@@0@Z	4f150	open	args	draw_call#1(0, 0, 0, *, 0, 100, 0xbb9)	draw_call#1(0, 0, 0, *, 100, 0xbb9, 0)	high	same constants, another order
+?PlayWeddingScene@@YAXHPAVSceneModel@@0@Z	4f150	open	args	draw_call#2(0, 0, 0, *, 0, 100, 0xbb9)	draw_call#2(0, 0, 0, *, 100, 0xbb9, 0)	high	same constants, another order
+?PlayWeddingScene@@YAXHPAVSceneModel@@0@Z	4f150	open	args	draw_call#3(0, 0, 0, *, 0, 100, 0xbb9)	draw_call#3(0, 0, 0, *, 100, 0xbb9, 0)	high	same constants, another order
+?PlayWeddingScene@@YAXHPAVSceneModel@@0@Z	4f150	open	args	draw_call#4(0, 0, 0, *, 0, 100, 0xbb9)	draw_call#4(0, 0, 0, *, 100, 0xbb9, 0)	high	same constants, another order
+?PlayWeddingScene@@YAXHPAVSceneModel@@0@Z	4f150	open	args	draw_call#5(0, 0, 0, *, 0, 100, 0xffffffff)	draw_call#5(0, 0, 0, *, 100, 0xffffffff, 0)	high	same constants, another order
+?PlayWeddingScene@@YAXHPAVSceneModel@@0@Z	4f150	open	args			low	constant on one side only: operator_new#4 ours(192) orig(192, r:0); ftol2#3 ours(0, 0, 0, 0, 0, 0) orig(); FUN_004bc0d0#0 ours(0xbb9, r:0) orig(); FUN_004dadc0#0 ours(*, 0, 0) orig(0, 0, 0); FUN_004dadc0#1 ours(*, 0, 0) orig(0, 0, 0); FUN_004dadc0#2 ours(*, 0, 0) orig(0, 0, 0); FUN_004dadc0#3 ours(*, 0, 0) orig(0, 0, 0); FUN_004dadc0#4 ours(*, 0, 0) orig(0, 0, 0); FUN_004dadc0#5 ours(*, 0, 0) orig(0, 0, 0)

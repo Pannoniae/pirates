@@ -1,0 +1,7 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+?BenchmarkSystem@@YAXXZ	ce730	open	float			low	counts ours/original: 1000 2/4, 40000 2/4
+?BenchmarkSystem@@YAXXZ	ce730	open	vtable		PTR_FUN_006fd14c	low	also stored by FUN_004bb500
+?BenchmarkSystem@@YAXXZ	ce730	open	vtable	NiRefObject SceneModel		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+?BenchmarkSystem@@YAXXZ	ce730	open	small	64(compared)		medium	
+?BenchmarkSystem@@YAXXZ	ce730	open	small			low	0 28/139 (comparedx11,pushedx11,storedx6 | comparedx44,pushedx59,regargx4,storedx32); 1 21/36 (pushedx18,storedx3 | comparedx9,pushedx26,stored); 16 5/6 (comparedx2,pushedx3 | comparedx3,pushedx3)
+?BenchmarkSystem@@YAXXZ	ce730	open	args			low	constant on one side only: FUN_004bdca0#0 ours("ts_f_gov.nif", 0, *, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0) orig(*, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0, r:"ts_f_gov.nif"); FUN_004baaa0#10 ours() orig(0x4000, 0xffffffff, 0xffffffff, 0, 0, 0); FUN_005016d0#0 ours(*, 0x4000, 0xffffffff, 0xffffffff, 0, 0, 0) orig(*); FUN_004ff510#0 ours(*, 0x3f860a92, *) orig(0x3f860a92, 0x3faaaaab|0x3fe38e39); FUN_004ff510#1 ours(*, 0x3f860a92, *) orig(0x3f860a92, 0x3faaaaab|0x3fe38e39); Clear#3 ours(7, r:16, r:0x400) orig(7)

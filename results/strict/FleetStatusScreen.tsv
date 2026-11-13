@@ -1,0 +1,10 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+?ShowFleetScreen@@YAX_N@Z	3e550	open	string			low	counts ours/original: "snapall" 1/2
+?ShowFleetScreen@@YAX_N@Z	3e550	open	float	0.2	0.2	high	
+?ShowFleetScreen@@YAX_N@Z	3e550	open	float			low	counts ours/original: 1 8/10
+?ShowFleetScreen@@YAX_N@Z	3e550	open	vtable		PTR_FUN_006fd14c	low	also stored by UnkShowMsgOrAskPlayer
+?ShowFleetScreen@@YAX_N@Z	3e550	open	vtable	NiRefObject SceneModel		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+?ShowFleetScreen@@YAX_N@Z	3e550	open	small	17(compared) 39(compared)	7(pushed) 16(compared)	medium	
+?ShowFleetScreen@@YAX_N@Z	3e550	open	small			low	0 311/363 (comparedx26,pushedx198,regargx2,storedx85 | comparedx60,pushedx193,regargx27,storedx83); 1 22/32 (comparedx5,pushedx17 | comparedx2,pushedx30); 4 5/6 (pushedx5 | pushedx6); 40 2/3 (pushedx2 | compared,pushedx2); 50 14/15 (pushedx7,storedx7 | pushedx8,storedx7)
+?ShowFleetScreen@@YAX_N@Z	3e550	open	args	FUN_004b17f0#2(*, 17, *, "button_changeName.kfm", *, *, 0xfffffff6)	FUN_004b17f0#2(0, "button_changeName.kfm", *, *, 0xfffffff6)	high	different constants
+?ShowFleetScreen@@YAX_N@Z	3e550	open	args			low	constant on one side only: FUN_004bdca0#0 ours("tartane.dds", 0, *, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0) orig(*, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0, r:"tartane.dds"); FUN_004b17f0#0 ours(*, *, *, "button_makeFlagship.kfm", *, *, 0xfffffff6) orig(0, "button_makeFlagship.kfm", *, *, 0xfffffff6); FUN_004b17f0#1 ours(*, *, *, "button_abandon.kfm", *, *, 0xfffffff6) orig(0, "button_abandon.kfm", *, *, 0xfffffff6); FUN_00506040#0 ours(9, 1, *, *, 1) orig(9, 1, 0, 0, 1); FUN_00506040#1 ours(9, 1, *, *, 1) orig(9, 1, 0, 0, 1); FUN_00506040#3 ours(*, 1, 0, 0, 1) orig(0|7, 1, 0, 0, 1); struct1_setF#9 ours(*, "Specialists", r:0) orig("Specialists"); kHudQuad#0 ours(0, 0, 0, 0, 0, 44, *, *, 40, 0xc0204080, 160) orig(0, 0, 0, 0, 0, 44, *, *, 40, 0xc0204080, 160, r:0xffffffff); FUN_004b2760#0 ours(*, 1, r:0) orig(1); FUN_004b1940#3 ours(*, 15) orig()

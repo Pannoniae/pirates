@@ -1,0 +1,7 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+?CalculateWindSpeed@@YAHHHH@Z	5fa70	open	small		12(compared)	medium	
+?CalculateWindSpeed@@YAHHHH@Z	5fa70	open	small			low	+1(pushed): ours inlines FUN_004a14b0; +97(pushed): ours inlines FUN_004a14b0
+?DoShipBattle@@YAXH@Z	5e700	open	string			low	counts ours/original: "" 1/3
+?DoShipBattle@@YAXH@Z	5e700	open	small		16(pushedx2)	medium	
+?DoShipBattle@@YAXH@Z	5e700	open	small			low	0 55/68 (comparedx7,pushedx29,storedx19 | comparedx5,pushedx34,regargx5,storedx24); 1 18/20 (comparedx2,pushedx11,storedx5 | comparedx4,pushedx8,regargx3,storedx5); 2 9/10 (comparedx7,pushed,stored | comparedx7,regarg,storedx2); 4 11/13 (comparedx10,pushed | comparedx12,pushed); 48 1/2 (pushed | pushedx2)
+?DoShipBattle@@YAXH@Z	5e700	open	args			low	constant on one side only: struct1_appendF#1 ours(*, "The @NATIONALITY Governor of @CITYNAME may be inclined ...", *, *, *, *) orig("The @NATIONALITY Governor of @CITYNAME may be inclined ...", 0, *, *, *); FUN_004a3f10#0 ours(1) orig(); AdjustFavorAfterAttack#0 ours(*, 0|1, *) orig(*); AdjustFavorAfterAttack#1 ours(2, 1, 4) orig(4, r:2)

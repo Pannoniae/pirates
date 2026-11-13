@@ -1,0 +1,6 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+?CreateCamera@Reflection@@QAEXXZ	d4f10	match	vtable		NiCamera	low	also stored by FUN_004ff360
+?FlipCulling@Reflection@@QAEXPAVNiAVObject@@@Z	d5480	open	small			low	1 1/2 (compared | compared,pushed)
+?Render@Reflection@@QAEXPAVNiAVObject@@@Z	d4fe0	inlined	float			low	-0.5: via FUN_004ff4c0; -1: via FUN_004ff4c0; -57.29578: via FUN_004ff4c0
+?Render@Reflection@@QAEXPAVNiAVObject@@@Z	d4fe0	inlined	args			low	constant on one side only: FUN_004ff510#0 ours(*, *) orig(*, 0x3faaaaab|0x3fe38e39)
+?SetUpSurface@Reflection@@QAEXPAVNiAVObject@@@Z	d5270	match	vtable	ShaderMap@NiTexturingProperty	PTR_FUN_0070d038	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)

@@ -569,19 +569,14 @@ void LandscapeManager::LoadLandscapeGlobals(IniFile* ini)
         ini->GetInt("SurfEnabled", &value);
         m_bSurfEnabled = value != 0;
         ini->GetInt("FadingEnabled", &value);
-#ifdef PIRATES_BUGFIX
-        // NumCausticImages went into FadingEnabled's value: with caustics, fading was always on.
-        int causticImages;
-        if (ini->GetText("CausticImages", text) && ini->GetInt("NumCausticImages", &causticImages) &&
-            causticImages > 0) {
-            LoadCausticImages(text, causticImages);
-        }
-#else
+        // NumCausticImages goes into FadingEnabled's value: with caustics (the shipped Landscape.ini has 32 and
+        // FadingEnabled 0) fading is always on. Kept, not fixed: the shader path without fading never registers the
+        // vertex packers or loads the TTerrain shaders (LoadLandscape calls CreateTerrainShaders only with fading),
+        // so "fixing" this draws no ground at all (NOTES 2026-11-13, render lane).
         if (ini->GetText("CausticImages", text) && ini->GetInt("NumCausticImages", &value) &&
             value > 0) {
             LoadCausticImages(text, value);
         }
-#endif
         m_bFadingEnabled = value != 0;
         ini->GetFloat("NAVTextureScaling", &m_navTextureScaling);
         ini->GetFloat("LBTextureScaling", &m_lbTextureScaling);

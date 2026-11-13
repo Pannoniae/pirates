@@ -1,0 +1,9 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+??1GameApp@@UAE@XZ	d4cb0	match	vtable	GameApp	PTR_FUN_0070df44	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+?GetCommandLineSaveFile@@YA?AV?$BasicString@D@@XZ	f46e0	match	args			low	constant on one side only: FUN_004f1930#0 ours(*, *, 34) orig(*, 34, 34)
+?RegisterSaveFileAssociation@@YA_NPBD@Z	f4440	inlined+	small			low	46 3/2 (compared,pushedx2 | compared,pushed)
+?RegisterSaveFileAssociation@@YA_NPBD@Z	f4440	inlined+	args	ind#6(*, "open", *, *, *, 6, *, *, *)	ind#6(*, "command", *, *, *, 2, *, *, *)	high	different constants
+?RegisterSaveFileAssociation@@YA_NPBD@Z	f4440	inlined+	args			low	constant on one side only: FUN_004f1c80#0 ours(46) orig(); ind#2 ours(*, *) orig(*, "open", 0, 0, 0, 6, 0, *, *)
+?WndProc@@YGJPAUHWND__@@IIJ@Z	f49b0	match	small	5(compared)		medium	
+?WndProc@@YGJPAUHWND__@@IIJ@Z	f49b0	match	small			low	6 2/1 (comparedx2 | compared)
+?WndProc@@YGJPAUHWND__@@IIJ@Z	f49b0	match	order	ind+1c ind+18 FUN_004f40c0 DefWindowProcA	ind+18 ind+1c FUN_004f40c0 DefWindowProcA	low	same callees, another order from call 7

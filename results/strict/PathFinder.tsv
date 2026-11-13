@@ -1,0 +1,3 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+?AddToOpenList@PathFinder@@AAEXPAUPathNode@@@Z	1031e0	match	small			low	0 3/2 (pushedx2,stored | pushed,stored)
+?Init@PathFinder@@QAEXHH_N0P6AHHHPAXPAV1@@ZP6AHHHHH@ZP6AHPAUPathNode@@5H12@Z6661@Z	102cd0	match	args			low	constant on one side only: operator_new#1 ours(*, r:0) orig(*)

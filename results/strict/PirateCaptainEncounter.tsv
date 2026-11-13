@@ -1,0 +1,16 @@
+#function	rva	gate	kind	ours-only	original-only	severity	note
+?BeginPirateCaptainScene@@YAXHH@Z	53030	match	vtable		PTR_FUN_006fd14c	low	also stored by FUN_004af680
+?BeginPirateCaptainScene@@YAXHH@Z	53030	match	vtable	NiRefObject SceneModel		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+?BeginPirateCaptainScene@@YAXHH@Z	53030	match	small			low	0 79/78 (comparedx24,pushedx39,storedx16 | comparedx21,pushedx38,regargx3,storedx16)
+?BeginPirateCaptainScene@@YAXHH@Z	53030	match	args			low	constant on one side only: UnkSetUpPlayerNicelyDressedModel#0 ours(*, *, *, *) orig(*|0, *, *); FUN_004c1000#0 ours(*, *) orig("shadow_01")
+?DrawPirateCaptainScene@@YAXXZ	534b0	match	float		-1000	low	related: negated of 1000
+?DrawPirateCaptainScene@@YAXXZ	534b0	match	float	0		high	
+?DrawPirateCaptainScene@@YAXXZ	534b0	match	float			low	counts ours/original: 1000 2/1
+?DrawPirateCaptainScene@@YAXXZ	534b0	match	float			low	width (4 float, 8 double): 1000 ours 4/8, original 4
+?DrawPirateCaptainScene@@YAXXZ	534b0	match	small		3(stored)	medium	
+?DrawPirateCaptainScene@@YAXXZ	534b0	match	args			low	constant on one side only: FUN_004dadc0#0 ours(*, 0, 0) orig(0, 0, 0); FUN_004dadc0#1 ours(*, 0, 0) orig(0, 0, 0); FUN_004dadc0#2 ours(*, 0, 0) orig(0, 0, 0); draw_call#0 ours(0, 0, 0, *, 0, 100, 0xffffffff) orig(0, 0, 0, *, 100, 0xffffffff, *); draw_call#1 ours(0, 0, 0, *, 0, 100, *) orig(0, 0, 0, *, 100, *, *); draw_call#2 ours(20, 0xffffffec, 0, *, 0, 100, 0x3e9) orig(20, 0xffffffec, 0, *, 100, 0x3e9, *)
+?ShowTopTenPirates@@YAXXZ	53a20	inlined	string		"@NUM"	high	
+?ShowTopTenPirates@@YAXXZ	53a20	inlined	vtable	NiRefObject SceneModel	PTR_FUN_006fd14c	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
+?ShowTopTenPirates@@YAXXZ	53a20	inlined	small	3(pushed) 27(compared) 32(compared)		medium	
+?ShowTopTenPirates@@YAXXZ	53a20	inlined	small			low	0 93/108 (comparedx6,pushedx63,storedx24 | comparedx6,pushedx60,regargx18,storedx24); 1 4/2 (compared,pushedx3 | pushedx2); 2 1/6 (pushed | pushedx6); 4 2/1 (pushedx2 | pushed); 5 2/1 (compared,pushed | compared); 68 1/7 (pushed | pushedx7)
+?ShowTopTenPirates@@YAXXZ	53a20	inlined	args			low	constant on one side only: operator_new#2 ours(192) orig(192, r:0); operator_new#3 ours(192) orig(192, r:0); operator_new#4 ours(192) orig(192, r:0); operator_new#5 ours(192) orig(192, r:0)
