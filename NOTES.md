@@ -3605,3 +3605,37 @@ None of the four items was a render fault; no game, engine or port.patch change 
   checked. (2) A load rebuilds the places' spots half a cell off generation's and adds three for places 44..46: a
   new career's ground differs from the same career after a save and load. (3) InitializeWorld clones the flag models
   again every call without releasing the previous clones (a leak per career).
+
+## 2026-11-13: the players' freezes: the dance (fixed), the barmaid (not reproduced), a hang watchdog
+
+- **Dance: reproduced and fixed.** Dance counts beats from `g_musicPositionMs - g_musicStartMs`, and nothing in src/
+  wrote g_musicPositionMs: 8ed510 is `g_audioSystem.m_startPosition` (+0x798), which Sound2D::Update (130810)
+  writes from AIL_stream/sample_ms_position. In ours that was two objects. cdb under `/mode=dance`: g_musicPositionMs
+  was 0 for the whole dance while m_startPosition ran to 78357 ms. So no beat ever came, the dancers stood idle
+  forever and the dance never ended. The 3 s busy-wait at its start (`while (... g_musicPositionMs <= g_musicStartMs)`)
+  also always ran its full 3 s without drawing. Fix: Dance reads m_startPosition; g_musicPositionMs removed.
+  Proven headless (1280x720, real clock): the beats run, the dancers dance, the music ends, the outro camera plays,
+  and the dance returns to "Another dance?". The earlier "/mode=dance ran 100-280 s without a crash" and the render
+  oracle's 200 dance frames (intro only) could not see it. The audit missed it (globals_audit: g_audioSystem's size
+  measured 0x764, the image's extent is 0x7a4 up to g_soundDataPool): a second name for a member past our measured
+  end is not flagged. Side find, not looked into: the "Another dance?" box's daughter.pcx has a block of garbage
+  pixels on her face (PCX decode?).
+- **Barmaid: not reproduced.** build/run64_freeze (barmaidloop.txt: quick start, ShowTownCard forced to the tavern,
+  ChooseTavernPerson forced to the barmaid with g_talkedToInTavern cleared each time, Enter / clicks): 58 barmaid
+  conversations at 1280x720, user detail settings, real clock. Every rumour kind seen came back: the quiet line, the
+  ship-route map (closes on Enter), the villain summary. Frames never stopped (worst 2.9 s per 120 frames, while a
+  scene loads). **The villain summary (her top-pirate rumour; 1/3 of visits also show the nearest villain's) closes
+  only on Escape or a click on the sword at its bottom right, never on Enter**: the original's loop (4a710) tests
+  only 0x1b and region 0x202, so this is faithful. A player who presses Enter sees a still screen that answers
+  nothing. That is the one candidate found. The click on the sword does close it at 16:9 (the click region and the
+  drawing agree).
+- Not covered headless: focus (/headlesstest forces m_bActive), DXVK on other GPUs, exclusive fullscreen, WASD.
+- Checked, harmless: since 151a0c1 the absolute clock is rounded to float each frame (X87Single). At a high frame
+  rate after hours of play (1000 fps past 2^14 s = 4.5 h) a frame's difference is 0 or one ulp (2 ms), so the frame
+  times jitter but still average out right. The clock does not stop.
+- **Hang watchdog** (platform/CrashHandler.cpp, PIRATES_MODERN; RenderFrame calls NoteFrameForHangWatchdog after
+  SwapBuffers). After 10 s without a frame while the window is in front (always under /headlesstest), a
+  below-normal thread writes pirates64_hang_<time>.txt (every thread's symbolised stack: each thread is suspended
+  only to copy its context and stack, then walked from the copy) and .dmp beside the exe (or %TEMP%). Once per hang,
+  at most 3 a run. The game is never stopped. In headless runs it also prints "pirates64: no frame for N ms, hang
+  report ..." to the debugger. Tested by spinning the main thread from cdb (build/run64_freeze2/hang.txt).

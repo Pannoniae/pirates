@@ -38,6 +38,12 @@ workers were still writing; every number is a snapshot.
   exit from the main menu's Quit ("Releasing Binary Shaders!", no crash on shutdown); and a 12-minute soak
   (build/run64/soak.txt: steering, Enter, Down, Space, no Escape) through towns and sailing. Not reached:
   the treasure dig, and the sailing quick save (S did not write a file in the one try; not looked into).
+- **The players' freezes** (2026-11-13 afternoon, build/run64_freeze, run64_freeze2; NOTES "the players' freezes"):
+  the dance never advanced a beat (Dance read a second name of g_audioSystem.m_startPosition that nothing wrote):
+  fixed, now played through to "Another dance?" headless. "Ran without a crash" is not "works": the earlier dance runs
+  only looked for crashes. Barmaid: 58 conversations (quiet line, ship-route map, villain summary), no stall; the
+  villain summary closes only on Escape or the sword (as in the original). Hang watchdog: pirates64_hang_*.txt / .dmp
+  after 10 s without a frame.
 - **Crash 11, fixed**: loading the arrival autosave. Sound2D's constructor did not clear m_hasParams; the
   original's (inlined in the pool's Grow, 12ba00) stores 0 at +0x78. A pooled Sound2D from reused heap memory
   (the audio system's second Init after the load path's Shutdown) refused SetParams, kept default parameters
