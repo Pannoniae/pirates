@@ -7,6 +7,22 @@
 
 #include "core/Angles.h"
 
+// A double operation's result as the original's game thread produced it: Direct3D sets the x87 to 24-bit precision
+// at CreateDevice (no D3DCREATE_FPU_PRESERVE; the oracle reads fpcw 0x7F), so from then on every double add,
+// multiply and divide there is rounded to a float's mantissa. Wrap each such operation whose result must match.
+// Intrinsics, because /fp:fast may drop a (double)(float) round trip.
+#ifdef PIRATES_MODERN
+#include <emmintrin.h>
+__forceinline double X87Single(double value) {
+    __m128d d = _mm_set_sd(value);
+    return _mm_cvtsd_f64(_mm_cvtss_sd(d, _mm_cvtsd_ss(_mm_setzero_ps(), d)));
+}
+#else
+__forceinline double X87Single(double value) {
+    return value;  // the x87 does it
+}
+#endif
+
 // Rounds to the nearest integer, halves toward zero.
 __forceinline int RoundHalfTowardZero(double value) {
     double whole;

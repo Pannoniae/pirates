@@ -120,6 +120,9 @@
     <PiratesD3d9Lib Condition="'$(Platform)'!='x64'">d3d9.lib</PiratesD3d9Lib>
     <PiratesBits Condition="'$(Platform)'=='x64'">64</PiratesBits>
     <PiratesBits Condition="'$(Platform)'!='x64'">32</PiratesBits>
+    <!-- The game code's floating-point model (/p:PiratesFpModel=Precise for a measurement build): Fast contracts
+         a * b + c into FMA under AVX2, which the original's x87 never does (NOTES.md 2026-11-13). -->
+    <PiratesFpModel Condition="'$(PiratesFpModel)'==''">Fast</PiratesFpModel>
     <!-- External: the game's warning level does not apply to the libraries' headers. -->
     <ExternalIncludePath>$(ExternalIncludePath);$(PiratesGamebryo122Include);$(PiratesD3dx)include;$(PiratesMiles9)include;$(PiratesBink)include</ExternalIncludePath>
     <LibraryPath>$(LibraryPath);$(PiratesGamebryo122Lib)$(PiratesArch);$(PiratesD3dx)release\lib\$(PiratesArch);$(PiratesMiles9)lib\$(PiratesMilesArch);$(PiratesBink)lib\$(PiratesArch)</LibraryPath>
@@ -168,7 +171,7 @@
            2013+ CPU is accepted). The game band has 9 C++ exception frames in about 2,500 functions (NOTES.md), so
            exceptions off follows as2 here too. -->
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
-      <FloatingPointModel>Fast</FloatingPointModel>
+      <FloatingPointModel>$(PiratesFpModel)</FloatingPointModel>
       <EnableEnhancedInstructionSet>AdvancedVectorExtensions2</EnableEnhancedInstructionSet>
       <ExceptionHandling>false</ExceptionHandling>
       <BufferSecurityCheck>false</BufferSecurityCheck>

@@ -167,7 +167,7 @@ TC_LEAVE = 0x209                   # town/TownGossip.h TC_Leave
 VA_QUITTING = 0x8cac27             # g_bQuitting (RunMainMenu 2b92e clears it when g_bAudioDuringQuit is set)
 VA_AUDIO_DURING_QUIT = 0x8cac26    # g_bAudioDuringQuit: "back from a career that quit to the menu"
 IAT_TIME_GET_TIME = 0x2c0430      # WINMM!timeGetTime (GetTickCount, 2c00bc, is left real)
-TGT_FRAME_MS = 33                  # the pinned timeGetTime's step per RenderFrame (and +1 ms per 4096 calls)
+TGT_FRAME_MS = 33                  # the pinned timeGetTime's frame base step (+1 ms per call within a frame)
 IAT_QUERY_PERFORMANCE_COUNTER = 0x2c011c  # KERNEL32!QueryPerformanceCounter in the exe's import table
 RVA_WAIT_FOR_KEY = 0x2c4e0         # WaitForKey(timeout): cdecl, returned from with 0 (no key) for no_wait views
 VA_ELAPSED_SCALED_SECS = 0x8c8498  # g_elapsedScaledInputLogTimeSecs (double): the frame's dt, UpdateScreenFlash's
@@ -330,6 +330,10 @@ RVA_PLAY_CAREER = 0x71e00
 # NiAVObject parent +0x24 (one member more than the SDK's, see GetObjectByName 133ec0 / SetParent 133d50);
 # NiTimeController flags +0xc, scaled time +0x2c, last time +0x30, target +0x34;
 # NiParticleSystemController first-time +0xec, last emit +0xf0; NiPSysModifier name +0xc, target +0x14.
+GRAVITY = [None]      # --gravity A-B: NiPSysGravityModifier::Update's particles in RenderFrames A..B
+RVA_GRAVITY_UPDATE = 0x1b7170     # NiPSysGravityModifier::Update(float time, NiPSysData* data): thiscall
+# NiPSysData (original): active count word +0x44, NiParticleInfo* +0x50 (stride 0x28: age +0x18, life span +0x1c,
+# last update +0x20); ours: active +0x70, info +0x88, the same record.
 RVA_PSC_UPDATE = 0x1ab4b0
 RVA_PSC_ADD_NEW_PARTICLE = 0x1a9060
 RVA_PSYS_EMIT_PARTICLES = 0x1af900
@@ -369,17 +373,15 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         # returning the counter at stub + 0x60, which RenderFrame advances by TGT_FRAME_MS (and the stub by 1 ms
         # every 4096 calls, so waits that do not render still progress).
         cnt = stub + 0x60
-        calls = stub + 0x64
-        # inc [calls]; test [calls], 0xfff; jnz +6; inc [cnt]; mov eax, [cnt]; ret: +1 ms every 4096 calls only, so
-        # the clock does not depend on how often each side calls it (waits that never render still progress).
-        tcode = (b'\xff\x05' + calls.to_bytes(4, 'little') + b'\xf7\x05' + calls.to_bytes(4, 'little') +
-                 b'\xff\x0f\x00\x00' + b'\x75\x06' + b'\xff\x05' + cnt.to_bytes(4, 'little') +
-                 b'\xa1' + cnt.to_bytes(4, 'little') + b'\xc3')
+        # mov eax, [cnt]; inc dword [cnt]; ret: +1 ms per call (waits that never render progress); every RenderFrame
+        # sets the counter back to the frame base (+TGT_FRAME_MS a frame), so call counts never accumulate.
+        tcode = b'\xa1' + cnt.to_bytes(4, 'little') + b'\xff\x05' + cnt.to_bytes(4, 'little') + b'\xc3'
         d.write(stub + 0x40, tcode + b'\0' * (0x20 - len(tcode)) +
                 (ctypes.WinDLL('winmm').timeGetTime() & 0xffffffff).to_bytes(4, 'little') + b'\0' * 4)
         d.write(BASE + IAT_TIME_GET_TIME, (stub + 0x40).to_bytes(4, 'little'), code=True)
         st['tgt'] = cnt
-        r.note('clock pinned: timeGetTime -> stub %x, +1 ms per 4096 calls, +%d ms a frame' % (stub + 0x40, TGT_FRAME_MS))
+        st['tgt_base'] = d.read_u32(cnt)
+        r.note('clock pinned: timeGetTime -> stub %x, +1 ms a call, base +%d ms a frame' % (stub + 0x40, TGT_FRAME_MS))
 
     def menu(d, tid, ctx):
         d.clear(BASE + dump.RVA_MENU_AFTER_MODELS)
@@ -454,7 +456,8 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
             stub, value, step = st['clock']
             st['clock'][1] = value + step
             d.write(stub + 32, (value + step).to_bytes(8, 'little'))
-            d.write_u32(st['tgt'], d.read_u32(st['tgt']) + TGT_FRAME_MS)
+            st['tgt_base'] = (st['tgt_base'] + TGT_FRAME_MS) & 0xffffffff
+            d.write_u32(st['tgt'], st['tgt_base'])
         if st.get('phase') == 'sail':
             st['sail'] += 1
             if st['sail'] >= v['warm_frames']:
@@ -607,6 +610,26 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
             st.setdefault('particles', []).append(row)
         return handler
 
+    def gravity_hit(d, tid, ctx):
+        lo, hi = GRAVITY[0]
+        if not st['gate'] or not (lo <= st['frames'] <= hi):
+            return
+        this = ctx.Ecx
+        t = struct.unpack('<f', d.read(ctx.Esp + 4, 4))[0]
+        data = d.read_u32(ctx.Esp + 8)
+        active = int.from_bytes(d.read(data + 0x44, 2), 'little')
+        info = d.read_u32(data + 0x50)
+        parts = []
+        if info and active:
+            raw = d.read(info, 0x28 * active)
+            for k in range(active):
+                age, life, last = struct.unpack_from('<fff', raw, 0x28 * k + 0x18)
+                parts.append('%.9g/%.9g/%.9g' % (age, life, last))
+        target = d.read_u32(this + 0x14)
+        st.setdefault('gravity', []).append((st['frames'], '%x' % this, '%.9g' % t, active,
+                                             '%04x' % (ctx.FloatSave.ControlWord & 0xffff),
+                                             name_chain(d, target), ' '.join(parts)))
+
     def get_input(d, tid, ctx):
         if st.get('phase') != 'key':
             return
@@ -629,6 +652,8 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
             d.bp(BASE + RVA_SHOW_TOWN_CARD, town_card)
         if warm:
             d.bp(BASE + RVA_CHOOSE_TAVERN_PERSON, tavern_choice)
+        if GRAVITY[0]:
+            d.bp(BASE + RVA_GRAVITY_UPDATE, gravity_hit)
         if PARTICLES[0]:
             d.bp(BASE + RVA_PSC_UPDATE, particle_hit('Update'))
             d.bp(BASE + RVA_PSC_ADD_NEW_PARTICLE, particle_hit('AddNewParticle'))
@@ -646,6 +671,8 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
     write_state(view, side_name('original'), st.get('state', []))
     if PARTICLES[0]:
         write_particles(view, side_name('original'), st.get('particles', []))
+    if GRAVITY[0]:
+        write_gravity(view, side_name('original'), st.get('gravity', []))
     meta.update({'view': view, 'frames': st['frames'], 'exited_by_us': st['exit'], 'exit_code': r.d.exit_code,
                  'trace': trace, 'trace_bytes': os.path.getsize(trace) if os.path.exists(trace) else None})
     with open(os.path.join(TRACES, view, side_name('original') + '.json'), 'w') as f:
@@ -711,13 +738,11 @@ def cdb_script(view, seed, frames, side='ours'):
                   '.printf "clock stub at %p\\n", @$t9',
                   'dq pirates64!_imp_QueryPerformanceCounter L1',
                   # timeGetTime: stub + 0x40 (mov eax, [rip + 0x1a]; inc dword [rip + 0x14]; ret), counter at
-                  # stub + 0x60, +1 ms per 4096 calls, +TGT_FRAME_MS a RenderFrame (as the original side).
-                  # inc [rip+0x1e] (calls, +0x64); test [rip+0x14], 0xfff; jnz +6; inc [rip+8] (ms, +0x60);
-                  # mov eax, [rip+2]; ret: +1 ms every 4096 calls only, as the original side.
-                  'eb @$t9+40 ff 05 1e 00 00 00 f7 05 14 00 00 00 ff 0f 00 00 75 06 ff 05 08 00 00 00 '
-                  '8b 05 02 00 00 00 c3',
+                  # stub + 0x60: +1 ms per call; every RenderFrame sets it to the frame base $t17 (+TGT_FRAME_MS a
+                  # frame), as the original side.
+                  'eb @$t9+40 8b 05 1a 00 00 00 ff 05 14 00 00 00 c3',
                   'ed @$t9+60 0',
-                  'ed @$t9+64 0',
+                  'r $t17 = 0',
                   'eq pirates64!_imp_timeGetTime @$t9+40',
                   'dq pirates64!_imp_timeGetTime L1']
     lines += [
@@ -793,7 +818,7 @@ def cdb_script(view, seed, frames, side='ours'):
     flash += ('.printf \\"STATE %d %x' + ' %x' * len(STATE) + '\\n\\", @$t4, dwo(@$t12 + 0x28), ' +
               ', '.join('%s(pirates64!%s + 0x%x)' % ('wo' if size == 2 else 'dwo', name, off)
                         for _c, name, off, size in STATE) + '; ')
-    tick = ('eq @$t9+10 qwo(@$t9+10)+0n%d; ed @$t9+60 dwo(@$t9+60)+0n%d; ' % (step, TGT_FRAME_MS)
+    tick = ('eq @$t9+10 qwo(@$t9+10)+0n%d; r $t17 = @$t17 + 0n%d; ed @$t9+60 @$t17; ' % (step, TGT_FRAME_MS)
             if step else '')
     if PARTICLES[0]:
         # The particle updates / emissions of RenderFrames 1..N: PART records (Gamebryo 1.2.2 x64 layouts:
@@ -817,10 +842,27 @@ def cdb_script(view, seed, frames, side='ours'):
                      '.printf \\"PART %%d EmitParticles %%p %%x %%x 0 0 0 0 %%p NAMES\\", @$t4, @rcx, '
                      '@xmm1l & 0xffffffff, @r8 & 0xffff, @$t13; '
                      '%s.printf \\" END\\" }; gc"' % (when, chain()))
+    if GRAVITY[0]:
+        # NiPSysGravityModifier::Update(this = rcx, time = xmm1, data = r8): GRAV records with MXCSR, the target
+        # system's name chain (NiPSysModifier target +0x20; names +0x10, parent +0x38) and every particle's
+        # age / life span / last update (NiPSysData active +0x70, info +0x88, stride 0x28).
+        gchain = ''
+        for _ in range(8):
+            gchain = ('.if (@$t13) { .if (poi(@$t13 + 0x10)) { .printf \\" /%ma\\", poi(@$t13 + 0x10) }; '
+                      'r $t13 = poi(@$t13 + 0x38); ' + gchain + '}; ')
+        lines.append('bp pirates64!NiPSysGravityModifier::Update ".if ((@$t3 != 0) & (@$t4 >= 0n%d) & '
+                     '(@$t4 <= 0n%d)) { r $t13 = poi(@rcx + 0x20); .printf \\"GRAV %%d %%p %%x %%x %%x NAMES\\", '
+                     '@$t4, @rcx, @xmm1l & 0xffffffff, wo(@r8 + 0x70), @mxcsr; %s.printf \\" PARTS\\"; '
+                     'r $t16 = poi(@r8 + 0x88); .for (r $t15 = 0; @$t15 < wo(@r8 + 0x70); r $t15 = @$t15 + 1) { '
+                     '.printf \\" %%x %%x %%x\\", dwo(@$t16 + @$t15 * 0x28 + 0x18), dwo(@$t16 + @$t15 * 0x28 + 0x1c), '
+                     'dwo(@$t16 + @$t15 * 0x28 + 0x20) }; .printf \\" END\\" }; gc"'
+                     % (GRAVITY[0][0], GRAVITY[0][1], gchain))
     if TRACE_RAND[0] is not None:
-        # rand()'s callers between RenderFrame N and N + 1 after the gate ($t4 == N meanwhile): RANDCALL lines.
-        lines.append('bp pirates64!rand ".if ((@$t3 != 0) & (@$t4 == 0n%d)) { .printf \\"RANDCALL \\"; '
-                     'ln poi(@rsp) }; gc"' % TRACE_RAND[0])
+        # rand()'s callers between RenderFrame N and N + 1 after the gate: RANDCALL lines. Breakpoint 99 starts
+        # disabled; the RenderFrame breakpoint enables it for that one frame (a condition on every rand call of
+        # every frame is far too slow in the particle-heavy scenes).
+        lines.append('bp99 pirates64!rand ".printf \\"RANDCALL \\"; ln poi(@rsp); gc"')
+        lines.append('bd 99')
     if warm:
         # Sailing after the warm-up's "sail away": after warm_frames, the view (sailing_warm) or the career quit to
         # the main menu (g_bQuitting + g_bAudioDuringQuit, as the original side does).
@@ -835,6 +877,9 @@ def cdb_script(view, seed, frames, side='ours'):
                 '.echo warm-up done: career quit to the main menu')
         tick += ('.if (@$t5 == 2) { r $t11 = @$t11 + 1; .if (@$t11 >= 0n%d) { %s } }; '
                  % (v['warm_frames'], done))
+    if TRACE_RAND[0] is not None:
+        flash = ('.if (@$t4 == 0n%d) { be 99 } .elsif (@$t4 == 0n%d) { bd 99 }; '
+                 % (TRACE_RAND[0], TRACE_RAND[0] + 1)) + flash
     # The whole .data (with .bss) at the first RenderFrame after the gate, for gatediff.py.
     import pefile
     pe = pefile.PE(os.path.join(OURS_DIR, 'pirates64.exe'), fast_load=True)
@@ -916,6 +961,35 @@ def write_state(view, side, rows):
         f.write('frame\trandState\t' + '\t'.join(c for c, _n, _o, _s in STATE) + '\n')
         for row in rows:
             f.write('\t'.join(str(x) for x in row) + '\n')
+
+
+def write_gravity(view, side, rows):
+    """traces/<view>/<side>_gravity.tsv: every NiPSysGravityModifier::Update of the logged frames: frame, modifier,
+    time, active particles, the FPU state (original: x87 control word; ours: MXCSR), the system's name chain, and each
+    particle's age / life span / last update."""
+    with open(os.path.join(TRACES, view, side + '_gravity.tsv'), 'w', encoding='utf-8') as f:
+        f.write('frame\tmodifier\ttime\tactive\tfpu\tsystem\tparticles (age/lifeSpan/lastUpdate)\n')
+        for row in rows:
+            f.write('\t'.join(str(x) for x in row) + '\n')
+
+
+def parse_gravity(log):
+    """The GRAV records cdb printed (ours)."""
+    import re
+    rows = []
+    if not os.path.exists(log):
+        return rows
+    text = open(log, encoding='utf-8', errors='replace').read()
+
+    def fl(h):
+        return '%.9g' % struct.unpack('<f', (int(h, 16) & 0xffffffff).to_bytes(4, 'little'))[0]
+    for m in re.finditer(r'GRAV (\d+) ([0-9a-f`]+) ([0-9a-f]+) ([0-9a-f]+) ([0-9a-f]+) NAMES(.*?) PARTS(.*?) END', text):
+        fr, this, t, active, mx, names, parts = m.groups()
+        vals = parts.split()
+        ps = ['%s/%s/%s' % (fl(vals[i]), fl(vals[i + 1]), fl(vals[i + 2])) for i in range(0, len(vals) - 2, 3)]
+        rows.append((int(fr), this.replace('`', ''), fl(t), int(active, 16), '%04x' % int(mx, 16),
+                     '/'.join(n for n in names.split(' /') if n.strip()).strip(), ' '.join(ps)))
+    return rows
 
 
 PARTICLE_COLUMNS = ('frame', 'call', 'this', 'time', 'flags', 'scaledTime', 'lastTime', 'firstTime', 'lastEmit',
@@ -1040,6 +1114,8 @@ def capture_ours(view, seed, frames, timeout, exe_dir, dxvk, no_resync=False):
     write_state(view, side, parse_state(log))
     if PARTICLES[0]:
         write_particles(view, side, parse_particles(log))
+    if GRAVITY[0]:
+        write_gravity(view, side, parse_gravity(log))
     with open(os.path.join(TRACES, view, side + '.json'), 'w') as f:
         json.dump(meta, f, indent=1)
     return meta
@@ -1060,6 +1136,8 @@ def main():
     p.add_argument('--frames', type=int)
     p.add_argument('--timeout', type=float, default=240)
     p.add_argument('--dxvk', action='store_true', help='ours: chain the wrapper to DXVK instead of the system d3d9')
+    p.add_argument('--gravity', help='A-B: log NiPSysGravityModifier::Update (particles, FPU state) in RenderFrames '
+                   'A..B (<side>_gravity.tsv)')
     p.add_argument('--no-clock-reset', action='store_true',
                    help='do not reset the input-log clock at the career start / the gate (CLOCK_STATE)')
     p.add_argument('--particles', type=int, help='log particle updates / emissions of RenderFrames 1..N '
@@ -1077,6 +1155,7 @@ def main():
     PIN_CLOCK[0] = not a.real_clock
     TRACE_RAND[0] = a.trace_rand
     PARTICLES[0] = a.particles
+    GRAVITY[0] = tuple(int(x) for x in a.gravity.split('-')) if a.gravity else None
     CLOCK_RESET[0] = not a.no_clock_reset
     if a.side == 'views':
         for k, v in VIEWS.items():

@@ -3436,3 +3436,31 @@ None of the four items was a render fault; no game, engine or port.patch change 
 - Test: `nifload --rand <nif> [kf] [frames=M] [seed=N]` replaces the CRT rand() with a counting copy and logs draws per
   frame and per EmitParticles call: every tavern emitter now 7 per particle, the lanterns 9, x64 and x86 the same end
   state. port.patch regenerated; x64 and x86 libs rebuilt. Open: the end-to-end oracle rerun (tavern, duel, open_sea).
+
+## 2026-11-13: the original's game thread runs the x87 at 24-bit precision (duel rand divergence at frame 272)
+
+- After the particle port the duel's rand stream parted at RenderFrame 272: one ember (fx_fire02_tall's embers05,
+  life span 0.566666663) was removed one frame earlier in ours, because the fire models' time (a timed effect's age,
+  render/TimedEffects.cpp) was already 2.7e-5 s ahead. Rule-level reading found the particle code identical (gravity
+  loops over m_usActive, modifier order, update controller last, age-death, removal, resolve: NOTES above).
+- **Cause: precision control, not /fp:fast.** Direct3D sets the x87 to 24-bit precision at CreateDevice (no
+  D3DCREATE_FPU_PRESERVE; the oracle read fpcw 0x7F on the game thread). Every *double* operation in the original
+  after that is rounded to a float's mantissa: GetElapsedSeconds (aaf00: FILD / FILD / FDIVP) and UpdateInputLogTime
+  (aafd0: now - previous, scale * elapsed, current + elapsed, current * 1000.0 before __ftol2). So the original's frame
+  time jitters around 1/30 s by the rounding of the absolute time (dt alternates e.g. 0.0333335 / 0.0333325) where
+  ours is a constant double 1/30, and every timed effect's age (age += dt * rate * 1000) drifts apart.
+- Proof (build/tmp_engine/fp/): forward2.py finds one history (input clock frame 269 = oracle frame 270, both fires
+  created at frame 1, start ages 4910 / 9950 ms) that reproduces BOTH sides' logged fire times at 270..273 bit for
+  bit, each with its own arithmetic. clocktest.cpp, compiled with the game's flags (/O2 /arch:AVX2 /fp:fast, the age
+  step contracted to vfmadd213ss), reproduces ours' logged times without the fix and the original's with it (4 of 4,
+  both fires). The FMA in the age step makes no difference here (dt * 1000 rounds the same either way).
+- Fix (game code): `X87Single(double)` in core/MathUtil.h (rounds through float with SSE intrinsics, which /fp:fast
+  cannot drop; identity in the matching build), applied to GetElapsedSeconds, UpdateInputLogTime and
+  ResetInputLogTime's ms. Not yet confirmed by the oracle.
+- Wider: every other double operation in the game code, and every float expression promoted to double by a double
+  literal (`(int)(secs * 1000.0f)` on a double, `x * 0.5`), ran at 24-bit precision in the original; ours runs real
+  doubles. The ~90 uses of the double clock (dance / duel intro timing, music start, ship battle wreck / sink timers)
+  are the obvious ones. /fp:precise does not address this; it removes FMA contraction and reassociation (compiler
+  19.51: /fp:precise with /arch:AVX2 does not contract), which is the other half of matching x87-at-24-bit float code.
+- pirates.vcxproj: `PiratesFpModel` (default Fast) sets the game code's FloatingPointModel; private builds in
+  build/devbuild_fp/{fast,precise} (both with the clock fix).
