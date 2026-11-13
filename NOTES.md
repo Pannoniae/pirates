@@ -2979,3 +2979,54 @@ its address; checked differences in checks/globals_audit.tsv. The image's .data 
   an interpolator). No engine change; port.patch untouched.
 - Not done (flagged): sizing the old-pair arrays to the interpolator count in the engine would remove the empty slots,
   but the game code would still need the one-entry-per-controller rule, so it buys nothing now.
+
+## 2026-11-13: constructor audit (checks/constructors.tsv)
+
+Why: Sound2D (m_hasParams), TextVariable (values) and TlsSlot (TlsAlloc) each crashed the x64 build the same way:
+the original's constructor is inlined into its callers (LTCG), so the gate had no original constructor to compare,
+and ours left a member the original stores as heap garbage. Every constructed class of src/ was compared store by
+store with the original's construction (standalone constructor, or each operator_new(size) site and the inlined
+stores after it, pool Grow functions, array loops, the 225 game static initialisers 2ba110..2bbee3).
+231 class rows + 225 initialiser rows: 7 fixed (2 of them the same fix seen twice), 2 original bugs (1 new, 1 already
+in), 33 not found (never constructed: plain const tables, zeroed POD globals, our own PIRATES_MODERN types, dead
+globals); the rest the same.
+
+Fixed (transcription):
+- LogScreenEntry (ui/LogScreen.cpp) had no constructor. ShowLogScreen (3cde0) builds its 1000 entries in an
+  open-coded loop (3ce34..3ce5a): text empty, +4 importance 0, +8 eventIndex -1, +0xc height 0, +0x10 width 0. The draw
+  loop reads every entry up to g_logEventCount, also the filtered-out ones (height into the running y, importance for
+  the fame icon, eventIndex into g_eventLog): stack garbage there scrambles a filtered log page and can index
+  g_eventLog out of range. The original's own quirk stays: a hidden entry's eventIndex -1 reads g_eventLog[-1].
+- DuelTestMenu (19370) stores 0 at DuelOptions +0x18 (city, 193af); ours left it as stack bytes, and Duel passes it to
+  CreateCrewModel for the tavern stage. Set at the site (duel/DuelSetup.cpp); the other callers set city themselves.
+- s_pirateWords[31] (core/TextFormat.cpp): the initialiser 2baf80 builds it from 70de18, "hoist the yardarms, swab the
+  decks, and batten down the hatches! It's time fer some plunderin'! Yarrr"; ours stopped at "hatches!".
+- g_attachedSceneModels (render/SceneModel.cpp): the initialiser 2bae80 allocates 0x1fc bytes of buckets, 127 (also
+  stored at 326adc); ours had the engine's default 37, so UpdateSceneModels visited attached models in another order.
+- g_wakeFunctions (render/Wake.cpp): the initialiser 2bb660 stores {NULL, 1.0f, 0.0f} into both entries (4ea04c,
+  4ea058); ours had m_scale 0. Load overwrites both before use; fidelity only. checks/globals_audit.tsv row added
+  (the image's slots are .bss).
+
+Original bug (PIRATES_BUGFIX, class 1):
+- DuelOptions::pirateEnding (+0x20, duel/Duel.h): no caller stores it except the duel-test menu and the career /
+  retirement replays, and PlayDuelVictory reads it first (outside 0..3 becomes -1, a random ending; a stack value of
+  0..3 forces that pirate ending). Initialised to -1, what the check turns almost any garbage into. Shows only off
+  the replays and debug menu (Montalban's duels skip the path; Mendoza and Raymondo surrender).
+- Already in: ShipWake::m_lastTime (e0d80 never stores +0x35c; Update reads it first).
+
+Left alone (both sides leave it unset and every reader writes first, traced): IniFile::m_current, FileStream
+m_mode / m_length, AudioDriver::m_listener, SharedSoundData::m_stream, FEntity::m_pMesh, FAnimation m_time /
+m_freeRunning, SceneModelAnimation::m_cycleType (copy constructor ba190), AdvancedLighting's three amounts (only the
+ini sets them; the shipped ini has all three), SneakShadows' light levels, PauseMenu m_page / m_shownPage / m_open,
+DuelOptions bribeItem / victoryChoice, LandscapeManager::m_bForceStreaming (read unset, no effect).
+
+Met on the way, not changed:
+- The original constructs dead globals we do not have (an asset-file object at 326b14, a FileStream at 3267d4, Strings
+  at 326b9c / 326c04 / 326c08 / 326c10, smart pointers 4dc318 / 4dc31c, 256 x 0x28 std::string records at 4ea530) and
+  registers four remark groups we do not (7264d0, 726568, 72660c "FileIO"; 7265a8 "Landscape"): later groups get other
+  indexes, which only shifts the command line's per-index remark levels.
+- SoundPool has no destructor in ours; the original's atexit runs Free() and frees the vectors (exit-time leak only).
+- checks/static_init.tsv mislabels: 271 is g_cityNames (not g_cursorY), 359 s_plainWords (not g_textFormatter), 386
+  g_wakeFunctions (not g_spSparkleBaseTexture), 303's destructor is g_blowoutModels'; 248..251 and 267..270 are the
+  game's NameRecord arrays, not engine statics.
+- Gate: TextFormat, DuelSetup, SceneModel, Wake, LogScreen compared with HEAD's copies: no verdict changed.

@@ -30,7 +30,7 @@
 ?DecRefCount@NiRefObject@@QAEXXZ		unclaimed						
 ?DrawDuelKeypad@@YAIIH@Z	1a110	match	0.671	78/71				
 ?DuelFightersFree@@YAHXZ	19a60	open	0.367	18/31		-0x44c -0x44f -0x46a -0x46b ~-0x28 ~-0x2f ~-0x42 ~-0x45 ~-0x50 ~-0x53		
-?DuelTestMenu@@YAXXZ	19370	open	0.274	514/487	+operator_delete	-0xfffffff5 +0xfffffff8		
+?DuelTestMenu@@YAXXZ	19370	open	0.274	513/487	+operator_delete	-0xfffffff5 +0xfffffff8		
 ?EmptyChars@?$BasicString@D@@SAPADXZ		unclaimed						
 ?ForgetDuelAnimResults@@YAXXZ	199e0	identical	1.000	19/19				
 ?FreeTavernInterface@@YAXPAVSceneModel@@@Z	19dc0	match	0.857	11/10				

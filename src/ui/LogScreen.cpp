@@ -20,6 +20,9 @@
 
 // An entry of the log as the page lays it out.
 struct LogScreenEntry {
+    LogScreenEntry() : importance(0), eventIndex(-1), height(0), width(0) {
+    }
+
     String text;
     int importance;  // eLogbookImportance: anything but news gets the fame icon
     int eventIndex;  // -1 until formatted

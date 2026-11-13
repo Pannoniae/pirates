@@ -36,7 +36,9 @@
 
 Mutex g_sceneModelMutex;
 NiTArray<SceneModel*> g_sceneModels;
-NiTPointerMap<SceneModel*, int> g_attachedSceneModels;
+// Hash buckets; the engine's default is 37.
+static const unsigned int s_attachedSceneModelsHashSize = 127;
+NiTPointerMap<SceneModel*, int> g_attachedSceneModels(s_attachedSceneModelsHashSize);
 NiTStringMap<SceneModelPtr> g_effectModels;
 NiTPointerMap<NiAVObject*, SceneModel*> g_sceneModelsByRoot;
 unsigned int g_maxAttachedSceneModels;

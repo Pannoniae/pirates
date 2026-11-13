@@ -21,7 +21,7 @@ float g_wakeCreateDistance = 1.0f;
 float g_wakeMaximumWidth = 300.0f;
 char g_wakeTexture[512];
 bool g_bRenderWaypointLines;
-WakeFunction g_wakeFunctions[WAKE_FUNCTION_COUNT];
+WakeFunction g_wakeFunctions[WAKE_FUNCTION_COUNT] = {{NULL, 1.0f, 0.0f}, {NULL, 1.0f, 0.0f}};
 ShipWake* g_shipWakes[SHIP_WAKE_COUNT];
 
 // The ini keys of g_wakeFunctions; each also has <key>Scale and <key>Offset.

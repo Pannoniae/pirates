@@ -624,7 +624,8 @@ static String s_pirateWords[PIRATE_WORD_COUNT] = {
     "I be", "he be", "He be", "she be", "She be", "ye be", "Ye be", "we be", "We be", "they be", "They be",
     "be", "be", "be", "ye", "Ye", "yer", "Yer", "yers", "Yers", "aye!", "Aye!", "arrr!", "Arrr!", "mateys",
     "Mateys", "booty", "scurvy bilge rats", "scurvy dog", "Avast, ye scurvy dog, an' have at thee",
-    "is full of lazy, scurvy landlubbers!", "hoist the yardarms, swab the decks, and batten down the hatches!",
+    "is full of lazy, scurvy landlubbers!",
+    "hoist the yardarms, swab the decks, and batten down the hatches! It's time fer some plunderin'! Yarrr",
 };
 static String s_plainWords[PIRATE_WORD_COUNT] = {
     "I'm", "he's", "He's", "she's", "She's", "you're", "You're", "we're", "We're", "they're", "They're",

@@ -97,7 +97,14 @@ enum eDuelStage {
 
 // What a caller hands Duel besides its arguments: text0 over the introduction, text1 / text2 after a duel won / lost.
 struct DuelOptions {
-    DuelOptions() : villain(0), bVictoryScene(false) {}
+    DuelOptions() : villain(0), bVictoryScene(false) {
+#ifdef PIRATES_BUGFIX
+        // the original leaves this as the stack's bytes at every caller but the duel-test menu's three deck times and
+        // the career / retirement replays, and PlayDuelVictory reads it before writing it (anything outside 0..3
+        // becomes -1, a random ending): -1 here
+        pirateEnding = -1;
+#endif
+    }
 
     String text0;
     String text1;

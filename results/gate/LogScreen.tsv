@@ -92,5 +92,5 @@
 ?ReverseFind@?$BasicString@D@@QBEHDH@Z		unclaimed						
 ?Right@?$BasicString@D@@QBE?AV1@H@Z		unclaimed						
 ?SetStep@FxScrollbar@@QAEXH@Z		unclaimed						
-?ShowLogScreen@@YAXHPBDHHHI@Z	3cde0	open	0.353	1659/1768	-alloca_probe +FUN_00503730 +FUN_00503840 +string_clear +chkstk	-0x72cc -0xfffffffa +0x72d4 ~-0xe ~-0x1a ~+0x11 ~+0x1b	~-g_emptysStr+4	unexplained: -0x72cc -0xfffffffa +chkstk +0x72d4 -alloca_probe
+?ShowLogScreen@@YAXHPBDHHHI@Z	3cde0	open	0.346	1658/1768	-alloca_probe +FUN_00503730 +FUN_00503840 +string_clear +chkstk	-0x72cc -0xfffffffa +0x72d4 ~-0xe ~-0x1a ~+0x11 ~+0x1b	~-g_emptysStr+4	unexplained: -0x72cc -0xfffffffa +chkstk +0x72d4 -alloca_probe
 ?TextLength@?$BasicString@D@@SAHPBD@Z		unclaimed						

@@ -19,7 +19,22 @@ sys.path.insert(0, HERE)
 import layouts  # noqa: E402
 import symbols  # noqa: E402
 
-DECL = re.compile(r'^\s*extern\s+(?!const\b)((?:enum\s+|unsigned\s+|signed\s+|struct\s+)*\w+)\s+(\w+)\s*((?:\[[^\]]+\])*)\s*;')
+DECL = re.compile(r'^\s*extern\s+(?!const\b)((?:enum\s+|unsigned\s+|signed\s+|struct\s+)*\w+)\s+(\w+)\s*((?:\[[^\]]*\])*)\s*;')
+_definitions = None
+
+
+def definition_size(typ, name):
+    """For an extern declared without a size (`extern int x[];`): sizeof(type) * the dimensions of its definition
+    in src/ (a C++ expression), or None when there is none."""
+    global _definitions
+    if _definitions is None:
+        _definitions = '\n'.join(open(f, encoding='utf-8', errors='replace').read()
+                                 for f in glob.glob(os.path.join(ROOT, 'src', '**', '*.cpp'), recursive=True))
+    m = re.search(r'^\s*(?:static\s+)?%s\s+%s\s*((?:\[[^\]]+\])+)\s*[=;]' % (re.escape(typ), re.escape(name)),
+                  _definitions, re.M)
+    if not m:
+        return None
+    return 'sizeof(%s)%s' % (typ, ''.join(' * (%s)' % d for d in re.findall(r'\[([^\]]+)\]', m.group(1))))
 
 
 def _plain(type_name):
@@ -59,14 +74,20 @@ def collect():
             except KeyError:
                 left.append((name, 'no rva'))
                 continue
-            taken.append((name, rva, os.path.relpath(h, os.path.join(ROOT, 'src')).replace('\\', '/')))
+            size = None
+            if '[]' in m.group(3):
+                size = definition_size(typ, name)
+                if size is None:
+                    left.append((name, 'declared without a size, no definition found'))
+                    continue
+            taken.append((name, rva, os.path.relpath(h, os.path.join(ROOT, 'src')).replace('\\', '/'), size))
     return taken, left
 
 
 if __name__ == '__main__':
     taken, left = collect()
-    for n, rva, h in taken:
-        print('%-40s %06x %s' % (n, rva, h))
+    for n, rva, h, size in taken:
+        print('%-40s %06x %s%s' % (n, rva, h, '' if size is None else '  ' + size))
     print('%d taken, %d left out' % (len(taken), len(left)))
     for n, why in left:
         print('  left out %-36s %s' % (n, why))

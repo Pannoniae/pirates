@@ -64,6 +64,7 @@ void DuelTestMenu()
     }
     LoadPirateNames();
     DuelOptions options;
+    options.city = 0;
     g_bNotInDuelTest = false;
     g_duelMoveMask = 0;
     g_textFormatter.SetText(DUEL_TEST_STAGE_MENU);

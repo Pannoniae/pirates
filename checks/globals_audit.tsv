@@ -4,6 +4,7 @@
 # --- bytes that differ (DIFFERENT)
 s_tavernTextures	bugfix	PIRATES_BUGFIX: the second model's texture names are spelt ".dds"; the image has the misspelt "_dds" (scene/CrewModels.cpp)
 s_dividePlunderTextures	bugfix	PIRATES_BUGFIX: as s_tavernTextures
+g_wakeFunctions	original-dynamic	the image's slots are .bss: the original's static initialiser (2bb660) stores {NULL, 1.0f, 0.0f} into both; ours writes them statically (constructor audit, 2026-11-13)
 g_known3DSoundProviders	original-dynamic	the image's slots are .bss: the original's static initialiser (2badd0, checks/static_init.tsv) fills them; ours writes the strings statically (gen_globals.py DYNAMIC_INIT)
 # --- longer than the room before the next label (OVERLAPS); no out-of-bounds either way
 g_duelMoveAnims	label-inside	11 rows ([DUEL_MOVE_FIGHT_OVER]); row 10 is the image's g_duelStagePlacements[0] {0, 0, 0, -90}, copied, and nothing writes either
