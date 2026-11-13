@@ -1,6 +1,6 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
 ?ClearHistory@Pedia@@QAEXXZ	c56d0	match	small			low	0 3/16 (storedx3 | comparedx5,storedx11)
-?DrawNavigationLabel@Pedia@@QAEXXZ	c4640	open	float	1		low	related: 2 x 0.5, 0.5 on both sides (an unrolled loop)
+?DrawNavigationLabel@Pedia@@QAEXXZ	c4640	open	float	1		low	1.0 folded away on one side
 ?DrawNavigationLabel@Pedia@@QAEXXZ	c4640	open	float			low	counts ours/original: 0.5 1/2
 ?DrawNavigationLabel@Pedia@@QAEXXZ	c4640	open	small		70(regarg)	medium	
 ?DrawNavigationLabel@Pedia@@QAEXXZ	c4640	open	small			low	0 8/4 (pushedx8 | pushedx2,regargx2)
@@ -13,7 +13,6 @@
 ?HistoryForward@Pedia@@QAEXXZ	c5910	inlined+	float			low	--1: via FUN_0042e730
 ?HistoryForward@Pedia@@QAEXXZ	c5910	inlined+	small	2(pushed)		medium	
 ?HistoryForward@Pedia@@QAEXXZ	c5910	inlined+	small			low	0 1/2 (stored | regarg,stored); -45(pushed): via FUN_0042e730
-?PushHistory@Pedia@@QAEXV?$BasicString@D@@H@Z	c5770	open	args			low	constant on one side only: string_setS2#0 ours(*) orig(200, *, *); FUN_004ccf00#0 ours(200, *, *, *) orig()
 ?ScrollDown@Pedia@@QAEXH@Z	c59b0	open	float			low	--1: via FUN_0042e730; -0.5: via FUN_00503780
 ?ScrollDown@Pedia@@QAEXH@Z	c59b0	open	small	5(pushed)		medium	
 ?ScrollDown@Pedia@@QAEXH@Z	c59b0	open	small			low	-54(pushed): via FUN_0042e730

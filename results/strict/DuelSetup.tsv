@@ -8,3 +8,4 @@
 ?ReleaseDuelWaterReflection@@YAXPAVReflection@@@Z	19e90	match	small			low	compared 10 against 11 (< against <=)
 ?RenderDuelWaterReflection@@YAXPAVReflection@@PAVNiAVObject@@@Z	19ec0	match	small			low	compared 10 against 11 (< against <=)
 ?RenderDuelWaterReflection@@YAXPAVReflection@@PAVNiAVObject@@@Z	19ec0	match	args			low	constant on one side only: ind+70#1 ours(*, *) orig(*, 1); ind+70#0 ours(*, *) orig(*, 1)
+?SetDuelTimeOfDay@@YAHH_N@Z	1a1e0	match	args			low	constant on one side only: FUN_004add70#1 ours(0x78a) orig(); FUN_004ad730#0 ours(*, *, *) orig(*, *, 0x78a)

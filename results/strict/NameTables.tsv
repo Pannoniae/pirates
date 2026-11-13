@@ -1,7 +1,7 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
 ?LoadCityLocations@@YAXXZ	2880	match	vtable	FileStream	stream	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?LoadCityLocations@@YAXXZ	2880	match	order	stream_read FUN_004fe190 FUN_004f4de0 stream_close	FUN_004fe190 stream_read FUN_004f4de0 stream_close	low	same callees, another order from call 1
-?LoadCityNames@@YAXXZ	2950	inlined+	small			low	0 23/20 (comparedx16,pushedx5,storedx2 | comparedx13,pushedx5,storedx2)
+?LoadCityNames@@YAXXZ	2950	inlined+	small			low	0 23/17 (comparedx16,pushedx5,storedx2 | comparedx10,pushedx5,storedx2)
 ?LoadCityNames@@YAXXZ	2950	inlined+	args			low	constant on one side only: FUN_00412a60#0 ours(*, *) orig(*, ".txt"); memmove#0 ours(*, *, *, *, ".txt", *, *, *, *) orig(*, *, *); ind+1c#0 ours(0, 1, *, ".txt", *, *, *, *) orig(0, 1)
 ?LoadLocationNames@@YAXXZ	30e0	inlined+	small			low	0 18/24 (comparedx7,pushedx3,storedx8 | comparedx10,pushedx3,regargx2,storedx9)
 ?LoadLocationNames@@YAXXZ	30e0	inlined+	args			low	constant on one side only: FUN_00412a60#0 ours(*, *) orig(*, ".txt"); memmove#0 ours(*, *, *, *, ".txt", *, *, *, *) orig(*, *, *)

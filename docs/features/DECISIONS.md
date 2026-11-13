@@ -40,6 +40,8 @@ three features now? Overlapping the other crap so we're done faster").
 - Ultrawide: "Capping at 16:9 makes sense": the HUD panels anchor to a centred 16:9 box on screens wider than 16:9.
   The off-screen city names point at the world and use the true screen border.
 - The world map page: "Wider IMO": a wider view of the sea on a wide screen, not a 4:3 parchment with bars.
+  **Parked** later the same day: "IDK about the map, to be honest. I really just want to finish this up and test".
+  The code stays behind `WIDESCREEN_WIDE_MAP` (render/Widescreen.h), off: the map page is the centred 4:3 chart.
 - Authored scenes: first "I wouldn't widen those" (4:3 with bars), then, after seeing the uncapped shipwright dock,
   "what's wrong with keeping shit like this 16:9? I don't see any problems there", and finally "Just make all that
   3d crap 16:9 who cares": every authored 3D set (town scenes, duels, dance, cutscenes, the shipwright) is shown up

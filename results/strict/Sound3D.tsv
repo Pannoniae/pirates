@@ -2,7 +2,7 @@
 ??1Sound3D@@UAE@XZ	131ac0	open	vtable	SoundObject		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ??1Sound3D@@UAE@XZ	131ac0	open	small			low	0 6/7 (storedx6 | compared,storedx6)
 ??_GSoundObject@@UAEPAXI@Z	131a10	identical	vtable	SoundObject		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-?GetMixVolume@Sound3D@@AAEMXZ	132810	match	float		1	high	
+?GetMixVolume@Sound3D@@AAEMXZ	132810	match	float		1	low	1.0 folded away on one side
 ?GetMixVolume@Sound3D@@AAEMXZ	132810	match	float			low	counts ours/original: 0 1/2
 ?GetPlacement@Sound3D@@AAE?AVNiPoint3@@HM@Z	131bb0	open	float	0		low	0.0 materialised differently
 ?GetPlacement@Sound3D@@AAE?AVNiPoint3@@HM@Z	131bb0	open	float			low	counts ours/original: -1 6/4, 1 4/6
@@ -47,5 +47,4 @@
 ?UpdateVelocity@Sound3D@@AAEXM@Z	1333e0	match	small		1(pushed) 3(pushed)	medium	
 ?UpdateVelocity@Sound3D@@AAEXM@Z	1333e0	match	args			low	constant on one side only: ind+80#0 ours(*, *, *, *, *) orig(3, *, *, *, *)
 ?UpdateVolume@Sound3D@@UAEXXZ	1328f0	match	small		1(pushed) 3(pushed)	medium	
-?UpdateVolume@Sound3D@@UAEXXZ	1328f0	match	args	ind+60#0(*, *, *, 0, *, *, *)	ind+60#0(3, *, *)	high	different constants
-?UpdateVolume@Sound3D@@UAEXXZ	1328f0	match	args			low	constant on one side only: FUN_00532810#0 ours() orig(0, *)
+?UpdateVolume@Sound3D@@UAEXXZ	1328f0	match	args			low	constant on one side only: ind+60#0 ours(*, *, *, 0, *, *, *) orig(3, *, *, 0, *)

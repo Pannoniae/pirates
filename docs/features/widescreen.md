@@ -1,6 +1,14 @@
 # Widescreen (any aspect ratio) and modern resolutions
 
-Status: proposal, 2026-11-13. Nothing here is implemented. Read from `src/` unless a line says otherwise.
+Status: implemented 2026-11-13 (checks/lanes/widescreen.md has what was done, where, and what was looked at);
+DECISIONS.md has the answers to the open questions below. Changes from this proposal, by the user's decisions:
+- HUD edge anchoring is in (not later): edge groups go to the screen's edges, at most a centred 16:9 box on wider
+  screens; off-screen city names use the true border. `[Modern] HudAnchor = 0` keeps the centred 4:3 HUD.
+- Authored 3D sets are shown up to 16:9 (`SET_SCENE_ASPECT_CAP`, one value for all), bars beyond; no per-scene cap.
+- The wider world map was built and **parked** behind `WIDESCREEN_WIDE_MAP` (off): the map page stays the centred 4:3
+  chart. Its frame art (the pause menu backdrop, the torn edge) is 4:3; the parked code stretches it.
+
+The proposal as written:
 
 ## What the original does
 

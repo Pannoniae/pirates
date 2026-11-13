@@ -528,6 +528,27 @@
  }
  //---------------------------------------------------------------------------
  void NiD3DDefaultShader::UseQuickDecals(bool bQuickDecals)
+--- a/CoreLibs/NiDX9Renderer/NiD3DPass.cpp
++++ b/CoreLibs/NiDX9Renderer/NiD3DPass.cpp
+@@ -208,8 +208,17 @@
+         // Set TSS states as required for the programmable pipeline
+         for (unsigned int i = 0; i < ms_uiMaxTextureBlendStages; i++)
+         {
+-            ms_pkD3DRenderState->SetTextureStageState(i, 
++            ms_pkD3DRenderState->SetTextureStageState(i,
+                 D3DTSS_TEXCOORDINDEX, i);
++#if 1
++            // Pirates: Firaxis's SetupShaderPrograms (image 0x1BED60) sets
++            // only the texture coordinate index here and leaves the stages'
++            // texture-transform flags as they are (engine_changes.md 10):
++            // a projected stage of a later fixed-function draw (the
++            // characters' stage 3 in the governor's scene) keeps its
++            // PROJECTED where 1.2.2 had reset it to DISABLE.
++            continue;
++#endif
+ 
+             // Check specific stage for Projected texture transform flag,
+             // which is the only valid texture transform value when
 --- a/CoreLibs/NiDX9Renderer/NiD3DRenderState.cpp
 +++ b/CoreLibs/NiDX9Renderer/NiD3DRenderState.cpp
 @@ -583,6 +583,38 @@
@@ -719,6 +740,35 @@
          const char* pcOriginalName, char* pcTrueName);
  
      static void _SDMInit();
+--- a/CoreLibs/NiDX9Renderer/NiD3DTextureStage.cpp
++++ b/CoreLibs/NiDX9Renderer/NiD3DTextureStage.cpp
+@@ -249,10 +249,10 @@
+         ms_pkD3DRenderState->SetTexture(uiStage, 0);
+         ms_pkD3DRenderState->SetTextureStageState(uiStage, D3DTSS_COLOROP, 
+             D3DTOP_DISABLE);
+-        ms_pkD3DRenderState->SetTextureStageState(uiStage, D3DTSS_ALPHAOP, 
++        ms_pkD3DRenderState->SetTextureStageState(uiStage, D3DTSS_ALPHAOP,
+             D3DTOP_DISABLE);
+-        ms_pkD3DRenderState->SetTextureStageState(uiStage, 
+-            D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
++        // Pirates: the image's DisableStage (0x1CA750) leaves the
++        // texture-transform flags alone (1.2.2 reset them to DISABLE).
+         uiStage++;
+     }
+ 
+@@ -290,8 +290,10 @@
+     // transforms are enabled
+     if (!m_bTextureTransform)
+     {
+-        ms_pkD3DRenderState->SetTextureStageState(m_uiStage, 
+-            D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
++        // Pirates: the image's ApplyTextureTransform (0x1CB430) returns here
++        // without touching the flags: a stage whose group set PROJECTED (the
++        // characters' stage 3, governor scene) keeps it. 1.2.2 reset it to
++        // DISABLE.
+         return;
+     }
+ 
 --- a/CoreLibs/NiDX9Renderer/NiD3DUtils.h
 +++ b/CoreLibs/NiDX9Renderer/NiD3DUtils.h
 @@ -15,16 +15,24 @@

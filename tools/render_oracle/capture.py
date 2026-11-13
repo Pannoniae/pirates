@@ -94,15 +94,16 @@ VIEWS = {
                        about='quick start, the town card answered "shipwright": the dock scene with the ship card'),
     'landbattle': dict(action=5, mode='landbattle', gate=(0x38e30, 'RunLandBattle'), frames=200,
                        about='the developer land battle (RunLandBattle(26)): troop placement screen'),
-    'shipbattle': dict(action=3, mode='shipbattle', gate=(0x7a040, 'DoShipBattleCore'), frames=200,
+    # Both sides stop in WaitForKey at the battle's start (the developer battle waits for a key): answered at once.
+    'shipbattle': dict(action=3, mode='shipbattle', gate=(0x7a040, 'DoShipBattleCore'), frames=200, no_wait=True, boxes=6,
                        about='the developer ship battle (DoShipBattleCore(0))'),
-    'duel': dict(action=1, mode='duel', gate=(0x19370, 'DuelTestMenu'), frames=200,
+    'duel': dict(action=1, mode='duel', gate=(0x19370, 'DuelTestMenu'), frames=200, boxes=8,
                  about='the developer duel test (DuelTestMenu)'),
-    'dance': dict(action=4, mode='dance', gate=(0x15860, 'Dance'), frames=200,
+    'dance': dict(action=4, mode='dance', gate=(0x15860, 'Dance'), frames=200, boxes=2,
                   about='the developer dance (Dance(2, 0, 0))'),
     # RunSneakDemo is inlined on our side: both count from SneakAroundTown, the demo's loop.
-    'sneak': dict(action=2, mode='sneak', gate=(0x8c160, 'SneakAroundTown'), frames=200,
-                  about='the developer sneak demo (SneakAroundTown)'),
+    'sneak': dict(action=2, mode='sneak', gate=(0x8c0e0, 'SneakAroundTown'), frames=200, boxes=1, boxes_skip=1,
+                  about='the developer sneak demo (its first box answered 0, then SneakAroundTown)'),
     'governor': dict(action=6, mode='quickstart', town=0, gate=(0xc730, 'SpeakToLeader'), frames=120,
                      about='quick start, the town card answered "talk": the governor\'s mansion'),
     'merchant': dict(action=6, mode='quickstart', town=2, gate=(0xff40, 'VisitMerchant'), frames=120,
@@ -119,6 +120,8 @@ VIEWS = {
                      about='the main menu, waiting'),
 }
 RVA_RENDER_FRAME = 0xd0cd0
+IAT_QUERY_PERFORMANCE_COUNTER = 0x2c011c  # KERNEL32!QueryPerformanceCounter in the exe's import table
+RVA_WAIT_FOR_KEY = 0x2c4e0         # WaitForKey(timeout): cdecl, returned from with 0 (no key) for no_wait views
 VA_ELAPSED_SCALED_SECS = 0x8c8498  # g_elapsedScaledInputLogTimeSecs (double): the frame's dt, UpdateScreenFlash's
 VA_SCREEN_FLASH = 0x8cac3c         # g_pScreenFlash: duration +0, elapsed +4, capture +0xc
 RVA_SHOW_TOWN_CARD = 0x10c50       # ShowTownCard (form in EAX, flags EDX, city ECX; plain RET)
@@ -254,7 +257,13 @@ class OriginalRun(dump.Run):
         self.meta = {}
 
 
+k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+CLOCK_HZ = 30   # the pinned game clock's frame rate: every RenderFrame is 1/30 s of game time on both sides
+PIN_CLOCK = [True]
+
+
 def capture_original(view, seed, frames, timeout, answer_boxes=False):
+    pin = PIN_CLOCK[0]
     v = VIEWS[view]
     trace = trace_path(view, side_name('original'))
     if os.path.exists(trace):
@@ -263,8 +272,30 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
     r = OriginalRun(view, seed, timeout, lambda s: print(s, flush=True))
     st = {'frames': 0, 'gate': False, 'exit': None}
 
+    def pin_clock(d):
+        """The exe's QueryPerformanceCounter import -> a stub returning a counter this debugger advances by 1/30 s
+        of the real frequency at every RenderFrame (continuing from the real counter's value now)."""
+        k32.VirtualAllocEx.restype = ctypes.c_uint64
+        k32.VirtualAllocEx.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32,
+                                       ctypes.c_uint32]
+        stub = k32.VirtualAllocEx(d.hproc, None, 0x1000, 0x3000, 0x40)  # MEM_COMMIT | MEM_RESERVE, RWX
+        if not stub or stub >= 1 << 32:
+            raise RuntimeError('VirtualAllocEx for the clock stub: %x' % (stub or 0))
+        lo, hi = stub + 32, stub + 36
+        code = (b'\x8b\x44\x24\x04' + b'\x8b\x0d' + lo.to_bytes(4, 'little') + b'\x89\x08' +
+                b'\x8b\x0d' + hi.to_bytes(4, 'little') + b'\x89\x48\x04' + b'\xb8\x01\x00\x00\x00' + b'\xc2\x04\x00')
+        now, freq = ctypes.c_int64(), ctypes.c_int64()
+        k32.QueryPerformanceCounter(ctypes.byref(now))
+        k32.QueryPerformanceFrequency(ctypes.byref(freq))
+        st['clock'] = [stub, now.value, freq.value // CLOCK_HZ]
+        d.write(stub, code + b'\0' * (32 - len(code)) + now.value.to_bytes(8, 'little'))
+        d.write(BASE + IAT_QUERY_PERFORMANCE_COUNTER, stub.to_bytes(4, 'little'), code=True)
+        r.note('clock pinned: QueryPerformanceCounter -> stub %x, %d ticks per frame' % (stub, st['clock'][2]))
+
     def menu(d, tid, ctx):
         d.clear(BASE + dump.RVA_MENU_AFTER_MODELS)
+        if pin:
+            pin_clock(d)
         if v['action'] is None:
             st['gate'] = True
             r.note('main menu reached: left to wait')
@@ -280,8 +311,15 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         st['gate'] = True
         r.game_tid = r.game_tid or tid
         r.note('view entered (%x), thread %d' % (v['gate'][0], tid))
+        if v['action'] != 6 and r.crt is None:
+            # No InitializeWorld on this path: the random pins are armed here (the same rule on our side).
+            r.arm_pins()
 
     def render_frame(d, tid, ctx):
+        if st.get('clock'):
+            stub, value, step = st['clock']
+            st['clock'][1] = value + step
+            d.write(stub + 32, (value + step).to_bytes(8, 'little'))
         if not st['gate']:
             return
         st['frames'] += 1
@@ -304,8 +342,10 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         caller = d.read_u32(ctx.Esp) - BASE
         r.note('ShowMessageBox from %s at view frame %d' % (dump.label_of(caller), st['frames']))
         st.setdefault('boxes', []).append([dump.label_of(caller), st['frames']])
-        if answer_boxes:
-            r.forced['ShowMessageBox'] = r.forced.get('ShowMessageBox', 0) + 1
+        # The view's first `boxes` message boxes after its entry are answered 0 (the first choice) at once.
+        n = r.forced.get('ShowMessageBox', 0)
+        if answer_boxes or (st['gate'] and n < v.get('boxes', 0)):
+            r.forced['ShowMessageBox'] = n + 1
             d.force_return(ctx, 0)
 
     def town_card(d, tid, ctx):
@@ -321,6 +361,8 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
 
     def on_create(d):
         d.bp(BASE + dump.RVA_SHOW_MESSAGE_BOX, message_box)
+        if v.get('no_wait'):
+            d.bp(BASE + RVA_WAIT_FOR_KEY, r.force('WaitForKey', 0))
         if v.get('town') is not None:
             d.bp(BASE + RVA_SHOW_TOWN_CARD, town_card)
         d.bp(BASE + dump.RVA_MENU_AFTER_MODELS, menu)
@@ -377,12 +419,41 @@ def cdb_script(view, seed, frames):
         'sxi ld',
         'sxi out',
         'r $t0 = 0', 'r $t1 = 0n%d' % seed, 'r $t2 = 0', 'r $t3 = 0', 'r $t4 = 0',
+    ]
+    step = 0
+    if PIN_CLOCK[0]:
+        # The exe's QueryPerformanceCounter import -> a stub returning the counter at stub + 0x10 (mov rax, [rip + 9];
+        # mov [rcx], rax; mov eax, 1; ret), advanced by 1/30 s of the real frequency at every RenderFrame. Patched at
+        # the initial breakpoint, before the game's first call, so its base is the stub's 0.
+        freq = ctypes.c_int64()
+        k32.QueryPerformanceFrequency(ctypes.byref(freq))
+        step = freq.value // CLOCK_HZ
+        lines += ['.foreach /pS 5 /ps 99 (a {.dvalloc 1000}) { r $t9 = a }',
+                  'eb @$t9 48 8b 05 09 00 00 00 48 89 01 b8 01 00 00 00 c3',
+                  'eq @$t9+10 0',
+                  'eq pirates64!_imp_QueryPerformanceCounter @$t9',
+                  '.printf "clock stub at %p\\n", @$t9',
+                  'dq pirates64!_imp_QueryPerformanceCounter L1']
+    lines += [
         'bp /1 pirates64!InitializeWorld ".echo InitializeWorld entered; r $t2 = 2; gc"',
         'bp pirates64!rand+9 ".if (@$t2 == 2) { ed @rax+28 @$t1; r $t2 = 1; bd 1; .echo rand state seeded }; gc"',
         'bp pirates64!srand ".if (@$t2 == 1) { r rcx = @$t1 + @$t0 + 1; r $t0 = @$t0 + 1; .echo srand pinned }; gc"',
     ]
     if v['gate'][1]:
-        lines.append('bp /1 pirates64!%s "r $t3 = 1; .echo view entered; gc"' % v['gate'][1])
+        # Paths without InitializeWorld (the developer screens) arm the random pins at the view's entry.
+        arm = 'r $t2 = 2; ' if v['action'] not in (6, None) else ''
+        lines.append('bp /1 pirates64!%s "r $t3 = 1; %s.echo view entered; gc"' % (v['gate'][1], arm))
+    if v.get('no_wait'):
+        lines.append('bp pirates64!WaitForKey "r rax = 0; r rip = poi(@rsp); r rsp = @rsp + 8; gc"')
+    if v.get('boxes'):
+        # The first N message boxes after the view's entry return 0 at once ($t6 counts them). With boxes_skip (the
+        # entry function is inlined on our side): the boxes after the first `boxes_skip` ones ($t8 counts all).
+        lines.append('r $t6 = 0')
+        lines.append('r $t8 = 0')
+        when = '(@$t8 >= 0n%d)' % v['boxes_skip'] if v.get('boxes_skip') is not None else '(@$t3 != 0)'
+        lines.append('bp pirates64!ShowMessageBox ".if (%s & (@$t6 < 0n%d)) { r $t6 = @$t6 + 1; r rax = 0; '
+                     'r rip = poi(@rsp); r rsp = @rsp + 8; .echo message box answered }; r $t8 = @$t8 + 1; gc"'
+                     % (when, v['boxes']))
     if v.get('town') is not None:
         # ShowTownCard(timeout = ECX, ...): the first waiting card (not the polled form, 10) returns the choice at once.
         lines.append('r $t5 = 0')
@@ -394,7 +465,8 @@ def cdb_script(view, seed, frames):
     flash = ('.printf \\"FLASH %d %p %x %x %p\\n\\", @$t4, qwo(pirates64!g_elapsedScaledInputLogTimeSecs), '
              'dwo(poi(pirates64!g_pScreenFlash)), dwo(poi(pirates64!g_pScreenFlash) + 4), '
              'poi(poi(pirates64!g_pScreenFlash) + 10); ')
-    lines.append('bp pirates64!RenderFrame ".if (@$t3) { r $t4 = @$t4 + 1; ' + flash +
+    tick = 'eq @$t9+10 qwo(@$t9+10)+0n%d; ' % step if step else ''
+    lines.append('bp pirates64!RenderFrame "' + tick + '.if (@$t3) { r $t4 = @$t4 + 1; ' + flash +
                  '.if (@$t4 >= 0n%d) { .echo exiting; r rcx = 0; r rip = kernel32!ExitProcess } }; gc"' % frames)
     lines += ['g', 'kpn 40', 'q']
     return lines
@@ -405,9 +477,12 @@ def parse_flash(log):
     rows = []
     if not os.path.exists(log):
         return rows
-    for line in open(log, encoding='utf-8', errors='replace'):
-        f = line.split()
-        if len(f) == 6 and f[0] == 'FLASH':
+    import re
+    text = open(log, encoding='utf-8', errors='replace').read()
+    # cdb does not end the records with a newline: they are found anywhere in the log.
+    for m in re.finditer(r'FLASH (\d+) ([0-9a-f`]+) ([0-9a-f]+) ([0-9a-f]+) ([0-9a-f`]+)', text):
+        f = ('FLASH',) + m.groups()
+        if True:
             try:
                 dt = struct.unpack('<d', int(f[2].replace('`', ''), 16).to_bytes(8, 'little'))[0]
                 dur = struct.unpack('<f', int(f[3], 16).to_bytes(4, 'little'))[0]
@@ -503,12 +578,15 @@ def main():
     p.add_argument('--frames', type=int)
     p.add_argument('--timeout', type=float, default=240)
     p.add_argument('--dxvk', action='store_true', help='ours: chain the wrapper to DXVK instead of the system d3d9')
+    p.add_argument('--real-clock', action='store_true',
+                   help='do not pin the game clock (default: every RenderFrame is 1/30 s of game time on both sides)')
     p.add_argument('--exe-dir', help='ours: where pirates64.exe and its DLLs are copied from (default: the newest '
                    'of build/devbuild_render/x64 and build/msbuild/x64/Release)')
     p.add_argument('--wait', type=int, default=1800, help='seconds to wait for a foreign Pirates! to end')
     p.add_argument('--size', default='1024x768', help='window and back buffer size, WxH (both sides)')
     a = p.parse_args()
     SIZE[:] = [int(x) for x in a.size.lower().split('x')]
+    PIN_CLOCK[0] = not a.real_clock
     if a.side == 'views':
         for k, v in VIEWS.items():
             print('%-14s %s' % (k, v['about']))

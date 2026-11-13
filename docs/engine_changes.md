@@ -340,6 +340,28 @@ pirates64.exe (`NiD3DShaderProgramCreatorAsm::CreateVertexShaderFromFile` receiv
 fix. port.patch: the as-given test is removed (`NiD3DShaderProgramFactory.cpp`). The program directory is
 `assets/shaders/fx/DX9` (InitEngine's `SetShaderProgramFileDirectory`, as in the image at d2950).
 
+## 13. Texture-transform flags left alone (render oracle, governor; ported 2026-11-13)
+
+Besides §10, two more places where 1.2.2 resets `D3DTSS_TEXTURETRANSFORMFLAGS` to DISABLE and the image does not:
+`NiD3DTextureStage::ApplyTextureTransform` (0x1CB430: returns at once without a transform) and
+`NiD3DTextureStage::DisableStage` (0x1CA750: texture, COLOROP and ALPHAOP only). With all three, a stage that was
+set PROJECTED keeps it into later draws, as in the original's stream (the governor's characters, stage 3: 104 draws;
+oracle diff now equal). port.patch: NiD3DTextureStage.cpp, NiD3DPass.cpp.
+
+## 14. The render-state cache and D3DX's state blocks (render oracle; resync added 2026-11-13)
+
+D3DX effect creation and `ValidateTechnique` record and apply their own state blocks (default sampler states
+included) and restore the state they found, all on the device directly. The engine's render-state cache does not see
+it: afterwards sampler 0 holds POINT while the cache says LINEAR, and every later bilinear request for stage 0 is
+skipped as redundant. **The original has the same defect** (its trace shows the same Capture / Apply sequence around
+call 6000). Whether a scene ends up POINT then depends on chance: a stage-0 NEAREST screen-texture draw (HUD) flips the
+cache and the next LINEAR request is real. Oracle: the original is POINT in sailing (264 draws) and the land battle (395),
+LINEAR in tavern, shipwright, town menu. Ours: `NiD3DRenderState::ReapplyCachedStates()` (new) sends the cached
+render, stage and sampler states to the device after effect creation (NiD3DXEffectFactory) and validation
+(NiD3DXEffectTechnique, which also validates without the state manager): LINEAR everywhere, what the game asks for.
+**Open decision for the user**: keep LINEAR (a visual fix, then under PIRATES_BUGFIX with a changelog line) or
+reproduce the original's accidental POINT.
+
 ## 9. NiFile: the game's files by default (2026-11-13, build lane; missed by the first inventory)
 
 `NiFile::GetFile` (fcad0) is `jmp [326594]`, and 326594 holds fcaa0 (`AssetFile::Create`, core/AssetIndex) in

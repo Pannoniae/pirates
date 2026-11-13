@@ -82,6 +82,28 @@ the top and bottom move out the same way. 0 at 4:3 and with `[Modern] HudAnchor 
 | Fades, letterbox bars, captions | all | full width (first pass) |
 | Debug texts (frame rate, debug coordinates) | | unchanged |
 
+Per mode: sailing, ship battle and land battle anchor to the screen (at most 16:9); duel, dance, the town scenes and
+the cutscenes are authored sets capped at 16:9, so their keypad sits at the edges of the set's picture; sneak has
+no edge group. The wide world map is parked (`WIDESCREEN_WIDE_MAP` 0, render/Widescreen.h): built (view reaching the
+sides, scroll limits, stretched frame art) and switched off by the user's decision; the map's mouse edge scrolling
+uses the real screen edges either way.
+
+Mouse arithmetic (the shift is (anchor box width - interface width) * 640 / (2 * interface width), truncated):
+- 2560 x 1440: interface 1920 x 1440 at x 320; box 2560; shift 640 * 640 / 3840 = 106. The keypad's Map key
+  (layout [594, 634) x [432, 472)) is drawn and registered at [700, 740) x [432, 472): pixel 320 + 1920 * 720 / 640
+  = 2480 for its centre. A click at (2480, 1356): HUD x (2480 - 320) * 640 / 1920 = 720, y 1356 * 480 / 1440 = 452:
+  inside the region; the hover test 720 - 106 - 20 - 594 = 0. The first quest icon (layout x 10) is at -96, pixel
+  320 - 288 = 32; a click at pixel 32 is HUD -96; IsHudIconHovered: -96 + 106 - 10 + 1 = 1, within 15.
+- 3440 x 1440: interface 1920 x 1440 at x 760; box 2560 (16:9 cap); shift 106 again. The Map key's centre is drawn at
+  pixel 760 + 2160 = 2920 (the box's right edge is 3000); a click at 2920 is HUD (2920 - 760) * 640 / 1920 = 720.
+
+Looked at (build/run64_hud/shots, the user's detail settings): sailing at 1280 x 720 (corners at the real corners),
+1720 x 720 (at the 16:9 box, 220 pixels in), 1280 x 1024 (5:4: corners at the real corners, an off-screen city name on
+the true right border), 1024 x 768 (layout as before by eye; the main menu pixel-identical with HudAnchor 1 and 0);
+land battle at 1280 x 720 (keypad and Ctrl / Shift at the bottom right); town tavern at 1280 x 720 (the set fills
+16:9, nothing broken at the sides) and the governor's office at 1720 x 720 (a centred 16:9 picture with black bars).
+Not looked at: the ship battle HUD (the headless test battle waits for a key and returns to the menu), duel, dance.
+
 **Not touched:** the gamepad's cursor is still clamped to 0..640
 (Input.cpp GetSailGamepadKey); widget-drawn backdrops (1024 x 768 widget screens) get no black bars of their own
 (they are centred; what is beside them is whatever is drawn there).

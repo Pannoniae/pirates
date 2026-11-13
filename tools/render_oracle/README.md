@@ -30,7 +30,7 @@ Output: `build/render_oracle/traces/<view>/<side>.trace` (+ `.json`), side = `or
   random state is pinned as in the logic oracle. The capture ends N RenderFrame calls after the view's entry function
   by sending the game thread into ExitProcess (the wrapper flushes on detach). ShowMessageBox calls are logged.
 - **Ours**: `build/render_oracle/RenderOracleOurs` (a copy of the exe directory given by `--exe-dir`, default
-  `build\devbuild\x64`; never run in place), under cdb with `/headlesstest /mode=<action> /script=menu.txt`.
+  the newest settled build, see "Which exe"; never run in place), under cdb with `/headlesstest /mode=<action> /script=menu.txt`.
   apitrace's 64-bit wrapper is put there as `d3d9x64.dll` (the name our exe imports Direct3D from) and forwards to the
   system d3d9; `--dxvk` points it at DXVK instead (`APITRACE_FORCE_MODULE_PATH` = a sub folder with DXVK's d3d9.dll).
   Same pins in cdb: the rand state written at rand+9 (after `__acrt_getptd`, state at +0x28) at the first rand after
@@ -47,9 +47,36 @@ Output: `build/render_oracle/traces/<view>/<side>.trace` (+ `.json`), side = `or
 | sailing_town | quick start (menu action 6): at sea outside the start town (seed 1: Leogane) | RenderFrame 100 after PlayCareer (the town card opens at ~114) |
 | tavern | quick start, the start town's card answered "tavern" (ShowTownCard forced to 1 on both sides) | 60 after VisitTavern |
 | shipwright | the same, answered "shipwright" (3) | 250 after VisitShipwright (the transition fade ends at ~140 in the original) |
-| landbattle, shipbattle, duel | developer actions 5, 3, 1 | defined, not yet run |
+| townmenu | quick start, the start town's card itself (not answered) | 60 after ShowTownCard |
+| governor / merchant | quick start, card answered "talk" (0) / "merchant" (2) | 120 after SpeakToLeader / VisitMerchant |
+| open_sea | quick start, card answered 6 ("sail away") | 300 after the answer |
+| mainmenu | no action: the main menu waiting (ours: no /mode, no script) | 60 after its ShowMessageBox |
+| landbattle | developer action 5 (RunLandBattle(26)): troop placement | 200 after RunLandBattle |
+| shipbattle | developer action 3; WaitForKey answered 0 on both sides (`no_wait`) | 200 after DoShipBattleCore |
+| duel | developer action 1; the stage / difficulty / time boxes answered 0 (`boxes=3`: a ship deck at noon) | 200 after DuelTestMenu |
+| dance | developer action 4; difficulty and ballroom boxes answered 0 (`boxes=2`) | 200 after Dance |
+| sneak | developer action 2; its first box answered 0 (ours: RunSneakDemo is inlined, so the boxes after the main menu's) | 200 after RunSneakDemo (ours: SneakAroundTown) |
 
-`open_sea` is not defined yet (quick start + steering held, or a ship position written).
+Developer screens do not go through InitializeWorld: the random pins are armed at the view's entry on both sides.
+Not reached: the pause menu's map page (`map`): needs a key in the running game (a GetAsyncKeyState answer on the
+original's side); not done.
+
+`bash tools/render_oracle/run_all.sh [view ...]` captures, diffs and snapshots views on both sides (log in
+build/render_oracle/run_all.log, diffs in build/render_oracle/diff_<view>.txt).
+
+### The game clock is pinned
+
+By default both sides run on the same game clock: the exe's QueryPerformanceCounter import (GetElapsedSeconds ->
+GetInputLogTime -> UpdateInputLogTime, and anything else in the exe that reads QPC) is pointed at a stub that returns
+a counter the debugger advances by 1/30 s of the real frequency at every RenderFrame. Frame N after the view's entry
+is the same game time on both sides (fades, animation phases, scrolls, ship motion). DLLs keep the real clock; frame
+pacing (timeGetTime) is untouched. `--real-clock` turns it off. `<side>_flash.tsv` logs per frame the previous
+frame's dt and the screen flash's duration / elapsed.
+
+### Which exe
+
+`--exe-dir` defaults to the newest of build/devbuild_render/x64 and build/msbuild/x64/Release whose pirates64.exe
+has not changed for 60 s (a build in progress is waited for). The json next to each trace records the folder used.
 
 ## Compare
 
@@ -71,6 +98,8 @@ Output: `build/render_oracle/traces/<view>/<side>.trace` (+ `.json`), side = `or
 - `verts.py`: screen-space positions (pixels) and texture coordinates of the selected draws, from the vertex / index
   buffer contents rebuilt out of the trace's Lock + memcpy blobs and the transforms (fixed function or pre-transformed
   only; under a vertex shader positions are not projected).
+- `vbdiff.py`: the vertex and index bytes each matched draw reads (every declared stream, its vertex range; its
+  index range), original against ours: "same", or the differing vertices decoded side by side.
 - `snapshot.py`: a PNG of the frame, replayed by the 32-bit `d3dretrace --headless` under dbg.py with the original's
   desktop guards (window off-screen and never activated, CREATE_NO_WINDOW) and a watchdog that kills the replay if any
   of its windows is visible on the screen. It replays on the system d3d9; our 64-bit traces replay too (so a PNG of
@@ -84,10 +113,14 @@ Rerun the view's captures and diff to update a row. "Open" = still in the stream
 |---|---|---|---|
 | sailing_town | NSB programs missing: terrain cells etc. on the fixed-function pipe | shader pairs FF; 16+12 vs 3+3 created | closed (port.patch ResolveShaderFileName; 05:10 build) |
 | sailing_town | one assembled pair never created: vs 45a01e73 + ps 53c7c076 (two scrolling textures x vertex colour, fog) | shader sets (see NOTES) | open |
-| tavern, shipwright | stage 0 MAG/MIN filter LINEAR -> POINT on almost every draw | samp 0.MAGFILTER / 0.MINFILTER | open |
-| sailing_town (HUD) | HUD sheet MIPFILTER LINEAR -> NONE | samp 0.MIPFILTER | open |
-| tavern | multi-textured characters: stage 1 and stages 2..3 textures swapped (same stage ops) | tex 1 / tex 2 / tex 3 | open |
-| shipwright (all town scenes) | transition overlay fade: 204 -> 0 in ~140 frames vs 236 -> 32 after 245 (linear) | ours-only screen-copy quads late in the scene | open |
+| tavern, shipwright, townmenu | stage 0 MAG/MIN filter LINEAR -> POINT on almost every draw | samp 0.MAGFILTER / 0.MINFILTER | open |
+| landbattle | the reverse: stage 0 POINT in the original, LINEAR in ours (395 draws); the render lane found the original's POINT to be a state-cache desync: the user may choose the look | samp 0.MAGFILTER / 0.MINFILTER; PNG pair + 2x crops in traces/landbattle | decision |
+| landbattle | samplers 2, 3 ADDRESSU/V CLAMP -> WRAP (16 draws); 12 original-only draws (an 8008-tri vegetation batch, 512x512 DXT1 #1c6b8422 strips, ...) | samp 2/3, unmatched | open |
+| every view (interface) | interface sheets MIPFILTER LINEAR -> NONE | samp 0.MIPFILTER | open |
+| tavern | multi-textured characters: stage 1 and stages 2..3 textures swapped (same stage ops) | tex 1 / tex 2 / tex 3 | open (matches in the governor view with the 06:05 build: recheck) |
+| governor | stage 3 TEXTURETRANSFORMFLAGS PROJECTED -> DISABLE on 104 character draws | tss 3.TEXTURETRANSFORMFLAGS | open |
+| governor | one character (7 parts) missing from the two 512x512 RT passes | original-only draws | open |
+| shipwright (all town scenes) | transition overlay fade (looked slower per frame) | ours-only screen-copy quads | not a difference: time-based, our frames are shorter (render lane, wall clock: 1.0 s on both) |
 | shipwright | 7 far billboards per pass (512x512 DXT5 atlas #6730e0f8, uv outside the cell, WRAP) | ours-only draws | open |
 | sailing_town, shipwright | fog / clear colour (0xFF75B1D9 vs 0xFF677AB9; 0xFF9D9B92 vs 0xFF6D7AA8), sky dome 4x4 texels | rs FOGCOLOR, clears before, psc/vsc c0/c9, tex 4x4 X8R8G8B8 | open |
 | shipwright | directional light (vs#990daee1 c10) | vsc c10 | open |
@@ -95,9 +128,12 @@ Rerun the view's captures and diff to update a row. "Open" = still in the stream
 
 ## Limits
 
-- Timing: both games run in real time under a debugger; animation phase, the camera's drift and dynamic meshes differ
-  slightly between the two sides. Compare structure, not exact values (transforms are not compared; constants are
-  printed, matrices included).
+- Timing: both games run in real time under a debugger, and our frames are much shorter (about 3 ms against the
+  original's 5..27 ms in the harness), so frame N is a different game time on each side. **Never compare a
+  time-dependent quantity (fades, animation phase, scrolls, camera drift) per frame**: compare it against the game's
+  clock (`<side>_flash.tsv` logs the frame's dt and the screen flash's elapsed / duration per frame on both sides) or
+  pin the clock. Compare structure, not exact values (transforms are not compared; constants are printed, matrices
+  included).
 - Draw alignment is heuristic. Skinned characters with the same vertex format can be paired with the wrong partner at
   the loose levels: read level 3 / 4 pairs with care.
 - The original's run ends with a fault in another thread during ExitProcess now and then (`fault` in the json); the

@@ -19,6 +19,21 @@ away -> sailing), `wright.txt` (-> shipwright), `tavern.txt` (-> town tavern). S
 | white speckle over the sea | the same: TOceanWaterSparkle_11 without its shaders | (engine fix) | before/water_zoom.png, after/water_zoom.png |
 | ghosts (tavern, shipwright), seam a fifth in from the left | AdvancedLighting's darken / glow quads covered the 4:3 interface only; the render texture holds the whole Hor+ screen, so the glow was the wide view squeezed into the box (a shifted copy) and the darkening stopped at the box | AdvancedLightingQuad covers GetHudScreenRect under PIRATES_MODERN | before/shipwright_ghost.png, after/shipwright.png, after/tavern.png |
 
+Second round (render oracle diffs; NOTES.md 2026-11-13 "first real run's render faults", second round):
+
+| Difference | Cause | Fix | Verified |
+|---|---|---|---|
+| fog / sky colour (0xFF677AB9 vs 0xFF75B1D9) | SetSkyColors parameters named the wrong way round | SceneLighting.h/.cpp, CityEconomy.cpp | f4FogColor equal (cdb) |
+| player's clothes (stage 1..3 textures swapped) | DressPlayerModel shader maps 1 / 2 swapped | SceneModelSetup.cpp | tavern diff |
+| stage 0 POINT | D3DX state blocks vs render-state cache (engine_changes 14) | port.patch ReapplyCachedStates | tavern, townmenu; original POINT in sailing / land battle: user's decision |
+| governor stage 3 PROJECTED | 1.2.2 resets texture-transform flags (engine_changes 13) | port.patch | governor diff |
+
+Open from the oracle: governor: one character (256x128 DXT1 texture, 7 parts) missing from all three passes on
+ours (probably different game state between the runs: check the scene's cast); tavern NPCs' 256x128 vs 512x512
+textures and strip counts (a level-of-detail difference?); main menu: a text batch with twice the triangles;
+open_sea: CULLMODE / alpha / specular on a few draws; land battle: samplers 2 / 3 CLAMP vs WRAP, missing meshes;
+shipwright clouds (rand() layout); the ship card's model; the clock difference in the shipwright run.
+
 **Watch list**
 - Dithering: not reproduced. The back buffer is X8R8G8B8 (logged by `shot`), and no ordered pattern shows in shots of
   the same views. The user's pictures may come from his capture tool (OBS's graphics hook loads into pirates64.exe).

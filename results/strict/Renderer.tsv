@@ -10,4 +10,3 @@
 ?LoadNif@@YAPAVNiNode@@PBD@Z	100600	match	small			low	0 3/4 (pushedx3 | pushed,regargx3)
 ?SetGamma@@YAXM@Z	100950	match	float			low	width (4 float, 8 double): 65535 ours 8, original 4
 ?SetTrilinearFiltering@@YAX_N@Z	d05f0	open	small			low	2 2/3 (pushed,stored | pushedx2,stored)
-?SetTrilinearFiltering@@YAX_N@Z	d05f0	open	args			low	constant on one side only: GetD3DFilterMode#0 ours(*) orig(*, 2)

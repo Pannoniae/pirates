@@ -15,7 +15,7 @@
 ?GetNextLinePosition@FxListBox@@QBE?AVNiPoint3@@XZ	122960	match	float	4294967296		medium	an unsigned to float conversion on one side only: check the signedness of the operand
 ?InsertChar@FxEditBox@@QAEXD@Z	121340	open	order	FUN_00521620 FUN_005213f0 string_setS2 FUN_004f1e40	FUN_005213f0 string_setS2 FUN_004f1e40 FUN_00521620	low	same callees, another order from call 0
 ?IsScrollable@FxListBox@@QBE_NXZ	122890	match	float	4294967296		medium	an unsigned to float conversion on one side only: check the signedness of the operand
-?Layout@FxListBox@@QAEXXZ	1229d0	match	small	0(compared)	1(regarg)	medium	
+?Layout@FxListBox@@QAEXXZ	1229d0	match	small		1(regarg)	medium	
 ?LoadBinary@FxListBox@@UAEXAAVNiStream@@@Z	122af0	match	small		0(compared)	medium	
 ?OnEvent@FxListBox@@UAE_NPAVFxWidget@@HHH@Z	122640	open	small	3(compared)		medium	
 ?OnEvent@FxListBox@@UAE_NPAVFxWidget@@HHH@Z	122640	open	small			low	1 1/2 (regarg | regargx2)

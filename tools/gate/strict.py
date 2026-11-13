@@ -146,6 +146,8 @@ def cstring(read, isimm, back=True):
         return None
     if sum(1 for c in s if c >= 0x80) * 2 > len(s):
         return None
+    if any(c < 0x20 and c not in (9, 10, 13) for c in s) and sum(1 for c in s if 0x41 <= (c | 0x20) - 0x20 <= 0x5a) < 4:
+        return None                                   # glyph bytes only inside text: not three bytes of a vtable
     return '"%s"' % esc(s.decode('latin1'))
 
 
@@ -189,7 +191,7 @@ def classify(ins, isimm, read, code_ptr, vkey):
     op = mem_op(ins)
     if not isimm and op is not None and op.mem.index != 0:
         return None                                   # a table indexed by a register
-    s = cstring(read, isimm)
+    s = cstring(read, isimm, back=not isimm)
     if s is not None:
         return ('s', s)
     if not isimm and op is not None and op.size in (4, 8) and ins.mnemonic in ('mov', 'push'):
@@ -604,6 +606,20 @@ def events(seq, ctx, side):
     frame = any(i.mnemonic == 'mov' and i.op_str == 'ebp, esp' for i, _ in seq[:6])
     lo = seq[0][0].address if seq else 0
     hi = seq[-1][0].address + seq[-1][0].size if seq else 0
+    # loop heads: a register that held a constant on the way in may hold anything when the back edge arrives
+    heads = collections.defaultdict(set)              # loop head -> registers the loop writes
+    for i_, _r in seq:
+        if i_.mnemonic.startswith('j') and i_.operands and i_.operands[0].type == cx.X86_OP_IMM \
+                and lo <= i_.operands[0].imm <= i_.address:
+            h = i_.operands[0].imm
+            for j_, _q in seq:
+                if h <= j_.address <= i_.address:
+                    try:
+                        heads[h].update(FULL.get(j_.reg_name(r)) for r in j_.regs_access()[1])
+                    except capstone.CsError:
+                        pass
+                    if j_.mnemonic == 'call':
+                        heads[h].update(VOLATILE)
     for idx, (ins, refs) in enumerate(seq):
         A = ins.address
         if dead:
@@ -611,6 +627,9 @@ def events(seq, ctx, side):
             dead = False
         elif A in saved:
             fl.merge(saved.pop(A))
+        if A in heads:
+            for r in heads[A]:
+                fl.track.pop(r, None)
         pending, track = fl.pending, fl.track
         m, ops = ins.mnemonic, ins.operands
         enc = ins.encoding
@@ -728,8 +747,17 @@ def events(seq, ctx, side):
                 n = int(imp.group(1)) // 4
             elif nxt is not None and nxt.mnemonic == 'add' and nxt.op_str.startswith('esp, '):
                 n = (nxt.operands[1].imm & 0xffffffff) // 4
-            elif side == 'orig' and isinstance(key, int) and ctx.ret_bytes(key):
+            elif side == 'orig' and isinstance(key, int) and key in ctx.im.fns:   # ret N, or a cdecl callee
                 n = ctx.ret_bytes(key) // 4
+                if not n:
+                    # cdecl: the clean-up may come a few instructions later (`call f; sub [g], ebp; ...; add esp, 0x10`)
+                    n = 0
+                    for later, _r in seq[idx + 1:idx + 8]:
+                        if later.mnemonic == 'add' and later.op_str.startswith('esp, '):
+                            n = (later.operands[1].imm & 0xffffffff) // 4
+                            break
+                        if later.mnemonic in ('call', 'ret', 'push') or later.mnemonic.startswith('j'):
+                            break
             else:
                 n = len(pending)
             n = min(n, len(pending))
@@ -916,13 +944,16 @@ class Judge:
                 # c against -c or 1/c that the other side has more often
                 for mine, km, ko, a_side in ((only_a, ka, kb, True), (only_b, kb, ka, False)):
                     for x in list(mine):
-                        y = next((y for y in ko if ko[y] > km[y] and y and x and (x == -y or abs(x * y - 1.0) < 1e-6)), None)
+                        y = next((y for y in ko if (ko[y] > km[y] or x == -y) and y and x and (x == -y or abs(x * y - 1.0) < 1e-6)), None)
                         if y is not None:
                             why = 'related: %s of %.7g' % ('negated' if x == -y else 'reciprocal', y)
                             out.append((kind, show(x) if a_side else '', '' if a_side else show(x), 'low', why))
                             mine.remove(x)
             if kind == 'float':
                 for mine, a_side in ((only_a, True), (only_b, False)):
+                    if 1.0 in mine:                   # `x * 1.0f` folded away by one compiler (a default factor)
+                        out.append((kind, '1' if a_side else '', '' if a_side else '1', 'low', '1.0 folded away on one side'))
+                        mine.remove(1.0)
                     if 0.0 in mine:                   # fldz, a stored integer 0 (`mov [esp+x], 0; fld [esp+x]`), a constant
                         out.append((kind, '0' if a_side else '', '' if a_side else '0', 'low', '0.0 materialised differently'))
                         mine.remove(0.0)
@@ -1028,6 +1059,12 @@ class Judge:
                     return 'related: folded with %.7g' % z
                 if more_a and (close(y, x * z) or close(y, x / z)):
                     return 'related: folded with %.7g' % z
+                # x = y * z^n: a chain of factors folded (`a * 1.6f * 1.6f * 0.98f`)
+                for n in range(2, 5):
+                    if more_b and kb[z] - ka[z] >= n and (close(x, y * z ** n) or close(x, y / z ** n)):
+                        return 'related: folded with %.7g^%d' % (z, n)
+                    if more_a and ka[z] - kb[z] >= n and (close(y, x * z ** n) or close(y, x / z ** n)):
+                        return 'related: folded with %.7g^%d' % (z, n)
             return ''
 
         multiset('string', a.strs, b.strs, lambda s: s)
@@ -1106,10 +1143,32 @@ class Judge:
         allc = lambda x, r: collections.Counter(list(stack(x)) + [t[1] for t in r])
         desc = lambda xs, rs: '(%s)' % ', '.join([tokstr(ctx, t) for t in xs] + [tokstr(ctx, t) for t in rs])
         hi, lo, med = [], [], []
+        # every literal is on both sides (the string comparison above is clean): a call that differs in strings only
+        # is two calls paired the wrong way round (varargs and register formats blur the pairing)
+        same_strings = set(a.strs) == set(b.strs)
+
+        def moved_zero(u, v):
+            # one 0 / -1 taken out at one place and put in at another: a constant the original's LTCG passes in
+            # another slot (the draw calls' trailing 0), not two values swapped
+            for i, t in enumerate(u):
+                if t in (('i', 0), ('i', 0xffffffff)):
+                    w = u[:i] + u[i + 1:]
+                    for j in range(len(v)):
+                        if v[j] == t and v[:j] + v[j + 1:] == w:
+                            return True
+            return False
+        is_str = lambda t: isinstance(t, tuple) and (t[0] == 's' or (t[0] == 'alt' and all(
+            isinstance(u, tuple) and u[0] == 's' for u in t[1])))
+        members = lambda c: collections.Counter(u for t, n in c.items() for u in (t[1] if isinstance(t, tuple) and
+                                                 t[0] == 'alt' else (t,)) for _ in range(n))
         for c in ga:
             if c not in gb:
                 continue
             la, lb = list(ga[c]), list(gb[c])
+            # all the constants this callee gets, over all its calls: the same on both sides means the calls only
+            # paired wrongly (an argument counted with the neighbouring call), unless one call has them in another order
+            pooled = lambda L: members(sum((allc(x, r) for _i, x, r in L), collections.Counter()))
+            same_pool = pooled(la) == pooled(lb)
             for same in (lambda p, q: stack(p[1]) == stack(q[1]) and allc(*p[1:]) == allc(*q[1:]),
                          lambda p, q: allc(*p[1:]) == allc(*q[1:]) and len(stack(p[1])) != len(stack(q[1]))):
                 for p in list(la):
@@ -1131,7 +1190,9 @@ class Judge:
             # what is left pairs by the constants it shares, then in code order
             pairs = []
             while la and lb:
-                best = max(((sum((allc(*p[1:]) & allc(*q[1:])).values()), -abs(ia - ib), ia, ib)
+                best = max(((sum(n * (100 if isinstance(t, tuple) and t[0] == 's' else 1)
+                                 for t, n in (members(allc(*p[1:])) & members(allc(*q[1:]))).items()),
+                             -abs(ia - ib), ia, ib)
                             for ia, p in enumerate(la) for ib, q in enumerate(lb)))
                 pairs.append((la.pop(best[2]), lb.pop(best[3])))
             for k, ((i, xa, ra), (j, xb, rb)) in enumerate(pairs):
@@ -1157,10 +1218,18 @@ class Judge:
                 ob += collections.Counter()
                 if not oa and not ob:
                     if sa_ == sb_ and stack(xa) != stack(xb) and len(stack(xa)) == len(stack(xb)):
-                        hi.append((where, desc(xa, ra), desc(xb, rb), 'same constants, another order'))
+                        if moved_zero(list(stack(xa)), list(stack(xb))):
+                            lo.append((where, desc(xa, ra), desc(xb, rb) + ' (one 0 / -1 in another place)'))
+                        else:
+                            hi.append((where, desc(xa, ra), desc(xb, rb), 'same constants, another order'))
                     continue
                 if ma == mb:
                     lo.append((where, desc(xa, ra), desc(xb, rb)))
+                elif oa and ob and same_strings and (all(is_str(t) for t in oa) or all(is_str(t) for t in ob)):
+                    # without the strings (paired the wrong way round) one side only has constants: computed on the other
+                    lo.append((where, desc(xa, ra), desc(xb, rb) + ' (strings: pairing)'))
+                elif oa and ob and same_pool:
+                    lo.append((where, desc(xa, ra), desc(xb, rb) + ' (same constants over all calls: pairing)'))
                 elif oa and ob:
                     hi.append((where, desc(xa, ra), desc(xb, rb), 'different constants'))
                 elif oa and rbl and len(stack(xa)) > len(stack(xb)):

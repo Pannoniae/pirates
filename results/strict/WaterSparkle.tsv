@@ -14,7 +14,7 @@
 ?LoadWaterSparkleSettings@@YAXV?$BasicString@D@@@Z	e4660	open	vtable		PTR_FUN_0070f924	low	also stored by FUN_004e6480
 ?LoadWaterSparkleSettings@@YAXV?$BasicString@D@@@Z	e4660	open	vtable		PTR_FUN_007108ac	low	also stored by FUN_004f8f50
 ?LoadWaterSparkleSettings@@YAXV?$BasicString@D@@@Z	e4660	open	vtable	?$NiTArray@PAUIniGroup@@ ?$NiTListBase@V?$NiTPointerAllocator@I@@PAVSceneFunctor@@ ?$NiTMapBase@V?$DFALL@_N@@PAVNiObject@@_N ?$NiTPointerList@PAVSceneFunctor@@ ?$NiTPointerListBase@V?$NiTPointerAllocator@I@@PAVSceneFunctor@@ ParticleSystemFunctor SceneFunctor	PTR_FUN_0070f918 PTR_FUN_0070f95c PTR_FUN_0070f968	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-?LoadWaterSparkleSettings@@YAXV?$BasicString@D@@@Z	e4660	open	small			low	0 33/20 (comparedx22,pushedx8,storedx3 | comparedx10,pushedx4,regargx4,storedx2)
+?LoadWaterSparkleSettings@@YAXV?$BasicString@D@@@Z	e4660	open	small			low	0 33/23 (comparedx22,pushedx8,storedx3 | comparedx12,pushedx4,regargx4,storedx3)
 ?SetActive@WaterSparkle@@QAEX_N@Z	e4f70	match	float			low	width (4 float, 8 double): 4.294967e+09 ours 4/8, original 8
 ?SetColor@WaterSparkle@@QAEXVNiColor@@@Z	e52c0	match	float			low	counts ours/original: 0 6/9
 ?SetEmittance@@YAXPAVNiAVObject@@ABQBVNiColor@@@Z	e6150	inlined+	vtable	NiVertexColorProperty		low	also stored by NiVertexColorProperty

@@ -2,7 +2,6 @@
 ??0ShipWake@@QAE@PAVNiAVObject@@M@Z	e0d80	match	small			low	0 48/43 (comparedx28,pushedx6,storedx14 | comparedx25,pushedx6,storedx12)
 ?LoadWakeSettings@@YA_NPBD@Z	e0b60	match	vtable		PTR_FUN_007108ac	low	also stored by FUN_004f8f50
 ?LoadWakeSettings@@YA_NPBD@Z	e0b60	match	vtable	?$NiTArray@PAUIniGroup@@		low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
-?LoadWakeSettings@@YA_NPBD@Z	e0b60	match	small			low	+0(comparedx2,pushed): ours inlines FUN_004f8f50
 ?Update@ShipWake@@QAEXPAVNiAVObject@@M_N@Z	e1510	open	float	0.625	0.0025 250	low	related: folded
 ?Update@ShipWake@@QAEXPAVNiAVObject@@M_N@Z	e1510	open	float			low	counts ours/original: 1 27/33
 ?Update@ShipWake@@QAEXPAVNiAVObject@@M_N@Z	e1510	open	small			low	0 4/6 (pushed,storedx3 | pushed,storedx5); 2 5/6 (comparedx3,pushedx2 | comparedx4,regargx2)

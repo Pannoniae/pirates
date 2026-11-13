@@ -3060,6 +3060,26 @@ settings at 1280 x 720; each cause was found on the running game and checked aga
   values), and DrawKeypad's y + 15 / y + 23 at size 50 match 73b70. So the overlap is the original's layout, not a
   widescreen change.
 
+Second round, driven by the render oracle (tools/render_oracle, draw-by-draw D3D9 diffs against the original):
+- **Fog and sky colours**: SetSkyColors's parameters were named the wrong way round. The original (ae0d0) takes the
+  fog and background colour from the second argument (the "Fog" light), paints the lower dome cylinder from the first
+  (top) to the second (bottom) and the upper one all first. Ours used the "Sky" light for the fog. TimeOfDay.nif
+  evaluated by the engine (`tests/engine/nifload --tod`) gives exactly the two colours the oracle saw. Fixed by naming.
+- **The player's clothes**: DressPlayerModel had shader maps 1 and 2 swapped. bcd90 puts the gloss in map 1 and the
+  outfit in map 2 (EnvironmentMapNSF: 1 GlossTex, 2 BaseTex).
+- **Stage-0 POINT filtering**: the state-cache desync, engine_changes.md 14. The original renders sailing and the land
+  battle POINT by the same accident; the choice is the user's.
+- **Projected stage flags**: engine_changes.md 13.
+- **The scene fade is not broken**: ScreenFlash (TimedEffects) is a time-based 1 s cross-fade identical to ab9e0,
+  aafd0 and d0cd0. Measured under cdb at wall clock, it ends on time. The oracle's per-frame alpha differs only
+  because our frames are shorter.
+- **Identified by hashing DDS level 0**: the oracle's #52978609 = fx_fireswirl_01.dds, #6730e0f8 = cloud_bw.dds
+  (sky dome clouds; their layout is drawn with rand() in SkyDome::CreateClouds), #6a7290c0 = newfontwithbuttons_150.dds.
+- **Sparkle shader pair** (TWaterSparkle_11): created when a sparkle first activates. Each sparkle seeds its random
+  numbers from its own address, so the moment differs from run to run in the original too.
+- **Shipwright light direction**: TimeOfDay.nif's Scene light at 13:00 is ours exactly and at about 08:00-08:30 the
+  original's. That is a different clock between the two runs, not a light set-up difference. Why the clocks differ is open.
+
 ## 2026-11-13: the render oracle (tools/render_oracle): the original's Direct3D 9 stream against ours
 
 apitrace 14.0 (pinned, `fetch_apitrace.py`) traces both sides: the original from a scratch copy whose folder holds the

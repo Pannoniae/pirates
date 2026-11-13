@@ -9,12 +9,12 @@
 ?DestroySounds2D@AudioSystem@@QAEXXZ	12a220	match	small			low	0 4/3 (compared,storedx3 | storedx3)
 ?DestroySounds3D@AudioSystem@@QAEXXZ	12a280	match	small			low	0 4/3 (compared,storedx3 | storedx3)
 ?FindContext@AudioSystem@@QAEHPBD@Z	129ec0	open	small	0(pushed)		medium	
-?FindLoadType@AudioSystem@@QAEHPBD@Z	12a060	inlined	small		0(compared)	medium	
+?FindLoadType@AudioSystem@@QAEHPBD@Z	12a060	inlined	small		0(compared,regarg)	medium	
 ?FindName@AudioSystem@@QAEHHPBD@Z	129d60	open	small			low	+0(pushedx3): ours inlines FUN_00529ec0
 ?FindPositionType@AudioSystem@@QAEHPBD@Z	129fb0	open	small	0(pushed)		medium	
+?FindScriptType@AudioSystem@@QAEHPBD@Z	12a000	inlined	small			low	0 1/2 (pushed | compared,regarg)
 ?FindSoundId@AudioSystem@@QAEHPBD@Z	129f60	open	small	0(pushed)		medium	
 ?FindSoundType@AudioSystem@@QAEHPBD@Z	129f10	open	small	0(pushed)		medium	
-?LoadContext@AudioSystem@@QAE_NHH@Z	127f40	open	args			low	constant on one side only: ind+8#0 ours(*, 0, *, 0) orig(0, 0, *, 0)
 ?PlayScript2D@AudioSystem@@QAEPAVSound2D@@H_N0MMHH0@Z	1281c0	match	small			low	1 2/1 (pushed,regarg | regarg)
 ?PlayScript3D@AudioSystem@@QAEPAVSound3D@@H_NV?$NiPointer@VNiAVObject@@@@VNiPoint3@@MHMMH@Z	1285f0	match	small			low	0 17/4 (comparedx16,pushed | comparedx3,pushed)
 ?PlaySoundFile2D@AudioSystem@@QAEPAVSound2D@@PBDMMH_N@Z	1283d0	inlined+	small			low	0 5/7 (comparedx2,pushedx3 | comparedx4,pushedx3)

@@ -1,5 +1,5 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
-?AllocateTerrainCells@FLandscape@@QAEHXZ	112590	open	small			low	0 3/1 (regarg,storedx2 | stored)
+?AllocateTerrainCells@FLandscape@@QAEHXZ	112590	open	small			low	0 2/1 (storedx2 | stored)
 ?AttachCell@FLandscape@@QAEXII@Z	112d70	open	small			low	0 2/1 (pushed,stored | pushed)
 ?CreateCell@FLandscape@@QAEPAVFLandscapeCell@@IIII@Z	112b00	open	small			low	112 2/3 (pushedx2 | pushedx3)
 ?InterpolateHeight@FLandscape@@SAMABVNiPoint3@@IIPBEMMMHPAV2@@Z	113010	match	float			low	counts ours/original: 1.5 3/4

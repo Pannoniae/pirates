@@ -9,9 +9,7 @@
 ?FlattenSpots@Terrain@@QAEXXZ	ec270	match	small		1(regarg)	medium	
 ?FlattenSpots@Terrain@@QAEXXZ	ec270	match	small			low	0 6/7 (comparedx6 | comparedx6,regarg)
 ?IsSurfaceType@Terrain@@QAE_NMMPBD_N@Z	ed270	match	small			low	-0(compared): via FUN_00513540
-?LoadCausticImages@@YA_NPBDI@Z	ebe80	match	args			low	constant on one side only: sprintf#0 ours(*, *, 0, *) orig(*, *, *)
-?LoadSurfLines@Terrain@@QAEXPBD@Z	e9a30	match	small			low	0 6/12 (comparedx2,pushedx4 | comparedx6,pushedx5,stored)
-?LoadSurfLines@Terrain@@QAEXPBD@Z	e9a30	match	args			low	constant on one side only: ind+1c#1 ours(*, 1) orig(0, 1)
+?LoadSurfLines@Terrain@@QAEXPBD@Z	e9a30	match	small			low	0 6/7 (comparedx2,pushedx4 | comparedx2,pushedx4,stored)
 ?ReleaseCanopyCells@Terrain@@QAEXII@Z	eaf80	match	small			low	0 3/2 (comparedx2,stored | compared,stored)
 ?SaveTextures@Terrain@@QAEXXZ	ec000	open	small			low	-0(stored): via stringint_map_clear
 ?SetCanopyHidden@Terrain@@QAEX_N@Z	e9740	match	float			low	counts ours/original: 4.294967e+09 6/4

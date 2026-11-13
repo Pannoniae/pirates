@@ -162,6 +162,6 @@
 ?SetPalette@NiPixelData@@QAEXPAVNiPalette@@@Z		unclaimed						
 ?SetStatic@NiSourceTexture@@QAEX_N@Z		unclaimed						
 ?ShowCityRouteOnMap@@YAXPBDHH@Z	451f0	inlined	0.612	136/142	+GetRoughDistanceBetweenCities			
-?ShowMap@@YAXHHHHP6AHPBUMapView@@@Z_NH@Z	461c0	open	0.427	3652/3582	-FUN_00506e60 -GetInputWithMap1 +FUN_00506c60 +GetRawInput +sprintf	-0x500 -0x6400 -0x50000 -0xffff ~-0x38 ~-0x3a ~+0xc4 ~+0x15 ~+0xfe ~+0x4a	-thunk_FUN_00640071 -DAT_0085b970 +DAT_008610f6 +461156 ~-g_cityLocations+2c0 ~-g_cityLocations+2e0 ~-g_eventLog+14 ~-g_eventLog+18 ~+g_avgMajorCityPopulationLevel+2	unexplained: -thunk_FUN_00640071 -DAT_0085b970 -0x500 -0x6400 -0xffff -0x50000 +DAT_008610f6 +461156
+?ShowMap@@YAXHHHHP6AHPBUMapView@@@Z_NH@Z	461c0	open	0.426	3652/3582	-FUN_00506e60 -GetInputWithMap1 +FUN_00506c60 +GetRawInput +sprintf	-0x500 -0x6400 -0x50000 -0xffff ~-0x38 ~-0x3a ~+0xc4 ~+0x15 ~+0xfe ~+0x4a	-thunk_FUN_00640071 -DAT_0085b970 +DAT_008610f6 +461156 ~-g_cityLocations+2c0 ~-g_cityLocations+2e0 ~-g_eventLog+14 ~-g_eventLog+18 ~+g_avgMajorCityPopulationLevel+2	unexplained: -thunk_FUN_00640071 -DAT_0085b970 -0x500 -0x6400 -0xffff -0x50000 +DAT_008610f6 +461156
 ?ShowShipRouteOnMap@@YAXPBDHH@Z	44e10	match	0.588	207/201			~-PlayerX+c ~-PlayerY+10 ~-ship_record+3e ~-ship_record+40 ~-g_cityLocations+4 ~+g_ships	
 ?TextLength@?$BasicString@D@@SAHPBD@Z		unclaimed						

@@ -1,6 +1,6 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
 ?DrawDebugStats@@YAXXZ	2e4f0	match	float			low	width (4 float, 8 double): 1 ours 8, original 4
-?DrawDebugStats@@YAXXZ	2e4f0	match	args			low	constant on one side only: FUN_005459b0#0 ours() orig(0, *, *, *, *, *, *, *, *, *, *, *, *, *, *, *, *, *, *); FUN_004ffbc0#0 ours(0, *, *) orig()
+?DrawDebugStats@@YAXXZ	2e4f0	match	args			low	constant on one side only: FUN_0042e4a0#8 ours(0, 160, "max:    %dMb", *) orig(0, 160, "max:    %dMb", *, 0, 140, "crt:    %dKb / %d", *, *, 0, 120, "normal: %dMb / %d", *, *, 0, 100, "free:   %dKb / %d", *, *); FUN_0042e4a0#7 ours(0, 140, "crt:    %dKb / %d", *, *) orig(); FUN_0042e4a0#6 ours(0, 120, "normal: %dMb / %d", *, *) orig(); FUN_0042e4a0#5 ours(0, 100, "free:   %dKb / %d", *, *, *) orig()
 ?FilterInputMessage@@YA_NIIJ@Z	2c170	match	small			low	0 6/4 (comparedx2,pushed,regarg,storedx2 | regargx2,storedx2); 121 2/1 (compared,stored | compared)
 ?FilterInputMessage@@YA_NIIJ@Z	2c170	match	order	FUN_004c59b0 FUN_004c5a60 FUN_004c5960 FUN_004c5910	FUN_004c5960 FUN_004c5910 FUN_004c59b0 FUN_004c5a60	low	same callees, another order from call 1
 ?GetBattleGamepadKey@@YAHXZ	2ceb0	inlined	float		0	low	0.0 materialised differently
@@ -16,7 +16,7 @@
 ?GetMapGamepadKey@@YAHXZ	2ca40	inlined	small			low	-20(compared): via FirstPressedChannel
 ?GetMenuGamepadKey@@YAHXZ	2c880	inlined	small			low	-20(compared): via FirstPressedChannel
 ?GetRawInput@@YAHPBD@Z	2e1d0	open	small			low	+0(pushedx5,storedx3): ours inlines FUN_004ffbc0
-?GetRawInput@@YAHPBD@Z	2e1d0	open	args			low	constant on one side only: PeekMessageA#0 ours(*, 0, 0, 0, 1) orig(*, *, *, *, 1); FUN_005459b0#0 ours() orig(1, *, *); FUN_004ffbc0#0 ours(1, 0, 0) orig()
+?GetRawInput@@YAHPBD@Z	2e1d0	open	args			low	constant on one side only: PeekMessageA#0 ours(*, 0, 0, 0, 1) orig(*, *, *, *, 1); FUN_004ffbc0#0 ours(1, 0, 0) orig(1, *, *)
 ?GetSailGamepadKey@@YAHXZ	2cc60	inlined	float			low	counts ours/original: 0 4/6
 ?GetSailGamepadKey@@YAHXZ	2cc60	inlined	small			low	-20(compared): via FirstPressedChannel
 ?GetShellGamepadKey@@YAHXZ	2c770	inlined	small			low	-20(compared): via FirstPressedChannel
