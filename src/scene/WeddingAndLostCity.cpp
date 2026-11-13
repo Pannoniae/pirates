@@ -189,6 +189,11 @@ void PlayLostCityScene(SceneModel* player)
     SceneModel* camera = new SceneModel("cam_lost_city.kfm", SMF_BACKGROUND, g_spSetRoot, 0, 0, 0, 0,
                                         MODEL_WHITE, 0, 0, 0, 0);
     PushSceneCamera(camera, "Camera All");
+#ifdef PIRATES_MODERN
+    // Widescreen: the sky is a painted 4:3 backdrop plane (lt_background.dds); wider, the bare background shows beside
+    // it. Shown at 4:3 with black beside, as the paintings. Vanilla has a 4:3 screen.
+    SetSceneAspectCap(g_cameraDepth, STANDARD_ASPECT);
+#endif
     SetCameraNearFar(g_spCamera, LOST_CITY_NEAR_PLANE, CUTSCENE_FAR_PLANE);
     city->SetLitNode(g_spActorRoot);
     int captionMs = 0;

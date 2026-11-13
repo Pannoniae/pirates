@@ -37,8 +37,8 @@ One place for the arithmetic, used at every site:
 | 6 | Mouse | yes | input/Input.cpp FilterInputMessage (top: lParam remapped for the widgets; g_cursorX/Y and the click latch from `MapMouseToHud`); ui/FxWidgets.cpp FInterface::OnMouse (wheel, XBUTTONDOWN after ScreenToClient) |
 | 7 | WorldToScreen / ScreenToWorld | yes | render/HudDraw.cpp |
 | 8 | Text heights | yes | render/HudDraw.h MeasureTextScaled, GetHudTextHeight; render/HudDraw.cpp DrawHudText (3); ui/MessageBox.cpp MessageBoxLineHeight; menu/NewGame.cpp (sign-up hint); quest/VillainQuests.cpp ShowDefeatedTopPirateAnimation; town/TownGossip.cpp (tavern prompt); land/LandBattleDraw.cpp (goal hint, 2); ui/MapScreen.cpp (route titles 2, MeasureHudText). Heights use the interface's pixel height too, so 5:4 is right as well. |
-| 9 | Full width | yes | fades and flashes: WinMain PiratesApp::OnActivate, SceneLighting ShowSnapPicture (fade and snapshot), DuelIntro (white flash), duel/Duel.cpp (grey fade-in), battle/ShipBattleCore.cpp (boarding fade), render/TimedEffects.cpp Start/UpdateScreenFlash (frame capture); bars: HudDraw CreateLetterbox / DrawLetterbox / DrawLetterboxCaption, scene/TownInterior.cpp DrawTownSceneCharacters, menu/IntroScene.cpp (LoadIntroTavernScene, DrawIntroBars), DuelIntro (caption band); captures: VillainQuests DrawDefeatedTopPirateParchment, ui/MessageBox.cpp ShowMessageBox ("SNAP*" pictures cover the screen) |
-| 10 | 4:3 paintings pillarboxed, black | yes | `PillarboxFrame()` after: WinMain title, VillainQuests (summary background), MessageBox (non-SNAP picture, except `empty.dds`), PirateCaptainEncounter, LogScreen, HallOfFame (2), PauseMenu, OptionsMenu (2), NewGame (2), LoadSaveMenu, MapScreen (chart), and also PlunderScene, TownScene (leader backdrop), IntroScene background, DuelIntro (street picture) |
+| 9 | Full width | yes | fades and flashes: WinMain PiratesApp::OnActivate, SceneLighting ShowSnapPicture (fade and snapshot), DuelIntro (white flash), duel/Duel.cpp (grey fade-in), battle/ShipBattleCore.cpp (boarding fade), render/TimedEffects.cpp Start/UpdateScreenFlash (frame capture); bars: HudDraw CreateLetterbox / DrawLetterbox / DrawLetterboxCaption, scene/TownInterior.cpp DrawTownSceneCharacters, menu/IntroScene.cpp (LoadIntroTavernScene, DrawIntroBars), DuelIntro (caption band); captures: VillainQuests DrawDefeatedTopPirateParchment, ui/MessageBox.cpp ShowMessageBox ("SNAP*" pictures cover the screen), platform/Gamepad.cpp (the reconnect screen's still); render/AdvancedLighting.cpp AdvancedLightingQuad (darken and glow quads) |
+| 10 | 4:3 paintings pillarboxed, black | yes | `PillarboxFrame()` after: WinMain title, VillainQuests (summary background), MessageBox (non-SNAP picture, except `empty.dds`), PirateCaptainEncounter, LogScreen, HallOfFame (2), PauseMenu, OptionsMenu (2), NewGame (2), LoadSaveMenu, MapScreen (chart), and also PlunderScene, TownScene (leader backdrop), IntroScene background, DuelIntro (street picture), ui/RetirementScreen.cpp (pauseMenuBG.dds), town/TownMenu.cpp DrawTownCardScene (the town card: a 3D set composed against a painted plane, see below) |
 | 11 | Movies | yes | platform/MovieAndGamepad.cpp BinkMovie::ShowFrame stretch path: Clear, then StretchRect into the interface rectangle |
 | 12 | Resolution list | yes | menu/OptionsMenu.cpp BuildModeList: any aspect, >= 640 x 480, X8R8G8B8, distinct sizes, sorted, desktop size (registry mode of the primary monitor) first; the size in use is added when the adapter lacks it. Config.ini keeps `WindowWidth` / `WindowHeight`; no new keys. |
 
@@ -53,6 +53,21 @@ what a cap-aspect frustum shows, so the cap is the black bars only. **The cap is
 screens get a centred 16:9 picture. The shipwright's dock is drawn with the world camera (PlaceCamera), not a
 model's, so it gets the cap through `SceneAspectCapScope` in Shipwright::Run. The merchant and the town card's
 leader scenes have no camera of their own (2D backdrop, or the town card's camera).
+
+**Sets that are 4:3 compositions, not free sets** (2026-11-13, the user's town card screenshot at 2560 x 1440: the
+painted town backdrop ended at the 4:3 box and the bare sky and sea of the widened camera showed beside it). Rule: a
+2D layer that stretches without visible distortion (a gradient, a darkening) is stretched to the visible picture; a
+painting with content that the 3D is composed against makes the scene 4:3 with black bars; nothing leaves the bare
+background showing beside a 4:3 layer. Applied:
+
+| Scene | 2D layer / edge | Treatment | Where |
+|---|---|---|---|
+| Town card, every nation and town type | `Tm_?_townback_*.dds` / `Tm_?_settlement.dds` (ReplaceTexture on `transparent.tga`), `tm_p_townback.dds` in tm_p_menu.nif: a painted plane | 4:3, `PillarboxFrame()` | TownMenu.cpp DrawTownCardScene |
+| Lost city | `lt_background.dds`: a painted sky plane ending near the 4:3 edges | cap `STANDARD_ASPECT` | WeddingAndLostCity.cpp PlayLostCityScene |
+| Prison | the cell's unbuilt outside at the bottom left past 4:3 | cap `STANDARD_ASPECT` | MaroonAndPrison.cpp BeginPrisonScene |
+| Leader scenes (merchant, village, mission, settlement), intro tavern, plunder, pirate captain encounter, duel intro street | HUD-quad backdrops | 4:3 (already, group 10) | |
+| Treasure dig, wedding, shipwright dock, tavern, governor | none: the set fills 16:9 | 16:9 cap unchanged | looked at, build/tmp_vignette |
+| Maroon, lost relative, dance, duel stages, mansion | not looked at (the maroon headless shot had no sea: not the real game state) | 16:9 cap unchanged | |
 
 ## HUD anchoring (2026-11-13, second pass)
 

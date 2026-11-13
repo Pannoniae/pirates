@@ -409,6 +409,11 @@ void BeginPrisonScene()
     // GetRoot waits for the background load.
     s_spPrisonCamera->GetRoot();
     PushSceneCamera(s_spPrisonCamera, "Camera All");
+#ifdef PIRATES_MODERN
+    // Widescreen: the cell is built for 4:3 only (wider, its bare outside shows at the bottom left): at 4:3, black
+    // beside it. Vanilla has a 4:3 screen.
+    SetSceneAspectCap(g_cameraDepth, STANDARD_ASPECT);
+#endif
     s_spPrisonRoom->GetRoot();
     s_spPrisonRoom->SetLitNode(g_spCutsceneRoot);
     s_spPrisonRoom->GetRoot()->Update(0.0f, true);

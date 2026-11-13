@@ -40,6 +40,9 @@
 #include "town/TradeScreen.h"
 #include "ui/MessageBox.h"
 #include "ui/RetirementScreen.h"
+#ifdef PIRATES_MODERN
+#include "render/Widescreen.h"
+#endif
 
 // The world the town's screens leave out of the frame (the sky and the sea), and the shadows a landing party's
 // town screen draws.
@@ -442,6 +445,12 @@ void DrawTownCardScene()
     }
     NiMatrix3 rotation = MakeEulerRotation(0.0f, 0.0f, 0.0f);
     g_spTownCardScene->Draw(0, 0, 0, rotation, 100, -1, (int)(g_currentScaledInputLogTimeSecs * 1000.0f));
+#ifdef PIRATES_MODERN
+    // Widescreen: the card is a 4:3 painting (the town's backdrop on a plane of tm_?_menu.nif) with the 3D town
+    // composed against it, not a set: centred with black bars, as the 2D paintings. Past the painting's edge the
+    // widened camera saw the bare sky and sea. Vanilla has a 4:3 screen.
+    PillarboxFrame();
+#endif
     int flag = rich + place * 2;
     SceneModel* model = DrawModelAt(g_cityFlagModel, s_townCardFlagPositions[flag][0], s_townCardFlagPositions[flag][1],
                                      s_townCardFlagPositions[flag][2],

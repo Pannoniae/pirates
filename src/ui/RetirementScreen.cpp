@@ -128,6 +128,10 @@ void ShowRetirementScreen()
                                        s_retireMusicVariant);
         g_clickRegionCount = 0;
         DrawSceneModelScaled(background, 0, 0, 100.0f);
+#ifdef PIRATES_MODERN
+        // Widescreen: the 4:3 painting centred with black bars; vanilla's fills a 4:3 screen.
+        PillarboxFrame();
+#endif
 
         // The account of the career, and the professions with the one retired to in the title font.
         FormatRetirementText(record);

@@ -248,8 +248,20 @@ static void ShowGamepadReconnectScreen(DWORD* connectedPorts) {
     SceneModel* flag = new SceneModel("flag_pir.dds", 0, g_spInterfaceRoot, 0, 0, s_reconnectFlagWidth,
                                       s_reconnectFlagHeight, 0xffffffff, 0, 0, s_reconnectFlagTexels,
                                       s_reconnectFlagTexels);
+#ifdef PIRATES_MODERN
+    // Widescreen: the still is a capture of the whole screen, so it covers the whole screen; over the 4:3 interface
+    // only it was the wide view squeezed into the box. Vanilla's is 640 x 480 HUD units, the whole screen at 4:3.
+    int screenX;
+    int screenY;
+    int screenWidth;
+    int screenHeight;
+    GetHudScreenRect(&screenX, &screenY, &screenWidth, &screenHeight);
+    SceneModel* still = new SceneModel(NULL, 0, g_spInterfaceRoot, 0, 0, screenWidth, screenHeight, s_reconnectShade,
+                                       0, 0, 0, 0);
+#else
     SceneModel* still = new SceneModel(NULL, 0, g_spInterfaceRoot, 0, 0, g_interfaceWidth, g_interfaceHeight,
                                        s_reconnectShade, 0, 0, 0, 0);
+#endif
     g_spBackdropRoot->Update(0.0f, true);
     g_spBackdropRoot->UpdateEffects();
     g_spBackdropRoot->UpdateProperties();
@@ -297,8 +309,13 @@ static void ShowGamepadReconnectScreen(DWORD* connectedPorts) {
         }
         int player1X = g_playerGamepadPorts[1] != 0 ? s_reconnectPlayer1X : s_reconnectCentreX;
         if (still != NULL) {
+#ifdef PIRATES_MODERN
+            DrawHudModel(still, (int)(screenX + still->m_width * 0.5f), (int)(screenY + still->m_height * 0.5f),
+                         s_reconnectModelScale, 0.0f);
+#else
             DrawHudModel(still, (int)(still->m_width * 0.5f), (int)(still->m_height * 0.5f), s_reconnectModelScale,
                          0.0f);
+#endif
         }
         if (!player1Done) {
             if (player1Missing) {
