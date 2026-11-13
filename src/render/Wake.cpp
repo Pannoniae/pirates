@@ -365,12 +365,9 @@ void ShipWake::Update(NiAVObject* ship, float time, bool keep) {
     int first = 4;
     for (int section = 1; section < WAKE_POINT_COUNT; section++, first += 2) {
         NiPoint2 start(vertices[first - 2].x, vertices[first - 2].y);
-#ifdef PIRATES_BUGFIX
-        // The section's segment runs from its left vertex to its right one, the two a fold moves back below.
-        NiPoint2 end(vertices[first - 1].x, vertices[first - 1].y);
-#else
+        // A zero-length segment (left vertex to itself), so the fold below never happens. Kept, not fixed: the
+        // shipped wake never ran it; with the right vertex it moves vertices nobody has seen moved (bugfix audit).
         NiPoint2 end(vertices[first - 2].x, vertices[first - 2].y);
-#endif
         for (int i = first; i < WAKE_VERTEX_COUNT && i < first + 6; i += 2) {
             NiPoint2 left(vertices[i].x, vertices[i].y);
             NiPoint2 right(vertices[i + 1].x, vertices[i + 1].y);

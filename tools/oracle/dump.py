@@ -103,12 +103,16 @@ OTHER_GAMES_WAIT = 1800  # seconds
 OTHER_GAMES_POLL = 2     # seconds, during a run
 
 
+_GONE = ''
+
+
 def _image_path(pid):
-    """The process's executable, or None when it cannot be read."""
-    k32 = ctypes.windll.kernel32
+    """The process's executable, _GONE when it has ended meanwhile, None when it cannot be read."""
+    k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    k32.OpenProcess.restype = wt.HANDLE
     h = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
     if not h:
-        return None
+        return _GONE if ctypes.get_last_error() == 87 else None  # ERROR_INVALID_PARAMETER: no such process
     try:
         buf = ctypes.create_unicode_buffer(1024)
         size = wt.DWORD(len(buf))
@@ -137,7 +141,7 @@ def other_games(own_pid=None):
     for row in csv.reader(out.splitlines()):
         if len(row) > 1 and row[0] in OTHER_GAMES and row[1] != str(own_pid):
             path = _image_path(int(row[1]))
-            if _users_game(path):
+            if path != _GONE and _users_game(path):
                 running.add('%s (%s, %s)' % (row[0], row[1], path))
     return sorted(running)
 
@@ -968,6 +972,18 @@ RVA_DRAW_MAP_SHIP = 0x67430        # DrawMapShip(index): drawing, with writes in
 RVA_IS_SURFACE_TYPE_AT = 0xe7760   # LandscapeManager::IsSurfaceTypeAt (this in EAX): al
 IAT_QUERY_PERFORMANCE_COUNTER = 0x2c011c
 IAT_SLEEP = 0x2c017c
+IAT_TIME_GET_TIME = 0x2c0430
+RVA_VISIT_TOWN = 0x10d30           # VisitTown(city), cdecl: bool
+SAIL_PORT_FRAMES = 200             # loop tops to wait for the home port's visit before starting without one
+RVA_IS_INPUT_ACTIVE = 0x2d460      # IsInputActive(key, inputType): al
+RVA_GET_INPUT_AXIS = 0x2d500       # GetInputAxis(key, inputType): ST0
+RVA_DRAW_WORLD_TEXT = 0xaec30      # DrawWorldText (text in ECX, colour in EAX)
+RVA_ENTER_PORT = 0x66f00           # EnterPort(city): the town visit (skipped) and back out to sea
+RVA_PLACE_LANDING_PARTY = 0x75850  # PlaceLandingParty(): al (a shore to land on: asked, answered "no")
+# The calls the logic makes that our side replays (drawing, the terrain, the input mapping)
+SAIL_RECORDED = (RVA_DRAW_MAP_SHIP, RVA_GET_GROUND_HEIGHT, RVA_IS_SURFACE_TYPE_AT, RVA_IS_INPUT_ACTIVE,
+                 RVA_GET_INPUT_AXIS, RVA_DRAW_WORLD_TEXT, RVA_PLACE_LANDING_PARTY,
+                 RVA_ENTER_PORT)
 SAIL_KEYS = {  # the scripted keyboard by script: the virtual keys held, from a frame on
     'calm': [],
     'left': [(1, (0x25, 0x64))],     # VK_LEFT, VK_NUMPAD4
@@ -1047,12 +1063,29 @@ def run_sailing(seed, out_root, timeout, log, months=None, frames=300, script_na
             d.write(d.read_u32(ctx.Esp + 4), st['counter'].to_bytes(8, 'little'))
             d.force_return(ctx, 1, 4)
 
-    # The clock stands still within a frame; the frame's closing wait (Sleep(2) until FRAME_MS have passed) is what
-    # moves it, by the time asked for, without sleeping: every frame is the same length.
+    def time_get_time(d, tid, ctx):
+        if tid == r.game_tid and st['active']:
+            d.force_return(ctx, st['ms'] & 0xffffffff, 0)
+
+    # The clocks (timeGetTime, the frame's; QueryPerformanceCounter) stand still within a frame; the frame's closing
+    # wait (Sleep(2) until FRAME_MS have passed) is what moves them, by the time asked for, without sleeping: every
+    # frame is the same length.
     def sleep(d, tid, ctx):
         if tid == r.game_tid and st['active']:
-            st['counter'] += st['freq'] * d.read_u32(ctx.Esp + 4) // 1000
+            ms = d.read_u32(ctx.Esp + 4)
+            st['ms'] += ms
+            st['counter'] += st['freq'] * ms // 1000
             d.force_return(ctx, 0, 4)
+
+    # The career starts beside the home port and the first frame's MoveShip(0) enters it: the town visit is skipped
+    # (VisitTown answers "visited" at once), EnterPort backs the flagship out to sea, and the scenario starts at the
+    # next frame: the ship just out of port, as after leaving the town card. A port entered later is skipped the same
+    # way (EnterPort is one of the recorded calls).
+    def visit_town(d, tid, ctx):
+        if tid == r.game_tid:
+            r.forced['VisitTown'] = r.forced.get('VisitTown', 0) + 1
+            st['left_port'] = True
+            d.force_return(ctx, 1, 0)
 
     def async_key(d, tid, ctx):
         if tid == r.game_tid and st['active']:
@@ -1063,6 +1096,11 @@ def run_sailing(seed, out_root, timeout, log, months=None, frames=300, script_na
             return
         snap = st['snaps']
         if not st['active']:
+            st['tops'] = st.get('tops', 0) + 1
+            if not st.get('left_port') and st['tops'] < SAIL_PORT_FRAMES:
+                return
+            r.note('sailing from loop top %d (%s)' % (st['tops'], 'out of port' if st.get('left_port')
+                                                       else 'no port visit'))
             # The first frame: the state is dumped and everything pinned.
             r.dump('start')
             write_data_image(d, os.path.join(r.out, 'start'))
@@ -1073,7 +1111,7 @@ def run_sailing(seed, out_root, timeout, log, months=None, frames=300, script_na
             freq = int.from_bytes(d.read(BASE + sym['g_qpFrequency'], 8), 'little')
             counter = ctypes.c_longlong()
             ctypes.windll.kernel32.QueryPerformanceCounter(ctypes.byref(counter))
-            st.update(active=True, freq=freq, counter=counter.value)
+            st.update(active=True, freq=freq, counter=counter.value, ms=ctypes.windll.winmm.timeGetTime())
             r.meta['qp_frequency'] = freq
             st['last'] = snap.take()
         else:
@@ -1088,7 +1126,9 @@ def run_sailing(seed, out_root, timeout, log, months=None, frames=300, script_na
                 d.stop('ok')
                 return
         st['frame'] += 1
-        st['logic'] = False
+        st['logic'] = st['in_logic'] = False
+        if st['frame'] % 30 == 0:
+            r.note('frame %d' % st['frame'])
         for at_frame, on in SAIL_SAILS.get(script_name, []):
             if st['frame'] == at_frame:
                 a = BASE + sym['g_player'] + flags_off
@@ -1101,7 +1141,7 @@ def run_sailing(seed, out_root, timeout, log, months=None, frames=300, script_na
         now = st['snaps'].take()
         st['records'].append((REC_SEGMENT_A, st['frame'], 0, 0.0, r.holdrand(), st['snaps'].runs(st['last'], now)))
         st['last'] = now
-        st['logic'] = True
+        st['logic'] = st['in_logic'] = True
 
     def post_logic(d, tid, ctx):
         if tid != r.game_tid or not st['active']:
@@ -1109,11 +1149,12 @@ def run_sailing(seed, out_root, timeout, log, months=None, frames=300, script_na
         now = st['snaps'].take()
         st['records'].append((REC_POST_LOGIC, st['frame'], 0, 0.0, r.holdrand(), st['snaps'].runs(st['image0'], now)))
         st['last'] = now
+        st['in_logic'] = False
 
     # The calls the logic makes into drawing and the terrain: recorded with their writes and results, not nested.
     def recorded_entry(rva):
         def handler(d, tid, ctx):
-            if tid != r.game_tid or not st['active'] or not st['logic']:
+            if tid != r.game_tid or not st['active'] or not st.get('in_logic'):
                 return
             st['depth'] += 1
             if st['depth'] > 1:
@@ -1144,11 +1185,13 @@ def run_sailing(seed, out_root, timeout, log, months=None, frames=300, script_na
         d.clear(BASE + RVA_CAREER_STARTED)
         d.bp(d.read_u32(BASE + IAT_QUERY_PERFORMANCE_COUNTER), qpc)
         d.bp(d.read_u32(BASE + IAT_SLEEP), sleep)
+        d.bp(d.read_u32(BASE + IAT_TIME_GET_TIME), time_get_time)
+        d.bp(BASE + RVA_VISIT_TOWN, visit_town)
         d.bp(d.read_u32(BASE + IAT_GET_ASYNC_KEY_STATE), async_key)
         d.bp(BASE + RVA_SAIL_LOOP_TOP, loop_top)
         d.bp(BASE + RVA_SAIL_PRE_MOVE, pre_move)
         d.bp(BASE + RVA_SAIL_POST_LOGIC, post_logic)
-        for rva in (RVA_DRAW_MAP_SHIP, RVA_GET_GROUND_HEIGHT, RVA_IS_SURFACE_TYPE_AT):
+        for rva in SAIL_RECORDED:
             d.bp(BASE + rva, recorded_entry(rva))
 
     orig_top = loop_top

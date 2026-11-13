@@ -115,6 +115,13 @@ VIEWS = {
     # Leave the town (any choice past the options leaves) and sail on: the count starts when the card is answered.
     'open_sea': dict(action=6, mode='quickstart', town=6, gate_town=True, gate=(0, None), frames=300,
                      about='quick start, the town card answered "sail away", 300 frames later'),
+    'pedia': dict(action=9, mode='pedia', gate=(0xc9930, 'Pedia::Run'), frames=100,
+                  about='the Pirate-pedia (main menu action 9), its first page'),
+    # A new career through the real menus (action 0; ours: the menu script's Enter, no /mode).
+    'newgame': dict(action=0, mode=None, script=True, gate=(0x71ab0, 'StartNewCareer'), frames=60,
+                    about='new career: the first sign-up screen'),
+    'introtavern': dict(action=0, mode=None, script=True, boxes=12, gate=(0x6fe30, 'PlayIntroTavern'), frames=150,
+                        about='new career, the sign-up boxes answered 0: the intro tavern'),
     # No menu choice: the main menu as it waits (ours: no /mode, no script; RunMainMenu is inlined, so the count
     # starts at its ShowMessageBox).
     'mainmenu': dict(action=None, mode=None, gate=(0, 'ShowMessageBox'), frames=60,
@@ -129,13 +136,27 @@ WARM_FRAMES = 150
 for _base in ('sneak', 'landbattle', 'shipbattle', 'duel', 'dance'):
     VIEWS[_base + '_warm'] = dict(VIEWS[_base], warm=True, warm_frames=WARM_FRAMES, mode='quickstart',
                                   about=VIEWS[_base]['about'] + ', after the warm-up')
+for _base in ('tavern', 'shipwright', 'governor', 'merchant'):
+    # Town views: the card after the warm-up's tavern gets the view's choice (no sailing in between).
+    VIEWS[_base + '_warm'] = dict(VIEWS[_base], warm=True, warm_frames=0,
+                                  about=VIEWS[_base]['about'] + ', after the warm-up\'s tavern visit')
+for _name, _page in (('map', 6), ('status', 1), ('fleet', 2), ('log', 4), ('treasuremaps', 5)):
+    # The pause menu's pages after the sailing warm-up: PauseMenu::Run(page) entered from a RenderFrame.
+    VIEWS[_name] = dict(action=None, mode='quickstart', gate=(0, None), frames=60, warm=True, warm_frames=WARM_FRAMES,
+                        pause_page=_page, about='the pause menu\'s page %d after the sailing warm-up' % _page)
 VIEWS['sailing_warm'] = dict(action=None, mode='quickstart', gate=(0, None), frames=100, warm=True,
                              warm_frames=WARM_FRAMES, about='sailing 100 frames after the warm-up (tavern, sail away)')
 RVA_RENDER_FRAME = 0xd0cd0
+VA_SHIPS = 0x8142f8                # g_ships (Ship 1116 bytes; xPosHi +0xc, yPosHi +0x10, heading +0x14, speed +0x18)
+RVA_PAUSE_MENU_RUN = 0xb21a0       # PauseMenu::Run(page, bool, bool, bool): thiscall + ESI (PlayCareer 7303d)
+VA_PAUSE_MENU = 0x8cabe8           # g_pPauseMenu
+VA_PAUSE_MENU_ESI = 0x85a0fc       # what PlayCareer loads into ESI for the call
 RVA_CHOOSE_TAVERN_PERSON = 0x6ce0  # ChooseTavernPerson(command): plain RET, the command chosen in EAX
 TC_LEAVE = 0x209                   # town/TownGossip.h TC_Leave
 VA_QUITTING = 0x8cac27             # g_bQuitting (RunMainMenu 2b92e clears it when g_bAudioDuringQuit is set)
 VA_AUDIO_DURING_QUIT = 0x8cac26    # g_bAudioDuringQuit: "back from a career that quit to the menu"
+IAT_TIME_GET_TIME = 0x2c0430      # WINMM!timeGetTime (GetTickCount, 2c00bc, is left real)
+TGT_FRAME_MS = 33                  # the pinned timeGetTime's step per RenderFrame (and +1 ms per call)
 IAT_QUERY_PERFORMANCE_COUNTER = 0x2c011c  # KERNEL32!QueryPerformanceCounter in the exe's import table
 RVA_WAIT_FOR_KEY = 0x2c4e0         # WaitForKey(timeout): cdecl, returned from with 0 (no key) for no_wait views
 VA_ELAPSED_SCALED_SECS = 0x8c8498  # g_elapsedScaledInputLogTimeSecs (double): the frame's dt, UpdateScreenFlash's
@@ -308,6 +329,16 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         d.write(stub, code + b'\0' * (32 - len(code)) + now.value.to_bytes(8, 'little'))
         d.write(BASE + IAT_QUERY_PERFORMANCE_COUNTER, stub.to_bytes(4, 'little'), code=True)
         r.note('clock pinned: QueryPerformanceCounter -> stub %x, %d ticks per frame' % (stub, st['clock'][2]))
+        # timeGetTime (GetElapsedTimeMs: town-scene cue animations, frame pacing, waits): a stub at stub + 0x40
+        # returning the counter at stub + 0x60 and adding 1 ms per call (so waits that do not render still
+        # progress); RenderFrame adds TGT_FRAME_MS (mov eax, [cnt]; inc dword [cnt]; ret).
+        cnt = stub + 0x60
+        tcode = b'\xa1' + cnt.to_bytes(4, 'little') + b'\xff\x05' + cnt.to_bytes(4, 'little') + b'\xc3'
+        d.write(stub + 0x40, tcode + b'\0' * (0x20 - len(tcode)) +
+                (ctypes.WinDLL('winmm').timeGetTime() & 0xffffffff).to_bytes(4, 'little'))
+        d.write(BASE + IAT_TIME_GET_TIME, (stub + 0x40).to_bytes(4, 'little'), code=True)
+        st['tgt'] = cnt
+        r.note('clock pinned: timeGetTime -> stub %x, +1 ms a call, +%d ms a frame' % (stub + 0x40, TGT_FRAME_MS))
 
     def menu(d, tid, ctx):
         d.clear(BASE + dump.RVA_MENU_AFTER_MODELS)
@@ -333,6 +364,8 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         ctx.Eip = BASE + RVA_MENU_SWITCH
 
     def gate(d, tid, ctx):
+        if warm and st.get('phase') != 'view':
+            return  # the warm-up's own visit (the tavern view's first tavern)
         d.clear(BASE + v['gate'][0])
         st['gate'] = True
         r.game_tid = r.game_tid or tid
@@ -350,9 +383,22 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
             stub, value, step = st['clock']
             st['clock'][1] = value + step
             d.write(stub + 32, (value + step).to_bytes(8, 'little'))
+            d.write_u32(st['tgt'], d.read_u32(st['tgt']) + TGT_FRAME_MS)
         if st.get('phase') == 'sail':
             st['sail'] += 1
             if st['sail'] >= v['warm_frames']:
+                if v['action'] is None and v.get('pause_page'):
+                    # PauseMenu::Run(page, true, true, true) instead of this RenderFrame (thiscall, ECX the menu, ESI
+                    # [0x85a0fc] as PlayCareer passes it; it never returns: the capture ends inside).
+                    for k, val in enumerate((v['pause_page'], 1, 1, 1)):
+                        d.write_u32(ctx.Esp + 4 + 4 * k, val)
+                    ctx.Ecx = d.read_u32(VA_PAUSE_MENU)
+                    ctx.Esi = d.read_u32(VA_PAUSE_MENU_ESI)
+                    ctx.Eip = BASE + RVA_PAUSE_MENU_RUN
+                    st['phase'] = 'view'
+                    st['gate'] = True
+                    r.note('warm-up done: PauseMenu::Run(page %d)' % v['pause_page'])
+                    return
                 if v['action'] is None:
                     st['phase'] = 'view'
                     st['gate'] = True
@@ -366,6 +412,9 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         if not st['gate']:
             return
         st['frames'] += 1
+        # The player's ship (g_ships[0]): xPosHi, yPosHi, heading, speed, as the game holds them.
+        x, y, hd, sp = struct.unpack('<iiii', d.read(VA_SHIPS + 0xc, 16))
+        st.setdefault('ship', []).append((st['frames'], x, y, hd, sp))
         # The screen-transition fade's clock: the previous frame's dt, the flash's elapsed and duration.
         dt = struct.unpack('<d', d.read(VA_ELAPSED_SCALED_SECS, 8))[0]
         flash = d.read_u32(VA_SCREEN_FLASH)
@@ -412,6 +461,11 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
                 st['phase'] = 'tavern'
                 r.note('warm-up: town card answered 1 (tavern)')
                 d.force_return(ctx, 1)
+            elif st.get('phase') == 'tavern' and v.get('town') is not None:
+                # A town view after the warm-up: the card (again, after the tavern) gets the view's choice.
+                st['phase'] = 'view'
+                r.note('warm-up: town card answered %d (the view)' % v['town'])
+                d.force_return(ctx, v['town'])
             elif st.get('phase') == 'tavern':
                 st['phase'] = 'sail'
                 st['sail'] = 0
@@ -447,6 +501,7 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
 
     meta = r.start(on_create)
     write_flash(view, side_name('original'), st.get('flash', []))
+    write_ship(view, side_name('original'), st.get('ship', []))
     meta.update({'view': view, 'frames': st['frames'], 'exited_by_us': st['exit'], 'exit_code': r.d.exit_code,
                  'trace': trace, 'trace_bytes': os.path.getsize(trace) if os.path.exists(trace) else None})
     with open(os.path.join(TRACES, view, side_name('original') + '.json'), 'w') as f:
@@ -509,9 +564,15 @@ def cdb_script(view, seed, frames):
                   'eq @$t9+10 0',
                   'eq pirates64!_imp_QueryPerformanceCounter @$t9',
                   '.printf "clock stub at %p\\n", @$t9',
-                  'dq pirates64!_imp_QueryPerformanceCounter L1']
+                  'dq pirates64!_imp_QueryPerformanceCounter L1',
+                  # timeGetTime: stub + 0x40 (mov eax, [rip + 0x1a]; inc dword [rip + 0x14]; ret), counter at
+                  # stub + 0x60, +1 ms a call, +TGT_FRAME_MS a RenderFrame (as the original side).
+                  'eb @$t9+40 8b 05 1a 00 00 00 ff 05 14 00 00 00 c3',
+                  'ed @$t9+60 0',
+                  'eq pirates64!_imp_timeGetTime @$t9+40',
+                  'dq pirates64!_imp_timeGetTime L1']
     lines += [
-        'bp /1 pirates64!InitializeWorld ".echo InitializeWorld entered; r $t2 = 2; gc"',
+        'bp /1 pirates64!InitializeWorld ".echo InitializeWorld entered; r $t2 = 2; be 1; gc"',
         'bp pirates64!rand+9 ".if (@$t2 == 2) { ed @rax+28 @$t1; r $t2 = 1; bd 1; .echo rand state seeded }; gc"',
         'bp pirates64!srand ".if (@$t2 == 1) { r rcx = @$t1 + @$t0 + 1; r $t0 = @$t0 + 1; .echo srand pinned }; gc"',
     ]
@@ -521,7 +582,12 @@ def cdb_script(view, seed, frames):
         # Paths without InitializeWorld (the developer screens) arm the random pins at the view's entry; after the
         # warm-up they are armed again there (be 1: the rand+9 breakpoint disabled itself after the first seeding).
         arm = 'r $t2 = 2; be 1; ' if v['action'] not in (6, None) else ''
-        lines.append('bp /1 pirates64!%s "r $t3 = 1; %s.echo view entered; gc"' % (v['gate'][1], arm))
+        if warm:
+            # Counted only once the warm-up is over ($t5 4: the tavern view's first tavern is the warm-up's).
+            lines.append('bp pirates64!%s ".if ((@$t5 == 4) & (@$t3 == 0)) { r $t3 = 1; %s.echo view entered }; gc"'
+                         % (v['gate'][1], arm))
+        else:
+            lines.append('bp /1 pirates64!%s "r $t3 = 1; %s.echo view entered; gc"' % (v['gate'][1], arm))
     if v.get('no_wait'):
         lines.append('bp pirates64!WaitForKey "r rax = 0; r rip = poi(@rsp); r rsp = @rsp + 8; gc"')
     if warm:
@@ -529,8 +595,10 @@ def cdb_script(view, seed, frames):
         # main menu, 4 the view. $t6 counts the view's answered boxes.
         lines += ['r $t5 = 0', 'r $t6 = 0', 'r $t11 = 0']
         lines.append('bp pirates64!ShowTownCard ".if (@ecx != 0n10) { .if (@$t5 == 0) { r $t5 = 1; r rax = 1; ' + ret +
-                     '.echo warm-up: card -> tavern } .elsif (@$t5 == 1) { r $t5 = 2; r $t11 = 0; r rax = 6; ' + ret +
-                     '.echo warm-up: card -> sail away } }; gc"')
+                     '.echo warm-up: card -> tavern } .elsif (@$t5 == 1) { ' +
+                     ('r $t5 = 4; r rax = 0n%d; ' % v['town'] + ret + '.echo warm-up: card -> the view } }; gc"'
+                      if v.get('town') is not None else
+                      'r $t5 = 2; r $t11 = 0; r rax = 6; ' + ret + '.echo warm-up: card -> sail away } }; gc"'))
         lines.append('bp pirates64!ChooseTavernPerson ".if (@$t5 == 1) { r rax = 0x%x; ' % TC_LEAVE + ret +
                      '.echo warm-up: tavern -> leave }; gc"')
         lines.append('bp pirates64!ShowMessageBox ".if (@$t5 == 1) { r rax = 0xffffffff; ' + ret +
@@ -557,12 +625,19 @@ def cdb_script(view, seed, frames):
     # elapsed as floats, its capture pointer), printed raw and decoded by parse_flash.
     flash = ('.printf \\"FLASH %d %p %x %x %p\\n\\", @$t4, qwo(pirates64!g_elapsedScaledInputLogTimeSecs), '
              'dwo(poi(pirates64!g_pScreenFlash)), dwo(poi(pirates64!g_pScreenFlash) + 4), '
-             'poi(poi(pirates64!g_pScreenFlash) + 10); ')
-    tick = 'eq @$t9+10 qwo(@$t9+10)+0n%d; ' % step if step else ''
+             'poi(poi(pirates64!g_pScreenFlash) + 10); '
+             '.printf \\"SHIP %d %x %x %x %x\\n\\", @$t4, dwo(pirates64!g_ships + c), dwo(pirates64!g_ships + 10), '
+             'dwo(pirates64!g_ships + 14), dwo(pirates64!g_ships + 18); ')
+    tick = ('eq @$t9+10 qwo(@$t9+10)+0n%d; ed @$t9+60 dwo(@$t9+60)+0n%d; ' % (step, TGT_FRAME_MS)
+            if step else '')
     if warm:
         # Sailing after the warm-up's "sail away": after warm_frames, the view (sailing_warm) or the career quit to
         # the main menu (g_bQuitting + g_bAudioDuringQuit, as the original side does).
-        done = ('r $t3 = 1; r $t5 = 4; .echo warm-up done: the view' if v['action'] is None else
+        page = v.get('pause_page')
+        done = ('r rcx = poi(pirates64!g_pPauseMenu); r rdx = 0n%d; r r8 = 1; r r9 = 1; eq @rsp+28 1; '
+                'r rip = pirates64!PauseMenu::Run; r $t3 = 1; r $t5 = 4; .echo warm-up done: the pause menu page'
+                % page if page else
+                'r $t3 = 1; r $t5 = 4; .echo warm-up done: the view' if v['action'] is None else
                 'eb pirates64!g_bQuitting 1; eb pirates64!g_bAudioDuringQuit 1; r $t5 = 3; '
                 '.echo warm-up done: career quit to the main menu')
         tick += ('.if (@$t5 == 2) { r $t11 = @$t11 + 1; .if (@$t11 >= 0n%d) { %s } }; '
@@ -594,6 +669,27 @@ def parse_flash(log):
     return rows
 
 
+def parse_ship(log):
+    """The SHIP records cdb printed: [(frame, x, y, heading, speed)] (signed)."""
+    import re
+    rows = []
+    if not os.path.exists(log):
+        return rows
+    text = open(log, encoding='utf-8', errors='replace').read()
+    for m in re.finditer(r'SHIP (\d+) ([0-9a-f]+) ([0-9a-f]+) ([0-9a-f]+) ([0-9a-f]+)', text):
+        vals = [int(g, 16) for g in m.groups()[1:]]
+        rows.append((int(m.group(1)),) + tuple(v - (1 << 32) if v >= 1 << 31 else v for v in vals))
+    return rows
+
+
+def write_ship(view, side, rows):
+    """traces/<view>/<side>_ship.tsv: per frame after the gate, the player's ship as the game holds it."""
+    with open(os.path.join(TRACES, view, side + '_ship.tsv'), 'w') as f:
+        f.write('frame\txPosHi\tyPosHi\theading\tspeed\n')
+        for row in rows:
+            f.write('\t'.join(str(x) for x in row) + '\n')
+
+
 def write_flash(view, side, rows):
     """traces/<view>/<side>_flash.tsv: per frame after the gate, dt, the flash's duration / elapsed, and the alpha
     UpdateScreenFlash will give (1 - (elapsed + dt) / duration) * 255 while a capture is held."""
@@ -615,11 +711,13 @@ def foreground():
     return (hwnd, pid.value, title.value)
 
 
-def capture_ours(view, seed, frames, timeout, exe_dir, dxvk):
+def capture_ours(view, seed, frames, timeout, exe_dir, dxvk, no_resync=False):
     v = VIEWS[view]
-    side = side_name('ours_dxvk' if dxvk else 'ours')
+    side = side_name(('ours_dxvk' if dxvk else 'ours') + ('_noresync' if no_resync else ''))
     env = dict(os.environ)
     env.update(prepare_ours(exe_dir, dxvk))
+    if no_resync:
+        env['PIRATES_D3DX_RESYNC'] = '0'  # the engine's D3DX state resync off (render lane): the original's leftovers
     trace = trace_path(view, side)
     if os.path.exists(trace):
         os.remove(trace)
@@ -634,6 +732,8 @@ def capture_ours(view, seed, frames, timeout, exe_dir, dxvk):
     args = [CDB, '-logo', log, '-G', '-y', OURS_DIR, '-cf', script, exe, '/headlesstest']
     if v['mode']:
         args += ['/mode=' + v['mode'], '/script=menu.txt']
+    elif v.get('script'):
+        args += ['/script=menu.txt']
     fg = foreground()
     t0 = time.time()
     p = subprocess.Popen(args, cwd=OURS_DIR, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -659,6 +759,7 @@ def capture_ours(view, seed, frames, timeout, exe_dir, dxvk):
             'cdb_log': log}
     note_foreground(meta, fg)
     write_flash(view, side, parse_flash(log))
+    write_ship(view, side, parse_ship(log))
     with open(os.path.join(TRACES, view, side + '.json'), 'w') as f:
         json.dump(meta, f, indent=1)
     return meta
@@ -679,6 +780,7 @@ def main():
     p.add_argument('--frames', type=int)
     p.add_argument('--timeout', type=float, default=240)
     p.add_argument('--dxvk', action='store_true', help='ours: chain the wrapper to DXVK instead of the system d3d9')
+    p.add_argument('--no-resync', action='store_true', help='ours: PIRATES_D3DX_RESYNC=0 (side <side>_noresync)')
     p.add_argument('--real-clock', action='store_true',
                    help='do not pin the game clock (default: every RenderFrame is 1/30 s of game time on both sides)')
     p.add_argument('--exe-dir', help='ours: where pirates64.exe and its DLLs are copied from (default: the newest '
@@ -701,7 +803,8 @@ def main():
         meta = capture_original(a.view, a.seed, frames, a.timeout)
         note_foreground(meta, fg)
     else:
-        meta = capture_ours(a.view, a.seed, frames, a.timeout, a.exe_dir or newest_exe_dir(), a.dxvk)
+        meta = capture_ours(a.view, a.seed, frames, a.timeout, a.exe_dir or newest_exe_dir(), a.dxvk,
+                           a.no_resync)
     print(json.dumps({k: meta.get(k) for k in ('view', 'side', 'frames', 'result', 'fault', 'exit_code', 'trace',
                                                'trace_bytes', 'killed_after_timeout', 'seconds')}, indent=1))
 

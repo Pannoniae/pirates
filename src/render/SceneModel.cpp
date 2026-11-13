@@ -246,16 +246,10 @@ __declspec(noinline) void PlayTextKeyEffect(char* args, NiAVObject* root) {
         float angleX;
         float angleY;
         node->GetWorldRotate().ToEulerAnglesZXY(angleZ, angleX, angleY);
-#ifdef PIRATES_BUGFIX
-        // The effect is turned by MakeEulerRotation(Z, X, Y) of binary angles; the original passes the radians cast to
-        // int (a turn of under 1e-9) in the order X, Z, Y, so the effect never turns with the node.
-        timed = AddTimedEffect(&g_timedEffects, effect, (int)position.x, (int)position.y, (int)position.z,
-                               RadiansToHeading(angleZ), RadiansToHeading(angleX), RadiansToHeading(angleY), size,
-                               (int)(effect->m_duration * 1000.0f), 100, -1);
-#else
+        // The effect takes binary angles and gets the radians cast to int (X, Z, Y): it is never turned. Kept, not fixed:
+        // the effects were made for that, and the dummies are turned 90-180 degrees (dust impacts would spray sideways).
         timed = AddTimedEffect(&g_timedEffects, effect, (int)position.x, (int)position.y, (int)position.z, (int)angleX,
                                (int)angleZ, (int)angleY, size, (int)(effect->m_duration * 1000.0f), 100, -1);
-#endif
     }
     if (timed != NULL) {
         timed->flags |= 1;

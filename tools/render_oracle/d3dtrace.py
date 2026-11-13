@@ -299,7 +299,7 @@ class Resource:
 class Draw:
     __slots__ = ('no', 'frame', 'index', 'rt', 'ds', 'viewport', 'clears', 'call', 'prim', 'vfmt', 'stride', 'ib',
                  'vs', 'ps', 'textures', 'rs', 'samp', 'tss', 'vsc', 'psc', 'ff',
-                 'xf', 'stream0', 'ibp', 'args', 'fvfraw', 'declp', 'streams')
+                 'xf', 'stream0', 'ibp', 'args', 'fvfraw', 'declp', 'streams', 'texlevels')
 
     def key(self, level):
         tex = tuple(t for t in self.textures)
@@ -558,6 +558,8 @@ class Trace:
         while tex and tex[-1] is None:
             tex.pop()
         d.textures = tex
+        d.texlevels = [(self.objects[st.tex[s]].desc.get('Levels') if st.tex.get(s) in self.objects else None)
+                       for s in range(len(tex))]
         d.rs = dict(st.rs)
         d.samp = {s: dict(v) for s, v in st.samp.items() if st.tex.get(s)}
         d.tss = {s: dict(v) for s, v in st.tss.items()}

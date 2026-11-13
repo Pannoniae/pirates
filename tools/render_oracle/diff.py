@@ -31,6 +31,59 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 TRACES = os.path.join(ROOT, 'build', 'render_oracle', 'traces')
 
 
+TEXNAMES = os.path.join(ROOT, 'build', 'render_oracle', 'texnames.tsv')
+_texnames = {}
+
+
+def texname(label):
+    """The DDS file behind a texture label ('512x512 DXT5#6730e0f8' -> 'cloud_bw.dds'), from texname.py --all."""
+    if not _texnames and os.path.exists(TEXNAMES):
+        for line in open(TEXNAMES, encoding='utf-8'):
+            f = line.rstrip('\n').split('\t')
+            if len(f) == 3 and f[0] != 'sha1':
+                _texnames.setdefault(f[0][:8], os.path.basename(f[2]))
+    if not label or '#' not in label:
+        return None
+    return _texnames.get(label.split('#')[1][:8])
+
+
+# Known intentional or inert differences (README "Known differences that are not bugs"): a label per diff row.
+LEFTOVER = 'b: D3DX start-up leftover (original not warmed up)'
+
+
+def known(view, grp, key, va, vb, o, u):
+    if grp == 'tex':
+        no, nu = texname(va), texname(vb)
+        if no and nu and nu.lower() == no.lower().replace('.dds', '_tav.dds'):
+            return 'a: PIRATES_BUGFIX crew texture names (_tav)'
+    if grp == 'samp' and key.endswith(('MAGFILTER', 'MINFILTER')) and va == 'POINT' and vb == 'LINEAR':
+        return LEFTOVER
+    if grp == 'samp' and key.endswith(('ADDRESSU', 'ADDRESSV')) and va == 'CLAMP' and vb == 'WRAP':
+        return LEFTOVER
+    if grp == 'tss' and key.endswith('TEXTURETRANSFORMFLAGS') and va == 'PROJECTED' and vb == 'DISABLE':
+        return LEFTOVER
+    if grp == 'rs' and key.startswith(('FOG', 'RANGEFOG')) and o.rs.get('D3DRS_FOGENABLE') is True \
+            and o.rs.get('D3DRS_FOGCOLOR') == 0 and u.rs.get('D3DRS_FOGENABLE') is not True:
+        return LEFTOVER
+    if grp == 'samp' and key.endswith('MIPFILTER'):
+        stage = int(key.split('.')[0])
+        levels = [x.texlevels[stage] if stage < len(x.texlevels or []) else None for x in (o, u)]
+        if 1 in levels:
+            return 'c: single-level texture, mip filter inert'
+    if view.startswith('mainmenu') and grp in ('prim', 'ib'):
+        return 'd: version text (our build id)'
+    return None
+
+
+def known_unmatched(d):
+    names = [texname(t) or '' for t in d.textures]
+    if any(n.startswith(('fx_fire_glow', 'fx_fireswirl')) for n in names):
+        return 'e: random particle sprite'
+    if any(n.startswith('cloud_') for n in names):
+        return 'f: cloud billboard (random sky layout)'
+    return None
+
+
 def short(v):
     if isinstance(v, str):
         for p in ('D3DRS_', 'D3DSAMP_', 'D3DTSS_', 'D3DTOP_', 'D3DTA_', 'D3DBLEND_', 'D3DCMP_', 'D3DTEXF_',
@@ -79,8 +132,22 @@ def tss_view(d):
             return st.get(t, d3dtrace.tss_default(s, t))
         if d.ps == 'FF':
             cop = g('D3DTSS_COLOROP')
-            for t in ('COLOROP', 'COLORARG1', 'COLORARG2', 'ALPHAOP', 'ALPHAARG1', 'ALPHAARG2'):
-                out['%d.%s' % (s, t)] = g('D3DTSS_' + t)
+            aop = g('D3DTSS_ALPHAOP')
+            out['%d.COLOROP' % s] = cop
+            out['%d.ALPHAOP' % s] = aop
+            # Arguments of a disabled operation are inert; on stage 0, CURRENT reads as DIFFUSE (D3D9 docs).
+            for op, args in ((cop, ('COLORARG1', 'COLORARG2')), (aop, ('ALPHAARG1', 'ALPHAARG2'))):
+                if op == 'D3DTOP_DISABLE':
+                    continue
+                if op == 'D3DTOP_SELECTARG1':
+                    args = args[:1]
+                elif op == 'D3DTOP_SELECTARG2':
+                    args = args[1:]
+                for t in args:
+                    a = g('D3DTSS_' + t)
+                    if s == 0 and a == 'D3DTA_CURRENT':
+                        a = 'D3DTA_DIFFUSE'
+                    out['%d.%s' % (s, t)] = a
             if cop == 'D3DTOP_DISABLE':
                 break
         if d.vs == 'FF' and s < len(d.textures) and d.textures[s]:
@@ -137,7 +204,7 @@ def field_diffs(o, u):
 
 
 def describe(d):
-    tex = ' '.join(t or '-' for t in d.textures) or 'no texture'
+    tex = ' '.join(((t + '=' + texname(t)) if texname(t) else t) if t else '-' for t in d.textures) or 'no texture'
     sh = 'FF' if d.vs == 'FF' and d.ps == 'FF' else '%s | %s' % (d.vs, d.ps)
     return '#%d %s %s/%s/%s  %s  [%s]  %s' % (d.no, d.call, d.prim[0], d.prim[1], d.prim[2], d.vfmt, tex, sh)
 
@@ -271,16 +338,19 @@ def main():
     print('  matched: %s; original only: %d; ours only: %d' % (
         ', '.join('level %s: %d' % kv for kv in sorted(by_level.items())),
         sum(1 for r in rows if r[2] is None), sum(1 for r in rows if r[1] is None)))
-    print('\n-- draws the original has and we lack:')
+    print('\n-- draws the original has and we lack:   (known: label at the end of the line)')
     for g, i, j, lv in rows:
         if j is None:
-            print('  [%s] %s' % (g, describe(od[i])))
+            print('  [%s] %s%s' % (g, describe(od[i]), '   (known %s)' % known_unmatched(od[i])
+                                   if known_unmatched(od[i]) else ''))
     print('\n-- draws we have and the original lacks:')
     for g, i, j, lv in rows:
         if i is None:
-            print('  [%s] %s' % (g, describe(ud[j])))
+            print('  [%s] %s%s' % (g, describe(ud[j]), '   (known %s)' % known_unmatched(ud[j])
+                                   if known_unmatched(ud[j]) else ''))
     print('\n-- matched draws: differing fields (original -> ours)')
     common = collections.Counter()
+    labels = {}
     consts_diff = collections.defaultdict(list)
     consts_seen = collections.Counter()
     for g, i, j, lv in rows:
@@ -290,6 +360,8 @@ def main():
         for grp, k, va, vb in diffs:
             if grp not in ('vsc', 'psc'):
                 common[(grp, k, va, vb)] += 1
+                if not labels.get((grp, k, va, vb)):
+                    labels[(grp, k, va, vb)] = known(a.view, grp, k, va, vb, od[i], ud[j])
             else:
                 consts_diff[(grp, od[i].vs if grp == 'vsc' else od[i].ps, k)].append((va, vb))
         for grp, sh in (('vsc', od[i].vs), ('psc', od[i].ps)):
@@ -298,10 +370,12 @@ def main():
         if a.full and diffs:
             print('  [%s] level %d\n    O %s\n    U %s' % (g, lv, describe(od[i]), describe(ud[j])))
             for grp, k, va, vb in diffs:
-                print('      %-6s %-26s %s  ->  %s' % (grp, k, va, vb))
-    print('  (most frequent, over all matched draws; --full for each draw)')
+                lab = known(a.view, grp, k, va, vb, od[i], ud[j]) if grp not in ('vsc', 'psc') else None
+                print('      %-6s %-26s %s  ->  %s%s' % (grp, k, va, vb, '   (known %s)' % lab if lab else ''))
+    print('  (most frequent, over all matched draws; --full for each draw; known differences labelled, README)')
     for (grp, k, va, vb), n in common.most_common(60):
-        print('  %4d  %-6s %-26s %s  ->  %s' % (n, grp, k, va, vb))
+        lab = labels.get((grp, k, va, vb))
+        print('  %4d  %-6s %-26s %s  ->  %s%s' % (n, grp, k, va, vb, '   (known %s)' % lab if lab else ''))
     print('\n-- shader constants that differ (per shader and register / name: draws differing of draws with that '
           'shader; first example original -> ours)')
     for (grp, sh, k), ex in sorted(consts_diff.items(), key=lambda kv: (-len(kv[1]), kv[0])):

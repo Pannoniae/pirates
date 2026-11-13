@@ -891,14 +891,21 @@ static __forceinline void UpdateSneakGuard(int index)
                 int y = cellY + g_dirToYOffset[dir];
                 for (int n = 1; n <= 4; n++) {
 #ifdef PIRATES_BUGFIX
-                    // Near the edge the original writes past the map, over the model pointers before it.
-                    if (!IsInSneakMap(x, y) || g_sneakMap[x][y] == SNEAK_CELL_BUILDING) {
+                    // Past the left or right edge the original writes outside the map, over the model pointers
+                    // before it. Past the top or bottom it reads and writes the neighbouring column's cells, inside
+                    // the arrays: that stays, it steers the guards (bugfix audit 2026-11-13).
+                    int flat = x * SNEAK_MAP_SIZE + y;
+                    if (flat < 0 || flat >= SNEAK_MAP_SIZE * SNEAK_MAP_SIZE
+                        || (&g_sneakMap[0][0])[flat] == SNEAK_CELL_BUILDING) {
+                        break;
+                    }
+                    (&g_sneakPatrolCost[0][0])[flat] = n + 100;
 #else
                     if (g_sneakMap[x][y] == SNEAK_CELL_BUILDING) {
-#endif
                         break;
                     }
                     g_sneakPatrolCost[x][y] = n + 100;
+#endif
                     x += g_dirToXOffset[dir];
                     y += g_dirToYOffset[dir];
                 }

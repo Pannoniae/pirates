@@ -28,16 +28,10 @@ void PlayEffectAtNode(SceneModel* model, const char* nodeName, SceneModel* effec
     float angleX;
     float angleY;
     rotation.ToEulerAnglesZXY(angleZ, angleX, angleY);
-#ifdef PIRATES_BUGFIX
-    // The effect is turned by binary angles (2^32 a turn); the original passes the radians cast to int (a turn of
-    // under 1e-9), so the effect never turns with the node. The order Z, X, Y is right.
-    AddTimedEffect(&g_timedEffects, effect, NULL, (int)position.x, (int)position.y, (int)position.z,
-                   RadiansToHeading(angleZ), RadiansToHeading(angleX), RadiansToHeading(angleY), size, durationMs,
-                   ratePercent, -1);
-#else
+    // The effect takes binary angles and gets the radians cast to int: it is never turned. Kept, not fixed: the effects
+    // were made for that, and their dummies are turned (the duel's window break 180 degrees, axes swapped).
     AddTimedEffect(&g_timedEffects, effect, NULL, (int)position.x, (int)position.y, (int)position.z, (int)angleZ,
                    (int)angleX, (int)angleY, size, durationMs, ratePercent, -1);
-#endif
 }
 
 void AttachEffectToNode(SceneModel* model, const char* nodeName, SceneModel* effect, int durationMs, int size,

@@ -3247,3 +3247,72 @@ equal) and the shipwright clock (time-of-day drift from unequal frame times). No
 - The governor's player "missing" in the oracle's frame is timing. Town-scene cues run on GetElapsedTimeMs
   (timeGetTime, not pinned by the oracle), and his cue (pc_govm_pc_enter_ec1000.kf) walks him in. Ours is 3.57 s into
   it at frame 120; live shots show him arriving and standing at the right edge (build/tmp_render/gov_c.png).
+
+## 2026-11-13: bugfix audit (checks/bugfix_audit.tsv)
+
+Every `PIRATES_BUGFIX` block and `IsFixEnabled` site in src/ was checked against the original (decomp.py, the asm
+where one operand decided it) and against every reader of the value it changes: does the fixed value send a reader
+down a path the original never takes (the LandscapeConfig failure)? 228 rows: 209 keep, 8 wrong rows (7 fixes: 6 changed, 1
+a user decision), 7 risky rows (4 fixes), 4 rows listing the PIRATES_MODERN blocks looked at. No `PIRATES_MODERN` block outside the 14 gameplay fixes changes game logic.
+
+Wrong, reverted to the original's code (one-line comment at each site says why the oddity stays):
+- `FAnimation::StopAll` (105920): the original calls Stop(i), which never stops event codes 7 (highlight) and 9
+  (dimmed) of the button_*.kfm files. The fleet page calls StopAll and then Play(7) every frame while a row is hovered
+  and relies on 7 surviving (Play returns early for an active sequence); the fix restarted the highlight every frame.
+- `PlayTextKeyEffect` (b9c20) and `PlayEffectAtNode` (c0b10), the effect angle: the shipped game only ever showed
+  these effects unrotated, and their dummies carry big rotations (fx_dummy_dust_impact_right 180 deg, up -> -X; muzzle
+  flash 90; dummy_fx_window_break 180; fx_dummy_sword_hit_thrust 120). With the fix ~930 dust-impact keys spray
+  sideways. RadiansToHeading (SceneModel.h) is gone with them. Supersedes the "turn with the node" lines ~2236-2238.
+- `ShipWake::Update` (e1510), the fold: the original's segment runs from a vertex to itself
+  (FUN_00514ae0(f5,f25,f5,f25,...)), so the fold code never ran in the shipped game; the fix switched it on.
+- `Duel` (Duel.cpp, the extra crewman's crew_6b slot): not a bug. CreateCrewmanModel (81560) never writes the 6b slot
+  for a player-side crewman (index 0: the 6b pointer is replaced by the 6a one), so the fix changed nothing.
+  Corrects the entry at ~698-701.
+
+Wrong, corrected:
+- `UpdateSneakPlayerAndGuards` (SneakSupport.cpp, the knock-out patrol-cost marking) was class 1 but changed play.
+  Past the left / right edge the original writes outside the map (real); past the top / bottom edge it writes the
+  neighbouring column's cells, inside the arrays ([x-1][47..44] for y = -1), and those costs steer the guards'
+  flood fill. The IsInSneakMap test dropped those too. The fix now bounds only the flat index x*48+y to 0..2303.
+
+Wrong but a user decision, left for the user:
+- `FIX_AxisDistance` does nothing. All 25 direct calls of GetAxisAlignedDistance (953d0) in the original fold the
+  heading into the first quarter first (TEST ECX,0x40000000 / 0x7fffffff - h) or pass a first-quarter constant
+  (36c30, 5c270, 5d2b0, 63cd0, 75850, 8c160, 612b0, 35260, 84bd0, 87200, 8f160, 93440, d9040); ours do the same. On:
+  monthly, worldgen and save identical. The entry at ~1904 assumed a direct caller could reach the branch; none does.
+  Its changelog bullet ("bends some movement off course") is untrue.
+
+Risky (kept, listed for the user):
+- `FIX_TreasureTemples` (a user decision): the original makes 0 temples in 20 worldgen seeds, the fix 8-20 per world.
+  It runs code the original never ran: temple.nif drawing and its label, the landing party's 333 radius, treasure maps
+  using temples, DescribeMapFeature's temple case. The temple's flat spot is added only at generation
+  (AddFeature(true, ...)) and LandscapeConfig skips temples when it rebuilds features, so it may be gone after a
+  load. Test: a temple in game, before and after save / load.
+- `NewStreamedCell` (117e90) and the two m_bInUse clears in Recalculate (1163c0): the original never reuses a pool
+  entry (it leaks 12 bytes per streamed cell); the fix reuses free ones, but the streaming thread allocates under
+  m_attachMutex while the main thread frees under other mutexes: a race the original cannot have. Alternative:
+  restore the original, the leak is a few hundred KB.
+- `SpyGlass::RenderViewedModel` (daa70): the original adds a white point light to the cached model every frame a
+  picture box is up, so what players saw is a model lit to the light limit (flat, bright). The fix's one light makes it
+  darker than shipped. Test: a render-oracle capture of a message box with a picture.
+
+Kept, but notes:
+- The GetAxisAlignedDistance out-of-bounds read (Angles.cpp, class 1) does change a stored value: the int past
+  g_sinTable is the AudioQueue delay histogram's bucket 0 (0x8c70b0); monthly.desertion / repairs / starving show
+  g_ships[21].yPosHi 800-1600 hi units off at one phase, random state equal. Kept as class 1: an off switch could not
+  reproduce the original's value either.
+- RemoveShipFromFleet's wake (GameState.cpp) is class 2, not 1 (what is drawn only).
+- Inert on the shipped data (fix kept, changelog bullet removed): the advanced-lighting blur layers (DrawWorldBlur
+  never runs: m_pBlur goes through DrawReflectiveBlur), the HUD player colour texture (PlayerColorTex, 4e8fb0, is only
+  ever NULL), the pedia colour and picture-name fixes (no shipped article changes; the carried colour is white
+  already). The 3D-driver list fix in Enumerate3DProviders sits in the #else of PIRATES_MODERN, so no build compiles
+  it: bullet removed.
+- The tavern crowd binding 512x512 DXT1 where the original binds 256x256 (render oracle known differences) is at
+  least partly the intended CrewModels `_tav` texture fix.
+- NOTES ~1742 ("left alone": StartPirateHunterMusic and the three timers) is superseded: all four are fixed.
+
+Tested in the logic oracle (existing dumps only): the land battle's class 1 blocks on, 80 runs identical; each land
+gameplay fix on alone, first difference the intended one with the random state equal; the game / sailing / quest
+class 1 / 2 blocks on, monthly and worldgen 20 seeds each and save 10 seeds identical except the intended wake ages
+and the Angles position above; ArtifactVillages, CrewOverflow, FleeingTraderHeading on: identical (their paths are
+not reached, rand() consumption equal). Scripts: build/tmp_bugfix/G4a/fixon.py, G4b/mkpatch.py.

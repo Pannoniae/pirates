@@ -13,6 +13,9 @@
 #include <string.h>
 
 #include "game/GameGlobals.h"
+#include "input/Input.h"
+#include "render/HudDraw.h"
+#include "sailing/LandingParty.h"
 #include "sailing/FleetAndLandmarks.h"
 #include "sailing/MoveShip.h"
 #include "sailing/WorldClock.h"
@@ -34,6 +37,11 @@ enum {
     RVA_DRAW_MAP_SHIP = 0x67430,
     RVA_GET_GROUND_HEIGHT = 0xe7510,
     RVA_IS_SURFACE_TYPE_AT = 0xe7760,
+    RVA_IS_INPUT_ACTIVE = 0x2d460,
+    RVA_GET_INPUT_AXIS = 0x2d500,
+    RVA_DRAW_WORLD_TEXT = 0xaec30,
+    RVA_PLACE_LANDING_PARTY = 0x75850,
+    RVA_ENTER_PORT = 0x66f00,
 };
 
 namespace {
@@ -155,6 +163,12 @@ void DrawMapShip(int)
     Next(RVA_DRAW_MAP_SHIP);
 }
 
+// A port entered: the original skips the town visit and backs the flagship out to sea; replayed whole.
+void EnterPort(int)
+{
+    Next(RVA_ENTER_PORT);
+}
+
 float LandscapeManager::GetGroundHeight(bool, float, float, bool)
 {
     const Record* r = Next(RVA_GET_GROUND_HEIGHT);
@@ -165,6 +179,33 @@ bool LandscapeManager::IsSurfaceTypeAt(float, float, const char*, bool)
 {
     const Record* r = Next(RVA_IS_SURFACE_TYPE_AT);
     return r != NULL && (r->eax & 0xff) != 0;
+}
+
+void DrawWorldText(const char*, unsigned int, int, int, int, int, int, int, int, int, FFont*)
+{
+    Next(RVA_DRAW_WORLD_TEXT);
+}
+
+// A shore the flagship runs onto: whether a landing party can go ashore (sailing/LandingParty.cpp is not linked).
+bool PlaceLandingParty()
+{
+    const Record* r = Next(RVA_PLACE_LANDING_PARTY);
+    return r != NULL && (r->eax & 0xff) != 0;
+}
+
+// The question it asks is answered 0 at once on both sides (dump.py's forced return, stubs_monthly.cpp).
+
+// The input mapping (input/Input.cpp is not linked): the original's answers to the scripted keyboard.
+bool IsInputActive(int, const char*)
+{
+    const Record* r = Next(RVA_IS_INPUT_ACTIVE);
+    return r != NULL && (r->eax & 0xff) != 0;
+}
+
+float GetInputAxis(int, const char*)
+{
+    const Record* r = Next(RVA_GET_INPUT_AXIS);
+    return r != NULL ? (float)r->st0 : 0.0f;
 }
 
 // The keyboard: the script's keys held, nothing else.
@@ -265,6 +306,8 @@ int main(int argc, char** argv)
         lastFrame = s_records[i].frame > lastFrame ? s_records[i].frame : lastFrame;
     }
     int logicFrames = 0;
+    fprintf(stderr, "start: gameFlags %x waitTicks %d quitting %d type %d speed %d\n", (unsigned)g_gameFlags,
+            g_ships[0].waitTicks, (int)g_bQuitting, (int)g_ships[0].type, (int)g_ships[0].speed);
     for (s_frame = 1; s_frame <= lastFrame; s_frame++) {
         bool logic = false;
         for (int i = s_next; i < s_recordCount && s_records[i].frame <= s_frame; i++) {

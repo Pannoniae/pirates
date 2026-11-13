@@ -106,6 +106,26 @@ has not changed for 60 s (a build in progress is waited for). The json next to e
   of its windows is visible on the screen. It replays on the system d3d9; our 64-bit traces replay too (so a PNG of
   ours shows our call stream on the system D3D9, not what DXVK makes of it).
 
+## Known differences that are not bugs
+
+diff.py labels these "(known <letter>: ...)" on the line; do not chase them.
+
+| | difference | why | how it shows |
+|---|---|---|---|
+| a | tavern crowd textures crew_N_tav.dds (ours) vs crew_N.dds (original) | our PIRATES_BUGFIX for the original's misspelt texture names (scene/CrewModels.cpp CREW_SECOND_TEXTURE) | tex 0: 256x256 crew_N.dds -> 512x512 crew_N_tav.dds |
+| b | POINT filter, CLAMP addressing, stage-1 PROJECTED texture transform, black linear table fog in the original | leftovers of D3DX's start-up state blocks the original's state cache does not know about; they last until normal play resynchronises each state (docs/engine_changes.md 14). Our engine resyncs (`--no-resync` captures ours with PIRATES_D3DX_RESYNC=0, which shows them too). The `<view>_warm` views play first (quick start, tavern, sail away) | samp MAG/MIN POINT -> LINEAR, ADDRESS CLAMP -> WRAP, tss TEXTURETRANSFORMFLAGS PROJECTED -> DISABLE, rs FOG* |
+| c | interface sheets MIPFILTER LINEAR (original) vs NONE (ours) | the textures have one level on both sides: inert | samp N.MIPFILTER on a single-level texture |
+| d | the main menu's version text has more glyphs on ours | our build id | prim / ib counts in mainmenu |
+| e | particle sprites (fx_fire_glow, fx_fireswirl) present on one side only | random flicker | unmatched draws with those textures |
+| f | cloud billboards (cloud_bw.dds) present on one side only | the random sky layout, if it still differs after the random pin | unmatched draws with cloud_ textures |
+| g | terrain blend weights (COLOR1 / COLOR2 streams) one LSB apart in a few vertices | float rounding in the packer | vbdiff.py, streams 2 / 3 |
+
+Texture names: `python tools/render_oracle/texname.py --all` hashes every DDS under unpacked/ into
+build/render_oracle/texnames.tsv (diff.py shows `<label>=<file>.dds` from it); `texname.py <prefix>` names one.
+Stage arguments: diff.py drops the arguments of a disabled colour / alpha operation (and the unused argument of
+SELECTARG1 / SELECTARG2) and reads CURRENT on stage 0 as DIFFUSE, so inert argument leftovers do not show.
+A capture of a build without PIRATES_BUGFIX (`--exe-dir` at it, once one is made) would remove row a.
+
 ## Known differences (status as of the last rerun)
 
 Rerun the view's captures and diff to update a row. "Open" = still in the stream of the last capture of ours.

@@ -65,10 +65,11 @@ TESTS = {
                 'sailing/FleetAndLandmarks.cpp', 'game/MonthlyUpdate.cpp', 'game/ShipSpawn.cpp', 'game/GameState.cpp',
                 'game/CrewAllocation.cpp', 'game/CityQueries.cpp', 'game/EventLog.cpp', 'game/CityEconomy.cpp',
                 'sailing/ShipNavigation.cpp', 'town/TownGossip.cpp', 'quest/Missions.cpp', 'sailing/MapShots.cpp',
-                'battle/BattleShipMotion.cpp'] + CORE,
-        # sailing.cpp replays DrawMapShip (FleetAndLandmarks.cpp) from the original's record: its definition is
-        # linked first and wins (checked against the map file after the link)
-        'replaces': ['DrawMapShip'],
+                'battle/BattleShipMotion.cpp', 'quest/DeliveryMissions.cpp'] + CORE,
+        # sailing.cpp replays DrawMapShip and EnterPort from the original's record: FleetAndLandmarks.cpp's own
+        # definitions are compiled under other names (checked against the map file after the link)
+        'replaces': {'sailing/FleetAndLandmarks.cpp': ['DrawMapShip', 'EnterPort']},
+        # PlayRudderSound: stubs_monthly.cpp; the input mapping and DrawWorldText: sailing.cpp (not linked from src)
     },
 }
 
@@ -100,8 +101,11 @@ CFLAGS = ['/nologo', '/c', '/O2', '/Oy-', '/MT', '/GR-', '/GS-', '/Zi', '/fp:pre
           '/FS']
 
 
+ARCH = ['x86']  # the target, set by main()
+
+
 def vcvars():
-    cache = os.path.join(paths.BUILD, 'oracle', 'logic', 'vcvars_x86.json')
+    cache = os.path.join(paths.BUILD, 'oracle', 'logic', 'vcvars_%s.json' % ARCH[0])
     if os.path.exists(cache):
         return json.load(open(cache))
     vswhere = os.path.join(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'),
@@ -109,7 +113,7 @@ def vcvars():
     vs = subprocess.run([vswhere, '-latest', '-prerelease', '-products', '*', '-property', 'installationPath'],
                         capture_output=True, text=True).stdout.strip().splitlines()[0]
     bat = os.path.join(vs, 'VC', 'Auxiliary', 'Build', 'vcvarsall.bat')
-    out = subprocess.run('"%s" x86 >nul && set' % bat, shell=True, capture_output=True, text=True).stdout
+    out = subprocess.run('"%s" %s >nul && set' % (bat, ARCH[0]), shell=True, capture_output=True, text=True).stdout
     env = dict(l.split('=', 1) for l in out.splitlines() if '=' in l)
     os.makedirs(os.path.dirname(cache), exist_ok=True)
     json.dump(env, open(cache, 'w'))
@@ -149,10 +153,11 @@ def run(cmd, env, cwd, log=None):
     return r
 
 
-def compile_all(srcs, obj_dir, env, verbose, quiet=False):
+def compile_all(srcs, obj_dir, env, verbose, quiet=False, renames=None):
+    """renames: {source: [function]}: those functions of that file are compiled as OracleReplaced_<name>, so that
+    the test's own definitions are the ones linked."""
     os.makedirs(obj_dir, exist_ok=True)
     inc = ['/I' + i for i in includes()]
-    defs = ['/D' + d for d in DEFINES]
     force = ['/FI' + os.path.join(HERE, 'miles_mask.h')]
     objs = []
     procs = []
@@ -162,6 +167,8 @@ def compile_all(srcs, obj_dir, env, verbose, quiet=False):
         objs.append(obj)
         if os.path.exists(obj) and os.path.getmtime(obj) >= newest_input(s):
             continue
+        defs = ['/D' + d for d in DEFINES] + ['/D%s=OracleReplaced_%s' % (n, n)
+                                             for n in (renames or {}).get(os.path.abspath(s), [])]
         cmd = [tool('cl', env)] + CFLAGS + defs + inc + force + ['/Fo' + obj, '/Fd' + os.path.join(obj_dir, 'vc.pdb'), s]
         procs.append((s, subprocess.Popen(cmd, env=env, cwd=obj_dir, stdout=subprocess.PIPE,
                                           stderr=subprocess.STDOUT, text=True, errors='replace')))
@@ -220,10 +227,11 @@ def newest_input(s):
     return newest
 
 
-def link(objs, exe, env, log, without=(), multiple=False):
-    lib = [os.path.join(paths.BUILD, 'gamebryo', 'x86')]
-    force = '/FORCE' if multiple else '/FORCE:UNRESOLVED'
-    cmd = ([tool('link', env), '/nologo', '/DEBUG', '/MACHINE:X86', '/SUBSYSTEM:CONSOLE', force, '/INCREMENTAL:NO',
+def link(objs, exe, env, log, without=()):
+    lib = [os.path.join(paths.BUILD, 'gamebryo', ARCH[0])]
+    force = '/FORCE:UNRESOLVED'
+    machine = ['/MACHINE:X64', '/LTCG'] if ARCH[0] == 'x64' else ['/MACHINE:X86']
+    cmd = ([tool('link', env), '/nologo', '/DEBUG'] + machine + ['/SUBSYSTEM:CONSOLE', force, '/INCREMENTAL:NO',
             '/MAP:' + os.path.splitext(exe)[0] + '.map', '/OUT:' + exe] + ['/LIBPATH:' + l for l in lib] + objs +
            GB + [l for l in SYSLIBS if l not in without])
     return run(cmd, env, os.path.dirname(exe), log)
@@ -299,7 +307,8 @@ def gen_globals(syms, env, path, raw=()):
             if name in raw or unsized:
                 size = unsized or 'sizeof(%s)' % name
                 raws.append('extern "C" { alignas(16) unsigned char oracle_raw_%s[%s]; }' % (name, size))
-                raws.append('#pragma comment(linker, "/alternatename:%s=_oracle_raw_%s")' % (s, name))
+                raws.append('#pragma comment(linker, "/alternatename:%s=%soracle_raw_%s")'
+                            % (s, '_' if ARCH[0] == 'x86' else '', name))
                 defs.append('// %s: raw storage (%s)' % (name, 'declared without a size' if unsized
                                                          else 'constructor not linked'))
             else:
@@ -321,7 +330,7 @@ def unlinked_initialisers(link_out):
     # A constructor reached from the generated file (an inline one, calling a base's or a member's that is not
     # linked): which variable it builds is not named, so every class-typed variable defined there gets zeroed
     # storage (for a plain struct that is what its definition would give anyway).
-    if re.search(r'generated_globals\.obj : error LNK2019: [^\n]*referenced in function "public: __thiscall (\w+)::\1\(',
+    if re.search(r'generated_globals\.obj : error LNK2019: [^\n]*referenced in function "public: __(?:thiscall|cdecl) (\w+)::\1\(',
                  link_out):
         names.add(ALL_CLASS_VARIABLES)
     return names
@@ -372,10 +381,32 @@ def main():
     ap.add_argument('--patch', action='append', default=[], metavar='SRC=FILE',
                     help='compile FILE in place of src/SRC (a fix being tried; src/ is not touched). '
                          'Builds into build/oracle/logic/<test>-patched')
+    # The modern build's ingredients, one by one (what of a difference in the x64 game is whose): the build
+    # folder's name lists them, build/oracle/logic/<test>[-x64][-fast][-BUGFIX][-MODERN].
+    ap.add_argument('--x64', action='store_true', help='x64, with whole-program optimisation (/GL, /LTCG)')
+    ap.add_argument('--fast', action='store_true', help="the modern build's float model: /fp:fast /arch:AVX2")
+    ap.add_argument('--bugfix', action='store_true', help='PIRATES_BUGFIX')
+    ap.add_argument('--modern', action='store_true', help='PIRATES_MODERN')
     a = ap.parse_args()
     t = TESTS[a.test]
+    ARCH[0] = 'x64' if a.x64 else 'x86'
     env = vcvars()
-    out = os.path.join(paths.BUILD, 'oracle', 'logic', a.test + ('-patched' if a.patch else ''))
+    suffix = ''
+    if a.x64:
+        CFLAGS.remove('/Oy-')
+        CFLAGS.append('/GL')
+        suffix += '-x64'
+    if a.fast:
+        CFLAGS[CFLAGS.index('/fp:precise')] = '/fp:fast'
+        CFLAGS.append('/arch:AVX2')
+        suffix += '-fast'
+    if a.bugfix:
+        DEFINES.append('PIRATES_BUGFIX')
+        suffix += '-BUGFIX'
+    if a.modern:
+        DEFINES.append('PIRATES_MODERN')
+        suffix += '-MODERN'
+    out = os.path.join(paths.BUILD, 'oracle', 'logic', a.test + ('-patched' if a.patch else '') + suffix)
     os.makedirs(out, exist_ok=True)
     log = os.path.join(out, 'link.log')
     if os.path.exists(log):
@@ -385,14 +416,15 @@ def main():
     patches = dict(p.split('=', 1) for p in a.patch)
     srcs = [os.path.join(HERE, f) for f in t['own']] + [os.path.abspath(patches[f]) if f in patches
                                                          else os.path.join(paths.SRC, f) for f in t['src']]
-    objs = compile_all(srcs, os.path.join(out, 'obj'), env, a.verbose)
+    renames = {os.path.join(paths.SRC, f): names for f, names in t.get('replaces', {}).items()}
+    renames = {os.path.abspath(f): n for f, n in renames.items()}
+    objs = compile_all(srcs, os.path.join(out, 'obj'), env, a.verbose, renames=renames)
     if _failed:
         sys.exit('%d files failed to compile' % len(_failed))
     objs += write_state_table(out, env, a.verbose)
     exe = os.path.join(out, a.test + '.exe')
     gen = os.path.join(out, 'generated_globals.cpp')
-    multiple = bool(t.get('replaces'))
-    r = link(objs, exe, env, log, t.get('without_libs', ()), multiple)
+    r = link(objs, exe, env, log, t.get('without_libs', ()))
     syms = unresolved(r.stdout)
     raw = set()
     for _ in range(3):
@@ -400,7 +432,7 @@ def main():
         gobjs = compile_all([gen], os.path.join(out, 'obj'), env, a.verbose)
         if _failed:
             sys.exit('generated_globals.cpp failed to compile (see above)')
-        r = link(objs + gobjs, exe, env, log, t.get('without_libs', ()), multiple)
+        r = link(objs + gobjs, exe, env, log, t.get('without_libs', ()))
         more = unlinked_initialisers(r.stdout)
         if ALL_CLASS_VARIABLES in more:
             more.discard(ALL_CLASS_VARIABLES)
@@ -426,22 +458,13 @@ def main():
         print('  ' + l)
     if not os.path.exists(exe):
         sys.exit('link failed')
-    if multiple:
-        check_replaced(t, r.stdout, exe)
+    if t.get('replaces'):
+        check_replaced(t, exe)
 
 
-def check_replaced(t, stdout, exe):
-    """A test that replaces src/ functions links with /FORCE: only those may be defined twice, and the test's own
-    definition must be the one linked."""
-    names = set(t['replaces'])
-    twice = set()
-    for l in stdout.splitlines():
-        if 'LNK2005' in l or 'LNK4006' in l:
-            m = re.search(r'(\S+) already defined', l)
-            twice.add(m.group(1) if m else l)
-    other = [s for s in twice if not any('?%s@@' % n in s for n in names)]
-    if other:
-        sys.exit('defined twice (not a replaced function): ' + ', '.join(sorted(other)))
+def check_replaced(t, exe):
+    """The replaced functions must be linked from the test's own files."""
+    names = {n for ns in t['replaces'].values() for n in ns}
     own = {os.path.splitext(f)[0] + '.obj' for f in t['own']}
     for line in open(os.path.splitext(exe)[0] + '.map'):
         parts = line.split()

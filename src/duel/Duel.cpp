@@ -840,14 +840,9 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
                                         &crew6bVariants[1][1], g_duelOpponentNation, g_spActorRoot);
             enemyCrew[2] = CreateCrewmanModel(0, 1, (unsigned int)-1, &crew2aVariants[2][1], &crew6aVariants[2][1],
                                         &crew6bVariants[2][1], g_duelOpponentNation, g_spActorRoot);
-#ifdef PIRATES_BUGFIX
-            // The extra crewman's "crew_6b" variant goes to his own slot, not over crew[1]'s.
-            crewExtra = CreateCrewmanModel(0, 0, (unsigned int)-1, &crew2aVariants[0][2], &crew6aVariants[0][2],
-                                     &crew6bVariants[0][2], -1, g_spActorRoot);
-#else
+            // crew[1]'s "crew_6b" slot is harmless: a player-side crewman (index 0) never writes that variant.
             crewExtra = CreateCrewmanModel(0, 0, (unsigned int)-1, &crew2aVariants[0][2], &crew6aVariants[0][2],
                                      &crew6bVariants[1][0], -1, g_spActorRoot);
-#endif
         }
     }
     energyBar = new SceneModel(g_spInterfaceRoot, "energyBar.nif", 0, 0, 0, 0, -1, 0, 0, 0, 0);

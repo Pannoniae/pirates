@@ -141,7 +141,10 @@ def main():
                 totals['same'] += 1
                 continue
             totals['different'] += 1
-            print('   stream %d: %d of %d vertices differ' % (s, len(diffs), nx))
+            lsb = all(abs(p - q) <= 1 for p, q in zip(bx, by))
+            print('   stream %d: %d of %d vertices differ%s' % (s, len(diffs), nx,
+                                                              '   (known g: every byte within 1: rounding)' if lsb
+                                                              else ''))
             for k in diffs[:a.show]:
                 print('     v%-5d O %s' % (k, decode(bx[k * stx:(k + 1) * stx], lx.get(s, [])) or
                                        bx[k * stx:(k + 1) * stx].hex()))

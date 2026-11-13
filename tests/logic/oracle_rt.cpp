@@ -190,7 +190,20 @@ void OracleWrite(const char* dir, const OracleRegion* regions, size_t count)
 
 // ---- crash reports
 
-static void PrintSymbol(const char* what, DWORD address)
+// The context's instruction, stack and frame pointers, x86 or x64.
+#ifdef _M_X64
+typedef DWORD64 Address;
+#define CTX_IP Rip
+#define CTX_SP Rsp
+#define CTX_FP Rbp
+#else
+typedef DWORD Address;
+#define CTX_IP Eip
+#define CTX_SP Esp
+#define CTX_FP Ebp
+#endif
+
+static void PrintSymbol(const char* what, Address address)
 {
     char buffer[sizeof(SYMBOL_INFO) + 256];
     SYMBOL_INFO* symbol = (SYMBOL_INFO*)buffer;
@@ -198,9 +211,9 @@ static void PrintSymbol(const char* what, DWORD address)
     symbol->MaxNameLen = 255;
     DWORD64 displacement = 0;
     if (SymFromAddr(GetCurrentProcess(), address, &displacement, symbol)) {
-        fprintf(stderr, "  %s %08lx = %s+0x%llx\n", what, address, symbol->Name, displacement);
+        fprintf(stderr, "  %s %08llx = %s+0x%llx\n", what, (unsigned long long)address, symbol->Name, displacement);
     } else {
-        fprintf(stderr, "  %s %08lx\n", what, address);
+        fprintf(stderr, "  %s %08llx\n", what, (unsigned long long)address);
     }
 }
 
@@ -209,14 +222,14 @@ static LONG WINAPI CrashFilter(EXCEPTION_POINTERS* info)
     SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
     SymInitialize(GetCurrentProcess(), NULL, TRUE);
     DWORD code = info->ExceptionRecord->ExceptionCode;
-    DWORD address = (DWORD)(size_t)info->ExceptionRecord->ExceptionAddress;
-    fprintf(stderr, "CRASH: exception %08lx at %08lx\n", code, address);
+    Address address = (Address)(size_t)info->ExceptionRecord->ExceptionAddress;
+    fprintf(stderr, "CRASH: exception %08lx at %08llx\n", code, (unsigned long long)address);
     CONTEXT* c = info->ContextRecord;
     // /FORCE:UNRESOLVED resolves an undefined function to rva 0: address 0, or the image base when relocated.
-    DWORD imageBase = (DWORD)(size_t)GetModuleHandleA(NULL);
-    if (address == 0 || c->Eip == 0 || address == imageBase) {
+    Address imageBase = (Address)(size_t)GetModuleHandleA(NULL);
+    if (address == 0 || c->CTX_IP == 0 || address == imageBase) {
         // A call to an undefined function: the return address is on top of the stack.
-        DWORD ret = *(DWORD*)(size_t)c->Esp;
+        Address ret = *(Address*)(size_t)c->CTX_SP;
         fprintf(stderr, "  call to an unresolved function (address 0)\n");
         PrintSymbol("caller", ret);
     } else {
@@ -227,10 +240,10 @@ static LONG WINAPI CrashFilter(EXCEPTION_POINTERS* info)
                 (unsigned long long)info->ExceptionRecord->ExceptionInformation[1]);
     }
     // A few frames by EBP (the test is built /Oy-; transcribed code may still omit frames).
-    DWORD* frame = (DWORD*)(size_t)c->Ebp;
-    for (int i = 0; i < 8 && frame != NULL && !IsBadReadPtr(frame, 8); i++) {
+    Address* frame = (Address*)(size_t)c->CTX_FP;
+    for (int i = 0; i < 8 && frame != NULL && !IsBadReadPtr(frame, 2 * sizeof(Address)); i++) {
         PrintSymbol("frame", frame[1]);
-        frame = (DWORD*)(size_t)frame[0];
+        frame = (Address*)(size_t)frame[0];
     }
     fflush(stderr);
     ExitProcess(3);
@@ -251,11 +264,11 @@ static DWORD WINAPI Watchdog(void*)
     SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
     SymInitialize(GetCurrentProcess(), NULL, TRUE);
     fprintf(stderr, "TIMEOUT after %lu s: the main thread is\n", seconds);
-    PrintSymbol("at", c.Eip);
+    PrintSymbol("at", c.CTX_IP);
     // Every return address in the top of the stack that names a function (frames may be omitted).
-    DWORD* sp = (DWORD*)(size_t)c.Esp;
+    Address* sp = (Address*)(size_t)c.CTX_SP;
     int shown = 0;
-    for (int i = 0; i < 4096 && shown < 16 && !IsBadReadPtr(sp + i, 4); i++) {
+    for (int i = 0; i < 4096 && shown < 16 && !IsBadReadPtr(sp + i, sizeof(Address)); i++) {
         char buffer[sizeof(SYMBOL_INFO) + 256];
         SYMBOL_INFO* symbol = (SYMBOL_INFO*)buffer;
         symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
@@ -276,11 +289,11 @@ static DWORD WINAPI Watchdog(void*)
 
 // A sampling profiler (ORACLE_PROFILE set): the main thread's place every millisecond, attributed to the innermost
 // function of this exe (a system DLL's sample goes to the exe function on the stack that called it).
-static DWORD s_samples[1 << 20];
+static Address s_samples[1 << 20];
 static volatile LONG s_sampleCount = 0;
 static volatile bool s_profiling = false;
 
-static bool InExe(DWORD address)
+static bool InExe(Address address)
 {
     HMODULE module = NULL;
     return GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -299,11 +312,11 @@ static DWORD WINAPI Profiler(void*)
         CONTEXT c = {};
         c.ContextFlags = CONTEXT_FULL;
         GetThreadContext(s_mainThread, &c);
-        DWORD where = c.Eip;
+        Address where = c.CTX_IP;
         if (!InExe(where)) {
-            DWORD* sp = (DWORD*)(size_t)c.Esp;
+            Address* sp = (Address*)(size_t)c.CTX_SP;
             where = 0;
-            for (int i = 0; i < 2048 && !IsBadReadPtr(sp + i, 4); i++) {
+            for (int i = 0; i < 2048 && !IsBadReadPtr(sp + i, sizeof(Address)); i++) {
                 if (InExe(sp[i])) {
                     where = sp[i];
                     break;
@@ -412,7 +425,7 @@ bool OracleReplaceImport(const char* dll, const char* function, void* replacemen
             if (strcmp((const char*)name->Name, function) == 0) {
                 DWORD old;
                 VirtualProtect(&slots->u1.Function, sizeof(slots->u1.Function), PAGE_READWRITE, &old);
-                slots->u1.Function = (DWORD)(size_t)replacement;
+                slots->u1.Function = (size_t)replacement;
                 VirtualProtect(&slots->u1.Function, sizeof(slots->u1.Function), old, &old);
                 return true;
             }

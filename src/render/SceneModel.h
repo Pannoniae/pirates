@@ -438,12 +438,6 @@ extern SceneModel g_shipTypeModels[9];
 extern SceneModel g_upgradeIconModels[8];
 
 bool OutputObject3DRemarksF(int level, const char* format, ...);
-#ifdef PIRATES_BUGFIX
-// Radians as a binary angle (2^32 to a full turn), wrapped: what the timed effects take as their angles.
-inline int RadiansToHeading(float radians) {
-    return (int)(__int64)(radians * (4294967296.0 / 6.283185307179586));
-}
-#endif
 // Unloads (static ones) or deletes every model, when the engine shuts down.
 void ReleaseSceneModels();
 // Once a frame: animates the models drawn this frame and detaches the rest (deleting the pool copies among them).
