@@ -202,6 +202,9 @@ void LoadGameModels()
     g_keypadLandParty.Load("keypad_landparty.tga", SMF_NONE, g_spInterfaceRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
     g_keypadLandBattleC.Load("keypad_landBattle_C.tga", SMF_NONE, g_spInterfaceRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0,
                              0);
+#ifdef PIRATES_MODERN
+    LoadKeypadFacesWasd();
+#endif
     g_sailDamageIcons[0].Load("sailDamage_level01.dds", SMF_NONE, g_spInterfaceRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0,
                               0);
     g_sailDamageIcons[1].Load("sailDamage_level02.dds", SMF_NONE, g_spInterfaceRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0,

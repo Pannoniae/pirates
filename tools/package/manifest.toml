@@ -10,8 +10,8 @@
 #   template = true: {DXVK_VERSION}, {FILE_LIST}, {DATE} and {COMMIT} are filled in.
 #   pdb = true: left out with --no-pdb (shipped by default: user, 2026-11-13).
 #   optional = true: skipped (with a note) when the source does not exist; anything else missing fails the build.
-# Nothing of the original game goes in: no assets, no original DLL or exe, no Gamebryo SDK, no config file (the game
-# writes a complete Config.ini on first run).
+# Nothing of the original game goes in but the eight edited keypad faces (pirates64_assets/): no other assets, no
+# original DLL or exe, no Gamebryo SDK, no config file (the game writes a complete Config.ini on first run).
 
 [[file]]
 dest = "pirates64.exe"
@@ -78,6 +78,22 @@ dest = "KeyMap_WASD.ini"
 src = "dist/KeyMap_WASD.ini"
 what = "the WASD control scheme's default key map"
 
+# The WASD scheme's key faces: the original's eight keypad faces with the number pad's digits taken out, made from the
+# player's own game files by tools/assets/clean_keypad.py (checked in). A folder of our own, not Assets\: the original
+# exe in the same folder indexes everything under Assets\ by file name. Loaded by path (sailing/SailingLoop.cpp
+# LoadKeypadFacesWasd); missing files fall back to the original faces.
+[[file]]
+dest = "pirates64_assets/"
+src = "dist/pirates64_assets/*"
+what = "the WASD control scheme's keypad faces, without the number pad's digits"
+
+# Its key labels as pictures in the faces' digits' look (tools/assets/keypad_labels.py; the glyphs drawn from Crimson
+# Text SemiBold). Missing ones fall back to text labels.
+[[file]]
+dest = "pirates64_assets/labels/"
+src = "dist/pirates64_assets/labels/*"
+what = "the WASD control scheme's keypad labels"
+
 [[file]]
 dest = "pirates64_readme.txt"
 src = "dist/README.txt"
@@ -99,3 +115,11 @@ template = true
 dest = "pirates64_license_dxvk.txt"
 src = "artifacts/dxvk/{dxvk}/LICENSE"
 what = "DXVK's licence (zlib)"
+
+# Sharp text: the game's font textures at 4x (2x for the 1024-wide ones), made from the original textures by
+# tools/assets/font_hires.py (docs/features/fonts.md). Loaded by path in place of the original texture
+# (ui/FFont.cpp LoadSharperFontTexture); a missing file falls back to the original.
+[[file]]
+dest = "pirates64_assets/fonts/"
+src = "dist/pirates64_assets/fonts/*"
+what = "the game's fonts at four times the resolution"

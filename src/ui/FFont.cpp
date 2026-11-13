@@ -175,6 +175,43 @@ void FFont::CreateFromImage(const char* imagePath, const wchar_t* chars, bool sa
     m_spacing = 1.0f;
 }
 
+#ifdef PIRATES_MODERN
+// A denser copy of a font's texture (pirates64_assets\fonts\<name>_hd.dds beside the exe, made from the original by
+// tools/assets/font_hires.py): every glyph at the same place in a texture a whole number of times the original's
+// size, with its mipmaps (at 1024 x 768 the text is drawn at a quarter of the copy's size or less). The .fnt's u, v
+// are fractions of the texture and hold for both. NULL when there is none or it is not such a copy of a madeWidth x
+// madeHeight texture.
+static NiSourceTexture* LoadSharperFontTexture(const char* fntName, unsigned int madeWidth, unsigned int madeHeight) {
+    static const char folder[] = "pirates64_assets\\fonts\\";
+    static const char suffix[] = "_hd.dds";
+    char path[256];
+    size_t length = strlen(fntName);  // "<name>.fnt"
+    if (length < 4 || sizeof(folder) - 1 + length - 4 + sizeof(suffix) > sizeof(path) || madeWidth == 0 ||
+        madeHeight == 0) {
+        return NULL;
+    }
+    sprintf(path, "%s%.*s%s", folder, (int)(length - 4), fntName, suffix);
+    if (!AssetExists(path)) {
+        return NULL;
+    }
+    NiTexture::FormatPrefs prefs;
+    prefs.m_ePixelLayout = NiTexture::FormatPrefs::TRUE_COLOR_32;
+    prefs.m_eMipMapped = NiTexture::FormatPrefs::YES;
+    prefs.m_eAlphaFmt = NiTexture::FormatPrefs::SMOOTH;
+    NiSourceTexture* texture = static_cast<NiSourceTexture*>(LoadTexture(path, &prefs));
+    if (texture == NULL) {
+        return NULL;
+    }
+    unsigned int width = texture->GetWidth();
+    unsigned int height = texture->GetHeight();
+    if (width < madeWidth || width % madeWidth != 0 || height % madeHeight != 0 ||
+        width / madeWidth != height / madeHeight) {
+        return NULL;
+    }
+    return texture;
+}
+#endif
+
 // The .fnt: the character count n, the n characters (UTF-16), the texture's width and height and the line height
 // as it was made, then n + 1 FontGlyphs (the last the space).
 void FFont::Load(const char* path) {
@@ -221,13 +258,25 @@ void FFont::Load(const char* path) {
     char texturePath[256];
     strcpy(texturePath, path);
     size_t length = strlen(texturePath);
-    strcpy(&texturePath[length - 3], "dds");
-    if (!AssetExists(texturePath)) {
-        strcpy(&texturePath[length - 3], "tga");
+#ifdef PIRATES_MODERN
+    // Sharp text: our denser copy of the texture when there is one. The glyphs' sizes stay the .fnt's, in the
+    // original texture's pixels, so the layout is the original's to the bit; only the texels are finer.
+    NiSourceTexture* sharper = LoadSharperFontTexture(texturePath, madeWidth, madeHeight);
+    if (sharper != NULL) {
+        m_spTexture = sharper;
+        m_textureWidth = madeWidth;
+        m_textureHeight = madeHeight;
+    } else
+#endif
+    {
+        strcpy(&texturePath[length - 3], "dds");
+        if (!AssetExists(texturePath)) {
+            strcpy(&texturePath[length - 3], "tga");
+        }
+        m_spTexture = static_cast<NiSourceTexture*>(LoadTexture(texturePath, NULL));
+        m_textureHeight = m_spTexture->GetHeight();
+        m_textureWidth = m_spTexture->GetWidth();
     }
-    m_spTexture = static_cast<NiSourceTexture*>(LoadTexture(texturePath, NULL));
-    m_textureHeight = m_spTexture->GetHeight();
-    m_textureWidth = m_spTexture->GetWidth();
     m_spTexturing = new NiTexturingProperty;
     m_spTexturing->SetBaseTexture(m_spTexture);
     m_spTexturing->SetBaseFilterMode(NiTexturingProperty::FILTER_TRILERP);

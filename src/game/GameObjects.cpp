@@ -130,6 +130,10 @@ SceneModel g_keypadLandBattleA;
 SceneModel g_keypadLandBattleB;
 SceneModel g_keypadLandParty;
 SceneModel g_keypadLandBattleC;
+#ifdef PIRATES_MODERN
+SceneModel g_keypadFacesWasd[8];
+SceneModel g_keypadLabelPictures[KEYPAD_LABEL_PICTURES][KEYPAD_LABEL_PICTURE_SCALES];
+#endif
 SceneModel g_pirateFlagIcons[TOP_PIRATE_COUNT - 1];
 SceneModel g_mapIcon;
 SceneModel g_famePointsFrame;

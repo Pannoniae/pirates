@@ -118,10 +118,17 @@ values: no screen needs its input code changed, because nothing reads the numpad
    - In WASD mode, each key also gets its bound letter, taken from `g_inputMap2` so a user's edits show. The hint stays a
      3×3 picture, and the letters fill it as Q W E / A ␣ D / Z S C.
    - The face textures (`keypad_nav.tga` and the seven others) **do** have the digit painted in each key's top left
-     corner. As built: no new art; in WASD mode a small plate is drawn over the digit with the bound key in the HUD
-     font (`sailing/SailingLoop.cpp` DrawKeypadKeyLabel). Where the scheme leaves a numpad key unbound, the label is
-     the original's letter or F key for the same job (sail 7 P, 9 V, 5 F, 1 F2, 3 F6; battle 7 C, 9 V, 5 Space, 1 G,
-     3 R).
+     corner. As built (2026-11-13, the user: "ship an alternate set of 'clean' buttons"): the release ships the eight
+     faces with the digits taken out (`pirates64_assets\keypad_*_wasd.tga`, made by `tools/assets/clean_keypad.py`
+     from the player's own files' art), drawn in the WASD scheme instead of the originals; the bound key is drawn
+     where the digit was as a picture in the digits' own look (`pirates64_assets\labels\`, made by
+     `tools/assets/keypad_labels.py`: Crimson Text SemiBold glyphs in the gold and bevel learned from the
+     painted digits, with their shadow; `sailing/SailingLoop.cpp` DrawKeypadKeyLabel). The user had rejected flat
+     text: "first [the original digits] reads gold (3d letters, shiny) second [ours] reads mustard with a shadow".
+     "Space" and the F keys are set smaller. A face whose file is missing falls back to the original, a label with no
+     picture to gold text in the HUD font. Where the scheme leaves a numpad key unbound, the
+     label is the original's letter or F key for the same job (sail 7 P, 9 V, 5 F, 1 F2, 3 F6; battle 7 C, 9 V,
+     5 Space, 1 G, 3 R).
 
 6. The map (added 2026-11-13): the map scrolls and zooms only as a pause-menu page, whose input is
    `GetPauseMenuInput`, i.e. the "Menu" bindings, which must stay empty. So `ui/MapScreen.cpp` ShowMap, in the

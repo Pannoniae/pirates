@@ -8,6 +8,7 @@
 #include "audio/AudioScripts.h"
 #include "audio/GameAudio.h"
 #include "core/Angles.h"
+#include "core/FileStream.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
 #include "game/CityQueries.h"
@@ -926,16 +927,135 @@ static_assert(sizeof(s_keypadLabelGroups) / sizeof(s_keypadLabelGroups[0]) == KP
               "a key map group for every keypad mode");
 static_assert(sizeof(s_keypadLabelKeys) / sizeof(s_keypadLabelKeys[0]) == KPM_LandBattleTurn + 1,
               "labels for every keypad mode");
-// The plate over the digit, in 40ths of a key (a key is 40 interface units at 640 wide), and the label's text size.
-static const int s_keypadLabelLeft = 4;
-static const int s_keypadLabelTop = 5;
-static const int s_keypadLabelWidth = 11;
-static const int s_keypadLabelHeight = 13;
-static const int s_keypadLabelPadding = 2;
+// The label takes the place and the look of the digit the faces have painted in (user, 2026-11-13: "we can make it
+// look aesthetic like the originals"); the faces without them are g_keypadFacesWasd. Measured on the faces (a face
+// pixel is 0.625 interface units; a key is 40 units at 640 wide), in tenths of a unit: each key's digit's centre from
+// the key's top left, and the digits' height.
+static const short s_keypadDigitCentre[KEYPAD_KEY_COUNT][2] = {
+    {95, 111}, {107, 114}, {104, 114}, {110, 127}, {91, 127}, {123, 127}, {85, 152}, {135, 146}, {116, 139},
+};
+static const int s_keypadDigitHeight = 106;
+// The labels are pictures made in the digits' look (g_keypadLabelPictures: the digits' bevelled gold and their own
+// shadow, which no font of the game's has), each centred on its glyphs, at these multiples of the faces' pixel size.
+// The HUD's quads are filtered bilinearly without mipmaps, so the one closest above the screen's size is drawn.
+static const int s_keypadLabelPictureScales[KEYPAD_LABEL_PICTURE_SCALES] = {1, 2, 4};
+// Without the pictures (files missing, or a key they do not have), the label is text in the HUD font: the size whose
+// capitals are the digits' height (measured in a shot over the original faces: they then cover the digit, beginning
+// at the y given to DrawHudText); wider than a wide digit and a little ("Space", "F10"; tenths of a unit) smaller,
+// down to 60 % of that, not moved, so it covers the icon no more than the digit did; the digits' gold (their opaque
+// pixels' mean, (215, 168, 17), a little lighter); and three faint black copies down and right for their shadow (black,
+// about half opaque, 1.25 x 1.9 units, blurred by about a unit).
 static const int s_keypadLabelSize = 60;
-static const unsigned int s_keypadLabelPlateColour = 0xe0182040;
+static const int s_keypadLabelMaxWidth = 140;
+static const int s_keypadLabelMinSize = 36;
+static const unsigned int s_keypadLabelColour = 0xffe0b41c;
+static const unsigned int s_keypadLabelShadowColour = 0x38000000;
+static const int s_keypadLabelShadow[][2] = {{1, 1}, {1, 2}, {2, 2}};
 
-// Draws key i's label over its digit; key is the key's size, (x, y) its top left.
+// The index in g_keypadLabelPictures of a label GetBoundKeyLabel made: A-Z, 0-9, Space, F1-F12; -1 for others.
+static int GetKeypadLabelPicture(const char* label)
+{
+    if (label[0] != '\0' && label[1] == '\0') {
+        if (label[0] >= 'A' && label[0] <= 'Z') {
+            return label[0] - 'A';
+        }
+        if (label[0] >= '0' && label[0] <= '9') {
+            return 26 + label[0] - '0';
+        }
+        return -1;
+    }
+    if (strcmp(label, "Space") == 0) {
+        return 36;
+    }
+    if (label[0] == 'F') {
+        int n = atoi(label + 1);
+        if (n >= 1 && n <= 12) {
+            return 36 + n;
+        }
+    }
+    return -1;
+}
+
+void LoadKeypadFacesWasd()
+{
+    // By eKeypadMode; a release file beside the exe, not in Assets (the original exe, which shares the folder, would
+    // index it there), read by its path.
+    static const char* const files[] = {
+        "pirates64_assets\\keypad_nav_wasd.tga",          "pirates64_assets\\keypad_landparty_wasd.tga",
+        "pirates64_assets\\keypad_shipbattles_wasd.tga",  "pirates64_assets\\keypad_duel_wasd.tga",
+        "pirates64_assets\\keypad_dance_wasd.tga",        "pirates64_assets\\keypad_landbattle_a_wasd.tga",
+        "pirates64_assets\\keypad_landbattle_c_wasd.tga", "pirates64_assets\\keypad_landbattle_b_wasd.tga",
+    };
+    static_assert(sizeof(files) / sizeof(files[0]) == sizeof(g_keypadFacesWasd) / sizeof(g_keypadFacesWasd[0]),
+                  "a file for every face");
+    static_assert(sizeof(files) / sizeof(files[0]) == KPM_LandBattleTurn + 1, "a face for every keypad mode");
+    for (int i = 0; i < (int)(sizeof(files) / sizeof(files[0])); i++) {
+        // A missing TGA is not survivable further down (CreateTgaTexture reads through the NULL image).
+        if (DoesPathExist(files[i])) {
+            g_keypadFacesWasd[i].Load(files[i], SMF_NONE, g_spInterfaceRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
+        }
+    }
+    for (int i = 0; i < KEYPAD_LABEL_PICTURES; i++) {
+        char name[8];
+        if (i < 26) {
+            snprintf(name, sizeof(name), "%c", 'a' + i);
+        } else if (i < 36) {
+            snprintf(name, sizeof(name), "%c", '0' + i - 26);
+        } else if (i == 36) {
+            snprintf(name, sizeof(name), "space");
+        } else {
+            snprintf(name, sizeof(name), "f%d", i - 36);
+        }
+        for (int s = 0; s < KEYPAD_LABEL_PICTURE_SCALES; s++) {
+            char path[64];
+            snprintf(path, sizeof(path), "pirates64_assets\\labels\\%s_%dx.tga", name, s_keypadLabelPictureScales[s]);
+            if (DoesPathExist(path)) {
+                g_keypadLabelPictures[i][s].Load(path, SMF_NONE, g_spInterfaceRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0,
+                                                 0);
+            }
+        }
+    }
+}
+
+// The least distance of a label's picture from its key's left edge, for a 40-unit key.
+static const int s_keypadLabelInset = 3;
+
+// Draws the label's picture centred at (x, y), in the key whose left edge is keyLeft; false when there is none for
+// it.
+static bool DrawKeypadLabelPicture(const char* label, int x, int y, int key, int keyLeft)
+{
+    int index = GetKeypadLabelPicture(label);
+    if (index < 0) {
+        return false;
+    }
+    // screen pixels per face pixel
+    float screen = GetInterfacePixelHeight() * 0.625f / g_interfaceHeight * key / 40;
+    int chosen = -1;
+    for (int s = 0; s < KEYPAD_LABEL_PICTURE_SCALES; s++) {
+        if (g_keypadLabelPictures[index][s].GetRoot() == NULL) {
+            continue;
+        }
+        chosen = s;
+        if (s_keypadLabelPictureScales[s] >= screen) {
+            break;
+        }
+    }
+    if (chosen < 0) {
+        return false;
+    }
+    float scale = 62.5f * key / 40 / s_keypadLabelPictureScales[chosen];
+    // A label wider than the digit it replaces ("F2" on the 1) would hang over the key's edge when centred on the
+    // digit: it is kept s_keypadLabelInset inside the key.
+    int halfWidth = (int)(g_keypadLabelPictures[index][chosen].m_width * scale * 0.005f + 0.5f);
+    int minX = keyLeft + s_keypadLabelInset * key / 40 + halfWidth;
+    if (x < minX) {
+        x = minX;
+    }
+    DrawHudModel(&g_keypadLabelPictures[index][chosen], x, y, scale, 0.0f);
+    return true;
+}
+
+// Draws key i's label in place of its digit; key is the key's size, (x, y) its top left.
 static void DrawKeypadKeyLabel(unsigned int mode, int i, int x, int y, int key)
 {
     if (mode > KPM_LandBattleTurn) {
@@ -953,16 +1073,28 @@ static void DrawKeypadKeyLabel(unsigned int mode, int i, int x, int y, int key)
     if (label[0] == '\0') {
         return;
     }
-    g_hudTextSize = s_keypadLabelSize;
-    int textWidth = (int)MeasureTextScaled(NULL, label);
-    int width = key * s_keypadLabelWidth / 40;
-    if (width < textWidth + s_keypadLabelPadding * 2) {
-        width = textWidth + s_keypadLabelPadding * 2;
+    if (DrawKeypadLabelPicture(label, x + (s_keypadDigitCentre[i][0] * key / 40 + 5) / 10,
+                               y + (s_keypadDigitCentre[i][1] * key / 40 + 5) / 10, key, x)) {
+        return;
     }
-    int left = x + key * s_keypadLabelLeft / 40;
-    int top = y + key * s_keypadLabelTop / 40;
-    DrawHudQuad(NULL, 0, 0, 0, 0, left, top, width, key * s_keypadLabelHeight / 40, s_keypadLabelPlateColour, 0);
-    DrawHudText(NULL, label, left + width / 2, top + 1, s_keypadLabelSize, MENU_GOLD_COLOUR, HUD_ALIGN_CENTRED, -1, 0);
+    int size = s_keypadLabelSize * key / 40;
+    g_hudTextSize = size;
+    int maxWidth = s_keypadLabelMaxWidth * key / 400;
+    double width = MeasureTextScaled(NULL, label);
+    if (width > maxWidth) {
+        size = (int)(size * maxWidth / width);
+        if (size < s_keypadLabelMinSize * key / 40) {
+            size = s_keypadLabelMinSize * key / 40;
+        }
+    }
+    // centred on the digit's centre, the capitals' middle on the digit's middle
+    int centreX = x + s_keypadDigitCentre[i][0] * key / 400;
+    int top = y + (s_keypadDigitCentre[i][1] * key / 40 - s_keypadDigitHeight * size / s_keypadLabelSize / 2) / 10;
+    for (int j = 0; j < (int)(sizeof(s_keypadLabelShadow) / sizeof(s_keypadLabelShadow[0])); ++j) {
+        DrawHudText(NULL, label, centreX + s_keypadLabelShadow[j][0], top + s_keypadLabelShadow[j][1], size,
+                    s_keypadLabelShadowColour, HUD_ALIGN_CENTRED, -1, 0);
+    }
+    DrawHudText(NULL, label, centreX, top, size, s_keypadLabelColour, HUD_ALIGN_CENTRED, -1, 0);
 }
 #endif
 
@@ -1002,6 +1134,14 @@ unsigned int DrawKeypad(unsigned int highlight, unsigned int expanded, unsigned 
     for (unsigned int i = 0; i < KEYPAD_KEY_COUNT; i++) {
         int x = i % 3 * key + left;
         int y = i / 3 * key + top;
+#ifdef PIRATES_MODERN
+        // The WASD scheme draws the bound keys where the digits were, so its faces have none (the original face when
+        // the release's file is missing: the labels then lie over the digits).
+        if (i == 0 && g_controlScheme == CTRL_SCHEME_Wasd && mode <= KPM_LandBattleTurn &&
+            g_keypadFacesWasd[mode].GetRoot() != NULL) {
+            DrawHudModel(&g_keypadFacesWasd[mode], faceSize / 2 + left + 1, faceSize / 2 + top - 2, 62.5f, 0.0f);
+        } else
+#endif
         if (i == 0) {
             switch (mode) {
                 case KPM_Sailing:

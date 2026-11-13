@@ -98,5 +98,10 @@ void SplitKeyHelp(const char* text, String* first, String* second);
 // keys with their help texts in the mode's faces, the keys' click regions, and g_hudHoverId set to 50 + the key under
 // the cursor. The original returns nothing meaningful; this returns 0.
 unsigned int DrawKeypad(unsigned int highlight, unsigned int expanded, unsigned int mode);
+#ifdef PIRATES_MODERN
+// Loads the WASD scheme's key faces (g_keypadFacesWasd) that are there, beside the originals, so that the scheme can
+// be switched at any time.
+void LoadKeypadFacesWasd();
+#endif
 
 #endif

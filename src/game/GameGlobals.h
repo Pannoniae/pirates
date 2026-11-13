@@ -617,6 +617,17 @@ extern SceneModel g_keypadLandBattleA;      // keypad_landBattle_A.tga
 extern SceneModel g_keypadLandBattleB;      // keypad_landBattle_B.tga
 extern SceneModel g_keypadLandParty;        // keypad_landparty.tga
 extern SceneModel g_keypadLandBattleC;      // keypad_landBattle_C.tga
+#ifdef PIRATES_MODERN
+// The WASD control scheme's key faces, by eKeypadMode: the faces above without the number pad's digits (shipped in
+// pirates64_assets\, made by tools/assets/clean_keypad.py), where the scheme draws the bound keys instead. Not loaded
+// when the file is missing (sailing/SailingLoop.cpp LoadKeypadFacesWasd).
+extern SceneModel g_keypadFacesWasd[8];
+// Its key labels as pictures in the faces' painted digits' look (pirates64_assets\labels\, made by
+// tools/assets/keypad_labels.py): A-Z, 0-9, Space, F1-F12, each at 1, 2 and 4 times the faces' pixel size.
+const int KEYPAD_LABEL_PICTURES = 26 + 10 + 1 + 12;
+const int KEYPAD_LABEL_PICTURE_SCALES = 3;
+extern SceneModel g_keypadLabelPictures[KEYPAD_LABEL_PICTURES][KEYPAD_LABEL_PICTURE_SCALES];
+#endif
 extern SceneModel g_pirateFlagIcons[TOP_PIRATE_COUNT - 1];     // flag_morgan_Icon.dds ..., by top pirate - 1
 extern SceneModel g_mapIcon;                // mapIcon.dds (the career page shows it for a letter of marque)
 extern SceneModel g_famePointsFrame;        // famepointsframe.dds (the retirement screen's fame points)

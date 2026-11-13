@@ -151,3 +151,28 @@ that'd be nice"); built as a `[Map]` group the map page applies itself in the WA
 - Told that town card -> tavern / shipwright / merchant is a hard cut in the original too: "Add them anyway yes".
   `PIRATES_MODERN` scene fades with the original's own cross-fade, 1 s, both ways, only where the original has no
   fade (the governor keeps its 2 s); `[Modern] SceneFades` (1 default, 0 the original's cuts).
+- Later the same day: "These fades are *way* too slow (the ones we've added). Make them really quick. Even the
+  governor speech fade is way faster than these". Scene fades last 0.25 s; the original's own fades keep theirs.
+
+**WASD keypad faces without digits** (2026-11-13)
+- After the outlined labels over the painted digits: "ship an alternate set of 'clean' buttons ... which you obtain
+  by doing a bit of photoshop on the originals ... then we draw the 'clean' digits onto them! (we won't need the
+  harsh borders and shit, we can make it look aesthetic like the originals?)". Built: the eight faces without digits
+  ship as `pirates64_assets\keypad_*_wasd.tga` (scripted, `tools/assets/clean_keypad.py`), drawn in the WASD scheme
+  only; the bound key in the digit's place, gold with a soft shadow like the digits; the original faces are untouched
+  (the numpad scheme and the original exe keep them).
+- On the first set: "Almost, the icons w the text overlapping kinda got mangled ngl". The covered icon pixels are
+  reconstructed from real art (exact undo of the digit, mirror-image donors), inpainting only for what nothing else
+  covers. The look is the user's to sign off before commit.
+
+**Sharp text** (2026-11-13, for 0.2.0; docs/features/fonts.md)
+- "if we could somehow make the font sharper"; on the method: "Isn't this a good usecase for good old 'slap it into a
+  GAN'? Or just trace it by hand idc."; "We should do the fonts for the release tho."
+- Built: the five fonts the game loads ship again at 4x (2x for the 1024-wide ones) as
+  `pirates64_assets\fonts\<fnt name>_hd.dds` with mipmaps, made from the original textures by
+  `tools/assets/font_hires.py` (GAN upscale of the glyphs' shapes; the main font's shadow and shade re-made from the
+  original's; the Capt Kidd gold kept from the original). The layout is the original's to the bit (the .fnt is
+  unchanged); a missing file gives the original texture. The candidates (GAN models, potrace trace, GAN + trace) are in
+  build/font_hires/; the look is the user's to sign off.
+- The user supplied the Captain Kidd TTF (the shareware demo: A-Z, small-capital a-z): used as a reference only, not
+  shipped; whether anything rendered from it ships is the user's call.

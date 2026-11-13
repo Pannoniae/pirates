@@ -3,6 +3,8 @@ Sid Meier's Pirates! rebuild: everything that differs from the original game (ne
 == after 0.1.4 ==
 
 Features
+- Sharp text at high resolutions: the fonts now ship at four times their resolution, same size and layout. Delete `pirates64_assetsonts` for the original look. (game, feature)
+- WASD controls: the on-screen keypad shows the bound keys in the same painted gold as the original digits. (game, feature)
 - The town scene fades are now quick (a quarter of a second). (game, feature)
 
 Fixes (always on)

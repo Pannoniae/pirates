@@ -4003,4 +4003,120 @@ fades that show are "weirdly white", text sometimes looks nearest-filtered.
   final_* folders (SceneFades 0, 1280x720, 1024x768); textcrop.png (captured text as sharp as live). Oracle,
   clock pinned, card -> governor: 61 flash frames of 2.0 s on both sides.
 - Open (widescreen lane): a capture is DrawScene without DrawAspectBars, so the card fades out with sea beside it
-  where the live card has black bars (the original's sea -> card and the entry fades alike).
+  where the live card has black bars (the original's sea -> card and the entry fades alike). (Since done:
+  DrawSceneWithAspectBars / DrawLastFrameAspectBars.)
+
+## 2026-11-13 (later): scene fades at odd window sizes, the merchant's lost backdrop, 0.25 s
+
+The user plays in a resizable window (about 1527 x 1046); the fades had been tried at 16:9 and 4:3 only.
+- **Card text far down in the card -> tavern fade**: ShowMessageBox puts a box at the bottom of the screen when
+  GF_InTownScene is set, its y is below g_hudHeight / 5 and even (a scene's caption box). VisitTown's tavern case sets
+  GF_InTownScene before FadeIntoTownScene's polled card, whose y is g_hudHeight / 24: even at 1527 x 1046, odd at
+  2560 x 1440, hence "depends on the window". FadeIntoTownScene clears the flag around the polled card. The polled
+  card also opens with the highlight the player left (g_lastMessageBoxHighlight, ShowTownCard's modern parameter);
+  it opened with none.
+- **Merchant -> card: flat blue instead of the backdrop**: the merchant's painting is an HQF_BACKDROP quad, the
+  backdrop root's only child. ClearHudNodes detaches it, and NiTArray::RemoveAt drops the array's size when its last
+  slot empties, so the root's array count is 0; SwapLastFrameHud only put back children below the count. It now puts
+  them back with SetAt (which grows) and takes them off with DetachChildAt. World text had the same hole (its last
+  child).
+- **0.25 s fades vanished behind a load**: the frame after a scene fade's capture comes after the scene is built or
+  torn down (0.3 s and more), and its dt ended the fade before it was drawn (with 1 s the first third was eaten). The
+  first update of a scene fade's flash adds no time (ArmSceneFade / CaptureSceneFade, TimedEffects.cpp).
+- **The capture was a pixel off and resampled; widgets showed through**: vanilla draws the flash as two HUD quads of
+  whole interface units; on a screen that is not 4:3 that rectangle is not the screen's (GetHudScreenRect rounds the
+  margins up: at 1527 x 1046 the quad is 1529 px wide), so the faded frame sat a pixel off, bilinear; and the
+  FxWidgets (the trade screen's buttons) are drawn after the HUD, so they popped in over the fading card at full
+  strength. Under PIRATES_MODERN every screen flash (the original's too) is drawn by DrawScreenFlashOverlay after the
+  aspect bars, straight with Direct3D (state block saved and applied): the black, then the capture texel for pixel
+  (POINT when the capture is screen-sized), the same alpha as vanilla's quads. MakeScreenFlashCapture makes no quads.
+- SCENE_FADE_SECONDS 0.25 (user: "These fades are *way* too slow ... Make them really quick").
+- Proof (build/tmp_fade/w3; run folder build/run64_fade; run1.ps1 / batch.ps1, ana.py, exitchk.py): with the fade
+  held at full strength by cdb (duration written to 1000 s), the frame after the switch against the last live frame:
+  card -> tavern at 1527 x 1046 mean 0.49 (live-to-live 0.44, the card's clouds move), dy 0 (was dy 1 and 3.7 with
+  the HUD quads); tavern -> card mean 0.02. Normal speed: the first frame after the switch equals the last live one
+  (step 0.00), then about 12 steps of 4..20 over 0.25 s.
+
+## 2026-11-13 (later): WASD keypad faces without digits, labels in the digits' look
+
+The user: ship "clean" keypad faces and draw the bound keys where the digits were, "aesthetic like the originals"
+(DECISIONS, "WASD keypad faces without digits"). Replaces the same day's outlined label.
+- **Which file loads**: the faces are loaded as `keypad_*.tga` (sailing/GameModels.cpp); the asset lookup is by
+  lower-case file name, so the `.tga` entries (Pak1-4) are the ones read. The `.dds` of the same names (Pak3/4/6/8)
+  are an older layout (smaller icons, other digit places) that nothing loads; the per-key `keypad_<name>_normal.dds`
+  icons are an older coin design. Neither is usable as a donor.
+- **The digits**: the same serif digits, bevelled gold (opaque pixels average (215, 168, 17)), with a black drop
+  shadow: alpha = 0.67 x gaussian(digit alpha, 1.6 px) moved (2, 3) px (fits clean instances to 2/255 rms); the
+  dance face's shadow is darker and wider (x1.55, 2.3 px, (2.25, 3.5)). The faces were not all made with the digits
+  at the same sub-pixel place: nav, shipbattles, duel, landbattle_c and most of landparty have them exactly where a
+  clean instance has them (to 6 levels on the opaque core); dance, landbattle_a/b (identical to each other but for
+  the 5) and three landparty keys are off by a fraction of a pixel.
+- **tools/assets/clean_keypad.py** (reads unpacked/, writes dist/pirates64_assets/*_wasd.tga with the originals'
+  header and footer; asserts no pixel outside the digits' areas changed). Exact faces: the digit layer (the clean
+  instance's body over the fitted shadow) is undone exactly ("over" inverted) wherever it is less than 70 % opaque;
+  only the core strokes are lost. Others: the shadow undone by the per-instance fitted model, the grown digit lost.
+  Lost pixels: mirror-image donors (HAND: the arrows from their opposite arrows, the dance's hands from the other
+  hand, the hourglass from its own other half; direct copies for whole areas, colour-matched, without the donor's
+  drop shadow where it would fall the wrong way; Poisson-blended for thin strokes) or a two-layer Laplace fill
+  (icon over its soft shadow, the outline kept sharp). A first version filled everything by inpainting and the user
+  found the covered icons "mangled"; the sheets for judging are build/keypad_compare_1/2[_highlight].png (original
+  row, clean row, 3x) and build/keypad_compare_cases.png (6x, every digit-over-icon key).
+- **Shipping**: `pirates64_assets\` beside the exe (tools/package/manifest.toml; the readme's uninstall list gets the
+  folder), not under Assets\ (the original exe indexes Assets\ by file name). Loaded by relative path (a path with a
+  folder is opened on disk first; the exe's folder is the current directory), only the files that exist, beside the
+  originals; DrawKeypad picks per frame by g_controlScheme, so the options toggle needs nothing more. A missing file
+  falls back to the original face (labels over the digits).
+- **Labels** (DrawKeypadKeyLabel): centred on each key's digit centre (measured on the faces), HUD text size 60 (its
+  capitals cover the digits exactly: shot over the original faces), gold 0xffe0b41c, shadow = three black copies at
+  alpha 0x38 at (+1,+1), (+1,+2), (+2,+2) units; wider than 14 units -> smaller, down to size 36 ("Space").
+- Headless: build/run64_keypad (shoot.ps1 -Scheme, -NoFaces; batch.ps1 for every mode and size; kpcrop.py). The
+  m_duel script (2 s steps) stopped at the difficulty menu in both runs with the faces present and worked in both
+  without; the s_* scripts double the steps and work. Cause not looked into (loading eight 256 KB TGAs should not
+  take seconds).
+- **Labels, second version** (the user on the text labels: "first [the original digits] reads gold (3d letters,
+  shiny) second [ours] reads mustard with a shadow"): pictures. No font of the game's is the digits' face: Capt Kidd
+  (the menus' gold font) is rough pirate lettering in a paler, grainy gold, the HUD font a humanist small-cap serif,
+  the per-key coin icons' blank_NN digits grey (build/keypad_digits_vs_captkidd.png). Of the open serifs fetched (Google
+  Fonts) and the serifs installed with Windows overlaid on the painted 1-9 (build/keypad_font_overlay.png; mean IoU of
+  the 50 % masks, which favours bold weights: Crimson Text Bold 0.73, Calisto MT Bold 0.72, Palatino Bold 0.70,
+  Crimson SemiBold 0.69; Goudy Old Style 0.50), baked side by side (build/keypad_label_font_candidates.png), Crimson
+  Text SemiBold looks closest (the Bolds are heavier than the painted strokes). tools/assets/keypad_labels.py renders it at the figures' height and colours each pixel from
+  the painted digits' opaque pixels nearest in (outline slope x, y; depth from the edge; height in the glyph): the
+  bevel and highlights come along. The generated 1-9 beside the painted ones: build/keypad_labels_digits.png. One TGA
+  per label and scale (1, 2, 4 x the face pixel; 147 files in pirates64_assets\labels\), each a SceneModel quad
+  drawn centred on the digit's centre at 62.5 % / scale; the scale is the smallest at least the screen's pixels per
+  face pixel (1024 x 768: 1; 1527 x 1046 and 2560 x 1440: 2), as the HUD quads are bilinear without mipmaps.
+  Labels with no picture keep the text.
+
+## 2026-11-13: fonts lane, sharp text (docs/features/fonts.md)
+
+- **The main font's texture**: newfontwithbuttons_150.dds is 512 x 512 DXT5 with one level (no mipmaps); LoadTexture
+  loads a .dds with prefs COMPRESSED / mipmaps NO. Every glyph is white with a black drop shadow (fitted: 0.75 px
+  right, 1.5 px down, Gaussian 1.0 px, opacity 0.55) and a slight shade darkest at the upper left edges. A texel is
+  `g_windowHeight / 768 * size / 100` screen pixels (DrawHudText: size * interface width / 1024 / 100 units, a 4:3
+  interface 640 x 480 in GetInterfacePixelHeight pixels).
+- **The .fnt** (main font): 186 characters, made for 512 x 512, line height 34. ß is listed twice in the text fonts'
+  character list (after '\\' and after \x9f); the map keeps the second, and the first glyph record is the debug heap's
+  fill (0xcdcdcdcd as floats), never written and never drawn. The space's v / uWidth / baseline are the same fill
+  (unused: a space makes no quad).
+- **What the layout reads of the texture**: only m_textureWidth / m_textureHeight, in BuildFontText (a glyph's
+  width and the line height as texture fractions); u, v are stored as fractions. MeasureText, WrapText,
+  MeasureTextHeight, FFontText::Append, UpdateGeometry's bound, the HUD's text cache and every m_lineHeight reader
+  (MessageBox, Pedia) never see the texture. So a texture k times the size with every glyph at k times its place
+  needs no other .fnt: LoadSharperFontTexture (PIRATES_MODERN) loads `pirates64_assets\fonts\<fnt name>_hd.dds`
+  (TRUE_COLOR_32, mipmaps YES, so Gamebryo keeps the file's mip chain: NiDevImageConverter::ConvertPixelData
+  generates levels only for a one-level source) and the font keeps the .fnt's 512 x 512 as its texture size.
+  Checked at run time (cdb, both runs): g_pDefaultFont->m_textureWidth / Height 512 x 512, m_lineHeight 34.
+- **The fonts the game loads**: NewFontWithButtons_150 (WinMain), capt kidd 30pt / 48pt and piratesHand (PauseMenu
+  g_fonts, TradeScreen, HallOfFame), signupfont_48pt (NewGame, HallOfFame credits). newfont18_gold and
+  piratesxmenufontgold3 are in the packs and never loaded.
+- **Headless above the desktop**: build/run64_font (shoot.ps1 / all.ps1, srand forced to 4242 by cdb so the career
+  is the same in both runs: St. Kitts, the same governor text). Shots before (texture file renamed away) and after at
+  1024 x 768, 1527 x 1046, 2560 x 1440 and 3840 x 2160 (see below); compare.py registers each differing text region
+  of the after shot against the before shot by phase correlation: static screens within 0.11 px (<= 1440p) and
+  0.53 px (2160p), same line breaks. 3840 x 2160 can be shot headless (the hidden window is larger than the desktop).
+  The menus script's key timing is flaky on a first run at 2160p (the Enter for Options can be missed; rerun).
+- **The Captain Kidd demo TTF** (artifacts/fonts/captain_kidd, the user's): A-Z, and a-z as small capitals.
+  B-Z match the Capt Kidd 48pt capitals outline for outline (tools/assets/font_ttf_compare.py, IoU 0.73-0.86 with
+  the atlas's shadow in its alpha); A (a different swash), R (straight leg) and Q (shorter tail) differ. The Capt
+  Kidd atlas's lowercase and the main font's look like one design.

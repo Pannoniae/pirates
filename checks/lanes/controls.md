@@ -26,12 +26,45 @@ yet when this was written.
    "Controls: Numpad" / "Controls: WASD"; a click or Enter toggles, reloads the key maps at once, plays the check
    box click; Config.ini is written when the page closes, as for every other row.
 6. Keypad hints, `sailing/SailingLoop.cpp` DrawKeypadKeyLabel (called from DrawKeypad in WASD mode only): every face
-   texture (`keypad_nav`, `_landparty`, `_shipbattles`, `_duel`, `_dance`, `_landbattle_a/_b/_c`, looked at in
-   `unpacked/`) has the numpad digit painted in each key's top left corner. So no new art: a dark plate is drawn over
-   the digit and the bound key on it in the HUD font, gold, read from the active key map (a user's edits show). Where
-   the scheme leaves a numpad key unbound the label is the original's key for the same job; keys with no job in a mode
-   get no label (their digit stays). `LoadKeypadModels` / `g_keypadModels` needed nothing: loaded, never drawn.
-   The duel's and dance's hints are this same DrawKeypad (KPM_Duel, KPM_Dance).
+   texture (`keypad_nav`, `_landparty`, `_shipbattles`, `_duel`, `_dance`, `_landbattle_a/_b/_c`; the game loads
+   the `.tga`, the `.dds` of the same names are an older, unused layout) has the numpad digit painted in each key's
+   top left corner. As built (2026-11-13, replacing the outlined label of the same day):
+   - **Clean faces**: `dist/pirates64_assets/keypad_<face>_wasd.tga`, the eight faces with the digits and their
+     shadows taken out, same size and TGA layout (header and footer copied). Made by `tools/assets/clean_keypad.py`
+     (reads `unpacked/`; `--check` writes `build/keypad_clean/*`, `build/keypad_compare_1/2[_highlight].png` and
+     `build/keypad_compare_cases.png`, the 6x sheet of every digit-over-icon key; it fails if any pixel outside the
+     digits' areas changed). Where a digit sits exactly as the clean template (most faces), everything under it but
+     its opaque core is recovered exactly by undoing the "over"; the core and the rest come from mirror-image donors
+     (the arrows, hands, hourglass) or a two-layer fill. The per-key icon textures (`keypad_<name>_normal.dds`) are
+     an older coin design and the `.dds` faces an older layout: no use as donors.
+   - **Loading**: `LoadKeypadFacesWasd` (from LoadGameModels, after the originals) loads each file that exists into
+     `g_keypadFacesWasd` (game/GameGlobals.h, by eKeypadMode), by its relative path `pirates64_assets\...`: a path
+     with a folder is opened on disk first (AssetStream::Open), relative to the exe's folder (WinMain sets it as the
+     current directory). Not under `Assets\`: the original exe in the same folder indexes everything there by file
+     name. A missing file is skipped (CreateTgaTexture would read through a NULL image). DrawKeypad draws the clean
+     face when `g_controlScheme == CTRL_SCHEME_Wasd` and it is loaded, else the original: the options toggle takes
+     effect on the next frame.
+   - **Labels**: pictures in the digits' look, centred on each key's digit centre (`s_keypadDigitCentre`, measured on
+     the faces). The user rejected flat gold text with a shadow ("reads mustard with a shadow"); the game's gold
+     Capt Kidd font is another face and another, paler gold (build/keypad_digits_vs_captkidd.png).
+     `tools/assets/keypad_labels.py`: glyphs from Crimson Text SemiBold (artifacts/fonts/crimsontext, URL and hash in
+     SOURCE.txt; with Calisto MT Bold the closest of the open fonts fetched and the installed Windows serifs,
+     build/keypad_font_overlay.png, build/keypad_label_font_candidates.png), scaled to
+     the painted figures' height (17.1 face pixels); colour per pixel from the painted digits' opaque pixels nearest
+     in outline slope, depth from the edge and height in the glyph (k nearest neighbours), which carries their bevel
+     and highlights; their shadow model baked under it. Test: build/keypad_labels_digits.png (generated 1-9 beside
+     the painted ones, 6x, plain and highlighted key). A-Z, 0-9, "Space" (at 50 %), F1-F12 (at 90 %), each at 1, 2
+     and 4 times the face pixel size (`dist/pirates64_assets/labels/<name>_<k>x.tga`, 147 files):
+     `LoadKeypadFacesWasd` loads those present into `g_keypadLabelPictures`; DrawKeypadLabelPicture draws the
+     smallest scale at least the screen's size per face pixel (the HUD's quads are bilinear without mipmaps). No
+     picture (file missing, or a key bound to punctuation): gold text in the HUD font as before (size 60, gold
+     0xffe0b41c, three black copies at alpha 0x38 for the shadow; "Space" / "F10" shrunk to 14 units, down to 36).
+   - Read from the active key map (a user's edits show). Where the scheme leaves a numpad key unbound the label is the
+     original's key for the same job; keys with no job in a mode get no label (and on a clean face no digit either).
+     `LoadKeypadModels` / `g_keypadModels` needed nothing: loaded, never drawn. The duel's and dance's hints are this
+     same DrawKeypad (KPM_Duel, KPM_Dance).
+   - **Run folders**: the faces must be in `<run folder>\pirates64_assets\` (like `KeyMap_WASD.ini` beside the exe),
+     else the WASD scheme shows the original faces with labels over the digits. `build/run64_keypad` has them.
 
 7. `ui/MapScreen.cpp` ShowMap (added later the same day): on the pause menu's map page the input is
    GetPauseMenuInput's, i.e. GetInput("Menu"), and "Menu" must stay empty. In the WASD scheme the page's input is
@@ -88,8 +121,8 @@ draws it (the debug line's SetText follows), so it never shows in either scheme.
   land battle, Caps Lock + x fires (X is numpad 5).
 - With DebugKeys = 1, Ctrl+A / C / D / E / S in land battle also toggle the debug displays.
 - Bindings are characters, so a non-QWERTY layout gets letters, not positions (AZERTY: edit the file to ZQSD).
-- The label plate's place and size are worked out from the face textures (digit at about 6-13 x 6-17 units of a
-  40-unit key), not seen; the quad's draw order against the face model is not known.
+- The clean faces are edited art: where a digit covered an icon the covered pixels are reconstructed (exactly where
+  possible, else from a mirror image or a fill). The user signs the look off (`build/keypad_compare_cases.png`).
 - Firaxis shipped an unused IJKL map, `laptop_enu.ini` (lang0.FPK), with the same line names; nothing loads it.
 
 ## First run checklist (pirates64.exe)
@@ -106,7 +139,8 @@ Sailing (WASD)
 - [ ] F attack prompt; X spyglass; Shift+K saves "quick", Shift+L loads it, Shift+R loads "arrival"; Shift+S does
       not save, Shift+A does not load.
 - [ ] Landing party: W walks, A / D turn, R returns to ship, Space stops.
-- [ ] Keypad labels: P W V / A F D / F2 S F6 over the digits; ashore R on 5, no label on 2.
+- [ ] Keypad labels: P W V / A F D / F2 S F6 where the digits were, on faces without digits; ashore R on 5, no
+      label (and no digit) on 2. Switch to Numpad in Options: the digits are back at once, no labels.
 
 Ship battle
 - [ ] W / S sails, A / D helm held (arrows too), Space fire, c / g / r shots, q / Q cycle, v view.
