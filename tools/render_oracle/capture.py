@@ -746,9 +746,13 @@ def capture_ours(view, seed, frames, timeout, exe_dir, dxvk, no_resync=False):
     finally:
         if p.poll() is None:
             p.kill()
+        # Only the game this run started: the child of our cdb, and exactly our run folder's exe (a sibling folder
+        # such as RenderOracleOurs_probe belongs to someone else).
+        exe_path = os.path.join(OURS_DIR, 'pirates64.exe')
         for _ in range(50):
-            ps = ("Get-Process pirates64 -ErrorAction SilentlyContinue | Where-Object { $_.Path -like '%s*' } | "
-                  "ForEach-Object { $_.Kill(); $_.Id }" % OURS_DIR)
+            ps = ("Get-CimInstance Win32_Process -Filter \"Name='pirates64.exe' AND ParentProcessId=%d\" | "
+                  "Where-Object { $_.ExecutablePath -eq '%s' } | "
+                  "ForEach-Object { Stop-Process -Id $_.ProcessId -Force; $_.ProcessId }" % (p.pid, exe_path))
             if not subprocess.run(['powershell', '-NoProfile', '-Command', ps], capture_output=True,
                                   text=True).stdout.strip():
                 break

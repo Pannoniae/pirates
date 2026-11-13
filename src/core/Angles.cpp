@@ -9,10 +9,19 @@
 #define SIN_TABLE_STEP (3.141592654 / 510.0)
 #define SIN_TABLE_ONE 65535
 
+// The table must hold the original's ints: under /fp:fast sin(255 * SIN_TABLE_STEP) comes out a hair under 1 and
+// the last entry truncates to 65534, not 65535, which moves every distance near a cardinal heading.
+#pragma float_control(precise, on, push)
 void CreateSinTable() {
     for (int i = 0; i < SIN_TABLE_SIZE; i++) {
         g_sinTable[i] = (int)(sin(i * SIN_TABLE_STEP) * (double)SIN_TABLE_ONE);
     }
+}
+#pragma float_control(pop)
+
+// a * b in 32 bits, wrapping as the original's imul does.
+static __forceinline int MulWrap(int a, int b) {
+    return (int)((unsigned int)a * (unsigned int)b);
 }
 
 int GetAxisAlignedDistance(unsigned int heading, int distance) {
@@ -32,33 +41,25 @@ int GetAxisAlignedDistance(unsigned int heading, int distance) {
 #endif
     int index = quarterAngle >> 22;
     int fraction = quarterAngle & 0x3fffff;
-#ifdef PIRATES_BUGFIX
-    // The last step of the quarter turn interpolated towards the int after the table.
-    int next = index + 1 < SIN_TABLE_SIZE ? g_sinTable[index + 1] : SIN_TABLE_ONE;
-#else
-    // The original reads one int past the table here, which in its image is the first count of the audio queue's
-    // delay histogram (audio/AudioQueue.cpp's s_delayHistogram[0]): 0 while no sound has played, so the last step
-    // of the quarter turn falls towards 0. Reading past our own table would read whatever the linker put there.
+    // The last step of the quarter turn (the last 0.35 degrees before a cardinal heading, after the fold) interpolates
+    // towards the int after the table. The original reads one int past g_sinTable there: in its image the first count
+    // of the audio queue's delay histogram (audio/AudioQueue.cpp's s_delayHistogram[0]), 0 until sounds have played.
+    // We fix it at 0, in every build, as the original is before any sound: (0 - 65535) * fraction wraps in 32 bits
+    // every 65537 fraction units, so across the step the result is a sawtooth of 64 teeth about +/-0.8% around the
+    // sine (992 .. 1007 for a length of 1000), and exactly the length at the step's end (a cardinal heading, which is
+    // where ships mostly are: 1000, where interpolating towards 65535 gives 999). Once sounds have played the
+    // original's count grows and its values drift with it; that drift is not reproduced. The products wrap as the
+    // original's do (MulWrap: defined, the same on x86 and x64).
     int next = index + 1 < SIN_TABLE_SIZE ? g_sinTable[index + 1] : 0;
-#endif
+    int sine = MulWrap(next - g_sinTable[index], fraction) >> 22;
+    sine = secondQuarter ? sine - g_sinTable[index] + SIN_TABLE_ONE : sine + g_sinTable[index];
     if (distance < 0xffff) {
-        if (secondQuarter) {
-            return (((next - g_sinTable[index]) * fraction >> 22) - g_sinTable[index] + SIN_TABLE_ONE) * distance >> 16;
-        }
-        return (((next - g_sinTable[index]) * fraction >> 22) + g_sinTable[index]) * distance >> 16;
+        return MulWrap(sine, distance) >> 16;
     }
     if (distance < 0xffffff) {
-        distance >>= 8;
-        if (secondQuarter) {
-            return (((next - g_sinTable[index]) * fraction >> 22) - g_sinTable[index] + SIN_TABLE_ONE) * distance >> 8;
-        }
-        return (((next - g_sinTable[index]) * fraction >> 22) + g_sinTable[index]) * distance >> 8;
+        return MulWrap(sine, distance >> 8) >> 8;
     }
-    distance >>= 16;
-    if (secondQuarter) {
-        return (((next - g_sinTable[index]) * fraction >> 22) - g_sinTable[index] + SIN_TABLE_ONE) * distance;
-    }
-    return (((next - g_sinTable[index]) * fraction >> 22) + g_sinTable[index]) * distance;
+    return MulWrap(sine, distance >> 16);
 }
 
 int SafeGetAxisAlignedDistance(int heading, int distance) {

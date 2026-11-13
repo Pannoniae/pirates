@@ -306,8 +306,14 @@ int main(int argc, char** argv)
         lastFrame = s_records[i].frame > lastFrame ? s_records[i].frame : lastFrame;
     }
     int logicFrames = 0;
-    fprintf(stderr, "start: gameFlags %x waitTicks %d quitting %d type %d speed %d\n", (unsigned)g_gameFlags,
-            g_ships[0].waitTicks, (int)g_bQuitting, (int)g_ships[0].type, (int)g_ships[0].speed);
+#ifdef PIRATES_MODERN
+    // The gameplay fixes: off (vanilla) unless ORACLE_FIXES=all (every fix on, the shipped default).
+    const char* fixes = getenv("ORACLE_FIXES");
+    bool allFixes = fixes != NULL && strcmp(fixes, "all") == 0;
+    for (int i = 0; i < FIX_COUNT; i++) {
+        g_fixEnabled[i] = allFixes;
+    }
+#endif
     for (s_frame = 1; s_frame <= lastFrame; s_frame++) {
         bool logic = false;
         for (int i = s_next; i < s_recordCount && s_records[i].frame <= s_frame; i++) {

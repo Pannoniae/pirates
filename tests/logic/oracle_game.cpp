@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "core/Angles.h"
 #include "core/AssetIndex.h"
 #include "core/Remarks.h"
 #include "core/String.h"
@@ -126,5 +127,8 @@ int OracleLoadState(const char* imagePath)
         loaded++;
     }
     free(image);
+    // The tables the game computes at start-up, as this build computes them (the image holds the original's): a
+    // float model that changes an entry then shows as a difference.
+    CreateSinTable();
     return loaded;
 }

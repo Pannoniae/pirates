@@ -57,10 +57,16 @@ Output: `build/render_oracle/traces/<view>/<side>.trace` (+ `.json`), side = `or
 | dance | developer action 4; difficulty and ballroom boxes answered 0 (`boxes=2`) | 200 after Dance |
 | sneak | developer action 2; its first 3 boxes answered 0 (ours: RunSneakDemo is inlined, so the boxes after the main menu's) | 200 after RunSneakDemo (ours: SneakAroundTown) |
 
+| pedia | main menu action 9: the Pirate-pedia's first page | 100 after Pedia::Run |
+| newgame | action 0 (ours: the menu script's Enter): the first sign-up screen | 60 after StartNewCareer |
+| introtavern | action 0, the sign-up boxes answered 0 | 150 after PlayIntroTavern |
+| `<view>_warm` | warm-up first (normal play): quick start, card -> tavern, ChooseTavernPerson -> TC_Leave, card -> sail away, 150 sailing frames, the career quit to the main menu (g_bQuitting + g_bAudioDuringQuit), the menu answered with the view's action. Town views: the card after the tavern gets the view's choice. For: sneak, landbattle, shipbattle, duel, dance, tavern, shipwright, governor, merchant; sailing_warm = the sailing after the warm-up | as the base view |
+| map, status, fleet, log, treasuremaps | after the sailing warm-up, PauseMenu::Run(page 6 / 1 / 2 / 4 / 5, true, true, true) entered from a RenderFrame (original: thiscall, ESI as PlayCareer sets it) | 60 after |
+
 Developer screens do not go through InitializeWorld: the random pins are armed at the view's entry on both sides.
-Not reached: the pause menu's map page (`map`): it needs a key press in the running sailing loop (on the original:
-a posted WM_KEYDOWN to its off-screen window or an answered GetInput; on ours: a script line), or a direct call of
-ShowMap with its seven arguments from the debugger. Not attempted.
+The warm-up lets world state drift between the sides (in the ship battle after the warm-up the opponent and the
+player's crew differ): use the warm views for render state, the plain views for content.
+The pause-menu pages are entered by the debugger (no input), see the table.
 
 `bash tools/render_oracle/run_all.sh [view ...]` captures, diffs and snapshots views on both sides (log in
 build/render_oracle/run_all.log, diffs in build/render_oracle/diff_<view>.txt).
@@ -69,7 +75,10 @@ build/render_oracle/run_all.log, diffs in build/render_oracle/diff_<view>.txt).
 
 By default both sides run on the same game clock: the exe's QueryPerformanceCounter import (GetElapsedSeconds ->
 GetInputLogTime -> UpdateInputLogTime, and anything else in the exe that reads QPC) is pointed at a stub that returns
-a counter the debugger advances by 1/30 s of the real frequency at every RenderFrame. Frame N after the view's entry
+a counter the debugger advances by 1/30 s of the real frequency at every RenderFrame; and the exe's timeGetTime import
+(GetElapsedTimeMs: town-scene cue animations, frame pacing, waits) at a stub returning a millisecond counter that
+advances 1 ms per call (so waits that never render still progress) and 33 ms per RenderFrame. GetTickCount stays
+real. `<side>_ship.tsv` logs the player's ship (g_ships[0]: x, y, heading, speed) per frame after the gate. Frame N after the view's entry
 is the same game time on both sides (fades, animation phases, scrolls, ship motion). DLLs keep the real clock; frame
 pacing (timeGetTime) is untouched. `--real-clock` turns it off. `<side>_flash.tsv` logs per frame the previous
 frame's dt and the screen flash's duration / elapsed.
@@ -119,6 +128,8 @@ diff.py labels these "(known <letter>: ...)" on the line; do not chase them.
 | e | particle sprites (fx_fire_glow, fx_fireswirl) present on one side only | random flicker | unmatched draws with those textures |
 | f | cloud billboards (cloud_bw.dds) present on one side only | the random sky layout, if it still differs after the random pin | unmatched draws with cloud_ textures |
 | g | terrain blend weights (COLOR1 / COLOR2 streams) one LSB apart in a few vertices | float rounding in the packer | vbdiff.py, streams 2 / 3 |
+| h | ship battle status box "Broadside Ready" (ours) where the original shows "N guns loaded" | PIRATES_BUGFIX in battle/ShipBattleCore.cpp: the original overwrites the text at once | HUD text glyphs |
+| i | the player's ship speed near a cardinal heading (e.g. the quick start's heading = cardinal + 5): ours faster | PIRATES_BUGFIX sine-table fix (core/Angles.cpp) | ship position / camera after sailing (`<side>_ship.tsv`) |
 
 Texture names: `python tools/render_oracle/texname.py --all` hashes every DDS under unpacked/ into
 build/render_oracle/texnames.tsv (diff.py shows `<label>=<file>.dds` from it); `texname.py <prefix>` names one.
@@ -143,15 +154,19 @@ Rerun the view's captures and diff to update a row. "Open" = still in the stream
 | tavern | ~96 crowd draws bind 512x512 DXT1 variants where the original binds 256x256 DXT1; 6 small sprites (candles / glows) not drawn | tex 0; original-only | open |
 | governor | stage 3 TEXTURETRANSFORMFLAGS PROJECTED -> DISABLE | tss 3 | closed in the latest build (still in dance, stage 1) |
 | governor | stage 0 COLORARG2 / ALPHAARG2 DIFFUSE -> CURRENT (70), stage 1 ALPHAARG1 TEXTURE -> CURRENT (118) | tss 0/1 args | open (new in the latest build) |
-| governor | one character (7 parts) missing from the two 512x512 RT passes | original-only draws | open |
+| governor | one character (7 parts: the player, player_head_yng.dds + pc_rank_*) missing from the two 512x512 RT passes | original-only draws | not a difference: the player's walk-in cue runs on timeGetTime (now pinned); he was off-screen on ours |
+| sneak_warm | stencil shadow volumes (two-pass INCRSAT / DECRSAT, colour writes off) not drawn on ours | original-only untextured XYZ\|TEX1 pairs | open (render lane) |
+| sneak_warm | bump-mapped sidewalk (ts_s_sdewlk_d.dds + _norm, vs#70b22adb \| ps#399c6bfb, BINORMAL/TANGENT decl) not drawn on ours | original-only draws | open (render lane) |
+| duel | background brawl: enemy crew 48 (original) vs 44 (ours) at frame 200, both clocks pinned | PNG | open (logic) |
 | shipwright (all town scenes) | transition overlay fade | ours-only screen-copy quads | not a difference (time-based; identical under the pinned clock) |
 | shipwright, landbattle | far billboards from the 512x512 DXT5 atlas #6730e0f8 (uv outside the cell, WRAP) | ours-only draws (2 per pass) | open |
 | sailing_town, shipwright | fog / clear colour, sky dome texels, light direction | rs FOGCOLOR, clears, vsc c10 | not a difference (time-of-day drift; equal under the pinned clock) |
-| sneak | fog ON (black, table + vertex LINEAR, start 0, end 1.0) on 255 draws in the original, OFF in ours: the original's town is nearly black, ours fully visible; 2 normal-mapped draws (BINORMAL/TANGENT decl) original-only | rs FOG*; PNG pair | open |
-| landbattle, dance, duel, sneak | sampler ADDRESSU/V CLAMP in the original, WRAP in ours (stages vary per view) | samp N.ADDRESSU/V | open |
+| sneak | black linear table fog in the original (town nearly black) | rs FOG* | known b (leftover): gone in sneak_warm, the PNG pair matches |
+| landbattle, dance, duel, sneak | sampler ADDRESSU/V CLAMP in the original, WRAP in ours | samp N.ADDRESSU/V | known b: gone after the warm-up (landbattle_warm, dance_warm, sneak_warm) |
 | shipbattle | all 575 draws match; only the stage-0 filter and the interface MIPFILTER differ; HUD reload text differs at the same pinned frame | - | timing (a clock outside the QPC pin?) |
 | duel | stage 1 ALPHAARG1 differs both ways (28 draws); background fighters differ | tss 1 | open |
-| open_sea | the player's ship ends ~1100 units elsewhere after leaving the town (same clock and seed) | transforms / constants | open (logic, not rendering) |
+| open_sea | the player's ship faster on ours from the first frame after "sail away" (both clocks pinned) | `<side>_ship.tsv` | known i (PIRATES_BUGFIX sine table; heading = cardinal + 5) |
+| shipbattle | "Broadside Ready" vs "12 guns loaded" | HUD | known h (PIRATES_BUGFIX) |
 | shipwright | ship model on the ship card (sloop rig vs square rig) | PNG pair | open |
 | sailing_town | terrain blend weights (COLOR1/2 streams) 1 LSB apart in a few vertices | `vbdiff.py` | open (rounding in the packer) |
 

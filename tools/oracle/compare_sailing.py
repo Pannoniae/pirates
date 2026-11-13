@@ -114,12 +114,31 @@ def describe(name, typ, off, raw_a, raw_b, cache):
     return '%s+%#x' % (name, off), off + 1, raw_a[off], raw_b[off]
 
 
+def ship_positions(img, base, ships_rva, fields, size):
+    """[(type, xPosHi, yPosHi)] of every ship slot."""
+    off = {n: (o, f) for n, o, f in fields}
+    out = []
+    for i in range(SHIP_COUNT):
+        at = ships_rva - base + i * size
+        vals = [struct.unpack_from('<' + off[n][1], img, at + off[n][0])[0] for n in ('type', 'xPosHi', 'yPosHi')]
+        out.append(tuple(vals))
+    return out
+
+
+SHIP_COUNT = 256
+HI_PER_MED = 1000
+TRACK_AT = (1, 2, 5, 10, 30, 100, 300, 1000, 3000)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('seed', type=int)
     ap.add_argument('--script', default='calm')
+    ap.add_argument('--side', default='ours', help="our run's folder (ours, ours-x64-fast, ...)")
     ap.add_argument('--max', type=int, default=20)
     ap.add_argument('--frames', type=int, default=1, help='differing frames to print')
+    ap.add_argument('--track', action='store_true',
+                    help="after the first difference, the ships' position error (med units) as the frames go on")
     a = ap.parse_args()
     scenario = 'sailing' + ('' if a.script == 'calm' else '.' + a.script)
     root = os.path.join(paths.BUILD, 'oracle', scenario, str(a.seed))
@@ -127,9 +146,9 @@ def main():
     base = struct.unpack_from('<I', raw)[0]
     image0 = raw[4:]
     orig = read_original(os.path.join(root, 'original', 'sailing_calls.bin'))
-    ours = read_ours(os.path.join(root, 'ours', 'post_logic.bin'))
+    ours = read_ours(os.path.join(root, a.side, 'post_logic.bin'))
     globs = []
-    for line in open(os.path.join(root, 'ours', 'globals.tsv')):
+    for line in open(os.path.join(root, a.side, 'globals.tsv')):
         n, rva, size = line.split('\t')
         globs.append((n, int(rva, 16), int(size)))
     types = global_types()
@@ -137,16 +156,30 @@ def main():
     shown = 0
     first = None
     frames = sorted(set(orig) | set(ours))
+    ship_fields, ship_size = fields_of('Ship')
+    ships_rva = next(r for n, r, _s in globs if n == 'g_ships')
+    track = []
     for frame in frames:
         if frame not in orig or frame not in ours:
-            print('frame %d: logic ran on one side only (%s)' % (frame, 'original' if frame in orig else 'ours'))
+            if shown < a.frames:
+                print('frame %d: logic ran on one side only (%s)' % (frame, 'original' if frame in orig else 'ours'))
             first = first or frame
             shown += 1
-            if shown >= a.frames:
+            if shown >= a.frames and not a.track:
                 break
             continue
         ia = apply(image0, base, orig[frame][1])
         ib = apply(image0, base, ours[frame][1])
+        if a.track and (first is not None or frame in TRACK_AT):
+            pa = ship_positions(ia, base, ships_rva, ship_fields, ship_size)
+            pb = ship_positions(ib, base, ships_rva, ship_fields, ship_size)
+            flag = ((pb[0][1] - pa[0][1]) / HI_PER_MED, (pb[0][2] - pa[0][2]) / HI_PER_MED)
+            others = [max(abs(b[1] - x[1]), abs(b[2] - x[2])) / HI_PER_MED
+                      for x, b in zip(pa[1:], pb[1:]) if x[0] == b[0] and x[0] != 0]
+            missing = sum(1 for x, b in zip(pa, pb) if x[0] != b[0])
+            track.append((frame, flag, max(others) if others else 0.0, missing))
+        if shown >= a.frames:
+            continue
         lines = []
         for n, rva, size in globs:
             lo = rva - base
@@ -172,10 +205,14 @@ def main():
             for l in lines[:a.max]:
                 print(l)
             shown += 1
-            if shown >= a.frames:
-                break
+    if track:
+        print('position error, ours - original, med units (flagship dx, dy; worst other ship; ship slots that differ)')
+        last = track[-1][0]
+        for frame, (dx, dy), worst, missing in track:
+            if frame in TRACK_AT or frame == first or frame == last:
+                print('  frame %5d  flagship %+10.3f %+10.3f  others %10.3f  slots %d' % (frame, dx, dy, worst, missing))
     if first is None:
-        print('%s seed %d: %d frames, identical' % (scenario, a.seed, len(frames)))
+        print('%s seed %d (%s): %d frames, identical' % (scenario, a.seed, a.side, len(frames)))
         sys.exit(0)
     sys.exit(1)
 

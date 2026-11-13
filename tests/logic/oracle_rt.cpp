@@ -111,10 +111,13 @@ bool OracleLoad(const char* dir, const OracleRegion& r)
         return false;
     }
     size_t size = r.elemSize * r.count;
-    char* buffer = (char*)malloc(size + 1);
-    size_t got = fread(buffer, 1, size + 1, f);
+    // The original's elements: a type with text is 4 bytes shorter in the file than here on x64 (its String).
+    size_t fileElemSize = HasText(r) && sizeof(void*) == 8 ? r.elemSize - 4 : r.elemSize;
+    size_t fileSize = fileElemSize * r.count;
+    char* buffer = (char*)malloc(fileSize + 1);
+    size_t got = fread(buffer, 1, fileSize + 1, f);
     fclose(f);
-    if (got != size) {
+    if (got != fileSize) {
         free(buffer);
         return false;
     }
@@ -125,7 +128,7 @@ bool OracleLoad(const char* dir, const OracleRegion& r)
     }
     // stringp: gender, plural; the String stays ours.
     for (size_t i = 0; i < r.count; i++) {
-        memcpy((char*)r.data + i * r.elemSize, buffer + i * r.elemSize, 8);
+        memcpy((char*)r.data + i * r.elemSize, buffer + i * fileElemSize, 8);
     }
     free(buffer);
     f = OpenIn(dir, r.name, ".strings");

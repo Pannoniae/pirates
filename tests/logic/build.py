@@ -169,7 +169,10 @@ def compile_all(srcs, obj_dir, env, verbose, quiet=False, renames=None):
             continue
         defs = ['/D' + d for d in DEFINES] + ['/D%s=OracleReplaced_%s' % (n, n)
                                              for n in (renames or {}).get(os.path.abspath(s), [])]
-        cmd = [tool('cl', env)] + CFLAGS + defs + inc + force + ['/Fo' + obj, '/Fd' + os.path.join(obj_dir, 'vc.pdb'), s]
+        # The generated variables without /GL: the link names the initialiser that calls an unlinked constructor
+        # only for a plain object (unlinked_initialisers).
+        flags = [f for f in CFLAGS if f != '/GL'] if 'generated_globals' in s else CFLAGS
+        cmd = [tool('cl', env)] + flags + defs + inc + force + ['/Fo' + obj, '/Fd' + os.path.join(obj_dir, 'vc.pdb'), s]
         procs.append((s, subprocess.Popen(cmd, env=env, cwd=obj_dir, stdout=subprocess.PIPE,
                                           stderr=subprocess.STDOUT, text=True, errors='replace')))
         if len(procs) >= 8:
