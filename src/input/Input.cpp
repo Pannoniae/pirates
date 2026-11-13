@@ -29,6 +29,9 @@
 #include "pedia/PediaNavigation.h"
 #include "platform/MovieAndGamepad.h"
 #include "platform/WinMain.h"
+#ifdef PIRATES_MODERN
+#include "platform/CrashHandler.h"
+#endif
 #include "quest/TreasureMaps.h"
 #include "render/AdvancedLighting.h"
 #include "render/HudDraw.h"
@@ -282,6 +285,10 @@ int WaitForKey(unsigned int timeoutMs) {
     unsigned int start = GetElapsedTimeMs();
     if (!g_bQuitting) {
         while ((key = GetRawInput(NULL)) == 0 && GetElapsedTimeMs() - start < timeoutMs) {
+#ifdef PIRATES_MODERN
+            // A still picture waiting for the player, as long as he likes: not a hang.
+            NoteFrameForHangWatchdog(g_app.m_hWnd);
+#endif
             Sleep(WAIT_FOR_KEY_POLL_MS);
             if (g_bQuitting) {
                 break;

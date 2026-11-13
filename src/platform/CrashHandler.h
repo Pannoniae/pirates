@@ -19,9 +19,14 @@
 // the crash reports give it.
 const char* GetBuildId();
 
-// Called by RenderFrame each frame with the game's window: the hang watchdog (started by the first call) writes
-// pirates64_hang_<time>.txt / .dmp when no frame comes for 10 s while the window is in front (CrashHandler.cpp).
+// Progress of the main thread, with the game's window: called by RenderFrame each frame, by each movie frame
+// (BinkMovie::ShowFrame) and by WaitForKey's loop (a still picture waiting for the player). The hang watchdog (started
+// by the first call, armed after s_hangArmFrames of them) writes pirates64_hang_<time>.txt / .dmp when none comes for
+// 10 s while the window is in front, or for 60 s while the main thread says it is busy (CrashHandler.cpp).
 void NoteFrameForHangWatchdog(void* window);
+// +1 / -1 around work that legitimately draws no frame for a while (a WaitCursor shown: loading a scene or a saved
+// game, making the world): the watchdog waits longer then.
+void NoteBusyForHangWatchdog(int delta);
 
 #endif
 

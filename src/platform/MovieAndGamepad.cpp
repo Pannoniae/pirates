@@ -22,6 +22,9 @@
 #include "game/GameGlobals.h"
 #include "input/Input.h"
 #include "platform/Gamepad.h"
+#ifdef PIRATES_MODERN
+#include "platform/CrashHandler.h"
+#endif
 #include "platform/WinMain.h"
 #include "render/FrameRender.h"
 #include "render/HudDraw.h"
@@ -220,6 +223,9 @@ bool BinkMovie::ShowFrame() {
     }
     BinkDoFrame(m_bink);
 #ifdef PIRATES_MODERN
+    // A movie frame is a frame for the hang watchdog (platform/CrashHandler.cpp): the movie never goes through
+    // RenderFrame, and the opening movies run far past the watchdog's 10 s.
+    NoteFrameForHangWatchdog(g_app.m_hWnd);
     // The movie draws with the device directly, so nothing else gives the engine a chance to restore a lost device
     // while it plays: a clear through the renderer does (and OnDeviceReset makes the frame surface again). Frames
     // are skipped until the device is back.

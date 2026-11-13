@@ -6,6 +6,9 @@
 #include "core/String.h"
 #include "game/GameGlobals.h"
 #include "game/GameTypes.h"
+#ifdef PIRATES_MODERN
+#include "platform/CrashHandler.h"
+#endif
 
 class NiCamera;
 class SceneModel;
@@ -29,7 +32,9 @@ enum eDirection {
     DIR_COUNT = 8,
 };
 
-// Shows the wait cursor for as long as it lives.
+// Shows the wait cursor for as long as it lives. Modern build: while it is shown the main thread is busy loading or
+// making the world and may draw no frame for a while; the hang watchdog is told (platform/CrashHandler.h), so it waits
+// longer before calling it a hang.
 class WaitCursor {
 public:
     WaitCursor() {
@@ -40,22 +45,46 @@ public:
         m_previous = GetCursor();
         m_wait = wait;
         SetCursor(wait);
+#ifdef PIRATES_MODERN
+        m_busy = true;
+        NoteBusyForHangWatchdog(1);
+#endif
     }
     ~WaitCursor() {
         SetCursor(m_previous);
+#ifdef PIRATES_MODERN
+        SetBusy(false);
+#endif
     }
     // The cursor back before the wait is over (the destructor sets it again).
     void Restore() {
         SetCursor(m_previous);
+#ifdef PIRATES_MODERN
+        SetBusy(false);
+#endif
     }
     // The wait cursor again after Restore.
     void Show() {
         SetCursor(m_wait);
+#ifdef PIRATES_MODERN
+        SetBusy(true);
+#endif
     }
 
 private:
+#ifdef PIRATES_MODERN
+    void SetBusy(bool busy) {
+        if (busy != m_busy) {
+            m_busy = busy;
+            NoteBusyForHangWatchdog(busy ? 1 : -1);
+        }
+    }
+#endif
     HCURSOR m_previous;
     HCURSOR m_wait;
+#ifdef PIRATES_MODERN
+    bool m_busy;
+#endif
 };
 
 void DrawHudTextLeft(const char* text, int x, int y, int colour, FFont* font);

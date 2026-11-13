@@ -607,17 +607,29 @@ static void InstallCrashHandler() {
 // frame (NoteFrameForHangWatchdog); a thread of low priority notices when no frame has come for s_hangThresholdMs
 // while the game is in front (its window the foreground window and not minimised; always under /headlesstest) and
 // writes pirates64_hang_<time>.txt (every thread's call stack) and .dmp beside the exe (or in %TEMP%), once per hang,
-// at most s_hangMaxReports times a run. The game is not stopped: if the frames come back, the next hang is reported
-// again.
+// at most s_hangMaxReports times a run, keeping s_hangKeptReports in the folder. The game is not stopped: if the frames
+// come back, the next hang is reported again. Movie frames and WaitForKey's still picture count as frames; a WaitCursor
+// shown (a load) lengthens the wait to s_hangBusyThresholdMs; nothing is reported before s_hangArmFrames frames.
 
 static const DWORD s_hangThresholdMs = 10 * 1000;
+// While the main thread says it is busy (NoteBusyForHangWatchdog: a WaitCursor is shown, a load), a slow disk or a
+// cold cache may legitimately keep it from drawing for longer.
+static const DWORD s_hangBusyThresholdMs = 60 * 1000;
+// Not armed before this many frames: the start-up (the device, shader compilation on a cold DXVK cache, the first
+// frames) is not a hang.
+static const LONG64 s_hangArmFrames = 30;
 static const DWORD s_hangPollMs = 1000;
 static const int s_hangMaxReports = 3;
+// Reports kept in the folder (each a .txt and a .dmp): older ones are deleted before a new one is written.
+static const int s_hangKeptReports = 5;
+static const int s_hangMaxListed = 256;
 static const int s_hangMaxThreads = 256;
 static const SIZE_T s_hangStackCopy = 1024 * 1024;
 
-static volatile LONG64 s_hangLastFrameTick;  // GetTickCount64 at the last frame; 0 before the first
-static volatile LONG64 s_hangFrameCount;
+static volatile LONG64 s_hangLastFrameTick;  // GetTickCount64 at the last progress; 0 before the first
+static volatile LONG64 s_hangFrameCount;     // frames drawn (movie frames and still pictures waiting included)
+static volatile LONG64 s_hangProgressCount;  // the frames and the busy marks' changes
+static volatile LONG s_hangBusy;             // NoteBusyForHangWatchdog's depth
 static HWND s_hangWindow;
 static DWORD s_hangFrameThreadId;
 static volatile LONG s_hangWatchdogStarted;
@@ -704,6 +716,35 @@ static void PrintThreadName(DWORD threadId) {
     CloseHandle(thread);
 }
 
+static int CompareHangNames(const void* a, const void* b) {
+    return wcscmp((const wchar_t*)a, (const wchar_t*)b);
+}
+
+// Deletes the oldest pirates64_hang_*.<extension> in the folder beyond keep (the names sort by their time).
+static void PruneHangFiles(const wchar_t* folder, const wchar_t* extension, int keep) {
+    static wchar_t s_names[s_hangMaxListed][64];
+    wchar_t pattern[MAX_PATH];
+    swprintf_s(pattern, L"%spirates64_hang_*.%s", folder, extension);
+    WIN32_FIND_DATAW found;
+    HANDLE search = FindFirstFileW(pattern, &found);
+    if (search == INVALID_HANDLE_VALUE) {
+        return;
+    }
+    int count = 0;
+    do {
+        if (!(found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && wcslen(found.cFileName) < 64) {
+            wcscpy_s(s_names[count++], found.cFileName);
+        }
+    } while (count < s_hangMaxListed && FindNextFileW(search, &found));
+    FindClose(search);
+    qsort(s_names, count, sizeof(s_names[0]), CompareHangNames);
+    for (int i = 0; i < count - keep; i++) {
+        wchar_t path[MAX_PATH];
+        swprintf_s(path, L"%s%s", folder, s_names[i]);
+        DeleteFileW(path);
+    }
+}
+
 static void WriteHangReport(ULONGLONG silentMs) {
     EnterCriticalSection(&s_reportLock);
     LoadDbgHelp();
@@ -725,6 +766,8 @@ static void WriteHangReport(ULONGLONG silentMs) {
         if (folders[i][0] == L'\0') {
             continue;
         }
+        PruneHangFiles(folders[i], L"txt", s_hangKeptReports - 1);
+        PruneHangFiles(folders[i], L"dmp", s_hangKeptReports - 1);
         swprintf_s(s_hangTextPath, L"%s%s.txt", folders[i], stem);
         swprintf_s(s_hangDumpPath, L"%s%s.dmp", folders[i], stem);
         text = CreateFileW(s_hangTextPath, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
@@ -780,13 +823,12 @@ static void WriteHangReport(ULONGLONG silentMs) {
     WriteFile(text, s_crashText, (DWORD)s_crashTextLength, &written, NULL);
     CloseHandle(text);
 
-    // The dump last: MiniDumpWriteDump suspends every other thread itself.
+    // The dump last: MiniDumpWriteDump suspends every other thread itself. The stacks and the threads only (a few
+    // hundred KB): the data segments alone (the world's maps are globals) made it 20 MB, and a hang needs the stacks.
     if (s_dbgHelp.writeDump != NULL) {
         HANDLE dump = CreateFileW(s_hangDumpPath, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
         if (dump != INVALID_HANDLE_VALUE) {
-            const int type = MiniDumpWithIndirectlyReferencedMemory | MiniDumpWithDataSegs | MiniDumpWithHandleData |
-                             MiniDumpScanMemory | MiniDumpWithUnloadedModules | MiniDumpWithProcessThreadData |
-                             MiniDumpWithFullMemoryInfo | MiniDumpWithThreadInfo;
+            const int type = MiniDumpNormal | MiniDumpWithUnloadedModules | MiniDumpWithThreadInfo;
             BOOL ok = s_dbgHelp.writeDump(GetCurrentProcess(), GetCurrentProcessId(), dump, (MINIDUMP_TYPE)type, NULL,
                                           NULL, NULL);
             CloseHandle(dump);
@@ -817,17 +859,18 @@ static DWORD WINAPI HangWatchdogThread(LPVOID) {
     for (;;) {
         Sleep(s_hangPollMs);
         ULONGLONG now = GetTickCount64();
-        LONG64 frame = s_hangFrameCount;
+        LONG64 frame = s_hangProgressCount;
         if (frame != lastSeenFrame) {
             lastSeenFrame = frame;
             since = (ULONGLONG)s_hangLastFrameTick;
             reported = false;
         }
-        if (!IsGameInFront()) {
+        if (!IsGameInFront() || s_hangFrameCount < s_hangArmFrames) {
             since = now;
             continue;
         }
-        if (!reported && reports < s_hangMaxReports && now - since >= s_hangThresholdMs) {
+        DWORD threshold = s_hangBusy > 0 ? s_hangBusyThresholdMs : s_hangThresholdMs;
+        if (!reported && reports < s_hangMaxReports && now - since >= threshold) {
             reported = true;
             reports++;
             WriteHangReport(now - since);
@@ -835,9 +878,16 @@ static DWORD WINAPI HangWatchdogThread(LPVOID) {
     }
 }
 
+void NoteBusyForHangWatchdog(int delta) {
+    InterlockedExchangeAdd(&s_hangBusy, delta);
+    s_hangLastFrameTick = (LONG64)GetTickCount64();
+    s_hangProgressCount = s_hangProgressCount + 1;
+}
+
 void NoteFrameForHangWatchdog(void* window) {
     s_hangLastFrameTick = (LONG64)GetTickCount64();
     s_hangFrameCount = s_hangFrameCount + 1;
+    s_hangProgressCount = s_hangProgressCount + 1;
     s_hangWindow = (HWND)window;
     if (s_hangWatchdogStarted == 0 && InterlockedCompareExchange(&s_hangWatchdogStarted, 1, 0) == 0) {
         s_hangFrameThreadId = GetCurrentThreadId();

@@ -1227,6 +1227,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     PillarboxFrame();
 #endif
     RenderFrame(false, 0.0f, NULL);
+#ifdef PIRATES_MODERN
+    // The benchmark (the first start: shaders compiled on a cold cache) and the world scene's loading draw no frame
+    // under the title: busy, for the hang watchdog (platform/CrashHandler.h).
+    NoteBusyForHangWatchdog(1);
+#endif
     if (g_bRecreateConfigFile) {
         BenchmarkSystem();
         WriteConfigFile(CONFIG_FILE_NAME);
@@ -1238,6 +1243,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     }
 #endif
     CreateWorldScene();
+#ifdef PIRATES_MODERN
+    NoteBusyForHangWatchdog(-1);
+#endif
     g_commandLineSaveFile = GetCommandLineSaveFile();
     int exitCode = g_app.Run();
     DestroyWorldScene();
