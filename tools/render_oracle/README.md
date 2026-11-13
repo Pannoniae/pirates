@@ -77,9 +77,9 @@ By default both sides run on the same game clock: the exe's QueryPerformanceCoun
 GetInputLogTime -> UpdateInputLogTime, and anything else in the exe that reads QPC) is pointed at a stub that returns
 a counter the debugger advances by 1/30 s of the real frequency at every RenderFrame; and the exe's timeGetTime import
 (GetElapsedTimeMs: town-scene cue animations, frame pacing, waits) at a stub returning a millisecond counter that
-advances 33 ms per RenderFrame and 1 ms per 4096 calls (so waits that never render still progress, without the value
-depending on how often each side calls it). GetTickCount stays
-real. `<side>_ship.tsv` logs the player's ship (g_ships[0]: x, y, heading, speed) per frame after the gate. Frame N after the view's entry
+advances 1 ms per call (so waits that never render still progress) and is set to the frame base (33 ms per
+RenderFrame) at every RenderFrame, so the value a frame sees does not depend on how often the previous frame called
+it. GetTickCount stays real. `<side>_ship.tsv` logs the player's ship (g_ships[0]: x, y, heading, speed) per frame after the gate. Frame N after the view's entry
 is the same game time on both sides (fades, animation phases, scrolls, ship motion). DLLs keep the real clock; frame
 pacing (timeGetTime) is untouched. `--real-clock` turns it off. `<side>_flash.tsv` logs per frame the previous
 frame's dt and the screen flash's duration / elapsed.
@@ -101,12 +101,33 @@ QPC bases (g_qpCounter, g_rendererStartCounter), the unused gamepad timers, and 
 (e.g. g_sceneTimeMs: its base differs; it is used relative to later readings). Anything else is an entry-path
 difference to fix before believing a diff. Run it whenever a new view or entry path is added.
 
-With it (both clocks pinned), sailing_town matches for 300 frames: the CRT rand state, the player's ship, wind and
-storms identical every frame. Where the rand state still parts (tavern from frame 3, duel from 2, open_sea from 242),
-it is Gamebryo 1.1.2 vs 1.2.2 drawing a different number of rand() values per emitted particle (same particle count
-and emit times on both sides: `--particles N`). An earlier note here that "our particles consume the game's rand
-stream" was wrong: both engines draw particles from the game thread's CRT stream; that divergence was the entry
-clock.
+### Background loads are made foreground
+
+A SceneModel loaded with SMF_BACKGROUND goes to NiStream's background thread, and its completion callback (on that
+thread) attaches the model whenever the load ends: in real time, not at a frame. cloud00.nif's "PCloud" (a sphere
+emitter: 29 particles, 203 rand calls a frame) starts emitting at that moment, so without a pin each side disagrees
+with itself from a random frame on, and when it happens during the sail-in before a town's gate it changes game state
+(g_missions, g_eventLog, the wind). capture.py clears SMF_BACKGROUND at SceneModel::Load (the only path to a
+background load on both sides: ours R8, the original EBX at rva bdca0), so every model loads at once, on both sides
+alike. `--async-loads` turns it off. The original's json records how many loads were converted.
+
+### The random pins are on the game thread
+
+Both sides seed the game thread's CRT rand state (per thread: msvcr71's _tiddata, ours the UCRT ptd) at the first
+rand after InitializeWorld or the view's arming, and pin the k-th srand to seed + k + 1. Only the game thread's calls
+are touched (the original: dump.py's game_tid; ours: $t18, the thread that armed the pins); before 2026-11-13 ours was
+not filtered, so a loader's rand could take the seed and the logged state was that thread's.
+
+### The rand check
+
+    python tools/render_oracle/randcheck.py <view>[:frames] [...] [--exe-dir DIR]
+
+Per view: the original and ours each captured twice. It reports how many frames each side reproduces itself (rand
+state per frame), the gate diff of each pair (minus `GATE_NOISE`: pointers, build stamp, real clocks), the first
+frame ours parts from the original within the frames both reproduce, and rand()'s callers there on both sides
+(`--trace-rand N` or `N-M` in capture.py; the thread is marked when it is not the game's). Results:
+build/render_oracle/randcheck.txt; the runs' state files: build/render_oracle/randcheck/<view>/. `--extra-bp NAME`
+(ours) logs every entry of a function with its frame; `NAME:mod` also prints a NiPSysModifier's name and its system's.
 
 ### Which exe
 

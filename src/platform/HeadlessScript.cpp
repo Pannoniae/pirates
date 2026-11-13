@@ -81,6 +81,7 @@ void HeadlessKey(int key, bool down) {
 
 DWORD WINAPI HeadlessScriptThread(void*) {
     DWORD start = GetTickCount();
+    LONG seen[HEADLESS_SIGNAL_COUNT] = {};
     for (int i = 0; i < s_headlessActionCount; i++) {
         const HeadlessAction& action = s_headlessActions[i];
         DWORD now = GetTickCount() - start;
@@ -88,6 +89,24 @@ DWORD WINAPI HeadlessScriptThread(void*) {
             Sleep(action.timeMs - now);
         }
         HeadlessLog("headless: %u ms: %s %s %d %d", action.timeMs, action.verb, action.arg, action.x, action.y);
+        if (strcmp(action.verb, "wait") == 0) {
+            // Until the signal has been raised once more than at the previous wait on it (or the timeout); the
+            // script's clock then restarts at this action's time.
+            int index = atoi(action.arg) & (HEADLESS_SIGNAL_COUNT - 1);
+            DWORD timeout = action.x > 0 ? (DWORD)action.x : 120000;
+            DWORD began = GetTickCount();
+            while (g_headlessSignals[index] <= seen[index] && GetTickCount() - began < timeout) {
+                Sleep(20);
+            }
+            if (g_headlessSignals[index] > seen[index]) {
+                seen[index]++;
+                HeadlessLog("headless: signal %d (%ld) after %u ms", index, seen[index], GetTickCount() - began);
+            } else {
+                HeadlessLog("headless: wait %d timed out after %u ms", index, timeout);
+            }
+            start = GetTickCount() - action.timeMs;
+            continue;
+        }
         if (strcmp(action.verb, "key") == 0 || strcmp(action.verb, "hold") == 0) {
             int key = HeadlessVirtualKey(action.arg);
             if (key == 0) {
@@ -156,6 +175,8 @@ void HookPolledKeys() {
 }
 
 }  // namespace
+
+volatile LONG g_headlessSignals[HEADLESS_SIGNAL_COUNT];
 
 void StartHeadlessScript(HWND window, const char* commandLine) {
     // Test runs only (render oracle): PIRATES_D3DX_RESYNC=0 leaves the engine's state cache as D3DX's state blocks

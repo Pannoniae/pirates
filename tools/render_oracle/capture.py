@@ -35,6 +35,7 @@ import argparse
 import ctypes
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -169,6 +170,10 @@ VA_AUDIO_DURING_QUIT = 0x8cac26    # g_bAudioDuringQuit: "back from a career tha
 IAT_TIME_GET_TIME = 0x2c0430      # WINMM!timeGetTime (GetTickCount, 2c00bc, is left real)
 TGT_FRAME_MS = 33                  # the pinned timeGetTime's frame base step (+1 ms per call within a frame)
 IAT_QUERY_PERFORMANCE_COUNTER = 0x2c011c  # KERNEL32!QueryPerformanceCounter in the exe's import table
+IAT_GET_ASYNC_KEY_STATE = 0x2c039c        # USER32!GetAsyncKeyState
+# --real-keys turns it off. GetAsyncKeyState is global: without the pin, the user's keyboard and mouse buttons reach
+# both sides' runs (steering, Shift, the free camera's buttons).
+PIN_KEYS = [True]
 RVA_WAIT_FOR_KEY = 0x2c4e0         # WaitForKey(timeout): cdecl, returned from with 0 (no key) for no_wait views
 VA_ELAPSED_SCALED_SECS = 0x8c8498  # g_elapsedScaledInputLogTimeSecs (double): the frame's dt, UpdateScreenFlash's
 VA_SCREEN_FLASH = 0x8cac3c         # g_pScreenFlash: duration +0, elapsed +4, capture +0xc
@@ -184,9 +189,20 @@ CONFIG_SETTINGS = [
     ('DisplayShadows', 1), ('TrilinearFiltering', 1), ('DisableShaders', 0), ('AdvancedLighting', 1),
     ('WaterDetail', 3), ('WorldDetail', 5), ('ObjectDetail', 2),
 ]
-OUR_FIXES = ['LandBattleSighting', 'LandBattleRockStep', 'DefenderPathCost', 'MerchantEscort', 'FleeingTraderHeading',
-             'ShipUpgradeRoll', 'CrewOverflow', 'FleetSpeedCapacity', 'ClosestVillainQuest', 'SurfDistance',
-             'LandingPartyBackUp', 'TreasureTemples', 'AxisDistance', 'ArtifactVillages']
+def our_fixes():
+    """The gameplay-fix keys, all written as 0: the keys of s_fixOptions in src/platform/WinMain.cpp (so the list
+    follows the tree), plus the keys of fixes since removed (an exe built before the removal still reads them; a
+    newer one ignores an unknown key)."""
+    with open(os.path.join(ROOT, 'src', 'platform', 'WinMain.cpp'), encoding='utf-8', errors='replace') as f:
+        text = f.read()
+    table = re.search(r's_fixOptions\[\]\s*=\s*\{(.*?)\n\};', text, re.S)
+    keys = re.findall(r'\{FIX_\w+,\s*"(\w+)"', table.group(1)) if table else []
+    if not keys:
+        raise SystemExit('capture.py: no gameplay-fix keys found in src/platform/WinMain.cpp s_fixOptions')
+    return keys + [k for k in REMOVED_FIXES if k not in keys]
+
+
+REMOVED_FIXES = ['AxisDistance']
 
 
 SIZE = [1024, 768]   # --size: the window / back buffer size on both sides
@@ -203,7 +219,7 @@ def config_text(ours):
     lines = ['[User Settings]'] + ['%s=%s' % kv for kv in settings]
     if ours:
         lines += ['', '[Modern]', 'WindowMode=0', 'ClipCursor=0', 'RegisterSaveFiles=0', 'CreateShortcuts=0',
-                  'ControlScheme=0', 'Monitor=0', '', '[Fixes]'] + ['%s=0' % k for k in OUR_FIXES]
+                  'ControlScheme=0', 'Monitor=0', '', '[Fixes]'] + ['%s=0' % k for k in our_fixes()]
     return '\r\n'.join(lines) + '\r\n'
 
 
@@ -311,6 +327,13 @@ PIN_CLOCK = [True]
 TRACE_RAND = [None]   # --trace-rand N: rand()'s callers between RenderFrame N and N + 1 after the gate
 TRACE_RAND_END = [None]  # --trace-rand N-M: from RenderFrame N to M + 1
 EXTRA_BP = [None]     # --extra-bp NAME (repeatable, ours only): log each entry of the function with its frame
+# Background model loads made foreground on both sides (--async-loads turns it off). A SceneModel loaded with
+# SMF_BACKGROUND goes to NiStream's background thread and is attached by its completion callback (on that thread)
+# whenever the load ends: in real time, not at a frame. The clouds (cloud00.nif's "PCloud", a sphere emitter, 29
+# particles and 203 rand calls a frame) start emitting at that moment, which made both sides disagree with
+# themselves from a random frame on, and changed game state (missions, wind) when it happened before a town's gate.
+SYNC_LOADS = [True]
+RVA_SCENE_MODEL_LOAD = 0xbdca0   # SceneModel::Load: this ECX, path EAX, flags EBX (the only path to a background load)
 PARTICLES = [None]    # --particles N: log the particle updates / emissions of RenderFrames 1..N after the gate
 CLOCK_RESET = [True]  # --no-clock-reset turns it off
 
@@ -385,8 +408,23 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         st['tgt_base'] = d.read_u32(cnt)
         r.note('clock pinned: timeGetTime -> stub %x, +1 ms a call, base +%d ms a frame' % (stub + 0x40, TGT_FRAME_MS))
 
+    def pin_keys(d):
+        """The exe's GetAsyncKeyState import -> xor eax, eax; ret 4: no key or mouse button is ever held (the
+        user's own keyboard would otherwise steer, zoom or Shift the run: GetAsyncKeyState is global)."""
+        stub = k32.VirtualAllocEx(d.hproc, None, 0x1000, 0x3000, 0x40)
+        if not stub or stub >= 1 << 32:
+            raise RuntimeError('VirtualAllocEx for the key stub: %x' % (stub or 0))
+        d.write(stub, b'\x31\xc0\xc2\x04\x00')
+        d.write(BASE + IAT_GET_ASYNC_KEY_STATE, stub.to_bytes(4, 'little'), code=True)
+        r.note('keys pinned: GetAsyncKeyState -> stub %x (never held)' % stub)
+
     def menu(d, tid, ctx):
         d.clear(BASE + dump.RVA_MENU_AFTER_MODELS)
+        k32.VirtualAllocEx.restype = ctypes.c_uint64
+        k32.VirtualAllocEx.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32,
+                                       ctypes.c_uint32]
+        if PIN_KEYS[0]:
+            pin_keys(d)
         if pin:
             pin_clock(d)
         # The jump to the switch skips the loop top (2b900), which initialises the pause menu: m_open (+0xc) = 0,
@@ -650,7 +688,15 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
             r.note('warm-up: the tavern answered TC_Leave')
             d.force_return(ctx, TC_LEAVE)
 
+    def foreground_load(d, tid, ctx):
+        # SceneModel::Load (flags in EBX): SMF_BACKGROUND off, the model loads at once (see SYNC_LOADS).
+        if ctx.Ebx & 1:
+            ctx.Ebx &= ~1
+            st['fg_loads'] = st.get('fg_loads', 0) + 1
+
     def on_create(d):
+        if SYNC_LOADS[0]:
+            d.bp(BASE + RVA_SCENE_MODEL_LOAD, foreground_load)
         d.bp(BASE + dump.RVA_SHOW_MESSAGE_BOX, message_box)
         if v.get('no_wait'):
             d.bp(BASE + RVA_WAIT_FOR_KEY, r.force('WaitForKey', 0))
@@ -672,6 +718,7 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         d.bp(BASE + RVA_RENDER_FRAME, render_frame)
 
     meta = r.start(on_create)
+    meta['foreground_loads'] = st.get('fg_loads', 0)
     write_flash(view, side_name('original'), st.get('flash', []))
     write_ship(view, side_name('original'), st.get('ship', []))
     write_state(view, side_name('original'), st.get('state', []))
@@ -867,9 +914,21 @@ def cdb_script(view, seed, frames, side='ours'):
                      '.printf \\" %%x %%x %%x\\", dwo(@$t16 + @$t15 * 0x28 + 0x18), dwo(@$t16 + @$t15 * 0x28 + 0x1c), '
                      'dwo(@$t16 + @$t15 * 0x28 + 0x20) }; .printf \\" END\\" }; gc"'
                      % (GRAVITY[0][0], GRAVITY[0][1], gchain))
-    for k, name in enumerate(EXTRA_BP[0] or ()):
-        # --extra-bp NAME: an EXTRABP line (thread, RenderFrame count) at every entry of pirates64!NAME.
-        lines.append('bp%d pirates64!%s ".printf \\"EXTRABP %s %%x %%d\\n\\", @$tid, @$t4; gc"' % (80 + k, name, name))
+    if PIN_KEYS[0]:
+        # GetAsyncKeyState returns 0 (never held), as the original side's IAT stub. The headless script's own held
+        # keys are answered before this (platform/HeadlessScript's HeadlessGetAsyncKeyState).
+        lines.append('bu user32!GetAsyncKeyState "r rax = 0; r rip = poi(@rsp); r rsp = @rsp + 8; gc"')
+    if SYNC_LOADS[0]:
+        # SceneModel::Load(this, path, flags = R8): SMF_BACKGROUND off (see SYNC_LOADS).
+        lines.append('bp pirates64!SceneModel::Load "r r8 = @r8 & 0xfffffffffffffffe; gc"')
+    for k, spec in enumerate(EXTRA_BP[0] or ()):
+        # --extra-bp NAME: an EXTRABP line (thread, RenderFrame count) at every entry of pirates64!NAME. NAME:mod (a
+        # NiPSysModifier method, this in RCX): also the modifier's name (+0x10) and its target system's (+0x20 -> +0x10).
+        mod = spec.endswith(':mod')
+        name = spec[:-4] if mod else spec
+        lines.append('bp%d pirates64!%s ".printf \\"EXTRABP %s %%x %%d%s\\n\\", @$tid, @$t4%s; gc"'
+                     % (80 + k, name, name, ' %ma %ma' if mod else '',
+                        ', poi(@rcx + 0x10), poi(poi(@rcx + 0x20) + 0x10)' if mod else ''))
     if TRACE_RAND[0] is not None:
         # rand()'s callers between RenderFrame N and N + 1 after the gate: RANDCALL lines. Breakpoint 99 starts
         # disabled; the RenderFrame breakpoint enables it for that one frame (a condition on every rand call of
@@ -1155,6 +1214,8 @@ def main():
                    help='do not reset the input-log clock at the career start / the gate (CLOCK_STATE)')
     p.add_argument('--particles', type=int, help='log particle updates / emissions of RenderFrames 1..N '
                    '(<side>_particles.tsv)')
+    p.add_argument('--real-keys', action='store_true', help='let GetAsyncKeyState read the real keyboard')
+    p.add_argument('--async-loads', action='store_true', help='leave background model loads in the background')
     p.add_argument('--extra-bp', action='append', help='ours: log every entry of this function with its frame')
     p.add_argument('--trace-rand', help='log rand()\'s callers between RenderFrame N and N + 1 (N-M: N to M + 1)')
     p.add_argument('--no-resync', action='store_true', help='ours: PIRATES_D3DX_RESYNC=0 (side <side>_noresync)')
@@ -1168,6 +1229,8 @@ def main():
     SIZE[:] = [int(x) for x in a.size.lower().split('x')]
     PIN_CLOCK[0] = not a.real_clock
     EXTRA_BP[0] = a.extra_bp
+    SYNC_LOADS[0] = not a.async_loads
+    PIN_KEYS[0] = not a.real_keys
     if a.trace_rand:
         lo, _, hi = a.trace_rand.partition('-')
         TRACE_RAND[0] = int(lo)

@@ -58,6 +58,13 @@ written to) and names them in a message:
 Send both when you report the crash, with what you were doing. Keep pirates64.pdb beside pirates64.exe: the
 report names the code that crashed only with it.
 
+If the game freezes
+-------------------
+When the picture has not moved for ten seconds the game writes, without stopping:
+    pirates64_hang_<date>_<time>.txt  (what every part of the game was doing)
+    pirates64_hang_<date>_<time>.dmp
+Send both when you report the freeze, with what you were doing, and say whether the sound kept playing.
+
 Uninstall
 ---------
 Delete these from the Pirates! folder:
@@ -65,5 +72,6 @@ Delete these from the Pirates! folder:
     Config.ini  (your settings for this version; the original's own is in My Games and is not touched)
     pirates64_d3d9.log  (DXVK's log, if it wrote one)
     pirates64_crash_*.txt and pirates64_crash_*.dmp  (crash reports, if the game ever wrote one)
+    pirates64_hang_*.txt and pirates64_hang_*.dmp  (freeze reports, likewise)
 
 Third-party components and their licences: pirates64_third_party.txt.

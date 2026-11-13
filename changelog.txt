@@ -1,8 +1,12 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
-== after 0.1.0 (2026-11-13) ==
+== 0.1.1 (2026-11-13) ==
+
+Features
+- If the game stops drawing for ten seconds it now writes `pirates64_hang_<time>.txt` next to the exe. Send that along when you report a freeze. (game, feature)
 
 Fixes (always on)
+- Fixed the dance never starting: the dancers stood still and the scene could not end. (game)
 - Fixed dust puffs, muzzle flashes and breaking windows pointing sideways. (game)
 - Fixed the highlighted row on the fleet page restarting its glow every frame instead of animating. (game)
 - Fixed the light and shadow thrown onto people in the governor's mansion being smeared across them flat instead of projected. (game)
@@ -12,7 +16,7 @@ Fixes (always on)
 - Guards in a sneak mission patrol around a knocked-out guard the way vanilla's do again. (game)
 - The ship wake's folded edge is back to vanilla's. (game)
 - Fixed a rare crash waiting to happen while islands stream in during long voyages. (game)
-- Fixed flattened patches of ground left where the last world's villages, missions and havens stood when you start another new career without quitting. They could also level the ground under land battles and landing parties nearby. (game)
+- Fixed flattened patches of ground left where the last world's villages, missions and havens stood when you start another new career without quitting. (game)
 
 Gameplay fixes (on by default; each has a Config.ini key to turn it off)
 - Ships, walkers and cameras now move smoothly when headed within a third of a degree of due north, east, south or west. Vanilla read one number past the end of its sine table there, so distances came out jagged by up to 0.8%, landed exactly right on the compass point only by luck, and drifted further once any sound had played. Over a long game this changes where AI ships end up. (game, gameplay fix: `SineTableEnd`)

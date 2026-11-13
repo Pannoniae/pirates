@@ -19,6 +19,10 @@
 // the crash reports give it.
 const char* GetBuildId();
 
+// Called by RenderFrame each frame with the game's window: the hang watchdog (started by the first call) writes
+// pirates64_hang_<time>.txt / .dmp when no frame comes for 10 s while the window is in front (CrashHandler.cpp).
+void NoteFrameForHangWatchdog(void* window);
+
 #endif
 
 #endif

@@ -10,6 +10,7 @@
 #include <intrin.h>
 #include <psapi.h>
 #include <signal.h>
+#include <tlhelp32.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -62,6 +63,7 @@ static wchar_t s_crashDumpPath[MAX_PATH];
 static wchar_t s_crashTextPath[MAX_PATH];
 static unsigned char s_crashVersionBuffer[64 * 1024];
 static HMODULE s_crashModules[s_crashMaxModules];
+static CRITICAL_SECTION s_reportLock;  // one report (crash or hang) at a time
 
 // ---- The report text
 
@@ -185,10 +187,11 @@ static void LoadDbgHelp() {
     s_dbgHelp.moduleBase = (PGET_MODULE_BASE_ROUTINE64)GetProcAddress(dbghelp, "SymGetModuleBase64");
 }
 
-// Symbols from the exe's folder first (pirates64.pdb ships beside it), then the current directory.
+// Symbols from the exe's folder first (pirates64.pdb ships beside it), then the current directory. Once: the hang
+// watchdog may have initialised them before a crash.
 static void InitSymbols() {
     HMODULE dbghelp = GetModuleHandleW(L"dbghelp.dll");
-    if (dbghelp == NULL) {
+    if (dbghelp == NULL || s_dbgHelp.symbols) {
         return;
     }
     SymSetOptionsFn setOptions = (SymSetOptionsFn)GetProcAddress(dbghelp, "SymSetOptions");
@@ -241,8 +244,8 @@ static void PrintCodeAddress(DWORD64 address) {
 }
 
 // The crashing thread's frames from the exception's context. The thread is stopped (it waits for this report), so
-// its stack is read in place.
-static void PrintCallStack(HANDLE thread, const CONTEXT* source) {
+// its stack is read in place (readMemory NULL); the hang watchdog passes a reader of the stack's copy.
+static void PrintCallStack(HANDLE thread, const CONTEXT* source, PREAD_PROCESS_MEMORY_ROUTINE64 readMemory = NULL) {
     if (s_dbgHelp.stackWalk == NULL || s_dbgHelp.functionTable == NULL || s_dbgHelp.moduleBase == NULL) {
         CrashPrint("  (no dbghelp: no call stack)\n");
         return;
@@ -266,7 +269,7 @@ static void PrintCallStack(HANDLE thread, const CONTEXT* source) {
     frame.AddrFrame.Mode = AddrModeFlat;
     frame.AddrStack.Mode = AddrModeFlat;
     for (int n = 0; n < s_crashMaxFrames; n++) {
-        if (!s_dbgHelp.stackWalk(machine, GetCurrentProcess(), thread, &frame, &s_context, NULL,
+        if (!s_dbgHelp.stackWalk(machine, GetCurrentProcess(), thread, &frame, &s_context, readMemory,
                                  s_dbgHelp.functionTable, s_dbgHelp.moduleBase, NULL) ||
             frame.AddrPC.Offset == 0) {
             break;
@@ -472,6 +475,8 @@ static void WriteCrashText(EXCEPTION_POINTERS* pointers, DWORD threadId, bool du
 
 // Both files, the dump first (it needs nothing of the process but what dbghelp reads; the text needs symbols).
 static void WriteCrashReport(EXCEPTION_POINTERS* pointers, DWORD threadId) {
+    // A hang report being written finishes first (dbghelp is single-threaded; the text buffer is shared).
+    EnterCriticalSection(&s_reportLock);
     LoadDbgHelp();
     HANDLE dump = CreateCrashFiles();
     bool dumpWritten = false;
@@ -577,6 +582,7 @@ static void InstallCrashHandler() {
         }
     }
     s_bCrashHeadless = strstr(GetCommandLineA(), "/headlesstest") != NULL;
+    InitializeCriticalSection(&s_reportLock);
     // The handler runs on the overflowed stack of a thread that overflowed it: keep enough back for it.
     ULONG guarantee = s_crashStackGuarantee;
     SetThreadStackGuarantee(&guarantee);
@@ -593,6 +599,255 @@ static void InstallCrashHandler() {
     // abort() reports through SIGABRT, not through its own message box or Windows' fail-fast.
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
     signal(SIGABRT, OnAbortSignal);
+}
+
+// ---- The hang watchdog
+//
+// A hang leaves no trace otherwise: the picture stops and the player kills the game. The frame thread reports every
+// frame (NoteFrameForHangWatchdog); a thread of low priority notices when no frame has come for s_hangThresholdMs
+// while the game is in front (its window the foreground window and not minimised; always under /headlesstest) and
+// writes pirates64_hang_<time>.txt (every thread's call stack) and .dmp beside the exe (or in %TEMP%), once per hang,
+// at most s_hangMaxReports times a run. The game is not stopped: if the frames come back, the next hang is reported
+// again.
+
+static const DWORD s_hangThresholdMs = 10 * 1000;
+static const DWORD s_hangPollMs = 1000;
+static const int s_hangMaxReports = 3;
+static const int s_hangMaxThreads = 256;
+static const SIZE_T s_hangStackCopy = 1024 * 1024;
+
+static volatile LONG64 s_hangLastFrameTick;  // GetTickCount64 at the last frame; 0 before the first
+static volatile LONG64 s_hangFrameCount;
+static HWND s_hangWindow;
+static DWORD s_hangFrameThreadId;
+static volatile LONG s_hangWatchdogStarted;
+static unsigned char s_hangStack[s_hangStackCopy];  // the thread being described: its stack from RSP up
+static ULONG_PTR s_hangStackBase;                   // the address s_hangStack[0] was copied from
+static SIZE_T s_hangStackSize;
+static DWORD s_hangThreadIds[s_hangMaxThreads];
+
+// StackWalk64's reads: the copied stack when the address is in it, the process's memory otherwise (code, unwind data).
+static BOOL CALLBACK ReadHangMemory(HANDLE process, DWORD64 address, PVOID buffer, DWORD size, LPDWORD read) {
+    if (address >= s_hangStackBase && address + size <= s_hangStackBase + s_hangStackSize) {
+        memcpy(buffer, s_hangStack + (address - s_hangStackBase), size);
+        *read = size;
+        return TRUE;
+    }
+    SIZE_T got = 0;
+    BOOL ok = ReadProcessMemory(process, (LPCVOID)(ULONG_PTR)address, buffer, size, &got);
+    *read = (DWORD)got;
+    return ok;
+}
+
+// The thread's context and its stack, copied while it is suspended (nothing that can take a lock in between), then
+// walked after it runs again.
+static void PrintHangThread(DWORD threadId) {
+    HANDLE thread = OpenThread(THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION | THREAD_SUSPEND_RESUME, FALSE, threadId);
+    if (thread == NULL) {
+        CrashPrint("  (cannot open the thread)\n");
+        return;
+    }
+    static CONTEXT s_threadContext;
+    memset(&s_threadContext, 0, sizeof(s_threadContext));
+    s_threadContext.ContextFlags = CONTEXT_FULL;
+    s_hangStackBase = 0;
+    s_hangStackSize = 0;
+    bool haveContext = false;
+    if (SuspendThread(thread) != (DWORD)-1) {
+        if (GetThreadContext(thread, &s_threadContext)) {
+            haveContext = true;
+#if defined(_M_X64)
+            ULONG_PTR sp = (ULONG_PTR)s_threadContext.Rsp;
+#else
+            ULONG_PTR sp = (ULONG_PTR)s_threadContext.Esp;
+#endif
+            MEMORY_BASIC_INFORMATION region;
+            if (VirtualQuery((LPCVOID)sp, &region, sizeof(region)) != 0 && region.State == MEM_COMMIT) {
+                ULONG_PTR top = (ULONG_PTR)region.BaseAddress + region.RegionSize;
+                SIZE_T size = top - sp;
+                if (size > s_hangStackCopy) {
+                    size = s_hangStackCopy;
+                }
+                memcpy(s_hangStack, (const void*)sp, size);
+                s_hangStackBase = sp;
+                s_hangStackSize = size;
+            }
+        }
+        ResumeThread(thread);
+    }
+    if (haveContext) {
+        PrintCallStack(thread, &s_threadContext, ReadHangMemory);
+    } else {
+        CrashPrint("  (no context)\n");
+    }
+    CloseHandle(thread);
+}
+
+static void PrintThreadName(DWORD threadId) {
+    typedef HRESULT(WINAPI * GetThreadDescriptionFn)(HANDLE, PWSTR*);
+    static GetThreadDescriptionFn s_getDescription =
+        (GetThreadDescriptionFn)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetThreadDescription");
+    if (s_getDescription == NULL) {
+        return;
+    }
+    HANDLE thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, threadId);
+    if (thread == NULL) {
+        return;
+    }
+    PWSTR name = NULL;
+    if (SUCCEEDED(s_getDescription(thread, &name)) && name != NULL) {
+        if (name[0] != L'\0') {
+            CrashPrint(" \"%s\"", CrashUtf8(name));
+        }
+        LocalFree(name);
+    }
+    CloseHandle(thread);
+}
+
+static void WriteHangReport(ULONGLONG silentMs) {
+    EnterCriticalSection(&s_reportLock);
+    LoadDbgHelp();
+    InitSymbols();
+    SYSTEMTIME now;
+    GetLocalTime(&now);
+    wchar_t stem[64];
+    swprintf_s(stem, L"pirates64_hang_%04u%02u%02u_%02u%02u%02u", now.wYear, now.wMonth, now.wDay, now.wHour,
+               now.wMinute, now.wSecond);
+    static wchar_t s_temp[MAX_PATH];
+    static wchar_t s_hangTextPath[MAX_PATH];
+    static wchar_t s_hangDumpPath[MAX_PATH];
+    if (GetTempPathW(MAX_PATH, s_temp) == 0) {
+        s_temp[0] = L'\0';
+    }
+    const wchar_t* folders[2] = {s_crashDirectory, s_temp};
+    HANDLE text = INVALID_HANDLE_VALUE;
+    for (int i = 0; i < 2 && text == INVALID_HANDLE_VALUE; i++) {
+        if (folders[i][0] == L'\0') {
+            continue;
+        }
+        swprintf_s(s_hangTextPath, L"%s%s.txt", folders[i], stem);
+        swprintf_s(s_hangDumpPath, L"%s%s.dmp", folders[i], stem);
+        text = CreateFileW(s_hangTextPath, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    }
+    if (text == INVALID_HANDLE_VALUE) {
+        LeaveCriticalSection(&s_reportLock);
+        return;
+    }
+
+    // The threads first, before anything is suspended.
+    int threadCount = 0;
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (snapshot != INVALID_HANDLE_VALUE) {
+        THREADENTRY32 entry;
+        entry.dwSize = sizeof(entry);
+        for (BOOL more = Thread32First(snapshot, &entry); more && threadCount < s_hangMaxThreads;
+             more = Thread32Next(snapshot, &entry)) {
+            if (entry.th32OwnerProcessID == GetCurrentProcessId() && entry.th32ThreadID != GetCurrentThreadId()) {
+                s_hangThreadIds[threadCount++] = entry.th32ThreadID;
+            }
+            entry.dwSize = sizeof(entry);
+        }
+        CloseHandle(snapshot);
+    }
+
+    s_crashTextLength = 0;
+    CrashPrint("%s stopped drawing frames (a hang). The game was not stopped.\n\n", PIRATES_PRODUCT_NAME);
+    CrashPrint("Build: %s\n", GetBuildId());
+    CrashPrint("Program: %s\n", CrashUtf8(s_crashExePath));
+    CrashPrint("Time: %04u-%02u-%02u %02u:%02u:%02u\n", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute,
+               now.wSecond);
+    CrashPrint("No frame for: %llu ms (after %lld frames)\n", silentMs, (long long)s_hangFrameCount);
+    CrashPrint("Frame thread: %lu\n\n", s_hangFrameThreadId);
+    // The frame thread first, then the others.
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 0; i < threadCount; i++) {
+            DWORD id = s_hangThreadIds[i];
+            if ((id == s_hangFrameThreadId) != (pass == 0)) {
+                continue;
+            }
+            CrashPrint("Thread %lu%s", id, id == s_hangFrameThreadId ? " (frame thread)" : "");
+            PrintThreadName(id);
+            CrashPrint(":\n");
+            PrintHangThread(id);
+            CrashPrint("\n");
+        }
+    }
+    CrashPrint("System:\n");
+    PrintSystem();
+    CrashPrint("\nModules:\n");
+    PrintModules();
+    DWORD written;
+    WriteFile(text, s_crashText, (DWORD)s_crashTextLength, &written, NULL);
+    CloseHandle(text);
+
+    // The dump last: MiniDumpWriteDump suspends every other thread itself.
+    if (s_dbgHelp.writeDump != NULL) {
+        HANDLE dump = CreateFileW(s_hangDumpPath, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+        if (dump != INVALID_HANDLE_VALUE) {
+            const int type = MiniDumpWithIndirectlyReferencedMemory | MiniDumpWithDataSegs | MiniDumpWithHandleData |
+                             MiniDumpScanMemory | MiniDumpWithUnloadedModules | MiniDumpWithProcessThreadData |
+                             MiniDumpWithFullMemoryInfo | MiniDumpWithThreadInfo;
+            BOOL ok = s_dbgHelp.writeDump(GetCurrentProcess(), GetCurrentProcessId(), dump, (MINIDUMP_TYPE)type, NULL,
+                                          NULL, NULL);
+            CloseHandle(dump);
+            if (!ok) {
+                DeleteFileW(s_hangDumpPath);
+            }
+        }
+    }
+    LeaveCriticalSection(&s_reportLock);
+    char message[MAX_PATH * 3 + 64];
+    sprintf_s(message, "pirates64: no frame for %llu ms, hang report %s\n", silentMs, CrashUtf8(s_hangTextPath));
+    OutputDebugStringA(message);
+}
+
+static bool IsGameInFront() {
+    if (s_bCrashHeadless) {
+        return true;
+    }
+    HWND window = s_hangWindow;
+    return window != NULL && GetForegroundWindow() == window && !IsIconic(window);
+}
+
+static DWORD WINAPI HangWatchdogThread(LPVOID) {
+    int reports = 0;
+    bool reported = false;
+    LONG64 lastSeenFrame = 0;
+    ULONGLONG since = GetTickCount64();  // the later of the last frame and the game coming to the front
+    for (;;) {
+        Sleep(s_hangPollMs);
+        ULONGLONG now = GetTickCount64();
+        LONG64 frame = s_hangFrameCount;
+        if (frame != lastSeenFrame) {
+            lastSeenFrame = frame;
+            since = (ULONGLONG)s_hangLastFrameTick;
+            reported = false;
+        }
+        if (!IsGameInFront()) {
+            since = now;
+            continue;
+        }
+        if (!reported && reports < s_hangMaxReports && now - since >= s_hangThresholdMs) {
+            reported = true;
+            reports++;
+            WriteHangReport(now - since);
+        }
+    }
+}
+
+void NoteFrameForHangWatchdog(void* window) {
+    s_hangLastFrameTick = (LONG64)GetTickCount64();
+    s_hangFrameCount = s_hangFrameCount + 1;
+    s_hangWindow = (HWND)window;
+    if (s_hangWatchdogStarted == 0 && InterlockedCompareExchange(&s_hangWatchdogStarted, 1, 0) == 0) {
+        s_hangFrameThreadId = GetCurrentThreadId();
+        HANDLE thread = CreateThread(NULL, s_crashReporterStack, HangWatchdogThread, NULL,
+                                     STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+        if (thread != NULL) {
+            SetThreadPriority(thread, THREAD_PRIORITY_BELOW_NORMAL);
+            CloseHandle(thread);
+        }
+    }
 }
 
 // Before the game's static initialisers (they are in the compiler's "user" segment, this in "lib"), after the CRT's.

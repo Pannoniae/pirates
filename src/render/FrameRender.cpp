@@ -14,6 +14,7 @@
 #include "input/Input.h"
 #include "menu/PauseMenu.h"
 #include "platform/HeadlessScript.h"
+#include "platform/CrashHandler.h"
 #include "platform/MovieAndGamepad.h"
 #include "platform/WinMain.h"
 #include "render/AdvancedLighting.h"
@@ -282,6 +283,9 @@ void RenderFrame(bool keepHud, float flashDuration, const NiPoint3* lightCentre)
             HeadlessCaptureFrame();
 #endif
             g_spCamera->SwapBuffers();
+#ifdef PIRATES_MODERN
+            NoteFrameForHangWatchdog(g_app.m_hWnd);
+#endif
         }
     }
     if (g_bPrintScreenPressed && g_framesToSkip < 1) {

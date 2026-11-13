@@ -15,8 +15,14 @@
 //     <ms> quit              WM_CLOSE
 //     <ms> shot <file>       the next frame's back buffer, before Present, saved as a 24-bit .bmp (relative to
 //                            the working directory)
+//     <ms> wait <n> [<ms>]   until signal n (0..15) has been raised once more than at the previous wait on it, or
+//                            the timeout (default 120 s); the script's clock restarts at this action's time
 // <ms> is the time since the script started; "+<ms>" is the time after the previous action. Each action is
 // written to the debugger output ("headless: ...").
+// The signals are raised from outside, by a debugger breakpoint at the event waited for, e.g.
+//     bp pirates64!ShowMessageBox "ed pirates64!g_headlessSignals dwo(pirates64!g_headlessSignals)+1; gc"
+#define HEADLESS_SIGNAL_COUNT 16
+extern volatile LONG g_headlessSignals[HEADLESS_SIGNAL_COUNT];
 void StartHeadlessScript(HWND window, const char* commandLine);
 // A key the script holds down at the moment (for code that polls GetAsyncKeyState).
 bool HeadlessKeyHeld(int virtualKey);
