@@ -1,6 +1,6 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
-== after 0.1.3 ==
+== 0.1.4 (2026-11-13) ==
 
 Fixes (always on)
 - Fixed every sound playing about half a second late. (game)
