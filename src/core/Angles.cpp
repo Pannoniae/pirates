@@ -28,23 +28,35 @@ int GetAxisAlignedDistance(unsigned int heading, int distance) {
     if ((int)heading < 0) {
         distance = -distance;
     }
+    // Every caller folds the heading into the first quarter turn, so the second-quarter branch is never taken.
     unsigned int secondQuarter = heading & 0x40000000;
     int quarterAngle = heading & 0x3fffffff;
-#ifdef PIRATES_MODERN
-    // Gameplay fix: past the quarter turn the original's branches below give one minus the sine of the angle past
-    // it, not its cosine; the fix folds the angle back into the first quarter, as SafeGetAxisAlignedDistance folds
-    // the heading.
-    if (secondQuarter && IsFixEnabled(FIX_AxisDistance)) {
-        quarterAngle = 0x3fffffff - quarterAngle;
-        secondQuarter = 0;
-    }
-#endif
     int index = quarterAngle >> 22;
     int fraction = quarterAngle & 0x3fffff;
+#ifdef PIRATES_MODERN
+    // Gameplay fix: in the last step the original interpolates towards the int past its table (below) and its product
+    // wraps, so inside the last 0.35 degrees before a cardinal heading a distance is jagged (+/-0.8%), exact at the
+    // cardinal itself only by accident, and drifts once sounds have played. The fix interpolates from the last entry
+    // to the sine of a quarter turn, one (65536, as the products below scale it), reached at the step's last
+    // fraction, which is the cardinal heading after the callers' fold. The sine is in 32-bit fixed point and the
+    // products are 64-bit (no wrap); long lengths lose their low bits as below.
+    // A ship whose heading is in that band moves differently, so positions part from the original's over time.
+    if (index == SIN_TABLE_SIZE - 1 && IsFixEnabled(FIX_SineTableEnd)) {
+        long long base = secondQuarter ? SIN_TABLE_ONE - g_sinTable[index] : g_sinTable[index];
+        long long sine = (base << 16) + ((long long)fraction << 16) / 0x3fffff;
+        if (distance < 0xffff) {
+            return (int)(sine * distance >> 32);
+        }
+        if (distance < 0xffffff) {
+            return (int)(sine * (distance >> 8) >> 24);
+        }
+        return (int)(sine * (distance >> 16) >> 16);
+    }
+#endif
     // The last step of the quarter turn (the last 0.35 degrees before a cardinal heading, after the fold) interpolates
     // towards the int after the table. The original reads one int past g_sinTable there: in its image the first count
     // of the audio queue's delay histogram (audio/AudioQueue.cpp's s_delayHistogram[0]), 0 until sounds have played.
-    // We fix it at 0, in every build, as the original is before any sound: (0 - 65535) * fraction wraps in 32 bits
+    // We fix it at 0, as the original is before any sound: (0 - 65535) * fraction wraps in 32 bits
     // every 65537 fraction units, so across the step the result is a sawtooth of 64 teeth about +/-0.8% around the
     // sine (992 .. 1007 for a length of 1000), and exactly the length at the step's end (a cardinal heading, which is
     // where ships mostly are: 1000, where interpolating towards 65535 gives 999). Once sounds have played the

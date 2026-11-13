@@ -96,16 +96,33 @@ that'd be nice"); built as a `[Map]` group the map page applies itself in the WA
   gives the original's behaviour back at that one place. Each documented in `changelog.txt` through the
   `/changelog` skill, with its key.
 - Sneak music timers: fix (always on). World generation's dead treasure-temple branch: fix (a gameplay
-  fix: on, with a key). The distance function's wrong branch: fix (the same).
-- `SurfDistance`: stays a toggle, like the other gameplay fixes ("Could make it a toggle, whatever").
+  fix: on, with a key). The distance function's wrong branch: fix (the same); **dropped** later the same day, below.
+- `SurfDistance`: stays a toggle, like the other gameplay fixes ("Could make it a toggle, whatever"); confirmed after
+  the bug-fix audit: "Leave it as a toggle, the sound might be unfamiliar for people".
 - The duel riposte's two difficulty tests: do not fix. The escort copying the flagship's battle damage: leave
   ("seems intended").
-- **Provisional, for the user** (lead, 2026-11-13): the distance function's read past the sine table
-  (`GetAxisAlignedDistance`, core/Angles.cpp): **A, reproduce** chosen over B (the former always-on fix, a smooth
-  999 for a length of 1000) and C (a special case for the exact end of the table). Facts: the original reads one int past
-  the table, the audio queue's first histogram count, 0 until a sound has played. In the last 0.35 degrees before
-  a cardinal heading its 32-bit product wraps: a sawtooth of 64 teeth, +/-0.8% (992 .. 1007 for 1000), and exactly
-  1000 at the cardinal heading itself, where ships mostly are (fleet and AI headings are multiples of 45 degrees).
-  B made the modern game differ from the original there (the sneak's look row, ship positions); A matches the
-  original before any sound; once sounds have played the original drifts with the count and no option reproduces
-  that.
+
+**After the bug-fix audit** (checks/bugfix_audit.tsv; NOTES 2026-11-13, "user decisions on fixes")
+- The distance function's read past the sine table (`GetAxisAlignedDistance`, core/Angles.cpp): "Mathematically
+  right lol. Could be a toggle". A gameplay fix, `SineTableEnd`, on by default: the last table step (the last 0.35
+  degrees before a cardinal heading) interpolates to the sine of a quarter turn, smooth, and exactly the length at
+  the cardinal heading. `SineTableEnd = 0` gives the original's arithmetic back as it is before any sound has played
+  (the int past the table read as 0: a sawtooth of +/-0.8%, exact at the cardinal by accident; the original drifts
+  with a sound counter once sounds have played, which nothing reproduces). Replaces the lead's provisional "A,
+  reproduce" in every build.
+- The distance function's wrong branch, `AxisDistance`: "OK, I agree": **dropped** (enum, key, options line,
+  changelog bullet). Measured to do nothing: every caller folds the heading into the first quarter turn, so the
+  branch it fixed is never reached (worldgen, monthly, save and 5 sailing scripts identical with it on). A stale
+  `AxisDistance` line in a `Config.ini` is ignored.
+- Treasure temples, `TreasureTemples`: "Yes on by default". Kept on. The path it switches on was read end to end:
+  the temple's flat ground is rebuilt after a save and reload (the audit's worry did not hold); a temple could land
+  on a town's own cell, now prevented (NOTES). Its look in game is for the user's test.
+- Terrain streaming cells: "How about we make it done properly? i.e. no races and no memory leaks". The cell pool's
+  entries are reused without a data race between the streaming thread and the main thread (`PIRATES_BUGFIX`,
+  terrain/LandscapeStreaming.cpp; NOTES has the threads and locks). Invisible: no changelog bullet.
+- The spyglass picture's lighting in message boxes (one light, not one more every frame): "Keep our fix yes. Could
+  be a setting idk". Kept, always on; no setting for now. A setting giving the original's brighter look back is a
+  possible later option.
+- The main menu's version line with the build id ("Version 1.0.2.0 (date-commit)"): "Yes it's fine". Kept.
+- `SurfDistance`: "Leave it as a toggle, the sound might be unfamiliar for people". Kept as a gameplay-fix toggle,
+  on by default.

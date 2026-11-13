@@ -3464,3 +3464,108 @@ None of the four items was a render fault; no game, engine or port.patch change 
   19.51: /fp:precise with /arch:AVX2 does not contract), which is the other half of matching x87-at-24-bit float code.
 - pirates.vcxproj: `PiratesFpModel` (default Fast) sets the game code's FloatingPointModel; private builds in
   build/devbuild_fp/{fast,precise} (both with the clock fix).
+
+## 2026-11-13: a wake's first point is 0 / 0 (the /fp:precise build's crash in WakeFunction::Sample)
+
+- `ShipWake::Update` (e1510): for the newest point `along = distanceAlong / (headDistance + m_totalLength)`
+  (e1ad3..e1ae1); on a wake's first point (first update, or after ClearPoints) all three are 0, so along is NaN in
+  the original too. Its clamps (`test ah,5; jp` for `< 0`, `test ah,41h; jnz` for `> 1`) are false for NaN and leave
+  it; `Sample(1 - along * age)` gets NaN. Same transcription in ours; not a slip.
+- `WakeFunction::Sample` (e0a80) converts with `__ftol2` (1f0ddc): `fistp qword` then the low dword, so NaN gives 0
+  (low half of 0x8000000000000000), not 0x80000000: the original reads pixel 0 twice and returns NaN. The point's two
+  vertices, and the inactive ones copied from them, are NaN at alpha 0 (nothing drawn) until the next point is laid.
+- Ours: /fp:precise kept the NaN and indexed with x64's 32-bit `cvttss2si` (0x80000000): access violation.
+  /fp:fast compiled `along < 0` as `!(along >= 0)` (jae after vcomiss), true for NaN: along 0, t 1, spread
+  `m_offset` (m_scale is 0 there), finite vertices at alpha 0. Not visible either way; the strip's bound was finite
+  where the original's is NaN.
+- Fix (both models, no BUGFIX: the original's behaviour): `X87Ftol` (__ftol2's conversion, `cvttsd2si r64`) in
+  Sample and SampleNearest; `IsNanUnderFastMath` (bit test) guards along's clamp so /fp:fast keeps the NaN. Both are
+  plain `(int)` / `false` in the matching build (tucheck verdicts and similarities unchanged). build/tmp_wake: an
+  extract built /fp:fast and /fp:precise gives along = spread = ffc00000 on the first point in both (old code: AV
+  under precise, along 0 / finite under fast) and the same values as before on the following points.
+- Wider: every `(int)` of a float in the game code is x64's 32-bit conversion, not __ftol2's; they differ for NaN and
+  |x| >= 2^31 (the original wraps modulo 2^32 up to 2^63). Not audited.
+
+## 2026-11-13: user decisions on fixes (after the bug-fix audit; docs/features/DECISIONS.md has his words)
+
+- **`SineTableEnd`** (new gameplay fix, on by default; core/Angles.cpp GetAxisAlignedDistance). With it on, the last
+  table step (index 255) interpolates from g_sinTable[255] (65535) to 65536, one in the scale the products use
+  (`>> 16`), over the fractions 0 .. 0x3fffff: the step's last fraction is the cardinal heading, because every caller
+  folds 0x40000000 to 0x7fffffff - h = 0x3fffffff. The table's own scale (sin * 65535) would put sin(90) at 65535 and
+  give a flat 999 for 1000 at the cardinal (the old B); 65536 keeps the cardinal exact as the original is there. The
+  sine is kept in 32-bit fixed point (65535 + f / 0x3fffff cannot be held in 16 bits: the cardinal would floor to
+  999), products in 64 bits, and the original's three length ranges (`>> 8` / `>> 16` of long lengths) so the step
+  joins its neighbour for any length. Off, and in the matching build and the tests (neither macro): decision A
+  unchanged. build/tmp_decisions/angles/run.py (every fraction of the step, both quarter branches, lengths 1000,
+  2000, 32000, 70000, -1000, plus a sweep of the whole half turn): fix off identical to HEAD's Angles.cpp for all
+  42.6M values on x86 plain and x64 modern, and to the original's arithmetic in the step; fix on identical outside the
+  step, monotonic in it, first and last values equal to the original's (999 -> 1000; 31999 -> 32000), within one of
+  floor(length * sine) computed exactly (exact in the first quarter; off by one at 64 fractions in the never-taken
+  second-quarter branch for 70000 and -1000, the 32-bit sine's truncation). Logic oracle, our side only against the existing dumps (seed 1, x64
+  /fp:fast + BUGFIX + MODERN): fixes off, all five sailing scripts identical for 3000 frames; ORACLE_FIXES=13
+  (SineTableEnd alone, build/tmp_decisions/angles/fixon.ps1, side `ours-SineTableEnd`): the first difference is a
+  ship position 33..38 hi units off with the random state equal, at frame 1 (left: AI ship 82; cardinal: the
+  flagship), 3 (calm: ship 17), 5 (right) and 42 (sails). So AI ships do pass through the band in ordinary sailing.
+  Gate: GetAxisAlignedDistance stays `open` (+0x100, checks/known_different.tsv); its similarity moved 0.416 -> 0.153
+  against the committed results/gate/Angles.tsv, which predates 67139f7 (MulWrap, next 0): the non-MODERN source is
+  token-for-token HEAD's.
+- **`AxisDistance` dropped** (enum, `s_fixOptions` row, site, changelog bullet, audit row 122 -> removed). Indices
+  after it shift: ArtifactVillages 13 -> 12, SineTableEnd is 13 (`ORACLE_FIXES`; build/tmp/perfix.ps1's name list
+  updated; the old `ours-fix<N>` folders under build/oracle/sailing* are by the old numbering). Config.ini: IniFile
+  loads every key and Save writes them all, LoadFixOptions reads only the table's keys, so a stale `AxisDistance = 1`
+  is kept in the file and never read; a file without `SineTableEnd` gets the group written back with it = 1.
+  tools/render_oracle/capture.py's OUR_FIXES (the keys set to 0 for the render oracle's runs) still names
+  AxisDistance and lacks SineTableEnd: the render oracle's worker owns that file; until it is updated, our side runs
+  with SineTableEnd on there.
+- **`TreasureTemples`** ("Yes on by default"), read end to end with the fix on. The audit's hazard (flat spot only at
+  generation, gone after a load) does not exist: PrepareTerrains (ed490, LandscapeConfig.cpp:864, run by
+  PrepareSailing after every load: SailingLoop.cpp:357 / 635, LoadSaveMenu.cpp:345) deletes the flat spots and re-adds
+  one per city past the majors and one per `MFE_TreasureTemple` cell of g_featureMap (radius 500, height
+  g_heightMap), the values generation's `AddFeature(true, ...)` uses; Terrain::AttachModels -> FlattenSpots applies
+  the list as terrains stream in. The skip in UseLPTextures (LandscapeConfig.cpp:757) builds the landing party's
+  restorable m_features, not flat spots. So temples are handled as the minor places are. Saved state: g_featureMap,
+  g_heightMap, g_mapFlags, g_oldEventLog, g_landCountMap (SaveGame.cpp:168-181); nothing else derives from a temple.
+  Drawing (FleetAndLandmarks.cpp:403: temple.nif and "@TREASURE @TEMPLE" from DescribeMapFeature's name seed), the
+  landing party (IsNearLandmark 333, HideSceneryNearLandmark 500), treasure maps (ChooseMapQuestSite,
+  DescribeMapFeature's MFI_Temple) and the log record (kind 0, flags rand() % 16; its one reader, TreasureMaps.cpp:494,
+  discards the result) follow the named landmarks' paths. As for named landmarks, a temple chosen as treasure-map
+  scenery is cleared by RemoveMapQuestAt once the treasure is found.
+  Found and fixed (WorldLocations.cpp InitializeWorld, under PIRATES_MODERN, reachable only with the fix on): the
+  "open" test looks at the 8 neighbours, not the cell, and 13 city cells are all land (counted in the original's 20
+  worldgen dumps), so seed 1 put a temple on city 24 and seed 2 on city 9 (the temple took MFE_City until
+  RefreshMapQuestFeatures). The temple now also needs `g_featureMap[cell] <= 0`. The original's named landmarks land
+  on a city cell now and then (5 in 20 dumps): left alone.
+  Checked headless (build/tmp_decisions/temples: real LandscapeConfig AddFeature / PrepareTerrains on a manager with
+  no terrains, real SaveGame / LoadSavedGame, the worldgen "before" dumps, seeds 1-20): fix on, 8-20 temples a world,
+  all on land-count-9 cells with height >= 0, none on or next to a city (nearest 2 cells), each with its log record and
+  one generation spot; PrepareTerrains rebuilds the identical temple spots; SaveGame, every saved region cleared,
+  LoadSavedGame: 35 / 35 regions identical, the same spots rebuilt; landmark log 64-77 of 256; every label resolves
+  through Text.INI. Fix off: 0 temples, 81 generation spots, the original's random state; `run.py worldgen --seeds 20
+  --build modern` all identical (existing dumps). Assets: unpacked/Pak7/temple.nif and its 13 textures,
+  treasure_map_icon_temple.dds (Pak3), text.ini [TREASURE] (20) and [TEMPLE] (7); other languages not checked.
+  Not fixed: a second new career in one session keeps the first world's flat spots (InitializeWorld appends; the
+  original does it with every minor place too: a separate class 2 candidate, DeleteFlatSpots at a new world's start).
+  Harness: the worldgen test ignores ORACLE_FIXES (only OracleLoadState applies it; worldgen.cpp does not call it).
+- **Spyglass picture light** (one light, not one more per frame): kept, always on, no setting for now. **Version line
+  with the build id**: kept. **`SurfDistance`**: stays a toggle.
+- **Terrain streaming's cell pool** ("no races and no memory leaks"). The original's NewStreamedCell (117e90, no lock,
+  callers 116880 RequestCells and 117b80 LoadNextCells) never reuses an entry: its scan marks each free entry in use
+  and still allocates a new one, so the pool grows by 12 bytes per streamed cell and the scan gets longer. Who touches
+  the pool: the streaming thread (Run, always under g_landscapeMutex) allocates in LoadNextCells (context mutex, then
+  m_attachMutex) and RequestCells (m_attachMutex), and gives back in Recalculate's map unloading (unloadMaps,
+  unloadCells, loadedCells; BUGFIX only). The main thread gives back in Update (cells to unload: loadedCells +
+  unloadCells; the maps' cells: loadedCells + unloadMaps; failed attaches: m_attachMutex), UnloadAllCells (loadedCells
+  only), RefreshLandscape (g_landscapeMutex, loadedCells, unloadCells, context) and the destructor (all locks).
+  Update's unload give-backs and UnloadAllCells hold neither g_landscapeMutex nor m_attachMutex, so with the old
+  BUGFIX's reuse they raced NewStreamedCell's scan: m_bInUse written on one thread and read on the other, the entry
+  re-handed while the giver might still read it. Now (PIRATES_BUGFIX) one innermost lock, an SRWLOCK file static
+  (s_cellPoolLock): NewStreamedCell's whole body and every give-back (FreeStreamedCell, eight sites, each after the
+  giver's last use of the entry) take it, and nothing else is taken while it is held, so it adds no edge to the
+  existing lock order (no inversion possible; the existing orders are the original's and untouched). Each entry is in
+  exactly one queue at a time and is given back when it leaves the last, so nothing is lost or given back twice. The
+  original's code is the #else, unchanged. Stress test build/tmp_decisions/streaming/pool_stress.cpp: an extract of
+  the pool and every site with the same mutexes and orders, two threads, 3M streaming passes (4.48M entries handed out
+  and given back, pool = peak in flight = 1,231) and 2M under /fsanitize=address (no report; ASan does not detect
+  races, the lock argument does); assertions on double use, double free, fields overwritten while owned, and loss. The
+  original's variant ends with one pool entry per cell ever streamed (297,689 for 200k passes). Application Verifier
+  not tried. Gate verdicts unchanged (results/gate/LandscapeStreaming.tsv byte-identical).

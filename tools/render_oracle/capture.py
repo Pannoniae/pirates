@@ -310,6 +310,7 @@ CLOCK_HZ = 30   # the pinned game clock's frame rate: every RenderFrame is 1/30 
 PIN_CLOCK = [True]
 TRACE_RAND = [None]   # --trace-rand N: rand()'s callers between RenderFrame N and N + 1 after the gate
 TRACE_RAND_END = [None]  # --trace-rand N-M: from RenderFrame N to M + 1
+EXTRA_BP = [None]     # --extra-bp NAME (repeatable, ours only): log each entry of the function with its frame
 PARTICLES = [None]    # --particles N: log the particle updates / emissions of RenderFrames 1..N after the gate
 CLOCK_RESET = [True]  # --no-clock-reset turns it off
 
@@ -504,6 +505,8 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
                     caller = dd.read_u32(c.Esp) - BASE
                     st.setdefault('rand_calls', []).append(dump.label_of(caller) if 0 < caller < 0x400000
                                                            else '%x' % (caller + BASE))
+                    if t != r.game_tid:
+                        st['rand_calls'][-1] += ' [thread %x]' % t
                     if TRACE_RAND_END[0] != TRACE_RAND[0]:
                         st['rand_calls'][-1] += ' @%d' % st['frames']
                 d.bp(rand_entry, rand_call)
@@ -749,9 +752,13 @@ def cdb_script(view, seed, frames, side='ours'):
                   'eq pirates64!_imp_timeGetTime @$t9+40',
                   'dq pirates64!_imp_timeGetTime L1']
     lines += [
-        'bp /1 pirates64!InitializeWorld ".echo InitializeWorld entered; r $t2 = 2; be 1; gc"',
-        'bp pirates64!rand+9 ".if (@$t2 == 2) { ed @rax+28 @$t1; r $t12 = @rax; r $t2 = 1; bd 1; .echo rand state seeded }; gc"',
-        'bp pirates64!srand ".if (@$t2 == 1) { r rcx = @$t1 + @$t0 + 1; r $t0 = @$t0 + 1; .echo srand pinned }; gc"',
+        # $t18: the game thread (the one arming the pins); rand / srand of other threads are left alone, as dump.py.
+        'r $t18 = 0',
+        'bp /1 pirates64!InitializeWorld ".echo InitializeWorld entered; r $t2 = 2; r $t18 = @$tid; be 1; gc"',
+        'bp pirates64!rand+9 ".if ((@$t2 == 2) & (@$tid == @$t18)) { ed @rax+28 @$t1; r $t12 = @rax; r $t2 = 1; bd 1; '
+        '.echo rand state seeded }; gc"',
+        'bp pirates64!srand ".if ((@$t2 == 1) & (@$tid == @$t18)) { r rcx = @$t1 + @$t0 + 1; r $t0 = @$t0 + 1; '
+        '.echo srand pinned } .elsif (@$t2 == 1) { .printf \\"srand on thread %x left alone\\n\\", @$tid }; gc"',
     ]
     warm = bool(v.get('warm'))
     ret = 'r rip = poi(@rsp); r rsp = @rsp + 8; '
@@ -768,7 +775,7 @@ def cdb_script(view, seed, frames, side='ours'):
     if v['gate'][1]:
         # Paths without InitializeWorld (the developer screens) arm the random pins at the view's entry; after the
         # warm-up they are armed again there (be 1: the rand+9 breakpoint disabled itself after the first seeding).
-        arm = 'r $t2 = 2; be 1; ' if v['action'] not in (6, None) else ''
+        arm = 'r $t2 = 2; r $t18 = @$tid; be 1; ' if v['action'] not in (6, None) else ''
         if warm:
             # Counted only once the warm-up is over ($t5 4: the tavern view's first tavern is the warm-up's).
             lines.append('bp pirates64!%s ".if ((@$t5 == 4) & (@$t3 == 0)) { r $t3 = 1; %s%s.echo view entered }; '
@@ -860,11 +867,14 @@ def cdb_script(view, seed, frames, side='ours'):
                      '.printf \\" %%x %%x %%x\\", dwo(@$t16 + @$t15 * 0x28 + 0x18), dwo(@$t16 + @$t15 * 0x28 + 0x1c), '
                      'dwo(@$t16 + @$t15 * 0x28 + 0x20) }; .printf \\" END\\" }; gc"'
                      % (GRAVITY[0][0], GRAVITY[0][1], gchain))
+    for k, name in enumerate(EXTRA_BP[0] or ()):
+        # --extra-bp NAME: an EXTRABP line (thread, RenderFrame count) at every entry of pirates64!NAME.
+        lines.append('bp%d pirates64!%s ".printf \\"EXTRABP %s %%x %%d\\n\\", @$tid, @$t4; gc"' % (80 + k, name, name))
     if TRACE_RAND[0] is not None:
         # rand()'s callers between RenderFrame N and N + 1 after the gate: RANDCALL lines. Breakpoint 99 starts
         # disabled; the RenderFrame breakpoint enables it for that one frame (a condition on every rand call of
         # every frame is far too slow in the particle-heavy scenes).
-        lines.append('bp99 pirates64!rand ".printf \\"RANDCALL \\"; ln poi(@rsp); gc"')
+        lines.append('bp99 pirates64!rand ".printf \\"RANDCALL %x %d \\", @$tid, @$t4; ln poi(@rsp); gc"')
         lines.append('bd 99')
     if warm:
         # Sailing after the warm-up's "sail away": after warm_frames, the view (sailing_warm) or the career quit to
@@ -1145,6 +1155,7 @@ def main():
                    help='do not reset the input-log clock at the career start / the gate (CLOCK_STATE)')
     p.add_argument('--particles', type=int, help='log particle updates / emissions of RenderFrames 1..N '
                    '(<side>_particles.tsv)')
+    p.add_argument('--extra-bp', action='append', help='ours: log every entry of this function with its frame')
     p.add_argument('--trace-rand', help='log rand()\'s callers between RenderFrame N and N + 1 (N-M: N to M + 1)')
     p.add_argument('--no-resync', action='store_true', help='ours: PIRATES_D3DX_RESYNC=0 (side <side>_noresync)')
     p.add_argument('--real-clock', action='store_true',
@@ -1156,6 +1167,7 @@ def main():
     a = p.parse_args()
     SIZE[:] = [int(x) for x in a.size.lower().split('x')]
     PIN_CLOCK[0] = not a.real_clock
+    EXTRA_BP[0] = a.extra_bp
     if a.trace_rand:
         lo, _, hi = a.trace_rand.partition('-')
         TRACE_RAND[0] = int(lo)

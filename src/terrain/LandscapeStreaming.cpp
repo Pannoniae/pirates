@@ -31,6 +31,28 @@ enum {
     STREAM_CELL_POOL_SIZE = 100,
 };
 
+#ifdef PIRATES_BUGFIX
+// The cell pool's lock. The thread takes entries (NewStreamedCell, under g_landscapeMutex and m_attachMutex); the
+// foreground's Update and UnloadAllCells and the thread's Recalculate give them back under other mutexes, so every
+// read or write of m_bInUse and of m_cellPool is under this lock. It is the innermost lock: nothing else is taken
+// while it is held. A give-back comes after the giver's last use of the entry.
+static SRWLOCK s_cellPoolLock = SRWLOCK_INIT;
+
+struct CellPoolLock {
+    CellPoolLock() {
+        AcquireSRWLockExclusive(&s_cellPoolLock);
+    }
+    ~CellPoolLock() {
+        ReleaseSRWLockExclusive(&s_cellPoolLock);
+    }
+};
+
+static void FreeStreamedCell(StreamedCell* entry) {
+    CellPoolLock lock;
+    entry->m_bInUse = false;
+}
+#endif
+
 __declspec(noinline) int FLandscapeStreamController::GetControlMode()
 {
     m_mutex.Lock();
@@ -128,7 +150,11 @@ bool FLandscapeStreamController::Update(const NiPoint3* position) {
                 StreamedCell* entry = m_cellsToUnload.RemoveHead();
                 FLandscape* landscape = entry->m_pLandscape;
                 FLandscapeCell* cell = entry->m_pCell;
+#ifdef PIRATES_BUGFIX
+                FreeStreamedCell(entry);
+#else
                 entry->m_bInUse = false;
+#endif
                 if (landscape->m_bLoaded) {
                     OutputStreamRemarksF(RL_Detail, "Unloading cell %dx%d from landscape (%s)",
                                          cell->m_x / (landscape->m_cellWidth - 1),
@@ -146,7 +172,11 @@ bool FLandscapeStreamController::Update(const NiPoint3* position) {
                 while (pos != NULL) {
                     StreamedCell* entry = m_loadedCells.Get(pos);
                     if (entry->m_pLandscape == landscape) {
+#ifdef PIRATES_BUGFIX
+                        FreeStreamedCell(entry);
+#else
                         entry->m_bInUse = false;
+#endif
                         m_loadedCells.RemovePos(pos);
                     } else {
                         pos = m_loadedCells.GetNextPos(pos);
@@ -189,7 +219,11 @@ bool FLandscapeStreamController::Update(const NiPoint3* position) {
         if (!landscape->m_bLoaded) {
             OutputStreamRemarksF(RL_Info, "Attempt to stream cell for landscape that is not loaded (landscape=%s)",
                                  landscape->m_name);
+#ifdef PIRATES_BUGFIX
+            FreeStreamedCell(entry);
+#else
             entry->m_bInUse = false;
+#endif
         } else {
             unsigned int column = cell->m_x / (landscape->m_cellWidth - 1);
             unsigned int row = cell->m_y / (landscape->m_cellHeight - 1);
@@ -287,7 +321,7 @@ void FLandscapeStreamController::Recalculate() {
                     if (entry->m_pCell != NULL && entry->m_pLandscape == landscape) {
 #ifdef PIRATES_BUGFIX
                         // Back to the pool: the map unloading drops the cell, and nothing else frees the entry.
-                        entry->m_bInUse = false;
+                        FreeStreamedCell(entry);
 #endif
                         m_cellsToUnload.RemovePos(pos);
                     } else {
@@ -300,7 +334,7 @@ void FLandscapeStreamController::Recalculate() {
                     StreamedCell* entry = m_loadedCells.Get(pos);
                     if (entry->m_pCell != NULL && entry->m_pLandscape == landscape) {
 #ifdef PIRATES_BUGFIX
-                        entry->m_bInUse = false;
+                        FreeStreamedCell(entry);
 #endif
                         m_loadedCells.RemovePos(pos);
                     } else {
@@ -422,7 +456,11 @@ bool FLandscapeStreamController::RefreshLandscape(FLandscape* landscape) {
         if (entry->m_pLandscape == landscape) {
             landscape->UnloadCell(entry->m_pCell->m_x / (landscape->m_cellWidth - 1),
                                   entry->m_pCell->m_y / (landscape->m_cellHeight - 1));
+#ifdef PIRATES_BUGFIX
+            FreeStreamedCell(entry);
+#else
             entry->m_bInUse = false;
+#endif
             m_loadedCells.RemovePos(pos);
         } else {
             pos = m_loadedCells.GetNextPos(pos);
@@ -434,7 +472,11 @@ bool FLandscapeStreamController::RefreshLandscape(FLandscape* landscape) {
     while (pos != NULL) {
         StreamedCell* entry = m_cellsToUnload.Get(pos);
         if (entry->m_pLandscape == landscape) {
+#ifdef PIRATES_BUGFIX
+            FreeStreamedCell(entry);
+#else
             entry->m_bInUse = false;
+#endif
             m_cellsToUnload.RemovePos(pos);
         } else {
             pos = m_cellsToUnload.GetNextPos(pos);
@@ -465,7 +507,11 @@ void FLandscapeStreamController::UnloadAllCells() {
         FLandscape* landscape = entry->m_pLandscape;
         landscape->UnloadCell(entry->m_pCell->m_x / (landscape->m_cellWidth - 1),
                               entry->m_pCell->m_y / (landscape->m_cellHeight - 1));
+#ifdef PIRATES_BUGFIX
+        FreeStreamedCell(entry);
+#else
         entry->m_bInUse = false;
+#endif
     }
     m_loadedCells.RemoveAll();
     ReleaseMutex(m_loadedCellsMutex.m_handle);
@@ -653,6 +699,9 @@ bool FLandscapeStreamController::LoadNextCells() {
 }
 
 StreamedCell* FLandscapeStreamController::NewStreamedCell() {
+#ifdef PIRATES_BUGFIX
+    CellPoolLock lock;
+#endif
     for (unsigned int i = 0; i < m_cellPool.GetSize(); i++) {
         StreamedCell* entry = m_cellPool.GetAt(i);
         if (entry == NULL) {

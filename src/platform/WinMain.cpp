@@ -151,8 +151,8 @@ static constexpr FixOption s_fixOptions[] = {
     {FIX_SurfDistance, "SurfDistance", "Surf sound distance"},
     {FIX_LandingPartyBackUp, "LandingPartyBackUp", "Landing party steps back"},
     {FIX_TreasureTemples, "TreasureTemples", "Inland treasure temples"},
-    {FIX_AxisDistance, "AxisDistance", "Distances along headings"},
     {FIX_ArtifactVillages, "ArtifactVillages", "Indian artifacts"},
+    {FIX_SineTableEnd, "SineTableEnd", "Movement near due N, E, S, W"},
 };
 static_assert(sizeof(s_fixOptions) / sizeof(s_fixOptions[0]) == FIX_COUNT, "an entry for every gameplay fix");
 static constexpr bool AreFixOptionsInOrder() {

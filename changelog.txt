@@ -86,9 +86,9 @@ Each key sits in the `[Fixes]` group of `Config.ini`. Set one to 0 (or switch it
 - The "closest" villain quest is now measured to the mission's city. Vanilla measured to the corner of the map. (game, gameplay fix: `ClosestVillainQuest`)
 - The distance to the surf line is now a real distance to the shore, which sets how loud the surf is. Vanilla's maths mostly measured to the nearer end of a coast segment. (game, gameplay fix: `SurfDistance`)
 - Landing parties put ashore just off the beach now step back onto land. Vanilla gave up as soon as the leader took one step back. (game, gameplay fix: `LandingPartyBackUp`)
-- The world generator now places the inland treasure temples it was written to place. Vanilla skipped exactly the cells they go on, so no world had one. Changes every newly generated world. (game, gameplay fix: `TreasureTemples`)
-- Distances along a heading past a quarter turn now use the cosine. Vanilla used one minus the sine there, which bends some movement off course. (game, gameplay fix: `AxisDistance`)
+- The world generator now places the inland treasure temples it was written to place. Vanilla skipped exactly the cells they go on, so no world had one. A temple is never put on a town. Changes every newly generated world. (game, gameplay fix: `TreasureTemples`)
 - The shrunken head and the shaman stick now win back Indian villages that a lost delivery or a used-up offer turned cold, quicker the better the artifact. Without one, villages now warm up slower than vanilla, same as Jesuit missions without a cross. Vanilla gave the artifact's effect to English cities, so it did nothing for the natives. (game, gameplay fix: `ArtifactVillages`)
+- Ships, walkers and cameras now move smoothly when headed within a third of a degree of due north, east, south or west. Vanilla read one number past the end of its sine table there, so distances came out jagged by up to 0.8%, landed exactly right on the compass point only by luck, and drifted further once any sound had played. Over a long game this changes where AI ships end up. (game, gameplay fix: `SineTableEnd`)
 
 Known vanilla quirks left as they are
 These are the original game's, kept on purpose. Not our bugs.

@@ -721,8 +721,8 @@ enum eGameplayFix {
     FIX_SurfDistance,          // the distance to the surf line is a distance to the segment
     FIX_LandingPartyBackUp,    // a landing party whose spot is in the water steps back to land instead of failing
     FIX_TreasureTemples,       // the world generator places the inland treasure temples it was written to place
-    FIX_AxisDistance,          // the second quarter turn of the sine table reads the cosine, not one minus the sine
     FIX_ArtifactVillages,      // the Indian artifact's monthly odds go to the Indian villages, not the English cities
+    FIX_SineTableEnd,          // the sine table's last step ends at the sine of a quarter turn, not past the table
     FIX_COUNT
 };
 extern bool g_fixEnabled[FIX_COUNT];

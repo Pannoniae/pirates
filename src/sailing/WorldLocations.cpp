@@ -635,7 +635,14 @@ void InitializeWorld(bool loaded)
                 if (g_landCountMap[cell] == s_fullLandCount
                     && (g_landCountMap[cell - 1] <= s_placeMinLandCount
                         || g_landCountMap[cell + 1] <= s_placeMinLandCount)
-                    && seed % s_templeSpacing == 0) {
+                    && seed % s_templeSpacing == 0
+#ifdef PIRATES_MODERN
+                    // Gameplay fix (TreasureTemples; only reached with it on): not on a place's own cell. The open
+                    // test above looks only at the neighbours, and 13 cities stand on all-land cells; a temple
+                    // there would take the city's feature until RefreshMapQuestFeatures gives it back.
+                    && g_featureMap[cell] <= 0
+#endif
+                ) {
                     short groundHeight = g_heightMap[cell];
                     g_featureMap[cell] = MFE_TreasureTemple;
                     g_pLandscapeManager->AddFeature(true, x * 1000.0f, y * 1000.0f, (float)groundHeight, 500.0f);
