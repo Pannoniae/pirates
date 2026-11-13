@@ -693,7 +693,6 @@ int g_gameFrameCount;
 GamepadRumbleRamp g_rumbleRamps[2];
 NiColor g_tavernBackgroundColor;
 int g_interfaceClipRect[4];
-int g_musicPositionMs;
 int g_musicStartMs;
 Sound2D* g_danceMusicSound;
 int g_sailingSettleFrames;

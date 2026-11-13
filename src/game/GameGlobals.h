@@ -666,8 +666,8 @@ extern NiColor g_tavernBackgroundColor;          // all zero, among the engine's
 extern int g_interfaceClipRect[4];
 
 // Music and the dance (dance/Dance).
-extern int g_musicPositionMs;   // how far the music playing is, in ms
-extern int g_musicStartMs;      // never written that the code shows; Dance subtracts it from g_musicPositionMs
+// How far the music playing is, in ms, is g_audioSystem.m_startPosition (the same address: Sound2D::Update writes it).
+extern int g_musicStartMs;      // never written that the code shows; Dance subtracts it from the music's position
 extern Sound2D* g_danceMusicSound;  // the dance music's sound handle
 
 // Sailing (sailing/SailingLoop).

@@ -275,7 +275,7 @@ s_dancers / Dancer	src/dance/Dance.cpp	fields named from Dance's body only (role
 eDanceStep (STEP_LEFT .. STEP_BACK)	src/dance/Dance.cpp	from the moves and the keypad keys that press them; left / right could be mirrored
 STEP_ANIM_CUE / STEP_ANIM_PLAIN_CUE / DAUGHTER_ANIM_*	src/dance/Dance.cpp	animation ids read from how Dance blends them; not checked against the .kfm text keys
 s_bDanceHints / s_bDanceHideCulled / s_bDanceFlourishPending	src/dance/Dance.cpp	from Dance's body only
-g_musicPositionMs / g_musicStartMs / g_danceMusicSound	src/game/GameGlobals.h	from Dance's uses only (4ed510, 4ca90c, 4c7348)
+g_musicStartMs / g_danceMusicSound	src/game/GameGlobals.h	from Dance's uses only (4ca90c, 4c7348); 4ed510 was a second name for g_audioSystem.m_startPosition, merged 2026-11-13
 g_bCrewModelHasPirateNation / GetCrewModelNation	src/scene/CrewModels.h	the table's values and Dance's two clamps; the other kinds' meaning unread
 g_tavernBackgroundColor	src/game/GameGlobals.h	u011's name; 327424 sits among the engine's statics and is all zero: probably NiColor::BLACK
 g_battleDeckModels / g_shipBattleModels	battle/ShipBattleCore.h	the *-battle.kfm clones get the crew, the guns' animations 3 / 4 and the sinking; "deck" is a guess

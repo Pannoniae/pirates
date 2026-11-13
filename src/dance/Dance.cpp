@@ -499,7 +499,7 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
         }
 
         // The beats: the music's cues while they last, then on at the last beat's length.
-        int musicMs = g_musicPositionMs - g_musicStartMs;
+        int musicMs = g_audioSystem.m_startPosition - g_musicStartMs;
         if (danceState & DANCE_PAST_LAST_CUE) {
             musicMs = lagMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f) - startMs;
         }
@@ -1193,7 +1193,7 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
             double timeout = timeGetTime() + 3000.0;
             do {
                 startMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
-            } while (timeGetTime() <= timeout && g_musicPositionMs <= g_musicStartMs);
+            } while (timeGetTime() <= timeout && g_audioSystem.m_startPosition <= g_musicStartMs);
             danceState |= DANCE_MUSIC_PLAYING;
         }
     } while (!g_bQuitting && !(danceState & DANCE_OVER));
