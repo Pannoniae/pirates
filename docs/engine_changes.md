@@ -374,6 +374,48 @@ calls) sampled bilinear in ours. Seen on the screen-transition quad (SetQuadText
 port.patch: NiTexturingProperty.cpp. The constructor with arguments keeps 1.2.2's header default (`FILTER_BILERP`);
 whether 1.1.2's header had the same default is not established (its call sites in the image push the value).
 
+## 16. Particle emitters: random draws per particle (render oracle; ported 2026-11-13)
+
+Both engines draw particle randomness from the game thread's CRT `rand()` (the image: IAT 0x6C0304, the same slot as
+the game's logic), so every draw the engine makes or skips shifts every later random game decision. Found by the
+oracle: tavern frame 2, 35 `EmitParticles` calls, 22 particles, the original 158 draws, ours 146 (frame 3: 18
+particles, 126 / 120). Every `rand` reference in the image's engine band was listed (`build/tmp_engine/randsites.py`:
+direct `call [rand]` and `mov reg, [rand]`; only the mesh emitter calls NiUnitRandom 0x1A8990 itself) and each
+function read against 1.2.2.
+
+Draws per emitted particle, in order (u = rand() / 32767, s = 2u - 1):
+
+| path | Firaxis 1.1.2 (image) | 1.2.2 as shipped |
+|---|---|---|
+| `NiPSysEmitter::EmitParticles` (0x1AF900) | AddParticle first (full: return, **no draw**); speed u, declination s, planar s, life span u; never skips | life span u **first**; age > life span: **skip** (1 draw, no particle); AddParticle (full: return after 1 draw); speed u, declination s, planar s |
+| `NiPSysBoxEmitter` (0x1BA270) | 3: first -> y (height), second -> x (width), third -> z (depth) | 3, order of `NiPoint3(...)` arguments unspecified |
+| `NiPSysSphereEmitter` (0x1B1D30) | 3: radius, phi, theta | same |
+| `NiPSysCylinderEmitter` (0x1B98F0) | 3: radius, phi, height | same |
+| `NiPSysRotationModifier::Initialize` (0x1B2D60) | with rotations and random axis: 2 (phi, theta) | same |
+| `NiPSysSpawnModifier::SpawnParticles` / `SpawnParticle` (0x1B2100 / 0x1B21E0) | percentage u (only below the generation limit), count u; per spawned particle after AddParticle: speed chaos, dec chaos, planar chaos, life span | same |
+| `NiPSysGravityModifier::Update` (0x1B7170), per particle per update | turbulence != 0: 3 (x, y, z), **also without a gravity object** (axis as given, origin) | same 3, but returns at once without a gravity object; spherical: no-decay + turbulence uses the un-unitised direction, decay + turbulence pulls along the gravity axis |
+| `NiPSysTurbulenceFieldModifier`, `NiPSysMeshEmitter` | per particle draws (not compared) | - |
+| old `NiParticleSystemController::AddNewParticle` (0x1A9060), new particle | age u, speed u, dec s, planar s, life span u, box y, x, z | same, box order unspecified |
+| old, spawned particle; `SpawnParticles` (0x1AA9B0); `NiParticleRotation::Initialize` (0x1AC3B0) | speed chaos, dec chaos, planar chaos, life span; percentage; random axis 2 | same |
+| NiUnitRandom / NiSymmetricRandom | `rand() * 3.051851e-05f`; `rand() * 6.103702e-05f - 1` | `rand() / 32767.0f`; `-1 + 2 * rand() / 32767.0f` |
+
+The difference that moves the stream is the first row: 1.2.2 makes 1 draw for a particle born dead and skips the rest
+(4 + 3 for a box emitter, + 2 with a random-axis rotation modifier), 1.1.2 makes all of them and creates the particle,
+which the age-death modifier removes at the next update (so it is drawn for one frame). 68 of the 940 shipped emitters
+can give a particle a life span below its age (e.g. fx_candle_flame's "P Cloud glow01/02": 0.067 +- 0.5 s; the
+lanterns' PCloud: 0.67 +- 1). In the tavern every emitter is a box emitter, the lanterns with a random-axis rotation:
+1.1.2 draws 7 per particle (9 for the lanterns): frame 2 = 2 x 9 + 20 x 7 = 158, frame 3 = 18 x 7 = 126, exactly the
+original's counts (no game draws in those frames); ours made 6 fewer per dead-born particle (2 at frame 2, 1 at frame 3).
+The other rows change which value feeds which quantity or what is drawn in cases the shipped data does not reach
+(survey of all 82 particle NIFs, `build/tmp_engine/survey.py`: every gravity modifier has an object, all with
+turbulence are planar; no turbulence-field or mesh emitters).
+
+port.patch: NiPSysEmitter.cpp (1.1.2's order, no dead-at-birth skip), NiPSysBoxEmitter.cpp and
+NiParticleSystemController.cpp (draw order y, x, z), NiPSysGravityModifier.cpp (no-object path, spherical direction),
+NiMath.inl (the reciprocal constants). Test: `nifload --rand <nif> [kf] [frames=M] [seed=N]` (tests/engine/nifload.cpp)
+counts rand() per frame and per EmitParticles call. Not ported: the turbulence-field and mesh emitters (not compared;
+unused by the game's files).
+
 ## 9. NiFile: the game's files by default (2026-11-13, build lane; missed by the first inventory)
 
 `NiFile::GetFile` (fcad0) is `jmp [326594]`, and 326594 holds fcaa0 (`AssetFile::Create`, core/AssetIndex) in

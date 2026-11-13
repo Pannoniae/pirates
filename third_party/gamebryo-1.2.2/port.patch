@@ -2008,6 +2008,26 @@
  }
  //---------------------------------------------------------------------------
  inline float NiSqr (float fValue)
+@@ -152,14 +157,17 @@
+     return rand();
+ }
+ //---------------------------------------------------------------------------
++// Pirates! port: Firaxis's 1.1.2 multiplies by the float reciprocals
++// (NiUnitRandom 0x1A8990: rand() * 3.051851e-05f; the symmetric form inlined
++// as rand() * 6.103702e-05f - 1.0f), not divides.
+ inline float NiUnitRandom ()
+ {
+-    return float(NiRand())/float(RAND_MAX);
++    return float(NiRand()) * (1.0f / 32767.0f);
+ }
+ //---------------------------------------------------------------------------
+ inline float NiSymmetricRandom ()
+ {
+-    return -1.0f + 2.0f*float(NiRand())/float(RAND_MAX);
++    return float(NiRand()) * (2.0f / 32767.0f) - 1.0f;
+ }
+ //---------------------------------------------------------------------------
+ inline unsigned int NiFastLog (unsigned int uiNum)
 --- a/CoreLibs/NiMain/Win32/NiPoint3_Win32.cpp
 +++ b/CoreLibs/NiMain/Win32/NiPoint3_Win32.cpp
 @@ -89,7 +89,7 @@
@@ -2206,6 +2226,27 @@
                  NiPoint3 kTangent;
                  NiMatrixTimesPoint(kTangent, kXform.m_Rotate, 
                      (pkSrcTangent[usVert]));
+--- a/CoreLibs/NiOldParticle/NiParticleSystemController.cpp
++++ b/CoreLibs/NiOldParticle/NiParticleSystemController.cpp
+@@ -659,10 +659,15 @@
+         pkNewParticle->m_usGeneration = 0;
+         pkNewParticle->m_kRotationAxis = NiPoint3::UNIT_X;
+ 
++        // Pirates! port: the draws in Firaxis's 1.1.2 order (0x1A9060): the
++        // first feeds y (height), the second x (width), the third z (depth).
++        float fRandY = NiUnitRandom();
++        float fRandX = NiUnitRandom();
++        float fRandZ = NiUnitRandom();
+         pkVertex[usNumActive] = NiPoint3(
+-            m_fEmitterWidth * (NiUnitRandom() - 0.5f),
+-            m_fEmitterHeight * (NiUnitRandom() - 0.5f),
+-            m_fEmitterDepth * (NiUnitRandom() - 0.5f));
++            m_fEmitterWidth * (fRandX - 0.5f),
++            m_fEmitterHeight * (fRandY - 0.5f),
++            m_fEmitterDepth * (fRandZ - 0.5f));
+         if (m_pkEmitter)
+         {
+             // Update initial velocity
 --- a/CoreLibs/NiParticle/NiMeshParticleSystem.cpp
 +++ b/CoreLibs/NiParticle/NiMeshParticleSystem.cpp
 @@ -321,3 +321,10 @@
@@ -2230,6 +2271,140 @@
      virtual void UpdateSelectedDownwardPass(float fTime);
      virtual void UpdateRigidDownwardPass(float fTime);
      virtual void UpdatePropertiesDownward(NiPropertyState* pkParentState);
+--- a/CoreLibs/NiParticle/NiPSysBoxEmitter.cpp
++++ b/CoreLibs/NiParticle/NiPSysBoxEmitter.cpp
+@@ -43,10 +43,16 @@
+     NiTransform& kEmitterToPSys, NiPoint3& kPosition, NiPoint3& kVelocity)
+ {
+     // Compute random initial position in Box.
++    // Pirates! port: the draws in Firaxis's 1.1.2 order (0x1BA270): the
++    // first feeds y (height), the second x (width), the third z (depth).
++    // Argument evaluation order is unspecified, so it is spelled out.
++    float fRandY = NiUnitRandom();
++    float fRandX = NiUnitRandom();
++    float fRandZ = NiUnitRandom();
+     kPosition = NiPoint3(
+-        m_fEmitterWidth * (NiUnitRandom() - 0.5f),
+-        m_fEmitterHeight * (NiUnitRandom() - 0.5f),
+-        m_fEmitterDepth * (NiUnitRandom() - 0.5f));
++        m_fEmitterWidth * (fRandX - 0.5f),
++        m_fEmitterHeight * (fRandY - 0.5f),
++        m_fEmitterDepth * (fRandZ - 0.5f));
+    
+     // Update position.
+     kPosition = kEmitterToPSys * kPosition;
+--- a/CoreLibs/NiParticle/NiPSysEmitter.cpp
++++ b/CoreLibs/NiParticle/NiPSysEmitter.cpp
+@@ -60,15 +60,14 @@
+ 
+     for (unsigned short us = 0; us < usNumParticles; us++)
+     {
+-        // Check to make sure the particle is not already dead. If so,
+-        // don't create the particle in the first place.
++        // Pirates! port: Firaxis's 1.1.2 (0x1AF900) has no dead-at-birth
++        // test: the particle is added first (a full system returns before any
++        // rand() draw), then speed, declination, planar angle and life span
++        // are drawn in that order. A particle born dead lives until the next
++        // NiPSysAgeDeathModifier update. The game's logic shares the CRT
++        // rand() stream, so the number and order of draws must be 1.1.2's
++        // (docs/engine_changes.md 16).
+         float fAge = pfAges[us];
+-        float fLifeSpan = m_fLifeSpan + m_fLifeSpanVar * (NiUnitRandom() -
+-            0.5f);
+-        if (fAge > fLifeSpan)
+-        {
+-            continue;
+-        }
+ 
+         // Get pointer to new particle data.
+         unsigned short usNewIndex = pkData->AddParticle();
+@@ -86,16 +85,19 @@
+         float fSpeed = m_fSpeed + m_fSpeedVar * (NiUnitRandom() - 0.5f);
+ 
+         // Calculate new direction
+-        float fDec = m_fDeclination + 
++        float fDec = m_fDeclination +
+             m_fDeclinationVar * NiSymmetricRandom();
+-        float fPlan = m_fPlanarAngle + 
++        float fPlan = m_fPlanarAngle +
+             m_fPlanarAngleVar * NiSymmetricRandom();
+ 
+         float fSinDec = NiSin(fDec);
+-        NiPoint3 kDir(fSinDec * NiCos(fPlan), fSinDec * NiSin(fPlan), 
++        NiPoint3 kDir(fSinDec * NiCos(fPlan), fSinDec * NiSin(fPlan),
+             NiCos(fDec));
+ 
+         pkNewParticle->m_kVelocity = fSpeed * kDir;
++
++        float fLifeSpan = m_fLifeSpan + m_fLifeSpanVar * (NiUnitRandom() -
++            0.5f);
+ 
+         // Various other initializations
+         pkNewParticle->m_fAge = fAge;
+--- a/CoreLibs/NiParticle/NiPSysGravityModifier.cpp
++++ b/CoreLibs/NiParticle/NiPSysGravityModifier.cpp
+@@ -40,21 +40,28 @@
+ void NiPSysGravityModifier::Update(float fTime, NiPSysData* pkData)
+ {
+ 
+-    if ((pkData->GetNumParticles() == 0) || (!m_pkGravityObj))
++    // Pirates! port: Firaxis's 1.1.2 (0x1B7170) also runs without a gravity
++    // object: the axis as given (not unitised) from the particle system's
++    // origin, turbulence drawn as usual.
++    if (pkData->GetNumParticles() == 0)
+         return;
+ 
+ 
+     NiPoint3 kDirection = m_kGravityAxis;
+-    NiTransform kGravity = m_pkGravityObj->GetWorldTransform();
+-    NiTransform kPSys = m_pkTarget->GetWorldTransform();
+-    NiTransform kInvPSys;
+-    kPSys.Invert(kInvPSys);
+-
+-    NiTransform kGravityToPSys = kInvPSys * kGravity;
+-    
+-    NiPoint3 kPosition = kGravityToPSys.m_Translate;
+-    kDirection = kGravityToPSys.m_Rotate * m_kGravityAxis;
+-    kDirection.Unitize();
++    NiPoint3 kPosition = NiPoint3::ZERO;
++    if (m_pkGravityObj)
++    {
++        NiTransform kGravity = m_pkGravityObj->GetWorldTransform();
++        NiTransform kPSys = m_pkTarget->GetWorldTransform();
++        NiTransform kInvPSys;
++        kPSys.Invert(kInvPSys);
++
++        NiTransform kGravityToPSys = kInvPSys * kGravity;
++
++        kPosition = kGravityToPSys.m_Translate;
++        kDirection = kGravityToPSys.m_Rotate * m_kGravityAxis;
++        kDirection.Unitize();
++    }
+ 
+ 
+     float fStrength = m_fStrength * 1.6f;
+@@ -186,7 +193,8 @@
+                 for (unsigned short us = 0; us < pkData->GetNumParticles(); us++, pkCurrentParticle++, pkParticlePosition++)
+                 {
+                     NiPoint3 kDir = kPosition - *pkParticlePosition;
+-                    kDirection.Unitize();
++                    // Pirates! port: 1.1.2 unitises the particle's direction
++                    kDir.Unitize();
+             
+                     kTurbulence.x = NiSymmetricRandom() * fTurbulenceScale;
+                     kTurbulence.y = NiSymmetricRandom() * fTurbulenceScale;
+@@ -241,8 +249,9 @@
+                     float fDist = kDir.Unitize();
+ 
+                     fDecay = NiExp(-m_fDecay * fDist);
+-                    
+-                    pkCurrentParticle->m_kVelocity += (kTurbulence + (kDirection * fStrength * fDecay)) * (fTime - 
++
++                    // Pirates! port: 1.1.2 pulls along the particle's direction
++                    pkCurrentParticle->m_kVelocity += (kTurbulence + (kDir * fStrength * fDecay)) * (fTime -
+                         pkCurrentParticle->m_fLastUpdate);
+                 }
+ 
 --- a/CoreLibs/NiParticle/NiParticleSystem.cpp
 +++ b/CoreLibs/NiParticle/NiParticleSystem.cpp
 @@ -466,3 +466,10 @@

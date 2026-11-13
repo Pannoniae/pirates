@@ -3416,3 +3416,23 @@ None of the four items was a render fault; no game, engine or port.patch change 
   frames (first at frame 208 .. 1032 by script).
 - Not done: a whole .data / .bss diff of the modern game's own start-up state against the original's (the tests
   link only the logic's files, not the game's initialisation).
+
+## 2026-11-13: particle emitters draw rand() as 1.1.2 does (engine port; docs/engine_changes.md 16)
+
+- **Cause of the tavern / duel / open_sea rand() divergence: 1.2.2's dead-at-birth skip.** 1.2.2's
+  `NiPSysEmitter::EmitParticles` draws the life span first and, when the particle's age already exceeds it, skips the
+  particle (1 draw instead of 7 for a box emitter, 9 with a random-axis rotation modifier). Firaxis's 1.1.2 (0x1AF900)
+  adds the particle, draws speed, declination, planar angle, life span in that order, and lets the age-death
+  modifier remove it at the next update. 68 of 940 shipped emitters can do it (fx_candle_flame's glows: 0.067 +- 0.5 s).
+- Checked against the oracle's tavern log without a new run: with 7 draws per particle (9 for the lanterns' PCloud)
+  the logged emit counts give 158 draws at frame 2 and 126 at frame 3, the original's numbers exactly; ours had 146 /
+  120 (2 and 1 dead-born particles x 6).
+- Every rand reference in the image's engine band read against 1.2.2 (build/tmp_engine/randsites.py): box emitter draw
+  order is y, x, z (old controller too); sphere, cylinder, rotation, spawn (both systems) draw the same; gravity
+  turbulence the same for the shipped data (1.1.2 also runs without a gravity object, and its spherical branches use the
+  particle's unitised direction: ported, unreached). NiUnitRandom / NiSymmetricRandom now multiply by the image's
+  constants. Not compared: turbulence-field and mesh emitters (no shipped NIF uses them; survey of the 82 particle NIFs
+  in build/tmp_engine/survey.py). No game code calls the engine's random helpers.
+- Test: `nifload --rand <nif> [kf] [frames=M] [seed=N]` replaces the CRT rand() with a counting copy and logs draws per
+  frame and per EmitParticles call: every tavern emitter now 7 per particle, the lanterns 9, x64 and x86 the same end
+  state. port.patch regenerated; x64 and x86 libs rebuilt. Open: the end-to-end oracle rerun (tavern, duel, open_sea).

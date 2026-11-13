@@ -6,6 +6,7 @@
 //   nifload --bind <list>    per NIF / KF: what its animation controllers and sequence slots were given (below)
 //   nifload --emit <file>... per emitter controller: raw 10.1 keys, converted keys, sampled values against the raw
 //   nifload --drive <nif> <kf> [dup]   SceneModelAnimation's stepping of a .kf over its model; particles emitted
+//   nifload --rand <nif> [kf] [frames=M] [seed=N]   rand() draws of the particle code per frame and per emission
 //
 // status: ok, trailing (loaded, bytes left after the top-level object list), overrun (a block read past the end),
 // unknown (a block type with no loader), notnif, fail, crash (an access violation while loading; the file's last
@@ -913,6 +914,205 @@ static int DoTod(const char* nif) {
     return 0;
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// --rand <nif> [kf] [frames=M] [seed=N]: the CRT rand() draws the particle code makes. rand() is replaced by a
+// counting copy (the same LCG, state seeded with N); the model's own controllers run through root->Update(t), the
+// .kf's (if given) as --drive steps them; M frames of 1/30 s. First a line per particle system (emitter class and
+// parameters, modifiers that draw: rotation with a random axis, gravity turbulence and gravity object, spawn), then
+// per frame: the CRT state after the frame, the frame's draws, and per EmitParticles call the system, the count
+// asked for, the particles added and the draws it made.
+
+static unsigned int g_randState;
+static unsigned long long g_randCalls;
+
+static int CountingRand() {
+    g_randCalls++;
+    g_randState = g_randState * 214013u + 2531011u;
+    return (int)((g_randState >> 16) & 0x7fff);
+}
+
+static bool HookRand() {
+    unsigned char* p = (unsigned char*)&rand;
+    while (p[0] == 0xE9)  // incremental-link thunk
+        p = p + 5 + *(int*)(p + 1);
+    DWORD old;
+    if (!VirtualProtect(p, 16, PAGE_EXECUTE_READWRITE, &old))
+        return false;
+#ifdef _WIN64
+    p[0] = 0x48; p[1] = 0xB8;  // mov rax, imm64; jmp rax
+    void* target = (void*)&CountingRand;
+    memcpy(p + 2, &target, 8);
+    p[10] = 0xFF; p[11] = 0xE0;
+#else
+    p[0] = 0xE9;
+    *(int*)(p + 1) = (int)((unsigned char*)&CountingRand - (p + 5));
+#endif
+    VirtualProtect(p, 16, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), p, 16);
+    return true;
+}
+
+struct PSysDataPeek : public NiPSysData {
+    static unsigned short Added(NiPSysData* d) { return ((PSysDataPeek*)d)->m_usNumAddedParticles; }
+};
+
+static int g_randFrame;
+
+template <class T> struct EmitSpy : public T {
+    virtual void EmitParticles(float fTime, unsigned short usNum, const float* pfAges) {
+        NiPSysData* d = (NiPSysData*)this->m_pkTarget->GetModelData();
+        unsigned short a0 = PSysDataPeek::Added(d);
+        unsigned long long c0 = g_randCalls;
+        T::EmitParticles(fTime, usNum, pfAges);
+        unsigned short added = (unsigned short)(PSysDataPeek::Added(d) - a0);
+        unsigned long long draws = g_randCalls - c0;
+        printf("  emit %-40s asked %u added %u draws %llu (%.2f per added)\n", (const char*)this->m_pkTarget->GetName(),
+               usNum, added, draws, added ? (double)draws / added : 0.0);
+    }
+    static void* VTable() {
+        static EmitSpy s;
+        return *(void**)&s;
+    }
+};
+
+static void CollectSystems(NiAVObject* o, NiParticleSystem** out, unsigned int& n, unsigned int cap) {
+    if (!o)
+        return;
+    NiParticleSystem* ps = NiDynamicCast(NiParticleSystem, o);
+    if (ps && n < cap)
+        out[n++] = ps;
+    NiNode* node = NiDynamicCast(NiNode, o);
+    for (unsigned int i = 0; node && i < node->GetArrayCount(); i++)
+        CollectSystems(node->GetAt(i), out, n, cap);
+}
+
+static void DescribeSystem(NiParticleSystem* ps) {
+    printf("system %s: max %u, %u modifiers\n", (const char*)ps->GetName(), ps->GetMaxNumParticles(),
+           ps->GetModifierCount());
+    for (unsigned int i = 0; i < ps->GetModifierCount(); i++) {
+        NiPSysModifier* m = ps->GetModifierAt(i);
+        if (!m)
+            continue;
+        printf("  [%u] %s \"%s\" order %u active %d", i, m->GetRTTI()->GetName(), m->GetName(), m->GetOrder(),
+               (int)m->GetActive());
+        if (NiIsKindOf(NiPSysEmitter, m)) {
+            NiPSysEmitter* e = (NiPSysEmitter*)m;
+            printf(" speed %g+-%g dec %g+-%g plan %g+-%g life %g+-%g radius %g", e->GetSpeed(), e->GetSpeedVar(),
+                   e->GetDeclination(), e->GetDeclinationVar(), e->GetPlanarAngle(), e->GetPlanarAngleVar(),
+                   e->GetLifeSpan(), e->GetLifeSpanVar(), e->GetInitialRadius());
+            if (NiIsKindOf(NiPSysBoxEmitter, m))
+                printf(" box %g x %g x %g", ((NiPSysBoxEmitter*)m)->GetEmitterWidth(),
+                       ((NiPSysBoxEmitter*)m)->GetEmitterHeight(), ((NiPSysBoxEmitter*)m)->GetEmitterDepth());
+            if (NiIsKindOf(NiPSysSphereEmitter, m))
+                printf(" sphere r %g", ((NiPSysSphereEmitter*)m)->GetEmitterRadius());
+            if (NiIsKindOf(NiPSysCylinderEmitter, m))
+                printf(" cylinder r %g h %g", ((NiPSysCylinderEmitter*)m)->GetEmitterRadius(),
+                       ((NiPSysCylinderEmitter*)m)->GetEmitterHeight());
+            if (NiIsKindOf(NiPSysVolumeEmitter, m))
+                printf(" emitter object %s", ((NiPSysVolumeEmitter*)m)->GetEmitterObj() ? "set" : "NULL");
+        } else if (NiIsKindOf(NiPSysRotationModifier, m)) {
+            printf(" random axis %d speed %g", (int)((NiPSysRotationModifier*)m)->GetRandomInitialAxis(),
+                   ((NiPSysRotationModifier*)m)->GetRotationSpeed());
+        } else if (NiIsKindOf(NiPSysGravityModifier, m)) {
+            NiPSysGravityModifier* g = (NiPSysGravityModifier*)m;
+            printf(" object %s type %d strength %g decay %g turbulence %g scale %g",
+                   g->GetGravityObj() ? "set" : "NULL", (int)g->GetType(), g->GetStrength(), g->GetDecay(),
+                   g->GetTurbulence(), g->GetTurbulenceScale());
+        } else if (NiIsKindOf(NiPSysSpawnModifier, m)) {
+            NiPSysSpawnModifier* s = (NiPSysSpawnModifier*)m;
+            printf(" generations %u percentage %g num %u..%u", s->GetNumSpawnGenerations(), s->GetPercentageSpawned(),
+                   s->GetMinNumToSpawn(), s->GetMaxNumToSpawn());
+        } else if (NiIsKindOf(NiPSysAgeDeathModifier, m)) {
+            printf(" spawn on death %d", (int)((NiPSysAgeDeathModifier*)m)->GetSpawnOnDeath());
+        }
+        printf("\n");
+    }
+}
+
+static int DoRand(int argc, char** argv) {
+    const char* nif = argv[2];
+    const char* kf = NULL;
+    int frames = 60;
+    unsigned int seed = 1;
+    for (int i = 3; i < argc; i++) {
+        if (strncmp(argv[i], "frames=", 7) == 0)
+            frames = atoi(argv[i] + 7);
+        else if (strncmp(argv[i], "seed=", 5) == 0)
+            seed = (unsigned int)strtoul(argv[i] + 5, NULL, 0);
+        else
+            kf = argv[i];
+    }
+    if (!HookRand()) {
+        printf("rand hook failed\n");
+        return 1;
+    }
+    g_randState = 1;
+    if (rand() != 41 || g_randCalls != 1) {  // srand(1); rand() == 41
+        printf("rand hook not effective\n");
+        return 1;
+    }
+    NiStream ns, ks;
+    if (!ns.Load(nif) || (kf && !ks.Load(kf))) {
+        printf("load failed\n");
+        return 1;
+    }
+    NiAVObject* root = (NiAVObject*)FirstOfKind(ns, &NiAVObject::m_RTTI);
+    NiParticleSystem* systems[256];
+    unsigned int ns_ = 0;
+    CollectSystems(root, systems, ns_, 256);
+    for (unsigned int i = 0; i < ns_; i++) {
+        DescribeSystem(systems[i]);
+        for (unsigned int j = 0; j < systems[i]->GetModifierCount(); j++) {
+            NiPSysModifier* m = systems[i]->GetModifierAt(j);
+            if (m && NiIsExactKindOf(NiPSysBoxEmitter, m))
+                *(void**)m = EmitSpy<NiPSysBoxEmitter>::VTable();
+            else if (m && NiIsExactKindOf(NiPSysSphereEmitter, m))
+                *(void**)m = EmitSpy<NiPSysSphereEmitter>::VTable();
+            else if (m && NiIsExactKindOf(NiPSysCylinderEmitter, m))
+                *(void**)m = EmitSpy<NiPSysCylinderEmitter>::VTable();
+            else if (m && NiIsExactKindOf(NiPSysMeshEmitter, m))
+                *(void**)m = EmitSpy<NiPSysMeshEmitter>::VTable();
+        }
+    }
+    NiTimeControllerPtr ctlr[1024];
+    NiObjectNET* target[1024];
+    unsigned int n = 0;
+    NiControllerSequence* seq = kf ? (NiControllerSequence*)FirstOfKind(ks, &NiControllerSequence::m_RTTI) : NULL;
+    for (unsigned int i = 0; seq && i < seq->GetArraySize() && n < 1024; i++) {
+        NiInterpController* c = seq->GetControllerAt(i);
+        if (!c || (i > 0 && seq->GetControllerAt(i - 1) == c))
+            continue;
+        char* name;
+        seq->GetObjectNameAt(i, name);
+        c->SetAnimType(NiTimeController::APP_TIME);
+        ctlr[n] = (NiTimeController*)c->Clone();
+        target[n] = root->GetObjectByName(name ? name : "");
+        delete[] name;
+        n++;
+    }
+    g_randState = seed;
+    g_randCalls = 0;
+    for (g_randFrame = 0; g_randFrame < frames; g_randFrame++) {
+        float t = g_randFrame / 30.0f;
+        printf("frame %d t=%.4f\n", g_randFrame, t);
+        unsigned long long c0 = g_randCalls;
+        for (unsigned int i = 0; i < n; i++) {
+            if (!target[i])
+                continue;
+            ctlr[i]->SetTarget(target[i]);
+            ctlr[i]->ForceNextUpdate();
+            ctlr[i]->Update(t);
+            ctlr[i]->SetTarget(NULL);
+        }
+        root->Update(t);
+        printf("  end state %u draws %llu particles", g_randState, g_randCalls - c0);
+        for (unsigned int i = 0; i < ns_; i++)
+            printf(" %u", systems[i]->GetNumParticles());
+        printf("\n");
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         fprintf(stderr, "usage: nifload <list file>\n");
@@ -922,6 +1122,8 @@ int main(int argc, char** argv) {
     NiStaticDataManager::Init();
     if (strcmp(argv[1], "--tod") == 0 && argc >= 3)
         return DoTod(argv[2]);
+    if (strcmp(argv[1], "--rand") == 0 && argc >= 3)
+        return DoRand(argc, argv);
     if (strcmp(argv[1], "--drive") == 0 && argc >= 4)
         return DoDrive(argv[2], argv[3], argc >= 5 && strcmp(argv[4], "dup") == 0);
     if (strcmp(argv[1], "--emit") == 0) {
