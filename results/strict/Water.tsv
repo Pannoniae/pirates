@@ -1,6 +1,7 @@
 #function	rva	gate	kind	ours-only	original-only	severity	note
 ??0Water@@QAE@XZ	e24b0	match	small		7(storedx2)	medium	
 ?CreateReflectionCamera@Water@@AAEXXZ	e38f0	match	vtable		NiCamera	low	also stored by FUN_004ff360
+?CreateReflectionCamera@Water@@AAEXXZ	e38f0	match	args	FUN_00412840#0(*, 100000, 10)	FUN_00412840#0(10, 100000)	high	same constants, another order
 ?CreateReflectiveWater@Water@@AAEXXZ	e3ee0	match	vtable	ShaderMap@NiTexturingProperty	PTR_FUN_0070d038	low	without a name on one side: cannot be compared (give the vtable a name in checks/names)
 ?CreateSimpleWater@Water@@QAEXV?$NiPointer@VNiNode@@@@@Z	e4190	match	args			low	constant on one side only: ind+70#0 ours(*, *) orig(*, 1)
 ?GetReflectionMatrix@Water@@AAEXPAUD3DXMATRIX@@@Z	e3a60	match	args			low	constant on one side only: thunk_FUN_005f2abc#0 ours(*, 0, 0, 0) orig(); thunk_FUN_005f2148#2 ours(*, *, *) orig(*, *, *, *, *, *, *, *, *, *, 0, 0, 0, *)
@@ -16,4 +17,6 @@
 ?Update@Water@@QAEXMPAVLandscapeManager@@@Z	e2ec0	open	float			low	counts ours/original: 0.01 4/5
 ?Update@Water@@QAEXMPAVLandscapeManager@@@Z	e2ec0	open	small			low	0 2/3 (pushed,stored | compared,storedx2)
 ?Update@Water@@QAEXMPAVLandscapeManager@@@Z	e2ec0	open	args			low	constant on one side only: ind+40#0 ours("Cylinder01:1", 8, *, *) orig("Cylinder01:1", *, *); GetProperty#0 ours() orig(8)
-?UpdateReflectionConstants@Water@@AAEXXZ	e39f0	match	args			low	constant on one side only: UpdateGlobalShaderConstant#1 ours("fBumpOffset", 4, *) orig("fBumpOffset", 4, *, "mtxReflect", 64, *); UpdateGlobalShaderConstant#0 ours("mtxReflect", 64, *) orig()
+?UpdateReflectionConstants@Water@@AAEXXZ	e39f0	match	string	"fBumpOfset"	"fBumpOffset"	high	
+?UpdateReflectionConstants@Water@@AAEXXZ	e39f0	match	float	-60	-50	high	
+?UpdateReflectionConstants@Water@@AAEXXZ	e39f0	match	args			low	constant on one side only: UpdateGlobalShaderConstant#0 ours("mtxReflect", 64, *) orig("fBumpOffset", 4, *, "mtxReflect", 64, *); UpdateGlobalShaderConstant#1 ours("fBumpOfset", 4, *) orig()

@@ -36,6 +36,7 @@ import collections, difflib, glob, math, os, re, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import tucheck as T
+import paramflow
 from tucheck import paths, vc71, fnmap
 import capstone
 from capstone import x86 as cx
@@ -331,7 +332,7 @@ class Ctx:
         for rva, nm in dict.items(names):
             if re.search(r'_vtbl(_\d+)?$', nm):
                 self.vtbl.setdefault(re.sub(r'_vtbl(_\d+)?$', '', nm), rva)
-        self.retn, self.orig_cache, self.argc = {}, {}, {}
+        self.retn, self.orig_cache, self.argc, self.cc = {}, {}, {}, {}
         self.tindex = None
 
     def code_ptr(self, u):
@@ -379,6 +380,7 @@ class Ctx:
             r = vc71.run(['undname'] + todo[k:k + 200], cwd=cwd, check=False, capture=True)
             for dec, text in re.findall(r'Undecoration of :- "(.*)"\s*\nis :- "(.*)"', r.stdout):
                 self.argc[dec] = dwords(text)
+                self.cc[dec] = '__thiscall' in text
         for n in names_:
             self.argc.setdefault(n, None)
 
@@ -471,6 +473,9 @@ class Ctx:
                     rd = o.reader(name, addend)
                     if rd is not None:
                         tok = classify(ins, isimm, rd, lambda u: False, name)
+                elif a is not None:
+                    refs.append((k, 'glob', a + addend))
+                    continue
                 refs.append((k, 'tok', tok))
             out.append((ins, refs))
         while out and bytes(out[-1][0].bytes) in fnmap.PAD:
@@ -516,6 +521,9 @@ class Ctx:
                 tok = None
                 if im.rdata[0] <= v < im.rdata[1]:
                     tok = classify(ins, o == enc.imm_offset, self.orig_read(v), self.code_ptr, v)
+                elif not (kind == 'a' and o == enc.imm_offset and ins.mnemonic in ('or', 'and', 'test', 'xor')):
+                    refs.append((o, 'glob', v))
+                    continue
                 if kind == 'a' and o == enc.imm_offset and ins.mnemonic in ('or', 'and', 'test', 'xor'):
                     # a large mask that happens to look like an address, unless it is a string: `c ? "x" : NULL`
                     # is `sbb eax, eax; not eax; and eax, offset "x"`
@@ -636,6 +644,8 @@ def events(seq, ctx, side):
         imm_ref = disp_ref = None
         call_key = call_name = None
         for o, kind, val in refs:
+            if kind == 'glob':
+                kind, val = 'tok', None                   # an address, not a constant (as before globals had refs)
             if kind == 'call':
                 call_key, call_name = val
             elif o == enc.imm_offset:
@@ -1255,6 +1265,30 @@ class Judge:
 
 # --- driver ---------------------------------------------------------------------------------------------------------
 
+def call_key(ins, refs):
+    for o, kind, val in refs:
+        if kind == 'call':
+            return val[0]
+    if ins.mnemonic == 'call':
+        op = ins.operands[0] if ins.operands else None
+        if op is not None and op.type == cx.X86_OP_MEM and op.mem.base and not op.mem.index:
+            return 'ind+%x' % (op.mem.disp & 0xffffffff)
+        return 'ind'
+    return None
+
+
+def params_rows(ctx, sym, ours_seq, orig_seq):
+    """Parameters used in another order than the original uses them (paramflow.py)."""
+    n = ctx.argc.get(sym)
+    if n is None or n + (1 if ctx.cc.get(sym) else 0) < 2:
+        return []
+    this = bool(ctx.cc.get(sym))
+    uo = paramflow.flow(ours_seq, {'ecx': 'THIS'} if this else {}, n, call_key)
+    ug = paramflow.flow(orig_seq, {r: 'R_' + r for r in paramflow.REGS}, 12, call_key)
+    rows, mapping = paramflow.compare(uo, ug, n, this, 12)
+    return rows
+
+
 def gate_verdicts(stem):
     p = os.path.join(paths.RESULTS, 'gate', stem + '.tsv')
     v = {}
@@ -1308,7 +1342,8 @@ def run_file(ctx, src, show=None, quiet=False):
     if o is None:
         print('%s: cl failed' % os.path.relpath(src, paths.ROOT))
         return None
-    ctx.learn_argc([nm for s in claims if s in owner for nm, _t in owner[s].funcs[s][1].values()], OUT)
+    ctx.learn_argc([nm for s in claims if s in owner for nm, _t in owner[s].funcs[s][1].values()] +
+                   [s for s in claims if s in owner], OUT)
     verdicts = gate_verdicts(stem)
     judge = Judge(ctx, {s: ob for ob in set(owner.values()) for s in ob.funcs})
     rows, stats = [], collections.Counter()
@@ -1323,6 +1358,7 @@ def run_file(ctx, src, show=None, quiet=False):
         ea = events(sa, ctx, 'ours')
         eb = events(ob, ctx, 'orig')
         found = judge.compare(rva, ea, eb)
+        found += params_rows(ctx, sym, sa, ob)
         stats['functions'] += 1
         verdict = verdicts.get(sym, '?')
         if any(f[3] != 'low' for f in found):

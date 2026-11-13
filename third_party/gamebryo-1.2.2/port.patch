@@ -551,15 +551,19 @@
              // which is the only valid texture transform value when
 --- a/CoreLibs/NiDX9Renderer/NiD3DRenderState.cpp
 +++ b/CoreLibs/NiDX9Renderer/NiD3DRenderState.cpp
-@@ -583,6 +583,38 @@
+@@ -583,6 +583,42 @@
              eSSType = pkSSInit->m_eType;
          }
      }
 +}
 +//---------------------------------------------------------------------------
 +// Pirates: see the declaration.
++bool NiD3DRenderState::ms_bResyncAfterD3DX = true;
++
 +void NiD3DRenderState::ReapplyCachedStates()
 +{
++    if (!ms_bResyncAfterD3DX)
++        return;
 +#if !defined(_XBOX)
 +    for (RenderStateInitialValue* pkInit = &ms_akInitialRenderStateSettings[0];
 +        pkInit->m_eType != 0xFFFFFFFF; pkInit++)
@@ -592,7 +596,7 @@
  void NiD3DRenderState::SaveTextureStageState()
 --- a/CoreLibs/NiDX9Renderer/NiD3DRenderState.h
 +++ b/CoreLibs/NiDX9Renderer/NiD3DRenderState.h
-@@ -183,6 +183,13 @@
+@@ -183,6 +183,18 @@
      virtual void RestoreDeclaration() = 0;
      virtual void ClearDeclaration(NiD3DVertexDeclaration hDeclaration) = 0;
  
@@ -602,6 +606,11 @@
 +    // this cache; afterwards a cached value the device no longer holds would
 +    // never be set again (stage 0 drawn with POINT filtering).
 +    void ReapplyCachedStates();
++    // Pirates: true (default) makes ReapplyCachedStates and the effect
++    // validation's state-manager switch active; false reproduces the 2004
++    // engine, whose cache stays out of step until a later state change
++    // happens to resync it (POINT on stage 0 in some scenes). Not exposed.
++    static bool ms_bResyncAfterD3DX;
 +
      // Texture Stage and Sampler State management
      virtual void InitTextureStageState();
@@ -2280,7 +2289,7 @@
      static void SetD3DRenderer(NiD3DRenderer* pkD3DRenderer);
 --- a/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectTechnique.cpp
 +++ b/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/NiD3DXEffectTechnique.cpp
-@@ -176,6 +176,18 @@
+@@ -176,6 +176,22 @@
              }
          }
  
@@ -2291,31 +2300,36 @@
 +        // the cache and was skipped (pixelated base textures; render oracle, tavern / shipwright). Validation
 +        // runs without the renderer's state manager (no cache writes during it) and the cached states are sent
 +        // to the device again after it.
++        // NiD3DRenderState::ms_bResyncAfterD3DX false: as the 2004 engine.
 +        LPD3DXEFFECTSTATEMANAGER pkPreviousManager = NULL;
-+        pkD3DXEffect->GetStateManager(&pkPreviousManager);
-+        pkD3DXEffect->SetStateManager(NULL);
++        if (NiD3DRenderState::ms_bResyncAfterD3DX)
++        {
++            pkD3DXEffect->GetStateManager(&pkPreviousManager);
++            pkD3DXEffect->SetStateManager(NULL);
++        }
 +#endif  //#if defined(_DX9)
 +
          HRESULT hr = pkD3DXEffect->ValidateTechnique(m_pkTechnique);
  
          if (FAILED(hr) && m_bSoftwareVPAcceptable && bSWVPSwitchable)
-@@ -191,6 +203,16 @@
+@@ -190,6 +206,17 @@
+ 
          if (bRestore)
              pkRenderState->SetSoftwareVertexProcessing(bCurrentSWProcessing);
- 
++
 +#if defined(_DX9)
 +        // Pirates: the manager the effect had (set again below on success).
-+        pkD3DXEffect->SetStateManager(pkPreviousManager);
++        if (NiD3DRenderState::ms_bResyncAfterD3DX)
++            pkD3DXEffect->SetStateManager(pkPreviousManager);
 +        if (pkPreviousManager)
 +            pkPreviousManager->Release();
 +        // The validation's state-block restore left the device at the state
 +        // it had before; make it agree with the render-state cache again.
 +        pkRenderState->ReapplyCachedStates();
 +#endif  //#if defined(_DX9)
-+
+ 
          if (SUCCEEDED(hr))
          {
- #if defined(_DX9)
 --- a/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/Win32/NiD3DXEffectLoader_DX9.cpp
 +++ b/ToolLibs/D3DShaderLibs/NiD3DXEffectShaderLib/Win32/NiD3DXEffectLoader_DX9.cpp
 @@ -47,7 +47,7 @@
