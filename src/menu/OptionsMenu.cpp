@@ -32,6 +32,7 @@
 #include "render/Sky.h"
 #include "render/Water.h"
 #include "render/Widescreen.h"
+#include "sailing/SailingRender.h"
 #include "terrain/LandscapeConfig.h"
 #include "ui/FxWidgets.h"
 #include "ui/MessageBox.h"
@@ -372,6 +373,12 @@ void SetOptionLabel(int row)
 #ifdef PIRATES_MODERN
     case OPT_ControlScheme:
         g_textFormatter.SetText(g_controlScheme == CTRL_SCHEME_Wasd ? "Controls: WASD" : "Controls: Numpad");
+        break;
+    case OPT_ShipHails:
+        g_textFormatter.SetText(g_shipHailPercent <= 100   ? "Ship Hails: Normal"
+                                : g_shipHailPercent <= 150 ? "Ship Hails: Slow"
+                                : g_shipHailPercent <= 200 ? "Ship Hails: Slower"
+                                                           : "Ship Hails: Slowest");
         break;
     case OPT_GameplayFixes:
         g_textFormatter.SetText("Gameplay Fixes...");
@@ -1113,6 +1120,13 @@ void RunOptionsPage(bool filesEnabled)
             // Takes effect at once; written to Config.ini when the page closes.
             g_controlScheme = g_controlScheme == CTRL_SCHEME_Wasd ? CTRL_SCHEME_Numpad : CTRL_SCHEME_Wasd;
             ReloadKeyMaps();
+            QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
+            break;
+        case INPUT_KEY_REGION + OPT_ShipHails:
+            // Normal (the original's time), then one and a half, two and three times it; at once, written to
+            // Config.ini when the page closes. A value from Config.ini between the steps goes to the next step.
+            g_shipHailPercent = g_shipHailPercent < 150 ? 150 : g_shipHailPercent < 200 ? 200
+                                : g_shipHailPercent < 300 ? 300 : SHIP_HAIL_PERCENT_DEFAULT;
             QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
             break;
         case INPUT_KEY_REGION + OPT_ClipCursor:

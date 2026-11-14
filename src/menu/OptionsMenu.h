@@ -45,6 +45,7 @@ enum eOptionRow {
     OPT_SailsAndFlags,
 #ifdef PIRATES_MODERN
     OPT_ControlScheme,        // the key map, the number pad's or WASD (input/Input.h's eControlScheme)
+    OPT_ShipHails,            // how long a ship's hail lines are shown (sailing/SailingRender.h's g_shipHailPercent)
     OPT_GameplayFixes,        // opens the list of the gameplay fixes (game/GameGlobals.h's eGameplayFix) to toggle
 #endif
     OPT_AbandonGame,          // shown in a game only

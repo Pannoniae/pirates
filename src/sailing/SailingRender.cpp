@@ -78,6 +78,12 @@ static const int s_traderFireRange = 250;
 // shout plays at its start and the answer s_hailAnswerFrame frames in, with at least s_hailGapTicks /
 // s_hailAnswerGapTicks sailing frames since the last.
 static const int s_hailLineFrames = 40;
+#ifdef PIRATES_MODERN
+// How long a hail's line lasts, in percent of the original's s_hailLineFrames ([Modern] ShipHailTime; Lock, a player,
+// 2026-11-14: the lines "pop and disappear really fast"). Only the time each line is shown grows: the shouts keep
+// their frames (both fall in the first line) and the gap between lines its length.
+int g_shipHailPercent = SHIP_HAIL_PERCENT_DEFAULT;
+#endif
 static const int s_hailLines = 3;
 static const int s_hailAnswerFrame = 25;
 static const int s_hailGapTicks = 100;
@@ -315,6 +321,11 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
     }
 
     // The ships near the flagship or under the cursor: their labels, hails and warning shots.
+#ifdef PIRATES_MODERN
+    const int hailLineFrames = s_hailLineFrames * g_shipHailPercent / 100;
+#else
+    const int hailLineFrames = s_hailLineFrames;
+#endif
     for (int i = FLEET_SIZE; i < SHIP_COUNT; i++) {
         Ship& s = g_ships[i];
         bool hovered = false;
@@ -423,10 +434,10 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
         }
         if ((GetRoughDistanceBetweenShips(0, i) <= s_shipLabelRange && g_nearestShip == i) || hovered) {
             int days = (g_elapsedGameTicks - s.createdTime) * s_daysPerMonth / TICKS_PER_MONTH;
-            if (hovered && s.hailFrame >= s_hailLines * s_hailLineFrames) {
+            if (hovered && s.hailFrame >= s_hailLines * hailLineFrames) {
                 s.hailFrame = 1;
             }
-            switch (s.hailFrame / s_hailLineFrames) {
+            switch (s.hailFrame / hailLineFrames) {
                 case 0:
                     GetShipName(i);
                     g_textFormatter.SetText("@NATIONALITY @SHIPTYPE '@SHIPNAME'", (int)s.nation, (int)s.type,
@@ -481,7 +492,7 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
                     }
                     break;
             }
-            if (s.hailFrame % s_hailLineFrames > s_hailAnswerFrame + 1) {
+            if (s.hailFrame % hailLineFrames > hailLineFrames - (s_hailLineFrames - s_hailAnswerFrame - 1)) {
                 g_strBuffer[0] = '\0';
                 if (g_player.favorWithNations[s.nation] * 2 < g_nearestShipDistance / -10) {
                     g_textFormatter.SetText("Stay clear you scurvy Pirate!");
@@ -513,7 +524,7 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
             }
         }
         if (s.flags & SF_HasTopPirate) {
-            if (!(s.hailFrame / s_hailLineFrames & 1)) {
+            if (!(s.hailFrame / hailLineFrames & 1)) {
                 g_textFormatter.SetText("Fear the dread pirate @TOP10!",
                                         g_topPirateNames[s.stock.topPirate.topPirateOwner]);
             } else {

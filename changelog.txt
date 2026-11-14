@@ -1,5 +1,10 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== after 0.2.0 ==
+
+Features
+- Added a Ship Hails option that keeps the lines ships hail you with at sea on screen longer (Normal, Slow, Slower, Slowest). (game, feature)
+
 == 0.2.0 (2026-11-14) ==
 
 Features

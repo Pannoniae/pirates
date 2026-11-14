@@ -34,6 +34,7 @@
 #include "render/TimedEffects.h"
 #include "render/Wake.h"
 #include "render/Widescreen.h"
+#include "sailing/SailingRender.h"
 #include "sailing/SeaLife.h"
 #include "terrain/FLandscapeCells.h"
 #include "ui/FFont.h"
@@ -196,6 +197,9 @@ static const char* const CONFIG_SCENE_FADES = "SceneFades";
 // anisotropic). It takes over from TrilinearFiltering, which is still written to agree with it (0 for bilinear only).
 // A file without it gets anisotropic 16x, whatever TrilinearFiltering says.
 static const char* const CONFIG_TEXTURE_FILTERING = "TextureFiltering";
+// How long each line of a ship's hail at sea is shown, in [Modern]: sailing/SailingRender.h's g_shipHailPercent
+// (100 the original's time, up to 400).
+static const char* const CONFIG_SHIP_HAIL_TIME = "ShipHailTime";
 
 // The release is unpacked into the game's folder, beside the original's exe. Our Config.ini lives there too (the
 // original keeps its own in My Games, so the two never collide); an unwritable game folder falls back to
@@ -570,6 +574,12 @@ static void LoadModernOptions(IniFile* ini, const String& path) {
         missing = true;
     }
     g_bTrilinearFiltering = g_textureFiltering != TEXFILTER_Bilinear;
+    if (ini->GetInt(CONFIG_SHIP_HAIL_TIME, &value)) {
+        g_shipHailPercent = value < SHIP_HAIL_PERCENT_DEFAULT ? SHIP_HAIL_PERCENT_DEFAULT
+                            : value > SHIP_HAIL_PERCENT_MAX ? SHIP_HAIL_PERCENT_MAX : value;
+    } else {
+        missing = true;
+    }
     if (missing) {
         WriteModernOptions(ini);
         ini->Save(path.m_chars, false);
@@ -591,6 +601,7 @@ static void WriteModernOptions(IniFile* ini) {
     WriteConfigBool(ini, CONFIG_HUD_ANCHOR, g_bHudAnchor);
     WriteConfigBool(ini, CONFIG_SCENE_FADES, g_bSceneFades);
     WriteConfigInt(ini, CONFIG_TEXTURE_FILTERING, g_textureFiltering);
+    WriteConfigInt(ini, CONFIG_SHIP_HAIL_TIME, g_shipHailPercent);
 }
 #endif
 

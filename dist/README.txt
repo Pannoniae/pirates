@@ -52,6 +52,8 @@ Settings and saves
   (in place of the original's Trilinear Filtering check box) offers Bilinear, Trilinear and Anisotropic 2x / 4x /
   8x / 16x and applies at once; or TextureFiltering in the [Modern] group of Config.ini: 0 bilinear, 1 trilinear
   (the original's look), 2, 4, 8 or 16 anisotropic. The menus and text are drawn the same in every setting.
+- The lines other ships hail you with at sea can stay up longer: Options, "Ship Hails" (Normal is the original's
+  time; or ShipHailTime = 100 to 400 in the [Modern] group of Config.ini, in percent of it).
 - In a window (Display Mode "Window", or WindowMode = 0), drag the window's edges or maximise it: the game takes
   the new size as its resolution once you let go (the picture is frozen while you drag) and remembers it.
 

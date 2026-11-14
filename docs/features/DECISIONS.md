@@ -189,3 +189,7 @@ that'd be nice"); built as a `[Map]` group the map page applies itself in the WA
   only). The original's switch turned out never to take effect (engine_changes.md 18), so Trilinear is the original's
   look; Bilinear is our choice (one mip level per pixel, POINT mip filter, where the original's dead code would have
   turned mipmaps off): the user's to confirm.
+
+## 2026-11-14: ship hail time
+
+A player (Lock) asked for the ship text at sea to be slowed down, centred below the ship and easier to read on dark ships. User: "Time to make a setting for the length? I think this is the only qol reasonable here imo". Built: `[Modern] ShipHailTime` (percent of the original's 40 frames per line, 100 to 400, default 100) and the options row "Ship Hails" (Normal / Slow / Slower / Slowest = 100 / 150 / 200 / 300). Only the time each line is shown grows; the hail shouts keep their frames and the blank between lines its 13 frames. Position, colour and outline are left as the original's.
