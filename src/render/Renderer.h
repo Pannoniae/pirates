@@ -156,6 +156,38 @@ void SetGamma(float gamma);
 // original.
 void SetTrilinearFiltering(bool on);
 
+#ifdef PIRATES_MODERN
+// The Texture Filtering setting (Config.ini's [Modern] TextureFiltering, the Video Settings' selector), which takes
+// over from the original's Trilinear Filtering switch. The values are the ini's: 2..16 are anisotropic minification
+// at that level for the world's textures, on top of trilinear.
+enum eTextureFiltering {
+    TEXFILTER_Bilinear = 0,
+    TEXFILTER_Trilinear = 1,
+    TEXFILTER_Anisotropic2 = 2,
+    TEXFILTER_Anisotropic4 = 4,
+    TEXFILTER_Anisotropic8 = 8,
+    TEXFILTER_Anisotropic16 = 16,
+};
+const int TEXTURE_FILTERING_CHOICES = 6;
+extern const eTextureFiltering g_textureFilteringChoices[TEXTURE_FILTERING_CHOICES];
+extern eTextureFiltering g_textureFiltering;
+// One of the choices for an ini value; anything else is Anisotropic 16x.
+eTextureFiltering ToTextureFiltering(int value);
+// The setting's name as the options page shows it.
+const char* GetTextureFilteringName(eTextureFiltering setting);
+// The highest anisotropy the device offers for minification (0: none; 1 until the renderer exists).
+unsigned int GetDeviceMaxAnisotropy();
+// Applies the setting at once: FILTER_TRILERP's mip filter (POINT for Bilinear, else LINEAR; g_bTrilinearFiltering
+// follows, for the original's TrilinearFiltering key) and the world draws' anisotropy (DrawScene's
+// BeginWorldTextureFiltering). Needs the renderer: the engine's InitializeDeviceCaps fills the filter table when the
+// renderer is made, over what LoadConfigFile set.
+void SetTextureFiltering(eTextureFiltering setting);
+// Around the world part of a frame (render/FrameRender's DrawScene): the anisotropy is applied to the world's
+// textures only, not to the HUD, text, backdrops or the render-target passes outside it.
+void BeginWorldTextureFiltering();
+void EndWorldTextureFiltering();
+#endif
+
 // AttachShaderTree and DetachShaderTree (render/ShaderChoice's callers' names) are in render/SceneGraph.h.
 
 #endif

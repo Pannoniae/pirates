@@ -4120,3 +4120,39 @@ The user: ship "clean" keypad faces and draw the bound keys where the digits wer
   B-Z match the Capt Kidd 48pt capitals outline for outline (tools/assets/font_ttf_compare.py, IoU 0.73-0.86 with
   the atlas's shadow in its alpha); A (a different swash), R (straight leg) and Q (shorter tail) differ. The Capt
   Kidd atlas's lowercase and the main font's look like one design.
+
+## 2026-11-14: Texture Filtering (anisotropic world textures), 0.2.0
+
+- **The original's Trilinear Filtering switch never took effect.** LoadConfigFile calls SetTrilinearFiltering (d05f0,
+  which writes FILTER_TRILERP's mip filter through the engine's static at 1bf9e0), and only afterwards does InitEngine
+  make the renderer, whose InitializeDeviceCaps (1c0930) fills the whole filter table again (`_DAT_00728d28 = 2`:
+  TRILERP's mip filter LINEAR). Our WinMain has the same order, so TrilinearFiltering = 0 was dead in both exes. The
+  vanilla path keeps it as it is.
+- **Modern build** (PIRATES_MODERN; engine_changes.md 18): `[Modern] TextureFiltering` = 0 bilinear, 1 trilinear, 2 / 4
+  / 8 / 16 anisotropic (render/Renderer.h eTextureFiltering; anything else reads as 16; missing = 16 whatever
+  TrilinearFiltering says; TrilinearFiltering is still written, 0 for bilinear only). Applied after CreateRenderer and
+  at once from Options > Video Settings "Texture Filtering" (a list in a message box like Display Mode, levels above
+  the device's MaxAnisotropy left out), which replaces the check box. Bilinear = FILTER_TRILERP with a POINT mip
+  filter (our choice; the original's dead code would have set NONE). Anisotropy: DrawScene brackets the sky .. trails
+  with Begin / EndWorldTextureFiltering; the engine upgrades LINEAR minification of mipmapped 2D source textures.
+- **What is upgraded** (one run's sampler log, temporary engine diagnostic since removed): terrain (grassbeach, forest,
+  rock, rockforest, beachrocky: stages 0-3 of the terrain shaders), the sea (ocean1/2/3, ocean deep, tm_water,
+  caustics, water_spaarkle, foam, reef), ships (hull, sails, emblems, masts, shrouds), towns (town base, nav_*),
+  canopy, palms, flags, sky dome, clouds, storm. Not: ship player-colour / damage / upgrade maps, the town card's
+  painted backdrop, sparkle / splash particles (no mipmaps); no render target or cube map reached ApplyTexture in the
+  world scope.
+- **Headless A/B on one frozen frame** (build/run64_aniso: cdb flips g_textureFiltering 16 <-> 1 after each shot; a
+  z* shot sets g_inputLogTimeScale 0 and GF_Paused; a16 == c16 to the pixel where nothing animates on unscaled
+  time): town card (sea and flag change, the painted town and all text identical), sailing (far sea, ships), duel deck
+  (planks, rug), land battle (far grass), tavern (floor). Static screens (main menu, duel stage / time lists, sneak
+  difficulty, options) identical. HUD over the world: glyph cores identical (tavern text 29 of 4216 core pixels by 1,
+  edges blend with the changed background); the keypad's differences follow the world seen through it. Scene fade
+  card -> tavern with the clock frozen: the capture equals the live card outside the menu highlight, at 16x and 1.
+  Fonts: main menu, card text identical between TextureFiltering 0 and 16 (sharp atlases on FILTER_TRILERP_ALWAYS).
+- **Water**: at 16x the far sea keeps its small whitecaps where trilinear blurs them. Shimmer measure (8 frames 100 ms
+  apart, far sea): high-frequency detail +50 % and its frame-to-frame change +47 %, the same ratio, i.e. the detail
+  moves with the waves; no extra flicker measured. The user's eye decides.
+- Frame time at sea, 2560 x 1440, headless: UpdateInputLogTime calls in 10 s 18 824 (16x) vs 18 709 (trilinear).
+- Seen on the way, not ours: /mode=shipbattle under /headlesstest draws no frame the harness can shoot and corrupts the
+  heap at shutdown (ReleaseSceneModels, also with the pre-change build); the Win32 modern link fails on
+  `/HIGHENTROPYVA:NO` (pirates.vcxproj AdditionalOptions, x64-only switch).

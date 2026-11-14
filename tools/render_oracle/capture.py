@@ -229,7 +229,9 @@ def config_text(ours):
     lines = ['[User Settings]'] + ['%s=%s' % kv for kv in settings]
     if ours:
         lines += ['', '[Modern]', 'WindowMode=0', 'ClipCursor=0', 'RegisterSaveFiles=0', 'CreateShortcuts=0',
-                  'ControlScheme=0', 'Monitor=0', '', '[Fixes]'] + ['%s=0' % k for k in our_fixes()]
+                  'ControlScheme=0', 'Monitor=0',
+                  # trilinear, the original's filtering: anisotropy (2..16) changes world samplers' MINFILTER
+                  'TextureFiltering=1', '', '[Fixes]'] + ['%s=0' % k for k in our_fixes()]
     return '\r\n'.join(lines) + '\r\n'
 
 

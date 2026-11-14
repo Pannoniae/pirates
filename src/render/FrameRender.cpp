@@ -419,6 +419,11 @@ void DrawScene() {
         g_spInterfaceCamera->SetScene(g_spInterfaceRoot);
         g_screenId &= ~SCREEN_DRAW_BACKDROP;
     }
+#ifdef PIRATES_MODERN
+    // Texture filtering: anisotropy from the sky to the trails; not the backdrop above, nor the world text, screen
+    // polygons and interface after.
+    BeginWorldTextureFiltering();
+#endif
     if (g_screenId & SCREEN_DRAW_SKY) {
         g_pSkyDome->MoveClouds((float)g_elapsedScaledInputLogTimeSecs);
         g_pSkyDome->m_pViewCamera = g_spCamera;
@@ -548,6 +553,9 @@ void DrawScene() {
             spSorter->FinishAccumulating();
         }
     }
+#ifdef PIRATES_MODERN
+    EndWorldTextureFiltering();
+#endif
     if (g_screenId & SCREEN_DRAW_WORLD_TEXT) {
         spSorter->StartAccumulating(g_spCamera);
         g_spWorldTextRoot->CullShow(g_spCamera);

@@ -176,3 +176,16 @@ that'd be nice"); built as a `[Map]` group the map page applies itself in the WA
   build/font_hires/; the look is the user's to sign off.
 - The user supplied the Captain Kidd TTF (the shareware demo: A-Z, small-capital a-z): used as a reference only, not
   shipped; whether anything rendered from it ships is the user's call.
+
+**Texture filtering** (2026-11-13, for 0.2.0)
+- "can we enable 'proper' filtering (you know, use aniso and shit too)? Should be fairly easy to add to stuff aye?"
+- On the setting: "Ye we could make it an options thing. Theres a trilinear checkbox in engine but you know thats
+  ancient shit. It should be a proper filtering kind of switch yk, choose between all those options".
+- Built: anisotropic minification for the world's mipmapped textures in the engine (docs/engine_changes.md 18), not
+  DXVK's `d3d9.samplerAnisotropy` (which reaches every sampler: HUD, render targets, the screen flash). Options,
+  Video Settings: "Texture Filtering" (Bilinear, Trilinear, Anisotropic 2x / 4x / 8x / 16x, applied at once) replaces
+  the Trilinear Filtering check box in the modern build; `[Modern] TextureFiltering` (0, 1, 2, 4, 8, 16), default 16
+  also when an older Config.ini says TrilinearFiltering = 0; TrilinearFiltering is still written (0 for Bilinear
+  only). The original's switch turned out never to take effect (engine_changes.md 18), so Trilinear is the original's
+  look; Bilinear is our choice (one mip level per pixel, POINT mip filter, where the original's dead code would have
+  turned mipmaps off): the user's to confirm.

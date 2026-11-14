@@ -429,6 +429,38 @@ other render targets are all powers of two, so nothing else changes. Source text
 require powers of two; the SNAP picture copies its capture into the corner of one. On a device that requires powers
 of two the game takes the next ones (and shows the capture scaled). port.patch: NiRenderedTexture.cpp, NiDX9Renderer.cpp.
 
+## 18. Anisotropic filtering for the world, and an unswitched trilinear mode (Pirates! port, modern build only; 2026-11-13)
+
+Not a Firaxis change: the modern build's Texture Filtering setting (render/Renderer.h `eTextureFiltering`, Config.ini
+`[Modern] TextureFiltering`). Two additions, both marked "Pirates port" in port.patch:
+
+- `NiD3DTextureStage::SetWorldAnisotropy(level)` (static). While the level is 2 or more, `ApplyTexture` ends with
+  `UpgradeMinFilter`: after the stage's own filters are on the device (the stage group's sampler states, or the
+  texturing property's filter mode through `ms_akD3DFilterMapping`, and `ModifyFilterMode`), a stage whose cached
+  MINFILTER is LINEAR and MIPFILTER is not NONE, with a 2D `NiSourceTexture` that has mipmaps, gets
+  MAXANISOTROPY = level and MINFILTER = ANISOTROPIC. MAGFILTER is untouched. Left alone: render targets and
+  dynamic textures (not `NiSourceTexture`), cube and volume maps, textures without mipmaps (palettes, LUTs, the
+  ship colour / damage / upgrade maps, the town backdrops), POINT or NONE stages, and every draw that does not go
+  through `NiD3DPass` (screen textures, the D3DX effect path). The level is clamped to the device's
+  `MaxAnisotropy`; without `D3DPTFILTERCAPS_MINFANISOTROPIC` it is 0. Both writes go through the render-state cache
+  (`NiD3DRenderState::SetSamplerState`, bSave false, so a stage group's saved value is restored as before). The
+  stages changed are kept in a bit mask; a later draw on such a stage that is not upgraded and did not set its own
+  MINFILTER gets LINEAR back, and `SetWorldAnisotropy(0)` puts LINEAR back on every one, so what follows (world
+  text, screen polygons, the interface camera) sees exactly the states it would have seen without the feature. No
+  shader of the game asks for ANISOTROPIC itself (checked in every .nsf / .fx under Assets/Shaders/FX), so an
+  ANISOTROPIC in the cache is always ours. The game calls it around the world part of DrawScene
+  (render/FrameRender.cpp: from the sky to the trails), so the render-target passes outside it (reflections, glow,
+  spyglass, sky reflection) keep LINEAR.
+- `NiTexturingProperty::FILTER_TRILERP_ALWAYS`, a seventh filter mode before `FILTER_MAX_MODES`, mapped to
+  LINEAR / LINEAR / LINEAR in `InitializeDeviceCaps` and never remapped by the game (its switch remaps
+  `FILTER_TRILERP` only). The sharp font atlases (ui/FFont.cpp) use it. Never in a NIF.
+
+Found on the way: the image's `InitializeDeviceCaps` (0x1C0930) fills the filter table, `FILTER_TRILERP`'s mip
+filter LINEAR included (`_DAT_00728d28 = 2`), when the renderer is made, which is after `LoadConfigFile` has called
+`SetTrilinearFiltering` (d05f0). So the original's Trilinear Filtering switch never took effect: every
+`FILTER_TRILERP` texture was trilinear whatever Config.ini said. The modern build applies its setting after
+`CreateRenderer` (platform/WinMain.cpp InitEngine) and whenever it changes.
+
 ## 9. NiFile: the game's files by default (2026-11-13, build lane; missed by the first inventory)
 
 `NiFile::GetFile` (fcad0) is `jmp [326594]`, and 326594 holds fcaa0 (`AssetFile::Create`, core/AssetIndex) in

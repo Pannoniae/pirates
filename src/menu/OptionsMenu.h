@@ -27,7 +27,11 @@ enum eOptionRow {
 #endif
     OPT_Shadows,
     OPT_AdvancedLighting,
+#ifdef PIRATES_MODERN
+    OPT_TextureFiltering,     // render/Renderer.h's eTextureFiltering, a list; in place of the Trilinear check box
+#else
     OPT_TrilinearFiltering,
+#endif
     OPT_DisableShaders,
     OPT_ExitVideoSettings,
     OPT_MasterVolume,

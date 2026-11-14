@@ -192,6 +192,10 @@ static const char* const CONFIG_HUD_ANCHOR = "HudAnchor";
 // Cross-fades where the original cuts between town scenes, in [Modern]: render/TimedEffects.h's g_bSceneFades (1 on,
 // 0 the original's cuts).
 static const char* const CONFIG_SCENE_FADES = "SceneFades";
+// Texture filtering, in [Modern]: render/Renderer.h's eTextureFiltering (0 bilinear, 1 trilinear, 2 / 4 / 8 / 16
+// anisotropic). It takes over from TrilinearFiltering, which is still written to agree with it (0 for bilinear only).
+// A file without it gets anisotropic 16x, whatever TrilinearFiltering says.
+static const char* const CONFIG_TEXTURE_FILTERING = "TextureFiltering";
 
 // The release is unpacked into the game's folder, beside the original's exe. Our Config.ini lives there too (the
 // original keeps its own in My Games, so the two never collide); an unwritable game folder falls back to
@@ -558,6 +562,14 @@ static void LoadModernOptions(IniFile* ini, const String& path) {
     } else {
         missing = true;
     }
+    // Applied once the renderer is made (InitEngine).
+    if (ini->GetInt(CONFIG_TEXTURE_FILTERING, &value)) {
+        g_textureFiltering = ToTextureFiltering(value);
+    } else {
+        g_textureFiltering = TEXFILTER_Anisotropic16;
+        missing = true;
+    }
+    g_bTrilinearFiltering = g_textureFiltering != TEXFILTER_Bilinear;
     if (missing) {
         WriteModernOptions(ini);
         ini->Save(path.m_chars, false);
@@ -568,6 +580,7 @@ static void LoadModernOptions(IniFile* ini, const String& path) {
 static void WriteModernOptions(IniFile* ini) {
     ini->SetGroup(CONFIG_GROUP);
     WriteConfigBool(ini, CONFIG_FULL_SCREEN, g_windowModeSetting != WMODE_Windowed);
+    WriteConfigBool(ini, CONFIG_TRILINEAR_FILTERING, g_bTrilinearFiltering != 0);
     ini->AddGroup(s_modernGroup);
     WriteConfigInt(ini, CONFIG_WINDOW_MODE, g_windowModeSetting);
     WriteConfigBool(ini, CONFIG_CLIP_CURSOR, g_bClipCursor);
@@ -577,6 +590,7 @@ static void WriteModernOptions(IniFile* ini) {
     WriteConfigInt(ini, CONFIG_MONITOR, g_monitorSetting);
     WriteConfigBool(ini, CONFIG_HUD_ANCHOR, g_bHudAnchor);
     WriteConfigBool(ini, CONFIG_SCENE_FADES, g_bSceneFades);
+    WriteConfigInt(ini, CONFIG_TEXTURE_FILTERING, g_textureFiltering);
 }
 #endif
 
@@ -691,6 +705,11 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
         return false;
     }
     SetGamma(g_gamma);
+#ifdef PIRATES_MODERN
+    // The renderer's creation filled the filter table over what LoadConfigFile set (the original's Trilinear Filtering
+    // switch never took effect for that reason).
+    SetTextureFiltering(g_textureFiltering);
+#endif
     g_screenStack[g_screenDepth] = g_screenId;
     g_screenDepth++;
     if (g_bEnableSound && !g_audioManager.Init()) {

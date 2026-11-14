@@ -383,3 +383,13 @@ the Unk landscape objects and entity singleton, GetLatestKeyTime, StripTangentSp
 
 Next in this lane: render/Sky (u097) now has SkyBox to build on (UnkSkyDome's d94f0 builds a SkyBox first); then the
 render units by address after ui/FxWidgets.
+
+## Texture filtering setting, 2026-11-13 (0.2.0)
+
+`[Modern] TextureFiltering` (render/Renderer.h `eTextureFiltering`; engine_changes.md 18) defaults to 16: world
+samplers that minify a mipmapped source texture with LINEAR become ANISOTROPIC with MAXANISOTROPY 16. **The render
+oracle's captures of ours run with `TextureFiltering=1`** (tools/render_oracle/capture.py `config_text`), the
+original's filtering, so the sampler-state families still compare draw for draw. Any other capture of ours that is
+compared with the original needs the same line. Headless A/B of the setting on one frozen frame:
+build/run64_aniso (bps_toggle.txt flips g_textureFiltering 16 <-> 1 after each shot; a shot named z* sets the game
+clock's scale to 0 and GF_Paused first).

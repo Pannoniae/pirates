@@ -279,7 +279,14 @@ void FFont::Load(const char* path) {
     }
     m_spTexturing = new NiTexturingProperty;
     m_spTexturing->SetBaseTexture(m_spTexture);
+#ifdef PIRATES_MODERN
+    // Sharp text: the denser copy is drawn at a quarter of its size or less and needs its mipmaps whatever the
+    // Texture Filtering setting (Bilinear remaps FILTER_TRILERP's mip filter).
+    m_spTexturing->SetBaseFilterMode(sharper != NULL ? NiTexturingProperty::FILTER_TRILERP_ALWAYS
+                                                     : NiTexturingProperty::FILTER_TRILERP);
+#else
     m_spTexturing->SetBaseFilterMode(NiTexturingProperty::FILTER_TRILERP);
+#endif
     m_spVertexColor = new NiVertexColorProperty;
     m_spVertexColor->SetSourceMode(NiVertexColorProperty::SOURCE_EMISSIVE);
     m_spVertexColor->SetLightingMode(NiVertexColorProperty::LIGHTING_E);

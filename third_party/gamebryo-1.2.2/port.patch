@@ -751,7 +751,15 @@
      static void _SDMInit();
 --- a/CoreLibs/NiDX9Renderer/NiD3DTextureStage.cpp
 +++ b/CoreLibs/NiDX9Renderer/NiD3DTextureStage.cpp
-@@ -249,10 +249,10 @@
+@@ -18,6 +18,7 @@
+ #include "NiD3DDefines.h"
+ #include "NiD3DRendererHeaders.h"
+ #include "NiD3DShaderFactory.h"
++#include <NiSourceTexture.h>
+ #if defined(_XBOX)
+     #include "NiXBoxPaletteData.h"
+ #endif  //#if defined(_XBOX)
+@@ -249,10 +250,10 @@
          ms_pkD3DRenderState->SetTexture(uiStage, 0);
          ms_pkD3DRenderState->SetTextureStageState(uiStage, D3DTSS_COLOROP, 
              D3DTOP_DISABLE);
@@ -765,7 +773,7 @@
          uiStage++;
      }
  
-@@ -290,8 +290,10 @@
+@@ -290,8 +291,10 @@
      // transforms are enabled
      if (!m_bTextureTransform)
      {
@@ -778,6 +786,139 @@
          return;
      }
  
+@@ -487,7 +490,96 @@
+         } 
+ #endif //#if defined(_XBOX)
+         ModifyFilterMode(bS0Mipmap, true);
++        // Pirates port: after the stage's own filters are on the device.
++        UpgradeMinFilter(pkTexture, pkD3DTexture, bS0Mipmap);
+         ApplyTextureTransform();
++    }
++}
++//---------------------------------------------------------------------------
++// Pirates port (not in the image): anisotropic minification for the game's
++// world draws (see the header).
++unsigned int NiD3DTextureStage::ms_uiWorldAnisotropy = 0;
++unsigned int NiD3DTextureStage::ms_uiAnisotropicStages = 0;
++//---------------------------------------------------------------------------
++void NiD3DTextureStage::SetWorldAnisotropy(unsigned int uiMaxAnisotropy)
++{
++    if (uiMaxAnisotropy >= 2)
++    {
++        const D3DCAPS9* pkCaps = ms_pkD3DRenderer ?
++            ms_pkD3DRenderer->GetDeviceCaps() : NULL;
++        if (pkCaps == NULL || (pkCaps->TextureFilterCaps &
++            D3DPTFILTERCAPS_MINFANISOTROPIC) == 0)
++        {
++            uiMaxAnisotropy = 0;
++        }
++        else if (uiMaxAnisotropy > pkCaps->MaxAnisotropy)
++        {
++            uiMaxAnisotropy = pkCaps->MaxAnisotropy;
++        }
++    }
++    if (uiMaxAnisotropy < 2)
++        uiMaxAnisotropy = 0;
++    ms_uiWorldAnisotropy = uiMaxAnisotropy;
++
++    if (uiMaxAnisotropy == 0 && ms_uiAnisotropicStages != 0)
++    {
++        // Only UpgradeMinFilter asks for ANISOTROPIC (no shader of the game
++        // does), and only where LINEAR was asked for.
++        for (unsigned int uiStage = 0; uiStage < 32; uiStage++)
++        {
++            if ((ms_uiAnisotropicStages & (1u << uiStage)) != 0 &&
++                ms_pkD3DRenderState->GetSamplerState(uiStage,
++                NiD3DRenderState::NISAMP_MINFILTER) == D3DTEXF_ANISOTROPIC)
++            {
++                ms_pkD3DRenderState->SetSamplerState(uiStage,
++                    NiD3DRenderState::NISAMP_MINFILTER, D3DTEXF_LINEAR);
++            }
++        }
++        ms_uiAnisotropicStages = 0;
++    }
++}
++//---------------------------------------------------------------------------
++unsigned int NiD3DTextureStage::GetWorldAnisotropy()
++{
++    return ms_uiWorldAnisotropy;
++}
++//---------------------------------------------------------------------------
++void NiD3DTextureStage::UpgradeMinFilter(NiTexture* pkTexture,
++    D3DBaseTexturePtr pkD3DTexture, bool bMipmap)
++{
++    if (m_uiStage >= 32 || (ms_uiWorldAnisotropy == 0 &&
++        ms_uiAnisotropicStages == 0))
++    {
++        return;
++    }
++    const unsigned int uiBit = 1u << m_uiStage;
++    unsigned int uiMin = ms_pkD3DRenderState->GetSamplerState(m_uiStage,
++        NiD3DRenderState::NISAMP_MINFILTER);
++    // ANISOTROPIC left in the cache by an earlier upgrade stands for the
++    // LINEAR it replaced: this stage did not set its own.
++    bool bWasUpgraded = (ms_uiAnisotropicStages & uiBit) != 0 &&
++        uiMin == D3DTEXF_ANISOTROPIC;
++    if (bWasUpgraded)
++        uiMin = D3DTEXF_LINEAR;
++
++    if (ms_uiWorldAnisotropy != 0 && bMipmap &&
++        uiMin == D3DTEXF_LINEAR &&
++        ms_pkD3DRenderState->GetSamplerState(m_uiStage,
++        NiD3DRenderState::NISAMP_MIPFILTER) != D3DTEXF_NONE &&
++        NiIsKindOf(NiSourceTexture, pkTexture) &&
++        pkD3DTexture->GetType() == D3DRTYPE_TEXTURE)
++    {
++        ms_pkD3DRenderState->SetSamplerState(m_uiStage,
++            NiD3DRenderState::NISAMP_MAXANISOTROPY, ms_uiWorldAnisotropy);
++        ms_pkD3DRenderState->SetSamplerState(m_uiStage,
++            NiD3DRenderState::NISAMP_MINFILTER, D3DTEXF_ANISOTROPIC);
++        ms_uiAnisotropicStages |= uiBit;
++    }
++    else if (bWasUpgraded)
++    {
++        ms_pkD3DRenderState->SetSamplerState(m_uiStage,
++            NiD3DRenderState::NISAMP_MINFILTER, D3DTEXF_LINEAR);
++        ms_uiAnisotropicStages &= ~uiBit;
+     }
+ }
+ //---------------------------------------------------------------------------
+--- a/CoreLibs/NiDX9Renderer/NiD3DTextureStage.h
++++ b/CoreLibs/NiDX9Renderer/NiD3DTextureStage.h
+@@ -136,6 +136,19 @@
+     void ApplyTexture(const NiTexturingProperty* pkTexProp);
+     void ApplyTextureTransform();
+ 
++    // Pirates port (not in the image): anisotropic minification for the
++    // game's world draws. While the level is 2 or more, ApplyTexture turns a
++    // stage that minifies a mipmapped 2D source texture with LINEAR (and
++    // a mip filter) into ANISOTROPIC at that level; render targets, cube
++    // maps, textures without mipmaps and POINT / NONE stages are left
++    // alone. The level is clamped to the device's caps (0 when it has no
++    // anisotropic minification). 0 or 1 turns it off and puts LINEAR back
++    // on every stage it changed, through the render-state cache, so a later
++    // draw that does not set its own filters sees what it would have seen.
++    // The game sets it around the world part of its frame.
++    static void SetWorldAnisotropy(unsigned int uiMaxAnisotropy);
++    static unsigned int GetWorldAnisotropy();
++
+     // *** begin NDL internal use only ***
+     void SetTextureFlags(unsigned int uiFlags);
+ 
+@@ -182,6 +195,13 @@
+     unsigned int m_uiRefCount;
+ 
+     static NiTPool<NiD3DTextureStage>* ms_pkTextureStagePool;
++
++    // Pirates port: SetWorldAnisotropy's level (as clamped) and the stages
++    // whose MINFILTER it turned ANISOTROPIC, one bit per stage.
++    void UpgradeMinFilter(NiTexture* pkTexture,
++        D3DBaseTexturePtr pkD3DTexture, bool bMipmap);
++    static unsigned int ms_uiWorldAnisotropy;
++    static unsigned int ms_uiAnisotropicStages;
+ };
+ 
+ #include "NiD3DTextureStage.inl"
 --- a/CoreLibs/NiDX9Renderer/NiD3DUtils.h
 +++ b/CoreLibs/NiDX9Renderer/NiD3DUtils.h
 @@ -15,16 +15,24 @@
@@ -880,7 +1021,28 @@
  
      if (kPresentParams.EnableAutoDepthStencil)
      {
-@@ -5808,6 +5795,13 @@
+@@ -1599,8 +1586,19 @@
+         NiTexturingProperty::FILTER_BILERP_MIPNEAREST].m_eMin = 
+         D3DTEXF_LINEAR;
+     ms_akD3DFilterMapping[
+-        NiTexturingProperty::FILTER_BILERP_MIPNEAREST].m_eMip = 
++        NiTexturingProperty::FILTER_BILERP_MIPNEAREST].m_eMip =
+         D3DTEXF_POINT;
++    //  FILTER_TRILERP_ALWAYS (Pirates port: what FILTER_TRILERP is with the
++    //  game's Trilinear Filtering on, whatever the switch)
++    ms_akD3DFilterMapping[
++        NiTexturingProperty::FILTER_TRILERP_ALWAYS].m_eMag =
++        D3DTEXF_LINEAR;
++    ms_akD3DFilterMapping[
++        NiTexturingProperty::FILTER_TRILERP_ALWAYS].m_eMin =
++        D3DTEXF_LINEAR;
++    ms_akD3DFilterMapping[
++        NiTexturingProperty::FILTER_TRILERP_ALWAYS].m_eMip =
++        D3DTEXF_LINEAR;
+ 
+     //  Projected
+     if (m_kD3DCaps9.TextureCaps & D3DPTEXTURECAPS_PROJECTED)
+@@ -5808,6 +5806,13 @@
      return ms_akD3DFilterMapping[eFilter];
  }
  //---------------------------------------------------------------------------
@@ -1983,7 +2145,18 @@
  //---------------------------------------------------------------------------
 --- a/CoreLibs/NiMain/NiTexturingProperty.cpp
 +++ b/CoreLibs/NiMain/NiTexturingProperty.cpp
-@@ -741,7 +741,10 @@
+@@ -688,6 +688,10 @@
+     case FILTER_BILERP_MIPNEAREST:
+         sprintf(pcString,"%s = FILTER_BILERP_MIPNEAREST",pcPrefix);
+         break;
++    case FILTER_TRILERP_ALWAYS:
++        // Pirates port: the added mode.
++        sprintf(pcString,"%s = FILTER_TRILERP_ALWAYS",pcPrefix);
++        break;
+     }
+ 
+     return pcString;
+@@ -741,7 +745,10 @@
  NiTexturingProperty::Map::Map()
  {
      m_eClamp = NiTexturingProperty::WRAP_S_WRAP_T;
@@ -1995,6 +2168,20 @@
      m_uiTexCoord = 0;
      m_sL = 0;
      m_sK = -75;
+--- a/CoreLibs/NiMain/NiTexturingProperty.h
++++ b/CoreLibs/NiMain/NiTexturingProperty.h
+@@ -48,6 +48,11 @@
+         FILTER_NEAREST_MIPNEAREST,
+         FILTER_NEAREST_MIPLERP,
+         FILTER_BILERP_MIPNEAREST,
++        // Pirates port (not in the image): trilinear that the game's
++        // Trilinear Filtering switch does not turn off (it remaps
++        // FILTER_TRILERP only); for the port's own mipmapped HUD textures.
++        // Never in a NIF.
++        FILTER_TRILERP_ALWAYS,
+         FILTER_MAX_MODES
+     };
+ 
 --- a/CoreLibs/NiMain/NiTimeController.cpp
 +++ b/CoreLibs/NiMain/NiTimeController.cpp
 @@ -415,6 +415,11 @@

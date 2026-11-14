@@ -12,6 +12,9 @@
 #include <string.h>
 
 #include <NiD3DShaderProgramFactory.h>
+#ifdef PIRATES_MODERN
+#include <NiD3DTextureStage.h>
+#endif
 #include <NiDevImageConverter.h>
 #include <NiFilename.h>
 #include <NiImageConverter.h>
@@ -65,6 +68,72 @@ void SetTrilinearFiltering(bool on) {
     SetD3DFilterMode(NiTexturingProperty::FILTER_TRILERP, settings);
     g_bTrilinearFiltering = on;
 }
+
+#ifdef PIRATES_MODERN
+const eTextureFiltering g_textureFilteringChoices[TEXTURE_FILTERING_CHOICES] = {
+    TEXFILTER_Bilinear,     TEXFILTER_Trilinear,     TEXFILTER_Anisotropic2,
+    TEXFILTER_Anisotropic4, TEXFILTER_Anisotropic8, TEXFILTER_Anisotropic16,
+};
+eTextureFiltering g_textureFiltering = TEXFILTER_Anisotropic16;
+
+eTextureFiltering ToTextureFiltering(int value) {
+    for (int i = 0; i < TEXTURE_FILTERING_CHOICES; i++) {
+        if (g_textureFilteringChoices[i] == value) {
+            return g_textureFilteringChoices[i];
+        }
+    }
+    return TEXFILTER_Anisotropic16;
+}
+
+const char* GetTextureFilteringName(eTextureFiltering setting) {
+    switch (setting) {
+    case TEXFILTER_Bilinear:
+        return "Bilinear";
+    case TEXFILTER_Trilinear:
+        return "Trilinear";
+    case TEXFILTER_Anisotropic2:
+        return "Anisotropic 2x";
+    case TEXFILTER_Anisotropic4:
+        return "Anisotropic 4x";
+    case TEXFILTER_Anisotropic8:
+        return "Anisotropic 8x";
+    case TEXFILTER_Anisotropic16:
+        return "Anisotropic 16x";
+    }
+    return "";
+}
+
+unsigned int GetDeviceMaxAnisotropy() {
+    if (g_spRenderer == NULL) {
+        return 1;
+    }
+    const D3DCAPS9* caps = g_spRenderer->GetDeviceCaps();
+    if ((caps->TextureFilterCaps & D3DPTFILTERCAPS_MINFANISOTROPIC) == 0) {
+        return 0;
+    }
+    return caps->MaxAnisotropy;
+}
+
+void SetTextureFiltering(eTextureFiltering setting) {
+    g_textureFiltering = setting;
+    // Bilinear is the usual sense, one mip level per pixel; the original's switch would have turned the mipmaps off
+    // altogether (SetTrilinearFiltering), but never took effect: InitializeDeviceCaps overwrote it.
+    NiDX9Renderer::FilterSettings settings = NiDX9Renderer::GetD3DFilterMode(NiTexturingProperty::FILTER_TRILERP);
+    settings.m_eMin = D3DTEXF_LINEAR;
+    settings.m_eMag = D3DTEXF_LINEAR;
+    settings.m_eMip = setting == TEXFILTER_Bilinear ? D3DTEXF_POINT : D3DTEXF_LINEAR;
+    SetD3DFilterMode(NiTexturingProperty::FILTER_TRILERP, settings);
+    g_bTrilinearFiltering = setting != TEXFILTER_Bilinear;
+}
+
+void BeginWorldTextureFiltering() {
+    NiD3DTextureStage::SetWorldAnisotropy(g_textureFiltering >= TEXFILTER_Anisotropic2 ? g_textureFiltering : 0);
+}
+
+void EndWorldTextureFiltering() {
+    NiD3DTextureStage::SetWorldAnisotropy(0);
+}
+#endif
 
 bool OutputFAxisRemarksF(int level, const char* format, ...) {
     if (!g_bOutputRemarks || (level != RL_Always && g_remarkLevels == 0)) {

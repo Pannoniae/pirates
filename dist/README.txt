@@ -48,6 +48,10 @@ Settings and saves
   [Modern] group of Config.ini keeps the whole HUD in a centred 4:3 box instead, as the original laid it out.
 - In towns the picture cross-fades between the town menu and the tavern, merchant and shipwright, both ways,
   where the original cuts. SceneFades = 0 in the [Modern] group of Config.ini gives the original's cuts.
+- Textures are filtered anisotropically (16x) in the 3D world. Options, Video Settings, "Texture Filtering"
+  (in place of the original's Trilinear Filtering check box) offers Bilinear, Trilinear and Anisotropic 2x / 4x /
+  8x / 16x and applies at once; or TextureFiltering in the [Modern] group of Config.ini: 0 bilinear, 1 trilinear
+  (the original's look), 2, 4, 8 or 16 anisotropic. The menus and text are drawn the same in every setting.
 - In a window (Display Mode "Window", or WindowMode = 0), drag the window's edges or maximise it: the game takes
   the new size as its resolution once you let go (the picture is frozen while you drag) and remembers it.
 

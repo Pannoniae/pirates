@@ -200,7 +200,9 @@
       <!-- No ASLR (as2's setting): the image loads at its preferred base, so addresses in crash dumps, logs and
            profiles are the same from run to run. -->
       <RandomizedBaseAddress>false</RandomizedBaseAddress>
-      <AdditionalOptions>/HIGHENTROPYVA:NO /CETCOMPAT:NO %(AdditionalOptions)</AdditionalOptions>
+      <!-- /HIGHENTROPYVA exists only for x64: the x86 linker refuses the switch in either form (LNK1246). -->
+      <AdditionalOptions Condition="'$(Platform)' == 'x64'">/HIGHENTROPYVA:NO /CETCOMPAT:NO %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions Condition="'$(Platform)' != 'x64'">/CETCOMPAT:NO %(AdditionalOptions)</AdditionalOptions>
       <AdditionalDependencies>$(PiratesGamebryo122Libs);d3dx9.lib;$(PiratesD3d9Lib);dxguid.lib;dinput8.lib;$(PiratesMilesLib);$(PiratesBinkLib);winmm.lib;version.lib;shcore.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <UACExecutionLevel>AsInvoker</UACExecutionLevel>
       <!-- src/cpu_gate.cpp: checks the CPU for the AVX2 build's features before the CRT starts, then chains to

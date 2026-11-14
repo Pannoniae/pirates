@@ -327,9 +327,15 @@ void SetOptionLabel(int row)
     case OPT_AdvancedLighting:
         g_textFormatter.SetText("Enable Advanced Lighting");
         break;
+#ifdef PIRATES_MODERN
+    case OPT_TextureFiltering:
+        g_textFormatter.SetText("Texture Filtering");
+        break;
+#else
     case OPT_TrilinearFiltering:
         g_textFormatter.SetText("Enable Trilinear Filtering");
         break;
+#endif
     case OPT_DisableShaders:
         g_textFormatter.SetText("Disable Shaders");
         break;
@@ -463,6 +469,10 @@ void DrawOptionValue(int row, NiPointer<FxWidget>* widgets, int x, int y)
         text.Format(monitor == 1 ? "%d (Primary)" : "%d", monitor);
         g_hudTextSize = 100;
         DrawHudText(NULL, text.m_chars, x, y, 100, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
+    } else if (row == OPT_TextureFiltering) {
+        g_textFormatter.SetText(GetTextureFilteringName(g_textureFiltering));
+        g_hudTextSize = 100;
+        DrawHudText(NULL, g_strBuffer, x, y, 100, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
 #endif
     }
 }
@@ -571,10 +581,12 @@ void ShowOptionRows(int first, int last, int centreX, NiPointer<FxWidget>* widge
             widgets[row] = AddOptionCheckBox("AdvancedLightingCheckbox", "CheckBox24_24.kfm", OPT_AdvancedLighting,
                                              g_bEnableAdvLighting != 0, x, y + 4.0f);
             break;
+#ifndef PIRATES_MODERN
         case OPT_TrilinearFiltering:
             widgets[row] = AddOptionCheckBox("TrilinearCheckbox", "CheckBox24_24.kfm", OPT_TrilinearFiltering,
                                              g_bTrilinearFiltering != 0, x, y + 4.0f);
             break;
+#endif
         case OPT_DisableShaders:
             widgets[row] = AddOptionCheckBox("DisableShadersCheckbox", "CheckBox24_24.kfm", OPT_DisableShaders,
                                              g_bDisableShaders != 0, x, y + 4.0f);
@@ -703,9 +715,11 @@ void ApplyOptionRows(int first, int last, NiPointer<FxWidget>* widgets)
         case OPT_AdvancedLighting:
             checkBox->SetChecked(g_bEnableAdvLighting != 0);
             break;
+#ifndef PIRATES_MODERN
         case OPT_TrilinearFiltering:
             checkBox->SetChecked(g_bTrilinearFiltering != 0);
             break;
+#endif
         case OPT_DisableShaders:
             checkBox->SetChecked(g_bDisableShaders != 0);
             break;
@@ -933,10 +947,42 @@ void RunOptionsPage(bool filesEnabled)
             g_bEnableAdvLighting = !g_bEnableAdvLighting;
             QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
             break;
+#ifdef PIRATES_MODERN
+        case INPUT_KEY_REGION + OPT_TextureFiltering: {
+            // The choices the device can draw (no anisotropic level above its maximum), one per line; the one taken
+            // applies at once and is written to Config.ini when the page closes.
+            PlayMenuSound(MNS_Select2);
+            g_textFormatter.SetText("Select the Texture Filtering\n");
+            unsigned int maxAnisotropy = GetDeviceMaxAnisotropy();
+            eTextureFiltering offered[TEXTURE_FILTERING_CHOICES];
+            int offeredCount = 0;
+            for (int i = 0; i < TEXTURE_FILTERING_CHOICES; i++) {
+                eTextureFiltering choice = g_textureFilteringChoices[i];
+                if (choice >= TEXFILTER_Anisotropic2 && (unsigned int)choice > maxAnisotropy) {
+                    continue;
+                }
+                offered[offeredCount++] = choice;
+                strcat(g_strBuffer, " ");
+                strcat(g_strBuffer, GetTextureFilteringName(choice));
+                strcat(g_strBuffer, "\n");
+            }
+            SetPauseMenuWidgetsHidden(g_pPauseMenu, true);
+            g_hudTextSize = 100;
+            g_clickRegionCount = 0;
+            int choice = ShowMessageBox(g_hudWidth / 4, g_hudHeight / 4 + 1, "pauseMenuBG.dds", 0,
+                                        MESSAGE_BOX_NO_TIMEOUT, NULL, NULL, -1, 0, 0);
+            SetPauseMenuWidgetsHidden(g_pPauseMenu, false);
+            if (choice >= 0 && choice < offeredCount) {
+                SetTextureFiltering(offered[choice]);
+            }
+            break;
+        }
+#else
         case INPUT_KEY_REGION + OPT_TrilinearFiltering:
             g_bTrilinearFiltering = !g_bTrilinearFiltering;
             QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
             break;
+#endif
         case INPUT_KEY_REGION + OPT_DisableShaders:
             PlayMenuSound(MNS_CheckBoxClick);
             g_textFormatter.SetText("You must restart the game for this\nsetting to take full effect.\n");
