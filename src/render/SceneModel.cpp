@@ -762,6 +762,28 @@ void SceneModel::Unload() {
     Reset(NULL);
 }
 
+// A model that is one of the game's global objects (unloaded at shutdown) and not one made with new (deleted).
+static bool IsStaticSceneModel(const SceneModel* model) {
+#ifdef PIRATES_MODERN
+    // The original tells them apart by address, below or above the end of its static data. That holds only where
+    // the linker put every global model before that marker and the heap lies above the image: here neither does
+    // (a global model past the marker was deleted, which corrupted the heap at exit). Whether the address lies in
+    // the program's image says the same thing without depending on either.
+    static const char* s_imageStart = NULL;
+    static const char* s_imageEnd = NULL;
+    if (s_imageStart == NULL) {
+        const char* base = (const char*)GetModuleHandleA(NULL);
+        const IMAGE_NT_HEADERS* headers =
+            (const IMAGE_NT_HEADERS*)(base + ((const IMAGE_DOS_HEADER*)base)->e_lfanew);
+        s_imageEnd = base + headers->OptionalHeader.SizeOfImage;
+        s_imageStart = base;
+    }
+    return (const char*)model >= s_imageStart && (const char*)model < s_imageEnd;
+#else
+    return (char*)model <= &g_endOfStaticData;
+#endif
+}
+
 void ReleaseSceneModels() {
     g_pBackgroundStream->BackgroundLoadFinish();
     OutputObject3DRemarksF(RL_Info, "Object3d max attach size = %d", g_maxAttachedSceneModels);
@@ -769,7 +791,7 @@ void ReleaseSceneModels() {
         SceneModel* model = g_sceneModels.GetAt(0);
         if (model->GetRefCount() != 0) {
             g_sceneModels.RemoveAtAndFill(0);
-        } else if ((char*)model <= &g_endOfStaticData) {
+        } else if (IsStaticSceneModel(model)) {
             model->Unload();
         } else {
             delete model;
@@ -785,7 +807,7 @@ void ReleaseSceneModels() {
             continue;
         }
 #endif
-        if ((char*)model <= &g_endOfStaticData) {
+        if (IsStaticSceneModel(model)) {
             model->Unload();
         } else {
             delete model;
