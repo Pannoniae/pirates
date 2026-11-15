@@ -12,6 +12,7 @@
 #include "core/String.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
+#include "game/Challenge.h"
 #include "game/CityEconomy.h"
 #include "game/CrewAllocation.h"
 #include "game/EventLog.h"
@@ -204,6 +205,17 @@ static __forceinline int ShowPlunderBox(unsigned int timeoutMs)
 bool WillCityTradeWithPlayer(int cityIndex)
 {
     const CityStats& stats = g_cityStats[cityIndex];
+#ifdef PIRATES_MODERN
+    // Indian relations: a village trades with a player who has the Indian artifact and has not wronged the Indians.
+    if (g_bIndianRelations && stats.nation == NAT_Indian) {
+        return g_player.specialItems[IT_IndianArtifact] != 0 && g_player.favorWithNations[NAT_Indian] >= 0;
+    }
+    // Pirate-haven relations: a haven does not trade with a pirate-hunter or with the one who dug up its captain's
+    // treasure.
+    if (g_bPirateHavenRelations && stats.nation == NAT_Pirate) {
+        return g_player.favorWithNations[NAT_Pirate] >= HAVEN_HOSTILE_FAVOR_BELOW && !HasHavenCaptainGrudge(cityIndex);
+    }
+#endif
     if (stats.nation == NAT_Spanish && g_player.startingNation != NAT_Spanish) {
         int disguise = g_player.specialItems[IT_Disguise];
         if (((unsigned char)g_player.promotions[NAT_Spanish] <= -disguise ||
@@ -233,9 +245,30 @@ void VisitMerchant(int cityIndex)
         BeginLeaderScene(cityIndex, true);
         g_leaderScenePlayingAnim = LEADER_ANIM_MERCHANT_IDLE;
         g_leaderScenePrevAnim = LEADER_ANIM_MERCHANT_SOLD;
+#ifdef PIRATES_MODERN
+        // The Minor Relations refusals (WillCityTradeWithPlayer), in a wider box than the Spaniards' one line.
+        const char* refusal = NULL;
+        if (g_bIndianRelations && g_cityStats[cityIndex].nation == NAT_Indian) {
+            refusal = g_player.specialItems[IT_IndianArtifact] == 0 ? g_textIndianNoHelp : g_textIndianCruel;
+        } else if (g_bPirateHavenRelations && g_cityStats[cityIndex].nation == NAT_Pirate) {
+            refusal = g_player.favorWithNations[NAT_Pirate] < HAVEN_HOSTILE_FAVOR_BELOW ? g_textPirateHunter
+                                                                                       : g_textCaptainGrudge;
+        }
+        if (refusal != NULL) {
+            g_textFormatter.SetText(refusal);
+            WordWrap(48, 0);
+            ShowMessageBox(g_hudWidth / 16, g_hudHeight / 16, "", 0, MESSAGE_BOX_NO_TIMEOUT, NULL, UpdateLeaderScene,
+                           -1, false, false);
+        } else {
+            g_textFormatter.SetText("We do not trade with @NATIONALITY heretics.\n", (int)g_player.startingNation);
+            ShowMessageBox(g_hudWidth / 4, g_hudHeight / 12, "", 0, MESSAGE_BOX_NO_TIMEOUT, NULL, UpdateLeaderScene,
+                           -1, false, false);
+        }
+#else
         g_textFormatter.SetText("We do not trade with @NATIONALITY heretics.\n", (int)g_player.startingNation);
         ShowMessageBox(g_hudWidth / 4, g_hudHeight / 12, "", 0, MESSAGE_BOX_NO_TIMEOUT, NULL, UpdateLeaderScene, -1,
                        false, false);
+#endif
         FadeOutOfTownScene();
         EndLeaderScene();
         return;
@@ -283,6 +316,18 @@ void VisitShipwright(int cityIndex)
     StopTownAmbience(s_townAmbienceStopAtOnce);
 }
 
+#ifdef PIRATES_MODERN
+// The crew's morale after the plunder is divided: the original's gold per man, or the Challenge Pack's formula.
+static void SetDivisionMorale()
+{
+    if (g_bReformedCrewHappiness) {
+        g_player.morale = (short)GetReformedDivisionMorale();
+    } else if (g_player.crew != 0) {
+        g_player.morale = (short)((g_player.stock[GT_Gold] / g_player.crew / 4 + g_player.morale) / 2);
+    }
+}
+#endif
+
 bool DivideLoot()
 {
     short sharePercents[5];
@@ -301,10 +346,19 @@ bool DivideLoot()
     int age;
     int choice;
     bool twoChoices;
+#ifdef PIRATES_MODERN
+    bool moraleDivided = false;
+#endif
     for (;;) {
         g_textFormatter.SetText("With great anticipation, the loot is divided among the crew. ");
         const char* shareText;
+#ifdef PIRATES_MODERN
+        int shareStep = g_bReformedCrewHappiness ? GetReformedShareStep()
+                                                 : g_player.stock[GT_Gold] / (g_player.crew + 1) / s_plunderGoldPerShareText;
+        switch (shareStep) {
+#else
         switch (g_player.stock[GT_Gold] / (g_player.crew + 1) / s_plunderGoldPerShareText) {
+#endif
             case 0:
                 shareText = "Each man angrily takes a paltry @NUM \x01 as his share. ";
                 break;
@@ -322,9 +376,18 @@ bool DivideLoot()
                 break;
         }
         g_textFormatter.AppendText(shareText, crewShare);
+#ifdef PIRATES_MODERN
+        // Gameplay fix: the original sets the crew's morale from the division here, as the offer is shown, so merely
+        // looking at it (and saying "divide later") moves the morale, usually down; the fix sets it once, when the
+        // player agrees to divide.
+        if (!IsFixEnabled(FIX_DivideLootMorale)) {
+            SetDivisionMorale();
+        }
+#else
         if (g_player.crew != 0) {
             g_player.morale = (short)((g_player.stock[GT_Gold] / g_player.crew / 4 + g_player.morale) / 2);
         }
+#endif
         g_textFormatter.AppendText("You'll be able to keep your flagship @SHIPNAME. ", g_playerShipNames[0]);
         g_textFormatter.AppendText("As @DIFFICULTY captain, your @SHARE percent share of the loot comes to @NUM \x01.\n",
                              g_difficulty, g_difficulty, playerShare);
@@ -336,6 +399,12 @@ bool DivideLoot()
             EndPlunderScene();
             return false;
         }
+#ifdef PIRATES_MODERN
+        if (IsFixEnabled(FIX_DivideLootMorale) && !moraleDivided) {
+            SetDivisionMorale();
+            moraleDivided = true;
+        }
+#endif
         EndPlunderScene();
         BeginPlunderScene(PS_DIVIDE_PLUNDER, -1, false);
         twoChoices = false;

@@ -12,6 +12,7 @@
 #include "core/Remarks.h"
 #include "core/String.h"
 #include "core/TextFormat.h"
+#include "game/Challenge.h"
 #include "game/CityEconomy.h"
 #include "input/Input.h"
 #include "menu/MainMenu.h"
@@ -154,6 +155,10 @@ static constexpr FixOption s_fixOptions[] = {
     {FIX_TreasureTemples, "TreasureTemples", "Inland treasure temples"},
     {FIX_ArtifactVillages, "ArtifactVillages", "Indian artifacts"},
     {FIX_SineTableEnd, "SineTableEnd", "Movement near due N, E, S, W"},
+    {FIX_PopulationOverflow, "PopulationOverflow", "Town population past 51,000"},
+    {FIX_GarrisonOverflow, "GarrisonOverflow", "Garrison overflow"},
+    {FIX_DivideLootMorale, "DivideLootMorale", "Morale when offered a division"},
+    {FIX_RutterDetail, "RutterDetail", "Dutch rutter: some settlements"},
 };
 static_assert(sizeof(s_fixOptions) / sizeof(s_fixOptions[0]) == FIX_COUNT, "an entry for every gameplay fix");
 static constexpr bool AreFixOptionsInOrder() {
@@ -172,6 +177,20 @@ const char* GetFixLabel(eGameplayFix fix) {
 
 static void LoadFixOptions(IniFile* ini, const String& path);
 static void WriteFixOptions(IniFile* ini);
+// The Challenge Pack's mods, rebuilt (game/Challenge.h): the [Challenge] group.
+static const char* const s_challengeGroup = "Challenge";
+static const char* const CONFIG_AGING_RATE = "AgingRate";
+static const char* const CONFIG_TENACIOUS_TOP_PIRATES = "TenaciousTopPirates";
+static const char* const CONFIG_CREW_HAPPINESS = "CrewHappiness";
+static const char* const CONFIG_INDIAN_RELATIONS = "IndianRelations";
+static const char* const CONFIG_JESUIT_RELATIONS = "JesuitRelations";
+static const char* const CONFIG_PIRATE_HAVEN_RELATIONS = "PirateHavenRelations";
+static const char* const CONFIG_DISGUISES_ON_FOOT = "DisguisesOnFoot";
+static const char* const CONFIG_SHOT_SPEED = "ShotSpeed";
+// Whether new careers are Iron-man (game/Challenge.h's g_bIronManNewCareers).
+static const char* const CONFIG_IRON_MAN = "IronMan";
+static void LoadChallengeOptions(IniFile* ini, const String& path);
+static void WriteChallengeOptions(IniFile* ini);
 
 // The keys the original does not have, other than the gameplay fixes', are in their own group.
 static const char* const s_modernGroup = "Modern";
@@ -382,6 +401,7 @@ void LoadConfigFile(const char* fileName) {
 #ifdef PIRATES_MODERN
         LoadModernOptions(&ini, path);
         LoadFixOptions(&ini, path);
+        LoadChallengeOptions(&ini, path);
 #endif
     }
     if (g_windowWidth == 0) {
@@ -489,6 +509,7 @@ void WriteConfigFile(const char* fileName) {
 #ifdef PIRATES_MODERN
     WriteModernOptions(&ini);
     WriteFixOptions(&ini);
+    WriteChallengeOptions(&ini);
 #endif
     ini.Save(path.m_chars, false);
 }
@@ -518,6 +539,81 @@ static void WriteFixOptions(IniFile* ini) {
     for (int i = 0; i < FIX_COUNT; i++) {
         WriteConfigBool(ini, s_fixOptions[i].key, g_fixEnabled[i]);
     }
+}
+
+// Reads the [Challenge] group, as LoadFixOptions reads [Fixes]. AgingRate is a percent of the original's rate, 0 to
+// 100.
+static void LoadChallengeOptions(IniFile* ini, const String& path) {
+    bool missing = false;
+    int value;
+    ini->AddGroup(s_challengeGroup);
+    if (ini->GetInt(CONFIG_AGING_RATE, &value)) {
+        g_agingPercent = value < AGING_PERCENT_NONE ? AGING_PERCENT_NONE
+                         : value > AGING_PERCENT_DEFAULT ? AGING_PERCENT_DEFAULT : value;
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_TENACIOUS_TOP_PIRATES, &value)) {
+        g_bTenaciousTopPirates = value != 0;
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_CREW_HAPPINESS, &value)) {
+        g_bReformedCrewHappiness = value != 0;
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_INDIAN_RELATIONS, &value)) {
+        g_bIndianRelations = value != 0;
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_JESUIT_RELATIONS, &value)) {
+        g_bJesuitRelations = value != 0;
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_PIRATE_HAVEN_RELATIONS, &value)) {
+        g_bPirateHavenRelations = value != 0;
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_DISGUISES_ON_FOOT, &value)) {
+        g_bDisguisesOnFoot = value != 0;
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_SHOT_SPEED, &value)) {
+        // One of the steps: a value between them goes to the step below.
+        g_shotSpeedMultiplier = value >= SHOT_SPEED_FASTEST ? SHOT_SPEED_FASTEST
+                                : value >= SHOT_SPEED_FASTER ? SHOT_SPEED_FASTER
+                                : value >= SHOT_SPEED_FAST   ? SHOT_SPEED_FAST
+                                                             : SHOT_SPEED_ORIGINAL;
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_IRON_MAN, &value)) {
+        g_bIronManNewCareers = value != 0;
+    } else {
+        missing = true;
+    }
+    if (missing) {
+        WriteChallengeOptions(ini);
+        ini->Save(path.m_chars, false);
+    }
+}
+
+static void WriteChallengeOptions(IniFile* ini) {
+    ini->AddGroup(s_challengeGroup);
+    WriteConfigInt(ini, CONFIG_AGING_RATE, g_agingPercent);
+    WriteConfigBool(ini, CONFIG_TENACIOUS_TOP_PIRATES, g_bTenaciousTopPirates);
+    WriteConfigBool(ini, CONFIG_CREW_HAPPINESS, g_bReformedCrewHappiness);
+    WriteConfigBool(ini, CONFIG_INDIAN_RELATIONS, g_bIndianRelations);
+    WriteConfigBool(ini, CONFIG_JESUIT_RELATIONS, g_bJesuitRelations);
+    WriteConfigBool(ini, CONFIG_PIRATE_HAVEN_RELATIONS, g_bPirateHavenRelations);
+    WriteConfigBool(ini, CONFIG_DISGUISES_ON_FOOT, g_bDisguisesOnFoot);
+    WriteConfigInt(ini, CONFIG_SHOT_SPEED, g_shotSpeedMultiplier);
+    WriteConfigBool(ini, CONFIG_IRON_MAN, g_bIronManNewCareers);
 }
 
 // Reads the [Modern] group: the keys the original does not have. Without WindowMode, a file from the original keeps
@@ -1090,6 +1186,14 @@ bool PiratesApp::HandleMessage(LRESULT* result, HWND hWnd, UINT msg, WPARAM wPar
         *result = 0;
         return true;
     }
+#ifdef PIRATES_MODERN
+    // An Iron-man career closed where the options page's Quit saves it: the close is that Quit. The window stays
+    // until the game has unwound and saved (game/Challenge.h); everywhere else the close is the original's.
+    if (msg == WM_CLOSE && RequestIronManClose()) {
+        *result = 0;
+        return true;
+    }
+#endif
     if (msg == WM_CLOSE) {
         g_bQuitting = true;
     }

@@ -18,6 +18,7 @@
 #include "core/String.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
+#include "game/Challenge.h"
 #include "game/CrewAllocation.h"
 #include "game/EventLog.h"
 #include "game/GameGlobals.h"
@@ -39,6 +40,9 @@
 #include "render/Sky.h"
 #include "render/Water.h"
 #include "sailing/LandingParty.h"
+#ifdef PIRATES_MODERN
+#include "sailing/SailingLoop.h"
+#endif
 #include "sailing/MapShips.h"
 #include "sailing/WorldLocations.h"
 #include "scene/CrewModels.h"
@@ -545,11 +549,162 @@ static __forceinline void DressPrisonerInRags()
     ReplaceTexture(s_spPrisonPlayer->GetRoot(), NULL, "player_head_yng.dds", head.m_chars);
 }
 
+#ifdef PIRATES_MODERN
+// SpendTimeInPrison from the bribe on, from the stage given (ePrisonStage). An Iron-man career is saved as each of
+// the prison's choices (the bribe, the window) and stretches (the escapes, the months) comes up (game/Challenge.h),
+// so that loading it resumes the prison there (ResumeIronManPrison); otherwise as the original's.
+static void ServePrison(int cityIndex, int stage)
+{
+    int nation;
+    int bribe;
+    int deserting;
+    switch (stage) {
+    case PRISON_STAGE_LOCKPICK_SNEAK:
+        goto lockpickSneak;
+    case PRISON_STAGE_MONTHS:
+        goto months;
+    case PRISON_STAGE_WINDOW:
+        goto window;
+    case PRISON_STAGE_WINDOW_SNEAK:
+        goto windowSneak;
+    case PRISON_STAGE_SENTENCE:
+        goto sentence;
+    }
+    SaveIronManPrison(cityIndex, PRISON_STAGE_BRIBE);
+    nation = g_cityStats[cityIndex].nation;
+    bribe = g_player.favorWithNations[nation] * PRISON_BRIBE_PER_DISFAVOR;
+    if (bribe < PRISON_BRIBE_MIN) {
+        bribe = PRISON_BRIBE_MIN;
+    }
+    if (g_difficulty == DIF_Apprentice && bribe > g_player.stock[GT_Gold]
+        && g_player.stock[GT_Gold] >= PRISON_BRIBE_STEP) {
+        bribe = g_player.stock[GT_Gold] / PRISON_BRIBE_STEP * PRISON_BRIBE_STEP;
+    }
+    if (g_player.stock[GT_Gold] >= bribe) {
+        g_textFormatter.SetText("A greedy guard offers to let you escape in exchange for a bribe of @NUM gold pieces.\n"
+                                " I'll pay.\n I'll stay.\n",
+                                bribe);
+        WordWrap(PRISON_MESSAGE_WIDTH, 0);
+        if (ShowPrisonMessage() == BRIBE_CHOICE_PAY) {
+            EndPrisonScene();
+            g_player.stock[GT_Gold] -= bribe;
+            EndIronManPrison();
+            return;
+        }
+    }
+    if (rand() % 2 < g_player.specialItems[IT_Lockpicks]) {
+        if (g_player.specialItems[IT_Lockpicks] == 1) {
+            g_textFormatter.SetText(
+                "As soon as the guard falls asleep you pick the lock of your cell with your handy @PROP1. ",
+                IT_Lockpicks);
+        }
+        if (g_player.specialItems[IT_Lockpicks] == 2) {
+            g_textFormatter.SetText(
+                "As soon as the guard falls asleep you pick the lock of your cell with your handy @PROP2. ",
+                IT_Lockpicks);
+        }
+        g_textFormatter.AppendText("Quietly avoiding the town guards, you attempt to sneak out of town!\n");
+        WordWrap(PRISON_MESSAGE_WIDTH, 0);
+        ShowPrisonMessage();
+        EndPrisonScene();
+        SaveIronManPrison(cityIndex, PRISON_STAGE_LOCKPICK_SNEAK);
+    lockpickSneak:
+        if (SneakAroundTown(cityIndex, (eNation)g_cityStats[cityIndex].nation, 0, 1)) {
+            g_bOutOfPrison = 1;
+            EndIronManPrison();
+            return;
+        }
+        BeginPrisonScene();
+        ShowPrisonMessage();
+    }
+
+months:
+    SaveIronManPrison(cityIndex, PRISON_STAGE_MONTHS);
+    g_gameFlags |= GF_PassingTime;
+    for (int month = 0; month < rand() % PRISON_FIRST_MONTHS_SPREAD + PRISON_FIRST_MONTHS_MIN; month++) {
+        PassPrisonMonth();
+    }
+    g_gameFlags &= ~GF_PassingTime;
+    // The crew's desertion comes before the window's text here (the original's after it), so that the save at the
+    // window holds it.
+    deserting = g_player.crew / 2;
+    g_player.crew -= deserting > 0 ? rand() % deserting : 0;
+    SaveIronManPrison(cityIndex, PRISON_STAGE_WINDOW);
+window:
+    g_textFormatter.SetText("The months pass slowly in @CITYNAME prison. ", g_cityNames[cityIndex]);
+    g_textFormatter.AppendText("Late one night you manage to pry loose the bars of your prison window. ");
+    g_textFormatter.AppendText(
+        "By avoiding the town guards, you may be able to sneak out of town!\n Sounds dangerous.\n I'll try it.\n");
+    WordWrap(PRISON_MESSAGE_WIDTH, 0);
+    if (ShowPrisonMessage() == WINDOW_CHOICE_ESCAPE) {
+        EndPrisonScene();
+        SaveIronManPrison(cityIndex, PRISON_STAGE_WINDOW_SNEAK);
+    windowSneak:
+        if (SneakAroundTown(cityIndex, (eNation)g_cityStats[cityIndex].nation, 0, 1)) {
+            g_bOutOfPrison = 1;
+            goto out;
+        }
+        BeginPrisonScene();
+        DressPrisonerInRags();
+        ShowPrisonMessage();
+    } else {
+        DressPrisonerInRags();
+    }
+    SaveIronManPrison(cityIndex, PRISON_STAGE_SENTENCE);
+
+sentence:
+    g_gameFlags |= GF_PassingTime;
+    for (int month = 0; month < rand() % PRISON_SENTENCE_MONTHS_SPREAD + PRISON_SENTENCE_MONTHS_MIN; month++) {
+        PassPrisonMonth();
+    }
+    g_gameFlags &= ~GF_PassingTime;
+    g_textFormatter.SetText(
+        "The months pass even more slowly in @CITYNAME prison, but finally your sentence is completed. ",
+        g_cityNames[cityIndex]);
+    g_textFormatter.AppendText("Many of your old crew are still in town and you head off for further adventures!\n");
+    WordWrap(PRISON_RELEASE_MESSAGE_WIDTH, 0);
+    ShowPrisonMessage();
+    deserting = g_player.crew / 2;
+    g_player.crew -= deserting > 0 ? rand() % deserting : 0;
+out:
+    if (g_player.crew < PRISON_MIN_CREW) {
+        g_player.crew = PRISON_MIN_CREW;
+    }
+    UpdateCrewAndCargoAllocation(0, 1);
+    EndPrisonScene();
+    g_framesToSkip = 1;
+    EndIronManPrison();
+}
+
+void ResumeIronManPrison(int cityIndex, int stage)
+{
+    // Iron-man: a window close in the prison is the original's.
+    IronManScene prisonScene;
+    LeaveSailingScreen(false);
+    if (stage == PRISON_STAGE_LOCKPICK_SNEAK || stage == PRISON_STAGE_WINDOW_SNEAK) {
+        // The escape a close cut short: caught.
+        SetIronManForcedLoss();
+    } else {
+        BeginPrisonScene();
+        if (stage == PRISON_STAGE_SENTENCE) {
+            DressPrisonerInRags();
+        }
+    }
+    ServePrison(cityIndex, stage);
+    ReturnToSailingScreen(false);
+}
+#endif
+
 void SpendTimeInPrison(int cityIndex)
 {
     if (g_bQuitting) {
         return;
     }
+#ifdef PIRATES_MODERN
+    // Iron-man: a window close in the prison is the original's; the prison's saves (ServePrison) are where loading
+    // resumes it.
+    IronManScene prisonScene;
+#endif
     {
         WaitCursor waitCursor;
         BeginPrisonScene();
@@ -564,6 +719,10 @@ void SpendTimeInPrison(int cityIndex)
     if (g_gameFlags & GF_InLandingParty) {
         PopScreenState();
     }
+#ifdef PIRATES_MODERN
+    ServePrison(cityIndex, PRISON_STAGE_BRIBE);
+}
+#else
     int nation = g_cityStats[cityIndex].nation;
     int bribe = g_player.favorWithNations[nation] * PRISON_BRIBE_PER_DISFAVOR;
     if (bribe < PRISON_BRIBE_MIN) {
@@ -653,6 +812,7 @@ out:
     EndPrisonScene();
     g_framesToSkip = 1;
 }
+#endif
 
 void PlayFoundPersonAnimationAndUpdateState(int relative, int daughterCity, bool bOfferLostCityMap)
 {

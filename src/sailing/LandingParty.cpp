@@ -15,6 +15,7 @@
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
 #include "duel/Duel.h"
+#include "game/Challenge.h"
 #include "game/CityQueries.h"
 #include "game/CrewAllocation.h"
 #include "game/EventLog.h"
@@ -402,6 +403,94 @@ static const int s_landStormRadius = 6000;
 static const int s_landStormCoreRange = 8000;
 static const float s_landStormNearRange = 7500.0f;
 
+// The digging party has found Montalban's hideout: the land battle against his mercenaries and, won, the duel with
+// him. True when MoveLandingParty is to return at once (the duel lost: the party is back aboard).
+static __forceinline bool FightAtMontalbansHideout(MapQuest& hideout)
+{
+#ifdef PIRATES_MODERN
+    // Iron-man: the career's save notes the hideout's fight and its battle and duel (game/Challenge.h), so that
+    // loading it replays the fight: as decided, or lost if a close cut it short.
+    IronManFightGuard ironManFight(IMF_Hideout, 0);
+#endif
+    g_textFormatter.SetText("You have tracked the evil Marquis Montalban to his fortified "
+                            "hideout. An army of indian mercenaries blocks your path!\n");
+    WordWrap(32, 0);
+    ShowMessageBox(g_hudWidth / 4, g_hudHeight / 4 + 1, "snap", 0, MESSAGE_BOX_NO_TIMEOUT, NULL, NULL, -1, false,
+                   false);
+    g_cityStats[s_hideoutCity].garrisonLevel = (char)((g_difficulty + 1) * s_hideoutGarrisonPerDifficulty);
+    EndLandingParty(true);
+    LeaveSailingScreen(false);
+    DuelOutcome battle = RunLandBattle(s_hideoutCity);
+    g_player.crew = battle.playerCrew;
+    if (battle.wonLost == DO_Won) {
+        DuelOptions options;
+        g_textFormatter.SetText("'You are a master tactician, sir. Truly I have done your "
+                                "family a terrible injustice. ");
+        g_textFormatter.AppendText("I give you 100,000 gold pieces which are rightfully yours. ");
+        g_textFormatter.AppendText("Among my crew are eight specialists of extraordinary skill, "
+                                   "henceforth they will serve you. ");
+        g_textFormatter.AppendText("I myself will serve as your cabin steward.'\n");
+        WordWrapToThreeLines(40);
+        options.text1 = g_strBuffer;
+        g_textFormatter.SetText("You reach the safety of the jungle and rendezvous with the "
+                                "remainder of your crew - the Marquis' taunts still ringing in "
+                                "your ears. ");
+        g_textFormatter.AppendText("'I will return', you vow as you cast off from the shore.\n");
+        WordWrapToThreeLines(40);
+        options.text2 = g_strBuffer;
+        g_textFormatter.SetText("Marquis Montalban");
+        DuelOutcome duel;
+        DuelOutcome result = *Duel(DST_Ramparts, &duel, -1, 4, -1, 5, NAT_Spanish, V_Montalban, -1, NULL, &options);
+        g_framesToSkip = 2;
+        ReturnToSailingScreen(false);
+        StartLandingParty(false);
+        if (result.wonLost != DO_Won) {
+            EndLandingParty(true);
+            return true;
+        }
+        hideout.flags |= MQF_Found;
+        g_gameFlags |= GF_DefeatedMontalban;
+        g_player.specialists = 0xff;
+        AddLogEvent(LE_PlayerDefeatedMontalban, -1, 0, 0);
+        for (int m = 1; m < (int)(sizeof(g_missions) / sizeof(g_missions[0])); m++) {
+            if (g_missions[m].basicType == BMT_VillainRoaming && g_missions[m].detailedType == MT_DefeatMontalban) {
+                if (m > 0) {
+                    HandleMissionOutcome(m, MS_ShipArrived);
+                }
+                break;
+            }
+        }
+        g_player.stock[GT_Gold] += s_montalbanGold;
+        g_topPirates[0].goldPlundered += s_montalbanGold;
+    } else {
+        ReturnToSailingScreen(false);
+    }
+    return false;
+}
+
+// The digging is over: the party steps back from the hole.
+static __forceinline void StepBackFromDigging()
+{
+    g_gameFlags &= ~GF_Digging;
+    g_digProgress = 0;
+    g_bLandingPartyOnSite = 0;
+    for (int j = 0; j < s_landingPartySize; j++) {
+        g_landingParty.xPosHi[j] -= SafeGetAxisAlignedDistance(g_landingParty.heading[0], s_digStepBack);
+        g_landingParty.yPosHi[j] -=
+            SafeGetAxisAlignedDistance(g_landingParty.heading[0] + ANGLE_QUARTER_TURN, s_digStepBack);
+    }
+}
+
+#ifdef PIRATES_MODERN
+void ReplayIronManHideoutFight()
+{
+    // MoveLandingParty's step at the dug-up hideout, from the fight on; the party's members are not animated.
+    if (!FightAtMontalbansHideout(g_mapQuests[MQ_MontalbansHideout])) {
+        StepBackFromDigging();
+    }
+}
+#endif
+
 void MoveLandingParty()
 {
     UpdateLandScenery();
@@ -628,75 +717,14 @@ void MoveLandingParty()
                             MapQuest& hideout = g_mapQuests[MQ_MontalbansHideout];
                             if (hideout.xPosLo == g_landExpedition_xPosLo && hideout.yPosLo == g_landExpedition_yPosLo
                                 && !(hideout.flags & MQF_Found)) {
-                                g_textFormatter.SetText("You have tracked the evil Marquis Montalban to his fortified "
-                                                  "hideout. An army of indian mercenaries blocks your path!\n");
-                                WordWrap(32, 0);
-                                ShowMessageBox(g_hudWidth / 4, g_hudHeight / 4 + 1, "snap", 0,
-                                                      MESSAGE_BOX_NO_TIMEOUT, NULL, NULL, -1, false, false);
-                                g_cityStats[s_hideoutCity].garrisonLevel =
-                                    (char)((g_difficulty + 1) * s_hideoutGarrisonPerDifficulty);
-                                EndLandingParty(true);
-                                LeaveSailingScreen(false);
-                                DuelOutcome battle = RunLandBattle(s_hideoutCity);
-                                g_player.crew = battle.playerCrew;
-                                if (battle.wonLost == DO_Won) {
-                                    DuelOptions options;
-                                    g_textFormatter.SetText("'You are a master tactician, sir. Truly I have done your "
-                                                      "family a terrible injustice. ");
-                                    g_textFormatter.AppendText("I give you 100,000 gold pieces which are rightfully yours. ");
-                                    g_textFormatter.AppendText("Among my crew are eight specialists of extraordinary skill, "
-                                                         "henceforth they will serve you. ");
-                                    g_textFormatter.AppendText("I myself will serve as your cabin steward.'\n");
-                                    WordWrapToThreeLines(40);
-                                    options.text1 = g_strBuffer;
-                                    g_textFormatter.SetText("You reach the safety of the jungle and rendezvous with the "
-                                                      "remainder of your crew - the Marquis' taunts still ringing in "
-                                                      "your ears. ");
-                                    g_textFormatter.AppendText("'I will return', you vow as you cast off from the shore.\n");
-                                    WordWrapToThreeLines(40);
-                                    options.text2 = g_strBuffer;
-                                    g_textFormatter.SetText("Marquis Montalban");
-                                    DuelOutcome duel;
-                                    DuelOutcome result = *Duel(DST_Ramparts, &duel, -1, 4, -1, 5, NAT_Spanish,
-                                                               V_Montalban, -1, NULL, &options);
-                                    g_framesToSkip = 2;
-                                    ReturnToSailingScreen(false);
-                                    StartLandingParty(false);
-                                    if (result.wonLost != DO_Won) {
-                                        EndLandingParty(true);
-                                        return;
-                                    }
-                                    hideout.flags |= MQF_Found;
-                                    g_gameFlags |= GF_DefeatedMontalban;
-                                    g_player.specialists = 0xff;
-                                    AddLogEvent(LE_PlayerDefeatedMontalban, -1, 0, 0);
-                                    for (int m = 1; m < (int)(sizeof(g_missions) / sizeof(g_missions[0])); m++) {
-                                        if (g_missions[m].basicType == BMT_VillainRoaming
-                                            && g_missions[m].detailedType == MT_DefeatMontalban) {
-                                            if (m > 0) {
-                                                HandleMissionOutcome(m, MS_ShipArrived);
-                                            }
-                                            break;
-                                        }
-                                    }
-                                    g_player.stock[GT_Gold] += s_montalbanGold;
-                                    g_topPirates[0].goldPlundered += s_montalbanGold;
-                                } else {
-                                    ReturnToSailingScreen(false);
+                                if (FightAtMontalbansHideout(hideout)) {
+                                    return;
                                 }
                             }
                         }
                         if (g_digProgress >= s_digFrames) {
                             g_landingParty.animation[i] = LPA_Idle + i % 4;
-                            g_gameFlags &= ~GF_Digging;
-                            g_digProgress = 0;
-                            g_bLandingPartyOnSite = 0;
-                            for (int j = 0; j < s_landingPartySize; j++) {
-                                g_landingParty.xPosHi[j] -=
-                                    SafeGetAxisAlignedDistance(g_landingParty.heading[0], s_digStepBack);
-                                g_landingParty.yPosHi[j] -= SafeGetAxisAlignedDistance(
-                                    g_landingParty.heading[0] + ANGLE_QUARTER_TURN, s_digStepBack);
-                            }
+                            StepBackFromDigging();
                         }
                     }
                 }

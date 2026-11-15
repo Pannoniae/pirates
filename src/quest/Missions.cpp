@@ -581,14 +581,14 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
                     if (missionStatus == MS_ShipArrived) {
                         g_textFormatter.SetText("The ship bearing @NATIONALITY immigrants has arrived in @CITYNAME.\n",
                                           destinationNation, g_cityNames[destination]);
-                        destinationStats.populationLevel += s_missionImmigrantPopulation;
+                        AddCityPopulation(destinationStats, s_missionImmigrantPopulation);
                         AddLogEvent(LE_ImmigrantsFlockingToCity, destination, 0, 0);
                         AddCityFavorAndUpdateLog(destination, 1);
                     } else {
                         g_textFormatter.SetText("The ship bearing @NATIONALITY immigrants bound for @CITYNAME has "
                                           "mysteriously disappeared.\n",
                                           destinationNation, g_cityNames[destination]);
-                        destinationStats.populationLevel -= (unsigned char)destinationStats.populationLevel / 5;
+                        destinationStats.populationLevel -= destinationStats.populationLevel / 5;
                         CityStats& start = g_cityStats[missionShip.startingCity];
                         start.flags = (eCityFlags)(start.flags | CF_Cooldown);
                     }
@@ -620,7 +620,7 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
                     if (missionStatus == MS_ShipArrived) {
                         g_textFormatter.SetText("The ship bearing @NATIONALITY troops has arrived in @CITYNAME.\n",
                                           destinationNation, g_cityNames[destination]);
-                        destinationStats.garrisonLevel += s_missionTroopsGarrison;
+                        AddCityGarrison(destinationStats, s_missionTroopsGarrison);
                         AddLogEvent(LE_ReinforcementsArrive, destination, 0, 0);
                     } else {
                         g_textFormatter.SetText("The ship bearing @NATIONALITY troops bound for @CITYNAME has mysteriously "
@@ -632,7 +632,7 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
                     if (missionStatus == MS_ShipArrived) {
                         g_textFormatter.SetText("The ship bearing the military payroll has arrived in @CITYNAME.\n",
                                           g_cityNames[destination]);
-                        destinationStats.garrisonLevel += s_missionPayrollGarrison;
+                        AddCityGarrison(destinationStats, s_missionPayrollGarrison);
                     } else {
                         g_textFormatter.SetText("The ship bearing the military payroll bound for @CITYNAME has "
                                           "mysteriously disappeared.\n",
@@ -645,13 +645,13 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
                         g_textFormatter.SetText("The indian medicine man works his magic with the mysterious illness in "
                                           "@CITYNAME. The dreaded plague has been averted.\n",
                                           g_cityNames[destination]);
-                        destinationStats.populationLevel += s_missionMedicinePopulation;
+                        AddCityPopulation(destinationStats, s_missionMedicinePopulation);
                     } else {
                         g_textFormatter.SetText("The indian medicine man has been lost and soon the plague runs unchecked "
                                           "in @CITYNAME. Many citizens succumb to this dreaded disease.\n",
                                           g_cityNames[destination]);
                         AddLogEvent(LE_MalariaStruckCity, destination, 0, 0);
-                        destinationStats.populationLevel -= (unsigned char)destinationStats.populationLevel / 3;
+                        destinationStats.populationLevel -= destinationStats.populationLevel / 3;
                     }
                     break;
                 case MT_DeliverNewGovernor:
@@ -903,7 +903,7 @@ void HandleMissionOutcome(int missionIndex, eMissionStatus missionStatus)
                         if (rand1(destinationStats.garrisonLevel) <= s_missionRaidSucceeds) {
                             g_textFormatter.SetText("Indians attack the city of @CITYNAME! Colonists flee for their lives.\n",
                                               g_cityNames[destination]);
-                            destinationStats.populationLevel -= (unsigned char)destinationStats.populationLevel >> 1;
+                            destinationStats.populationLevel -= destinationStats.populationLevel >> 1;
                         } else {
                             g_textFormatter.SetText("Indian raid on the city of @CITYNAME defeated by local militia.\n",
                                               g_cityNames[destination]);

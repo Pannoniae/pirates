@@ -4156,3 +4156,47 @@ The user: ship "clean" keypad faces and draw the bound keys where the digits wer
 - Seen on the way, not ours: /mode=shipbattle under /headlesstest draws no frame the harness can shoot and corrupts the
   heap at shutdown (ReleaseSceneModels, also with the pre-change build); the Win32 modern link fails on
   `/HIGHENTROPYVA:NO` (pirates.vcxproj AdditionalOptions, x64-only switch).
+
+## 2026-11-15: population and garrison overflow, save extension, ChallengePack.exe
+
+- CityStats::populationLevel is a byte (200 people a level): the immigrant ship (+10, Missions and MonthlyUpdate's
+  shipless delivery) and the medicine man (+4) wrap it at 256 to almost none. garrisonLevel is a signed char: troops
+  (+10) and payroll (+5) past 127 wrap negative, and the monthly drift (CityEconomy) clamps that to 0. Fixes:
+  FIX_PopulationOverflow (modern field unsigned short, to 65535) and FIX_GarrisonOverflow (stops at 127), through
+  AddCityPopulation / AddCityGarrison (game/GameGlobals.h). Readers that grow with population and break past 255:
+  the fort's distance (MapCells, the fort stood in the sea) and the tavern's recruits (CityEconomy), both clamped to
+  255 in the modern build; the price curve, populationRatio and prosperity already clamp.
+- CityStats::unused0F is not free: g_defaultCityStats holds 0, 1, 2 there. So no high byte there.
+- Saves stay loadable by the original: the modern build writes the city table in the original's 32-byte layout
+  (population saturated at 255) and an extension after the original's data ("P64X", chunks of tag / size / bytes to a
+  zero tag; chunk 1 = the population levels). The original never reads past its data, and saving creates the file
+  anew (FileStream::Open, CREATE_ALWAYS), so a save it rewrites has no stale extension. Saves read through the
+  buffered stream, which returns short at the end of the file. A chunk's population is taken only where the byte
+  agrees with it.
+- **Our retail05 exe is the Challenge Pack's clean exe.** ChallengePack.exe (repo root, .NET) embeds
+  `Pirates!.exe.gz`, 3,334,144 bytes, sha256 `ff63d5dc...`: byte-identical to Pirates!.exe at the repo root. That
+  answers the section-table question above (page-rounded sizes, empty `.modCode` / `.modData`): it is Adam Milazzo's
+  ExePatch output, the "clean, unencrypted executable" his pack patches. The pack's mods are file-offset byte patches
+  of that image (MainForm.cs, `Chunk(address, bytes)`), decompiled with ilspycmd into build/challengepack/.
+
+## 2026-11-15 (later): the Challenge Pack's mods rebuilt as settings ([Challenge], game/Challenge.h)
+
+- Decoded from ChallengePack.exe's byte patches (build/challengepack/: decompiled source, analysis/all_mods.txt,
+  minor_relations_spec.md, cannonball_spec.md). The code caves sit in 0x4ab6c4.. of the 2005 image: the orphaned body
+  of a disc check (FUN_004ab6c0 is a no-CD stub); not in the GOG build or our tree.
+- Rebuilt from intent, not transliterated: Aging (AgingRate presets; below 100 from the clock, not whole years),
+  TenaciousTopPirates (no BT_Strike tactic and no strike when closed on; pirates never give up when boarded, so the
+  duel is the way), CrewHappiness (pay per man per month at sea against (difficulty + 4), patience 66 months + 6 per
+  instrument, 4 honeymoon months; keeps the original's cook; balance near Adam's), Indian / Jesuit / pirate-haven
+  relations and DisguisesOnFoot (Adam's thresholds and texts; his merchant drawScene bug and first-match grudge
+  helper not reproduced), ShotSpeed (1/3/5/10: one step function, distance-based jitter and arc, swept segment test
+  against the hull box, no penetration bonus, AI lead scales by itself), IronMan (per career, extension chunk 2,
+  rolling "ironman" save on arrival and quit, close at a sailing save point = save and quit).
+- Bugfixes split out as gameplay fixes: DivideLootMorale (morale set when the division is agreed, once), RutterDetail
+  (the Pedia's Dutch rutter shows "some" hidden settlements, the Spanish "many"; vanilla's both show all).
+- Pirate favour is earned: +1 at the nearest haven per non-pirate warship (maneuverability > 2) sunk or taken
+  (CityQueries), so the haven captain's raid threshold of 8 is reachable.
+- Open (user): Iron-man holes (quit in a battle or town reloads the last arrival save; retirement can be undone by
+  reloading; one slot shared by all Iron-man careers; a close during a sailing message box quits without saving);
+  Minor Relations design gaps (pirate favour never recovers; the haven tavern is untouched; refusals do not use the
+  leader's cooldown). None of it has been run in the game.

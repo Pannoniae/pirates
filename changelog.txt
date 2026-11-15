@@ -1,5 +1,30 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== Unreleased ==
+
+Features
+- The world map can be dragged with the mouse, like a map app: click is still click, press and move to drag. (game, feature)
+- Added Challenge Options to the options page: Adam Milazzo's Challenge Pack mods, rebuilt into the game, each off by default (`[Challenge]` group in `Config.ini`). (game, feature)
+- Challenge: Aging can come on at three quarters (the Challenge Pack's Slower Aging), half or a quarter of the normal rate, or not at all. Your age in years still counts normally. (`AgingRate` = 100, 75, 50, 25 or 0) (game, feature)
+- Challenge: top pirates never surrender. Crippled, they fight on or run, and you have to board them and win the duel. (`TenaciousTopPirates`) (game, feature)
+- Challenge: the crew wants paying for their months at sea. No purse keeps them out past about five and a half years (longer with instruments), and the plunder division counts the length of the voyage. (`CrewHappiness`) (game, feature)
+- Challenge: Indian villages want your artifact and no bad blood before they trade or raid for you. Bad blood fades slowly. (`IndianRelations`) (game, feature)
+- Challenge: Jesuit missions help only bearers of the Jesuit artifact, and only the Sacred Relic gets a wanted man the amnesty offer. (`JesuitRelations`) (game, feature)
+- Challenge: pirate havens turn away pirate hunters, from the captain to the tavern, and a haven whose captain's treasure you dug up won't trade with you. The haven's captain only offers a raid to a proven friend. Bad blood fades slowly. (`PirateHavenRelations`) (game, feature)
+- Challenge: a disguise helps a landing party walk into a hostile town. (`DisguisesOnFoot`) (game, feature)
+- Challenge: Iron-man careers. Each career keeps one save of its own, written when you reach port and when you quit. No saving or loading during the game, no Abandon Game, and closing the window at sea saves and quits. Quitting out of a fight doesn't get you a second try: loading counts it as lost. Takes effect for careers started while it is on. (`IronMan`) (game, feature)
+- Challenge: cannonballs can fly at 3, 5 or 10 times their speed, so there is no dodging them, and every ball that crosses a hull hits it. (`ShotSpeed` = 1, 3, 5 or 10) (game, feature)
+
+Fixes (always on)
+- Holding a scroll key on the world map (WASD or the arrows) now scrolls it smoothly, as fast as the screen edge does. Before, WASD moved it one small step per press. (game)
+- Saves still load in the original game. A town over 51,000 people shows there as 51,000, and comes back at full size when loaded here again. (game)
+
+Gameplay fixes (on by default; each has a Config.ini key to turn it off)
+- Towns now keep growing past 51,000 people. Vanilla wrapped them back to a village once a colonist ship pushed them over. (game, gameplay fix: `PopulationOverflow`)
+- Garrisons now stop at about 2,500 soldiers. Vanilla lost the whole garrison when one more troop ship arrived. (game, gameplay fix: `GarrisonOverflow`)
+- Looking at the Divide the Plunder offer and choosing to divide later no longer changes your crew's morale. (game, gameplay fix: `DivideLootMorale`)
+- The Dutch rutter now shows some of the hidden settlements and the Spanish rutter all of them, as the Pedia says. Vanilla's Dutch rutter showed them all. (game, gameplay fix: `RutterDetail`)
+
 == 0.2.1 (2026-11-14) ==
 
 Features

@@ -80,6 +80,21 @@ static const int s_declinedLandingCooldown = 40;
 static const int s_enteringPortCooldown = 20;
 static const int s_leftPortCooldown = 80;
 
+// The flagship sails into the city's port.
+static __forceinline void EnterPortFromSeaInline(int cityIndex)
+{
+    g_shoreCooldown = s_enteringPortCooldown;
+    EnterPort(cityIndex);
+    g_shoreCooldown = s_leftPortCooldown;
+}
+
+#ifdef PIRATES_MODERN
+void EnterPortFromSea(int cityIndex)
+{
+    EnterPortFromSeaInline(cityIndex);
+}
+#endif
+
 static __forceinline void SetShipFlags(Ship& s, eShipFlags flags)
 {
     s.flags = s.flags | flags;
@@ -545,9 +560,7 @@ void MoveShip(int shipIndex)
                         g_ships[0].heading += ((g_ships[0].xPosHi & 0x32) ? -1 : 1) * s_coastTurn;
                     }
                 } else {
-                    g_shoreCooldown = s_enteringPortCooldown;
-                    EnterPort(city);
-                    g_shoreCooldown = s_leftPortCooldown;
+                    EnterPortFromSeaInline(city);
                 }
             }
         }

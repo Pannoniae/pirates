@@ -70,8 +70,10 @@
 ?DecRefCount@NiD3DPass@@QAEXXZ		unclaimed						
 ?DecRefCount@NiRefObject@@QAEXXZ		unclaimed						
 ?FireCannon@@YAHHHHH@Z	77cb0	open	0.434	604/563		+0xffffffe7 ~-0x4b	~-g_cannonBalls+4 ~-g_cannonBalls+8 ~-g_cannonBalls+c ~-g_cannonBalls+10 ~-g_cannonBalls+14 ~-g_cannonBalls+18 ~-g_cannonBalls+1c ~-g_cannonBalls+20 ~-g_cannonBalls+24 ~-g_battleShips+4 ~-g_battleShips+8 ~-g_battleShips+c ~-g_battleShips+18 ~-g_battleShips+1c ~-g_battleShips+20 ~-g_battleShips+28 ~-g_battleShips+3c ~-g_battleShips+40 ~-g_battleShips+44 ~-g_battleShips+48 ~-g_battleShips+4c ~-g_battleShips+64 ~-g_battleShips+68 ~-g_battleShips+12a4 ~-g_battleShips+12ac ~-g_battleShips+12b0 ~+ship+12a0 ~+g_battleShips+12c8	
+?GetBaseShotStep@@YAHH@Z		unclaimed						
 ?GetRoughDistanceFromComponents@@YAHHH@Z		unclaimed						
 ?GetShotRange@@YAHABUBattleShip@@H@Z		unclaimed						
+?GetShotStep@@YAHH@Z		unclaimed						
 ?IncRefCount@NiRefObject@@QAEXXZ		unclaimed						
 ?MoveBattleShip@@YAXHH_N@Z	77500	open	0.531	599/610	-FUN_004bc5c0	-0xfffffffd +0x40000000 +0xffffff01 +0x71c71c	-DAT_0071c71c ~-g_battleShips+4 ~-g_battleShips+8 ~-g_battleShips+c ~-g_battleShips+10 ~-g_battleShips+28 ~-g_battleShips+2c ~-g_battleShips+30 ~-g_battleShips+38 ~-g_battleShips+64 ~-g_battleShips+68	
 ?PlunderSceneLight@@YAHXZ		unclaimed						

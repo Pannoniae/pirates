@@ -37,6 +37,10 @@ void UpdateLandScenery();
 // city, Montalban's hideout and its battle and duel), each member drawn. Off land, the party asks whether to return
 // to the ship or turn about; back at the ship it returns.
 void MoveLandingParty();
+#ifdef PIRATES_MODERN
+// A loaded Iron-man save made as the hideout's fight started (game/Challenge.h): the fight replayed.
+void ReplayIronManHideoutFight();
+#endif
 
 // g_landingPartyMoveFlags.
 enum eLandingPartyMove {

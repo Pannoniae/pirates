@@ -1,6 +1,10 @@
 #include "menu/LoadSaveMenu.h"
 
 #include <string.h>
+#ifdef PIRATES_MODERN
+#include <algorithm>
+#include <vector>
+#endif
 
 #include "audio/AudioControl.h"
 #include "audio/AudioScripts.h"
@@ -8,6 +12,7 @@
 #include "core/String.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
+#include "game/Challenge.h"
 #include "game/GameGlobals.h"
 #include "game/GameState.h"
 #include "game/SaveGame.h"
@@ -21,6 +26,9 @@
 #include "render/SceneModel.h"
 #include "render/Widescreen.h"
 #include "sailing/SailingLoop.h"
+#ifdef PIRATES_MODERN
+#include "ui/FxWidgets.h"
+#endif
 #include "ui/MessageBox.h"
 
 // The Files tab's two lines (their click regions too), 26 units apart from 40 below a quarter of the screen.
@@ -40,10 +48,83 @@ static const int s_slotMapWidth = 270;
 static const int s_slotMapTop = 84;
 static const int s_slotMapHeight = 215;
 
+#ifdef PIRATES_MODERN
+// The Iron-man careers' saves in the save folder (ScanIronManSaves), newest first. The load page shows
+// LOAD_IRON_MAN_SLOTS of them from s_ironManFirst, scrolled by a scrollbar, the wheel and the arrow keys.
+struct IronManSaveEntry {
+    String name;
+    FILETIME time;
+};
+static std::vector<IronManSaveEntry> s_ironManSaves;
+static int s_ironManFirst;
+
+// Finds the Iron-man saves in the save folder ("ironman_*.pirates_savegame", game/Challenge.h).
+static void ScanIronManSaves()
+{
+    static const char s_saveExtension[] = ".pirates_savegame";
+    s_ironManSaves.clear();
+    s_ironManFirst = 0;
+    String pattern;
+    pattern = GetUserGameDirectory();
+    pattern += g_ironManSavePrefix;
+    pattern += "*";
+    pattern += s_saveExtension;
+    WIN32_FIND_DATAA data;
+    HANDLE search = FindFirstFileA(pattern.m_chars, &data);
+    if (search == INVALID_HANDLE_VALUE) {
+        return;
+    }
+    do {
+        if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            continue;
+        }
+        // The save name is the file's name without the extension; one that GetSaveFilePath would take for a path
+        // (another '.') is left out.
+        size_t length = strlen(data.cFileName);
+        size_t extension = sizeof(s_saveExtension) - 1;
+        if (length <= extension || _stricmp(data.cFileName + length - extension, s_saveExtension) != 0) {
+            continue;
+        }
+        data.cFileName[length - extension] = '\0';
+        if (strchr(data.cFileName, '.') != NULL) {
+            continue;
+        }
+        IronManSaveEntry entry;
+        entry.name = data.cFileName;
+        entry.time = data.ftLastWriteTime;
+        s_ironManSaves.push_back(entry);
+    } while (FindNextFileA(search, &data));
+    FindClose(search);
+    std::stable_sort(s_ironManSaves.begin(), s_ironManSaves.end(),
+                     [](const IronManSaveEntry& a, const IronManSaveEntry& b) {
+                         return CompareFileTime(&a.time, &b.time) > 0;
+                     });
+}
+
+// The first Iron-man save shown can go up to this.
+static int GetIronManFirstMax()
+{
+    int count = (int)s_ironManSaves.size();
+    return count > LOAD_IRON_MAN_SLOTS ? count - LOAD_IRON_MAN_SLOTS : 0;
+}
+#endif
+
 SaveSlotInfo ReadSaveSlot(int slot)
 {
     SaveSlotInfo info;
+#ifdef PIRATES_MODERN
+    if (slot >= LOAD_SLOT_IRON_MAN) {
+        int index = s_ironManFirst + slot - LOAD_SLOT_IRON_MAN;
+        if (index >= (int)s_ironManSaves.size()) {
+            return info;
+        }
+        g_textFormatter.SetText(s_ironManSaves[index].name.m_chars);
+    } else {
+        g_textFormatter.SetText("@SAVEGAME_SLOT", slot);
+    }
+#else
     g_textFormatter.SetText("@SAVEGAME_SLOT", slot);
+#endif
     info.saveName = g_strBuffer;
     if (!LoadSavedGame(&info.x, g_strBuffer, 1, false, &info.y)) {
         return info;
@@ -226,6 +307,44 @@ static __forceinline void DrawSlotPageCancelAndMap(int cancelLine, int cancelId,
              g_hudHeight * 2 / 3 + 40, 0xffffffff, 0);
 }
 
+#ifdef PIRATES_MODERN
+// Shows the Iron-man saves from first on in the load page's Iron-man lines.
+static void ScrollIronManSaves(SaveSlotInfo* slots, int first, FxScrollbar* scroller)
+{
+    int max = GetIronManFirstMax();
+    s_ironManFirst = first < 0 ? 0 : first > max ? max : first;
+    for (int i = LOAD_SLOT_IRON_MAN; i < LOAD_SLOT_COUNT; i++) {
+        slots[i] = ReadSaveSlot(i);
+    }
+    if (scroller != NULL) {
+        scroller->SetStep(s_ironManFirst);
+    }
+}
+
+// The Iron-man lines' scrollbar, as the status page's (ui/StatusScreen.cpp): left of the lines' bullets, as tall as
+// the lines; NULL when they all fit.
+static NiPointer<FxScrollbar> AddIronManScrollbar()
+{
+    if (GetIronManFirstMax() == 0) {
+        return NULL;
+    }
+    int top = GetSlotLineY(LOAD_SLOT_IRON_MAN);
+    int bottom = GetSlotLineY(LOAD_SLOT_COUNT);
+    NiPointer<FxScrollbar> scroller =
+        new FxScrollbar("IronManScroller", "ScrollBarTile.tga", "ScrollBarThumb.nif", "ScrollBarUP.nif",
+                        "ScrollBarDOWN.nif", (float)(g_hudWidth / 9 - 28) * 1.6f, (float)(top + bottom) / 2 * 1.6f,
+                        -10.0f, (float)(bottom - top) * 1.6f, 16.0f, -1.0f, 0, true);
+    FxWidgetManager* widgets = g_pPauseMenu->m_widgets;
+    widgets->AddWidget(scroller);
+    widgets->m_root->AttachChild(scroller, true);
+    scroller->UpdateProperties();
+    scroller->Update(0.0f);
+    scroller->SetStepCount(GetIronManFirstMax());
+    scroller->SetStep(0);
+    return scroller;
+}
+#endif
+
 // The input of a slot page: the pause menu's, or standalone the "Menu" keys.
 static __forceinline int GetSlotPageInput(bool standalone)
 {
@@ -249,14 +368,47 @@ bool RunLoadGamePage(bool standalone)
             LoadMenuFont(i);
         }
     }
+#ifdef PIRATES_MODERN
+    ScanIronManSaves();
+#endif
     for (int i = 0; i < LOAD_SLOT_COUNT; i++) {
         slots[i] = ReadSaveSlot(i);
     }
     SceneModelPtr xMark = new SceneModel("xMark.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
     SceneModelPtr townIcon = new SceneModel("townicon_0.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0,
                                             0);
+#ifdef PIRATES_MODERN
+    // The scrollbar is a widget: standalone (the main menu) there is no interface to take its mouse, so the page
+    // makes one, as the sign-up sheet does (menu/NewGame.cpp).
+    bool ownInterface = false;
+    if (GetIronManFirstMax() != 0 && g_pInterface == NULL) {
+        g_pInterface = new FInterface;
+        g_pInterface->m_widgets = g_pPauseMenu->m_widgets;
+        ownInterface = true;
+    }
+    NiPointer<FxScrollbar> ironManScroller = AddIronManScrollbar();
+    g_zoomLevel = 0;
+#endif
     while (!g_bQuitting) {
         g_clickRegionCount = 0;
+#ifdef PIRATES_MODERN
+        // The wheel (g_zoomLevel, as the status page takes it) and the scrollbar move the Iron-man lines.
+        if (ironManScroller != NULL) {
+            int first = s_ironManFirst;
+            if (g_zoomLevel != 0) {
+                first += g_zoomLevel > 0 ? 1 : -1;
+                QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
+            } else {
+                first = ironManScroller->GetStep();
+            }
+            g_zoomLevel = 0;
+            if (first != s_ironManFirst) {
+                ScrollIronManSaves(slots, first, ironManScroller);
+            } else {
+                ironManScroller->SetStep(s_ironManFirst);
+            }
+        }
+#endif
         DrawSlotPageFrame(standalone, "Load");
         if (cursor != -1) {
 #ifdef PIRATES_BUGFIX
@@ -278,6 +430,12 @@ bool RunLoadGamePage(bool standalone)
         }
         int line;
         for (line = 0; line < LOAD_SLOT_COUNT; line++) {
+#ifdef PIRATES_MODERN
+            // An Iron-man line without a save is left blank.
+            if (slots[line].saveName.Length() == 0) {
+                continue;
+            }
+#endif
             DrawSceneModelScaled(&g_menuBulletDownModel, g_hudWidth / 9 - 12, GetSlotLineY(line) + 10, 12.0f);
             if (slots[line].used) {
                 DrawHudText(NULL, slots[line].saveName.m_chars, g_hudWidth / 9, GetSlotLineY(line),
@@ -305,6 +463,20 @@ bool RunLoadGamePage(bool standalone)
         if (key == MI_Enter && cursor != -1) {
             key = cursor + INPUT_KEY_REGION;
         }
+#ifdef PIRATES_MODERN
+        // The arrow keys past the first or last Iron-man line scroll the lines while there are more.
+        if (key == INPUT_KEY_VIRTUAL + VK_UP && cursor == LOAD_SLOT_IRON_MAN && s_ironManFirst > 0) {
+            QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
+            ScrollIronManSaves(slots, s_ironManFirst - 1, ironManScroller);
+            continue;
+        }
+        if (key == INPUT_KEY_VIRTUAL + VK_DOWN && cursor == LOAD_SLOT_COUNT - 1
+            && s_ironManFirst < GetIronManFirstMax()) {
+            QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
+            ScrollIronManSaves(slots, s_ironManFirst + 1, ironManScroller);
+            continue;
+        }
+#endif
         if (key == INPUT_KEY_VIRTUAL + VK_UP) {
             QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
             cursor--;
@@ -348,6 +520,16 @@ bool RunLoadGamePage(bool standalone)
             break;
         }
     }
+#ifdef PIRATES_MODERN
+    if (ironManScroller != NULL) {
+        g_pPauseMenu->m_widgets->RemoveWidget(ironManScroller);
+        ironManScroller->GetParent()->DetachChild(ironManScroller);
+    }
+    if (ownInterface) {
+        delete g_pInterface;
+        g_pInterface = NULL;
+    }
+#endif
     if (standalone) {
         FreeMenuFonts();
     }

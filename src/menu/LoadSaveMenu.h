@@ -9,7 +9,16 @@
 // The saved games the pages list: "@SAVEGAME_SLOT" with the slot's number names each. The load page lists all of
 // them, the save page the first SAVE_SLOT_COUNT.
 enum {
+#ifdef PIRATES_MODERN
+    // The load page also lists the Iron-man careers' saves (game/Challenge.h) after the original's 19: all of those in
+    // the save folder, newest first, LOAD_IRON_MAN_SLOTS lines at a time (as many as the page has room for) with a
+    // scrollbar.
+    LOAD_SLOT_IRON_MAN = 19,
+    LOAD_IRON_MAN_SLOTS = 3,
+    LOAD_SLOT_COUNT = LOAD_SLOT_IRON_MAN + LOAD_IRON_MAN_SLOTS,
+#else
     LOAD_SLOT_COUNT = 19,
+#endif
     SAVE_SLOT_COUNT = 16,
 };
 

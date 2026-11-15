@@ -17,6 +17,7 @@
 #include "core/String.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
+#include "game/Challenge.h"
 #include "game/GameGlobals.h"
 #include "game/SaveGame.h"
 #include "input/Input.h"
@@ -88,7 +89,13 @@ bool IsKnown3DSoundProvider(String name)
 static __forceinline bool IsOptionRowShown(int row)
 {
     switch (row) {
+#ifdef PIRATES_MODERN
     case OPT_AbandonGame:
+        // Iron-man: no leaving a career without its save.
+        return g_pPauseMenu->m_open && !g_bIronManCareer;
+#else
+    case OPT_AbandonGame:
+#endif
     case OPT_QuitGame:
         return g_pPauseMenu->m_open;
     case OPT_XboxLive:
@@ -382,6 +389,9 @@ void SetOptionLabel(int row)
         break;
     case OPT_GameplayFixes:
         g_textFormatter.SetText("Gameplay Fixes...");
+        break;
+    case OPT_Challenge:
+        g_textFormatter.SetText("Challenge Options...");
         break;
 #endif
     case OPT_AbandonGame:
@@ -1135,6 +1145,98 @@ void RunOptionsPage(bool filesEnabled)
             ClipCursorToWindow(g_app.m_hWnd, true);
             QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
             break;
+        case INPUT_KEY_REGION + OPT_Challenge: {
+            // The Challenge Pack's settings, as the gameplay fixes' list: a line chosen changes its setting at once
+            // and the box comes back on the same line; Done or Escape leaves. Written when the page closes.
+            enum {
+                CHALLENGE_Aging,
+                CHALLENGE_TopPirates,
+                CHALLENGE_CrewHappiness,
+                CHALLENGE_IndianRelations,
+                CHALLENGE_JesuitRelations,
+                CHALLENGE_PirateHavenRelations,
+                CHALLENGE_DisguisesOnFoot,
+                CHALLENGE_ShotSpeed,
+                CHALLENGE_IronMan,
+                CHALLENGE_COUNT
+            };
+            PlayMenuSound(MNS_Select2);
+            int choice = 0;
+            SetPauseMenuWidgetsHidden(g_pPauseMenu, true);
+            for (;;) {
+                g_textFormatter.SetText("Challenge Options (Off: as the original)\n");
+                strcat(g_strBuffer, g_agingPercent >= AGING_PERCENT_DEFAULT  ? " Aging: Normal\n"
+                                    : g_agingPercent >= AGING_PERCENT_SLOWER ? " Aging: Slower (3/4)\n"
+                                    : g_agingPercent >= AGING_PERCENT_SLOW   ? " Aging: Slow (1/2)\n"
+                                    : g_agingPercent > AGING_PERCENT_NONE    ? " Aging: Slowest (1/4)\n"
+                                                                             : " Aging: None\n");
+                strcat(g_strBuffer, g_bTenaciousTopPirates ? " Top pirates never surrender: On\n"
+                                                           : " Top pirates never surrender: Off\n");
+                strcat(g_strBuffer, g_bReformedCrewHappiness ? " Crew wants paying: On\n" : " Crew wants paying: Off\n");
+                strcat(g_strBuffer, g_bIndianRelations ? " Indian relations: On\n" : " Indian relations: Off\n");
+                strcat(g_strBuffer, g_bJesuitRelations ? " Jesuit relations: On\n" : " Jesuit relations: Off\n");
+                strcat(g_strBuffer, g_bPirateHavenRelations ? " Pirate haven relations: On\n"
+                                                            : " Pirate haven relations: Off\n");
+                strcat(g_strBuffer, g_bDisguisesOnFoot ? " Disguises on foot: On\n" : " Disguises on foot: Off\n");
+                strcat(g_strBuffer, g_shotSpeedMultiplier >= SHOT_SPEED_FASTEST ? " Cannonball speed: 10x\n"
+                                    : g_shotSpeedMultiplier >= SHOT_SPEED_FASTER ? " Cannonball speed: 5x\n"
+                                    : g_shotSpeedMultiplier >= SHOT_SPEED_FAST   ? " Cannonball speed: 3x\n"
+                                                                                 : " Cannonball speed: Normal\n");
+                strcat(g_strBuffer, g_bIronManNewCareers ? " Iron-man (new careers): On\n"
+                                                         : " Iron-man (new careers): Off\n");
+                strcat(g_strBuffer, " Done\n");
+                g_hudTextSize = 100;
+                g_clickRegionCount = 0;
+                choice = ShowMessageBox(g_hudWidth / 4, g_hudHeight / 8 + 1, "pauseMenuBG.dds", 0,
+                                        MESSAGE_BOX_NO_TIMEOUT, NULL, NULL, choice, 0, 0);
+                if (choice < 0 || choice >= CHALLENGE_COUNT) {
+                    break;
+                }
+                switch (choice) {
+                case CHALLENGE_Aging:
+                    // Normal, three quarters, half, a quarter, none, and round again; a Config.ini value between the
+                    // steps goes to the next step down.
+                    g_agingPercent = g_agingPercent > AGING_PERCENT_SLOWER  ? AGING_PERCENT_SLOWER
+                                     : g_agingPercent > AGING_PERCENT_SLOW    ? AGING_PERCENT_SLOW
+                                     : g_agingPercent > AGING_PERCENT_SLOWEST ? AGING_PERCENT_SLOWEST
+                                     : g_agingPercent > AGING_PERCENT_NONE    ? AGING_PERCENT_NONE
+                                                                              : AGING_PERCENT_DEFAULT;
+                    break;
+                case CHALLENGE_TopPirates:
+                    g_bTenaciousTopPirates = !g_bTenaciousTopPirates;
+                    break;
+                case CHALLENGE_CrewHappiness:
+                    g_bReformedCrewHappiness = !g_bReformedCrewHappiness;
+                    break;
+                case CHALLENGE_IndianRelations:
+                    g_bIndianRelations = !g_bIndianRelations;
+                    break;
+                case CHALLENGE_JesuitRelations:
+                    g_bJesuitRelations = !g_bJesuitRelations;
+                    break;
+                case CHALLENGE_PirateHavenRelations:
+                    g_bPirateHavenRelations = !g_bPirateHavenRelations;
+                    break;
+                case CHALLENGE_DisguisesOnFoot:
+                    g_bDisguisesOnFoot = !g_bDisguisesOnFoot;
+                    break;
+                case CHALLENGE_ShotSpeed:
+                    // Normal, 3, 5 and 10 times, and round again; taken by the next battle.
+                    g_shotSpeedMultiplier = g_shotSpeedMultiplier < SHOT_SPEED_FAST     ? SHOT_SPEED_FAST
+                                            : g_shotSpeedMultiplier < SHOT_SPEED_FASTER  ? SHOT_SPEED_FASTER
+                                            : g_shotSpeedMultiplier < SHOT_SPEED_FASTEST ? SHOT_SPEED_FASTEST
+                                                                                         : SHOT_SPEED_ORIGINAL;
+                    break;
+                case CHALLENGE_IronMan:
+                    // Taken by the next career that starts; the running one keeps its own.
+                    g_bIronManNewCareers = !g_bIronManNewCareers;
+                    break;
+                }
+                QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
+            }
+            SetPauseMenuWidgetsHidden(g_pPauseMenu, false);
+            break;
+        }
         case INPUT_KEY_REGION + OPT_GameplayFixes: {
             // A message box of one line per fix, "<label>: On / Off", and Done. A line chosen toggles its fix (they
             // are tested at run time, so at once) and the box comes back on the same line; Done or Escape leaves.
@@ -1190,7 +1292,17 @@ void RunOptionsPage(bool filesEnabled)
                                                MESSAGE_BOX_NO_TIMEOUT, NULL, NULL, -1, 0, 0);
             SetPauseMenuWidgetsHidden(g_pPauseMenu, false);
             if (answer == 0) {
+#ifdef PIRATES_MODERN
+                // Iron-man: the career's one save instead of "quit". Elsewhere its last save stands, as the
+                // original's copy of "arrival" would; there is no battle save to copy.
+                if (g_bIronManCareer) {
+                    if (filesEnabled) {
+                        SaveIronManCareer(true);
+                    }
+                } else if (filesEnabled) {
+#else
                 if (filesEnabled) {
+#endif
                     g_textFormatter.SetText("quit");
                     SaveGame(g_strBuffer, NULL, true);
                 } else {

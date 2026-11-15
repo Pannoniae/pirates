@@ -214,7 +214,7 @@ void InitShipGoodsFromCities(int shipIndex)
     g_ships[shipIndex].stock.normal.goods = 0;
     g_ships[shipIndex].stock.normal.food = (short)food;
     int space = g_shipTypes[type].maxCargo - g_shipTypes[type].maxCannons - g_ships[shipIndex].stock.normal.food;
-    int populous = (unsigned char)g_cityStats[start].populationLevel > g_avgMajorCityPopulationLevel / 2;
+    int populous = g_cityStats[start].populationLevel > g_avgMajorCityPopulationLevel / 2;
     int cargo;
     if (g_cityStats[start].wealthLevel < g_cityStats[destination].wealthLevel) {
         cargo = populous + GT_Spice;
@@ -523,8 +523,8 @@ int SpawnCareerShip(int startCity, eCareer career, int destinationCity)
             ZeroTradeGoods(shipIndex);
             short contraband = (short)(ShipTypeOf(shipIndex).maxCargo - g_ships[shipIndex].stock.normal.food
                                        - g_ships[shipIndex].cannon);
-            if ((unsigned char)g_cityStats[startCity].populationLevel
-                > (unsigned char)g_cityStats[destinationCity].populationLevel) {
+            if (g_cityStats[startCity].populationLevel
+                > g_cityStats[destinationCity].populationLevel) {
                 g_ships[shipIndex].stock.normal.luxuries = contraband;
             } else {
                 g_ships[shipIndex].stock.normal.spice = contraband;
@@ -601,8 +601,8 @@ int SpawnCareerShip(int startCity, eCareer career, int destinationCity)
                 break;
             }
             case 2:
-                if ((unsigned char)g_cityStats[g_ships[shipIndex].startingCity].populationLevel
-                    <= rand1((unsigned char)g_cityStats[g_ships[shipIndex].destinationCity].populationLevel)) {
+                if (g_cityStats[g_ships[shipIndex].startingCity].populationLevel
+                    <= rand1(g_cityStats[g_ships[shipIndex].destinationCity].populationLevel)) {
                     g_ships[shipIndex].type = ST_CoastalBarque;
                     ZeroTradeGoods(shipIndex);
                     g_ships[shipIndex].stock.normal.food =

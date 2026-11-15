@@ -11,6 +11,7 @@
 #include "core/FileStream.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
+#include "game/Challenge.h"
 #include "game/CityQueries.h"
 #include "game/CrewAllocation.h"
 #include "game/EventLog.h"
@@ -37,6 +38,7 @@
 #include "sailing/Dolphins.h"
 #include "sailing/FleetAndLandmarks.h"
 #include "sailing/LandingParty.h"
+#include "sailing/MapCells.h"
 #include "sailing/MapShips.h"
 #include "sailing/MapShots.h"
 #include "sailing/MoveShip.h"
@@ -255,6 +257,42 @@ static __forceinline NiPoint3 FlagshipSoundPosition()
     return NiPoint3(g_ships[0].xPosHi * 0.001f, g_ships[0].yPosHi * 0.001f, 0.0f);
 }
 
+#ifdef PIRATES_MODERN
+// A loaded Iron-man save made in a fight or in prison (game/Challenge.h): the fight is replayed through the game's own
+// code (its decided scenes as they went, the one a close cut short lost), the prison resumed; then the career is
+// saved without it. A town's fight replays the arrival at the town. Closed again meanwhile, the save stands.
+static void ResolveIronManFight()
+{
+    IronManFight fight = g_ironManFight;
+    g_bIronManResolving = true;
+    BeginIronManReplay();
+    switch (fight.kind) {
+    case IMF_SeaBattle:
+        DoShipBattle(fight.target);
+        break;
+    case IMF_TownAttack:
+    case IMF_TownSneak:
+        if (g_gameFlags & GF_InLandingParty) {
+            EnterPortOverLand(fight.target);
+        } else {
+            EnterPortFromSea(fight.target);
+        }
+        break;
+    case IMF_Hideout:
+        ReplayIronManHideoutFight();
+        break;
+    case IMF_Prison:
+        ResumeIronManPrison(fight.target, fight.stage);
+        break;
+    }
+    g_bIronManResolving = false;
+    if (!g_bQuitting) {
+        memset(&g_ironManFight, 0, sizeof(g_ironManFight));
+        SaveIronManCareer(false);
+    }
+}
+#endif
+
 void PlayCareer(int quickStart)
 {
     WaitCursor waitCursor;
@@ -281,6 +319,10 @@ void PlayCareer(int quickStart)
     } while (g_cityStats[city].nation == NAT_Spanish || g_cityStats[city].populationLevel < s_startCityMinPopulation
              || (g_cityStats[city].flags & (CF_Invisible | CF_NoHarbour)));
     InitializeGameData();
+#ifdef PIRATES_MODERN
+    // Iron-man is decided as the career starts (game/Challenge.h); a career loaded below takes its save's instead.
+    StartIronManCareer();
+#endif
     OnNewMonth();
     if (quickStart) {
         g_difficulty = DIF_Journeyman;
@@ -361,8 +403,17 @@ void PlayCareer(int quickStart)
     }
     waitCursor.Restore();
     g_framesToSkip++;
+#ifdef PIRATES_MODERN
+    g_bIronManSailing = true;
+#endif
 
     do {
+#ifdef PIRATES_MODERN
+        // A loaded Iron-man save made as a fight started: the fight is lost first (also after a load in the game).
+        if (g_bIronManCareer && g_ironManFight.kind != IMF_None && !g_bIronManResolving) {
+            ResolveIronManFight();
+        }
+#endif
         int frameStart = (int)GetElapsedTimeMs();
         g_clickRegionCount = 0;
         OverworldHudDraw();
@@ -427,6 +478,12 @@ void PlayCareer(int quickStart)
         }
 
         int key = GetInput("Sail");
+#ifdef PIRATES_MODERN
+        // An Iron-man career's window close between frames, where the options page's Quit saves, is that Quit.
+        if (SaveIronManCareerOnClose()) {
+            break;
+        }
+#endif
         if (key >= INPUT_KEY_REGION + KEYPAD_REGION_KEY && key <= INPUT_KEY_REGION + KEYPAD_REGION_AREA) {
             switch (key) {
             case INPUT_KEY_REGION + KEYPAD_REGION_KEY + 0:
@@ -631,6 +688,12 @@ void PlayCareer(int quickStart)
         case 'L':
             saveName = "quick";
         loadSave:
+#ifdef PIRATES_MODERN
+            // Iron-man: no loading in the game.
+            if (g_bIronManCareer) {
+                break;
+            }
+#endif
             flagsBeforeLoad = g_gameFlags;
             g_textFormatter.SetText(saveName);
             if (LoadSavedGame(NULL, g_strBuffer, 0, true, NULL)) {
@@ -638,6 +701,12 @@ void PlayCareer(int quickStart)
             }
             break;
         case 'S':
+#ifdef PIRATES_MODERN
+            // Iron-man: no saving in the game.
+            if (g_bIronManCareer) {
+                break;
+            }
+#endif
             g_textFormatter.SetText("quick");
             SaveGame(g_strBuffer, NULL, true);
             break;
@@ -858,6 +927,11 @@ void PlayCareer(int quickStart)
             }
         }
     } while (!g_bQuitting);
+#ifdef PIRATES_MODERN
+    // A close at one of the loop's message boxes, picked up once the frame has unwound.
+    g_bIronManSailing = false;
+    SaveIronManCareerOnClose();
+#endif
 
     g_pWater->Hide();
     NextShipModelFrame();

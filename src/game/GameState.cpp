@@ -12,6 +12,7 @@
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
 #include "duel/Duel.h"
+#include "game/Challenge.h"
 #include "game/CityEconomy.h"
 #include "game/EventLog.h"
 #include "game/GameGlobals.h"
@@ -108,15 +109,15 @@ void InitializeGameData() {
         CityStats& stats = g_cityStats[i];
         CityLocation& loc = g_cityLocations[i];
         memset(c.townHeights, 0xff, sizeof(c.townHeights));
-        if ((unsigned char)stats.populationLevel < 5) {
+        if (stats.populationLevel < 5) {
             stats.populationLevel = 5;
         }
-        int population = (unsigned char)stats.populationLevel;
-        stats.populationLevel = (char)(((unsigned char)stats.populationLevel + 1) / 2 + rand1(population));
+        int population = stats.populationLevel;
+        stats.populationLevel = (unsigned char)((stats.populationLevel + 1) / 2 + rand1(population));
         int wealth = stats.wealthLevel;
         int swing = wealth < 100 ? wealth : 200 - wealth;
         stats.wealthLevel += rand1(swing * 2) - swing;
-        stats.garrisonLevel = (char)(rand1(stats.wealthLevel / 5 + (unsigned char)stats.populationLevel) + 1);
+        stats.garrisonLevel = (char)(rand1(stats.wealthLevel / 5 + stats.populationLevel) + 1);
         if (stats.nation == NAT_Spanish || stats.nation == NAT_Dutch) {
             c.sophistication = (short)stats.wealthLevel;
         } else {
@@ -213,6 +214,11 @@ int GetDayOfMonth(int ticks) {
 }
 
 int GetCrewHappiness() {
+#ifdef PIRATES_MODERN
+    if (g_bReformedCrewHappiness) {
+        return GetReformedCrewHappiness();
+    }
+#endif
     int n = g_player.weariness - 4 + g_difficulty;
     n = n * n / 4 - g_player.specialItems[IT_Instrument] * 4;
     if (n < 1) {
@@ -233,7 +239,13 @@ int GetCrewHappiness() {
 
 // 0 (young) to 7; also sets the player's portrait age, 0 to 2.
 int GetAgeLevel() {
+#ifdef PIRATES_MODERN
+    // The Challenge Pack's slower aging ([Challenge] AgingRate): the effects of age come from a slower count of years.
+    int level = GetAgingYears(g_elapsedYears) * 2
+                / ((g_playerSkill == PS_Medicine) * 2 + 6 + g_player.specialItems[IT_Medicine]);
+#else
     int level = g_elapsedYears * 2 / ((g_playerSkill == PS_Medicine) * 2 + 6 + g_player.specialItems[IT_Medicine]);
+#endif
     if (level < 0) {
         level = 0;
     } else if (level > 7) {
@@ -476,11 +488,29 @@ int ApproachTown(int cityIndex) {
         disabledChoices = 1 << APPROACH_Attack;
     }
     int choice;
+#ifdef PIRATES_MODERN
+    // The replay of a loaded Iron-man town fight (game/Challenge.h): the choice the fight was.
+    if (g_bIronManResolving
+        && (g_ironManFight.kind == IMF_TownAttack || g_ironManFight.kind == IMF_TownSneak)) {
+        choice = g_ironManFight.kind == IMF_TownAttack ? APPROACH_Attack : APPROACH_Enter;
+    } else
+#endif
     if (g_gameFlags & GF_InLandingParty) {
         City& c = g_cities[cityIndex];
+#ifdef PIRATES_MODERN
+        // Disguises on foot: the disguise counts as favour with the town, both against its batteries' threshold and
+        // against its anger.
+        int favor = c.playerFavor;
+        if (g_bDisguisesOnFoot) {
+            favor += DISGUISE_FAVOR_PER_LEVEL * (unsigned char)g_player.specialItems[IT_Disguise];
+        }
+        if (g_player.favorWithNations[stats.nation] + favor < g_difficulty - 4 ||
+            c.angerAtPlayer >= ((unsigned char)g_player.promotions[stats.nation] - g_difficulty + 5 + favor) * 50) {
+#else
         if (g_player.favorWithNations[stats.nation] + c.playerFavor < g_difficulty - 4 ||
             c.angerAtPlayer >=
                 ((unsigned char)g_player.promotions[stats.nation] - g_difficulty + 5 + c.playerFavor) * 50) {
+#endif
             g_textFormatter.SetText("As you approach the town of @CITYNAME the town batteries open fire! ",
                          cityNames[cityIndex]);
             g_textFormatter.AppendText("Do you...\n Leave town.\n Sneak into town.\n Attack the town. (@NUM pirates vs. @NUM "
@@ -509,6 +539,11 @@ int ApproachTown(int cityIndex) {
     PopScreenState();
 
     if (choice == APPROACH_Attack) {
+#ifdef PIRATES_MODERN
+        // Iron-man: the career's save notes the attack and its duel or battle (game/Challenge.h), so that loading it
+        // replays the attack: as decided, or lost if a close cut the fight short.
+        IronManFightGuard ironManFight(IMF_TownAttack, cityIndex);
+#endif
         StopSailingSounds();
         int soldiers = stats.garrisonLevel * SOLDIERS_PER_GARRISON_LEVEL;
         DuelOutcome result;
@@ -588,7 +623,7 @@ int ApproachTown(int cityIndex) {
             stats.treasure /= 4;
         }
         if (stats.nation != NAT_Dutch) {
-            stats.populationLevel -= (char)rand1((unsigned char)stats.populationLevel >> 1);
+            stats.populationLevel -= rand1(stats.populationLevel >> 1);
         }
         c.sophistication -= (short)rand1(c.sophistication / 2);
         ++g_topPirates[0].citiesRansacked;
@@ -604,12 +639,21 @@ int ApproachTown(int cityIndex) {
     g_screenStack[g_screenDepth] = g_screenId;
     ++g_screenDepth;
     SetCameraNearFar(g_spCamera, 1000.0f, 100000.0f);
+#ifdef PIRATES_MODERN
+    // Iron-man: the career's save notes the sneak (game/Challenge.h), so that loading it has the player caught if a
+    // close cut it short; caught, the prison takes over.
+    IronManFightGuard ironManFight(IMF_TownSneak, cityIndex);
+#endif
     if (SneakAroundTown(cityIndex, (eNation)stats.nation, 0, 0) == 0) {
         SpendTimeInPrison(cityIndex);
         PopScreenState();
         StartSailingSounds();
         return 0;
     }
+#ifdef PIRATES_MODERN
+    // In: the town that follows is a visit, not the fight.
+    ironManFight.End();
+#endif
     if (g_bQuitting) {
         return 0;
     }

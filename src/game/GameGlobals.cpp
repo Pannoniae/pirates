@@ -498,25 +498,20 @@ int g_cameraAimY;
 DWORD g_mainThreadId = GetCurrentThreadId();
 int g_bBattleActive;
 int g_cameraDistance;
+// Speed (x100) by the angle between heading and the wind's source, one row per hull family (eShipType % 9), read by
+// GetPointOfSailSpeed. Column i is centred on 22.5 * i - 11.25 degrees: 0 is into the wind, 180 dead downwind.
+// The angle is an absolute value, so only columns 0..9 are read; 10..15 mirror the other tack and are never used.
 signed char g_pointsOfSail[9][16] = {
-    -1, 2, 4, 5, 7, 8, 7, 6,
-    4, 6, 7, 8, 7, 5, 4, 2,
-    -1, -1, 3, 4, 6, 7, 7, 6,
-    5, 6, 7, 7, 6, 4, 3, -1,
-    -1, -1, 2, 4, 5, 6, 6, 6,
-    6, 6, 6, 6, 5, 4, 2, -1,
-    -1, -1, 2, 3, 4, 6, 6, 5,
-    5, 5, 6, 6, 4, 3, 2, -1,
-    -2, -1, -1, 2, 3, 4, 5, 6,
-    6, 6, 5, 4, 3, 2, -1, -1,
-    -1, -1, 2, 3, 4, 5, 6, 6,
-    6, 6, 6, 5, 4, 3, 2, -1,
-    -1, -1, 2, 3, 5, 6, 7, 7,
-    7, 7, 7, 7, 5, 3, 2, -1,
-    -1, -1, 1, 2, 4, 5, 6, 6,
-    6, 6, 6, 5, 4, 2, 1, -1,
-    -2, -1, -1, 2, 3, 4, 5, 6,
-    6, 6, 5, 4, 3, 2, -1, -1,
+    //  -11  11  34  56  79 101 124 146 169 191 | 214 236 259 281 304 326
+    {   -1,  2,  4,  5,  7,  8,  7,  6,  4,  6,    7,  8,  7,  5,  4,  2 },  // war canoe, pinnace, mail runner
+    {   -1, -1,  3,  4,  6,  7,  7,  6,  5,  6,    7,  7,  6,  4,  3, -1 },  // sloop, sloop of war, royal sloop
+    {   -1, -1,  2,  4,  5,  6,  6,  6,  6,  6,    6,  6,  5,  4,  2, -1 },  // brigantine, brig, brig of war
+    {   -1, -1,  2,  3,  4,  6,  6,  5,  5,  5,    6,  6,  4,  3,  2, -1 },  // coastal barque, barque, ocean barque
+    {   -2, -1, -1,  2,  3,  4,  5,  6,  6,  6,    5,  4,  3,  2, -1, -1 },  // fluyt, large fluyt, west indiaman
+    {   -1, -1,  2,  3,  4,  5,  6,  6,  6,  6,    6,  5,  4,  3,  2, -1 },  // merchantman, large merchantman, east indiaman
+    {   -1, -1,  2,  3,  5,  6,  7,  7,  7,  7,    7,  7,  5,  3,  2, -1 },  // frigate, large frigate, ship of the line
+    {   -1, -1,  1,  2,  4,  5,  6,  6,  6,  6,    6,  5,  4,  2,  1, -1 },  // fast galleon, war galleon, flag galleon
+    {   -2, -1, -1,  2,  3,  4,  5,  6,  6,  6,    5,  4,  3,  2, -1, -1 },  // trade galleon, royal galleon, treasure galleon
 };
 int g_unusedSavedValue;
 int g_inputLogTimerCounter;

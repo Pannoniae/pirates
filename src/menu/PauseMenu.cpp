@@ -8,6 +8,7 @@
 #include "audio/GameAudio.h"
 #include "core/String.h"
 #include "core/TextFormat.h"
+#include "game/Challenge.h"
 #include "game/GameGlobals.h"
 #include "game/GameState.h"
 #include "input/Input.h"
@@ -289,7 +290,12 @@ noRelative:
         AddPauseMenuButton(this, PAUSE_MENU_MAP_BUTTONS + MQ_MontalbansHideout, "MenuUbervill",
                            "button_tmap_ubervill.kfm", s_mapTabRight, s_mapTabBottom, s_mapTabZ);
     }
+#ifdef PIRATES_MODERN
+    // Iron-man: no loading or saving in the game.
+    if ((!filesEnabled || g_bIronManCareer) && m_buttons[PMP_Files] != NULL) {
+#else
     if (!filesEnabled && m_buttons[PMP_Files] != NULL) {
+#endif
         PauseMenuButton* button = m_buttons[PMP_Files];
         button->m_animation->Play(FXB_Disabled, 1.0f, 0, 0, 1.0f);
         button->m_enabled = false;
@@ -453,6 +459,13 @@ void PauseMenu::Run(int page, bool filesEnabled, bool playerEnabled, bool pauseA
             break;
         }
     }
+#ifdef PIRATES_MODERN
+    // Opened from the sailing loop (filesEnabled), the menu is where Quit saves an Iron-man career: a window close
+    // while it was open saves before the menu closes (game/Challenge.h).
+    if (filesEnabled) {
+        SaveIronManCareerOnClose();
+    }
+#endif
     Close();
     g_framesToSkip = 1;
 }
@@ -590,6 +603,13 @@ bool PauseMenu::HandleKey(int key, bool filesEnabled, bool playerEnabled, bool p
         page = PMP_Options;
         break;
     case INPUT_KEY_VIRTUAL + VK_F10:
+#ifdef PIRATES_MODERN
+        // Iron-man: the Files tab is off, also with the menu closed (its tab not yet made).
+        if (g_bIronManCareer) {
+            QueuePlaySound2D(S2D_Generic_IFBack, -1, -1, -1, NULL, -1.0f, -1);
+            return false;
+        }
+#endif
         if (m_buttons[PMP_Files] != NULL && !m_buttons[PMP_Files]->m_enabled) {
             QueuePlaySound2D(S2D_Generic_IFBack, -1, -1, -1, NULL, -1.0f, -1);
             page = PMP_None;

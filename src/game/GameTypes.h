@@ -1025,7 +1025,13 @@ struct CityStats
     int yPosLo;
     enum eCityFlags flags;
     char nation;
+#ifdef PIRATES_MODERN
+    // Wider than the original's byte, which wrapped at 256 levels (51,200 people) back to almost none. Saves keep
+    // the original's layout: game/SaveGame.cpp writes the byte saturated and the full level in its extension.
+    unsigned short populationLevel;
+#else
     unsigned char populationLevel;  // each level represents 200 people (MOVZX where it is divided)
+#endif
     char garrisonLevel;  // each level represents 20 soldiers
     char unused0F;
     int treasure;  // quartered when the city is sacked (except for french cities)
@@ -1033,7 +1039,14 @@ struct CityStats
     enum eCityType type;
     int eras;
 };
+#ifndef PIRATES_MODERN
 typedef char _check_size_CityStats[sizeof(CityStats) == 32 ? 1 : -1];
+#endif
+// The highest population and garrison levels the original's fields hold.
+enum {
+    CITY_BYTE_POPULATION_MAX = 255,
+    CITY_BYTE_GARRISON_MAX = 127,
+};
 
 struct City
 {

@@ -12,6 +12,7 @@
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
 #include "duel/Duel.h"
+#include "game/Challenge.h"
 #include "game/EventLog.h"
 #include "game/GameGlobals.h"
 #include "game/GameState.h"
@@ -294,8 +295,7 @@ int FireCannon(int side, int slot, int x, int y)
     int foeY = foe.yPos;
     int dy = foeY - ship.yPos;
     int dx = foeX - ship.xPos;
-    int lead = GetRoughDistanceFromComponents(dx, dy) * foe.speed / (g_shotSpeeds[ship.selectedShotType] * 4 / 8) /
-               8;
+    int lead = GetRoughDistanceFromComponents(dx, dy) * foe.speed / GetShotStep(ship.selectedShotType) / 8;
     int foeHeading = foe.heading;
     foeX += SafeGetAxisAlignedDistance(foeHeading, lead * 5);
     foeY += SafeGetAxisAlignedDistance(foeHeading + ANGLE_QUARTER_TURN, lead * 5);
@@ -376,9 +376,24 @@ int FireCannon(int side, int slot, int x, int y)
     if (range > maxRange) {
         range = maxRange;
     }
-    ball.maxProgress = ball.progress = range / (g_shotSpeeds[shotType] * 4 / 8);
-    ball.hitState = -1;
-    ball.progress += 5 - rand() % 11;
+#ifdef PIRATES_MODERN
+    if (g_battleShotSpeed > 1) {
+        // The fast shot flies the original's distance, its spread included, in fewer frames. The original's ball
+        // moves on all but two of its frames (the first and the landing), so it carries (frames - 2) steps; the fast
+        // ball is given that distance in its own steps, and the two frames that do not move. Its flight is a whole
+        // arc: none of the original's under-water start from the spread.
+        int baseStep = GetBaseShotStep(shotType);
+        int step = GetShotStep(shotType);
+        int flight = range + (5 - rand() % 11 - 2) * baseStep;
+        ball.maxProgress = ball.progress = (flight + step / 2) / step + 2;
+        ball.hitState = -1;
+    } else
+#endif
+    {
+        ball.maxProgress = ball.progress = range / GetShotStep(shotType);
+        ball.hitState = -1;
+        ball.progress += 5 - rand() % 11;
+    }
     ball.firedFromX = ball.xPos;
     ball.shotType = ship.selectedShotType;
     ball.firedFromY = ball.yPos;
@@ -458,6 +473,15 @@ void ShowCrewOnDeck(SceneModel* model, int crewCount, int shipType)
     }
     ShowNumberedNodes(model->GetRoot(), "D_Crew_", sizeof("D_Crew_") - 1, 1, shown);
 }
+
+#ifdef PIRATES_MODERN
+// A top pirate's ship with the Challenge Pack's tenacious top pirates on ([Challenge] TenaciousTopPirates): it never
+// strikes its colours. Pirates never give up when boarded either, so the player has to win the duel.
+static bool IsTenaciousTopPirate(const BattleShip& ship)
+{
+    return g_bTenaciousTopPirates && g_bRealShipBattle && (g_ships[ship.shipIndex].flags & SF_HasTopPirate) != 0;
+}
+#endif
 
 int RunBattleShipAI(int side, int slot)
 {
@@ -561,7 +585,7 @@ int RunBattleShipAI(int side, int slot)
     }
 
     // Where the foe will be when the shot gets there, and whether the broadside bears on it.
-    int lead = foe.speed * range / (g_shotSpeeds[ship.selectedShotType] * 4 / 8) / 8 * 10;
+    int lead = foe.speed * range / GetShotStep(ship.selectedShotType) / 8 * 10;
     int foeHeading = foe.heading;
     int leadY = SafeGetAxisAlignedDistance(foeHeading + ANGLE_QUARTER_TURN, lead) + (foe.yPos - ship.yPos);
     int leadX = SafeGetAxisAlignedDistance(foeHeading, lead) + (foe.xPos - ship.xPos);
@@ -595,6 +619,14 @@ int RunBattleShipAI(int side, int slot)
     if (slot != 0 && tactic != BT_Board && g_shipTypes[ship.type].type != SR_Merchant) {
         tactic = BT_Fire;
     }
+#ifdef PIRATES_MODERN
+    // A tenacious top pirate whose sails are wrecked fights on with what guns he has (without any, he runs) instead of
+    // hoisting the surrender flag; boarding and the duel are the only way to take him.
+    bool tenacious = IsTenaciousTopPirate(ship);
+    if (tenacious && tactic == BT_Strike) {
+        tactic = ship.cannons != 0 ? BT_Fire : BT_Flee;
+    }
+#endif
     switch (tactic) {
         case BT_Fire: {
             // Round shot at the hull, chain shot at the sails, whichever is less damaged, more or less.
@@ -667,7 +699,12 @@ int RunBattleShipAI(int side, int slot)
         }
         int rangeHundreds = range / 100;
         if (slot == 0) {
+#ifdef PIRATES_MODERN
+            // A tenacious top pirate on the run does not strike when the player closes in.
+            if (!tenacious && rangeHundreds < s_strikeRangeHundreds && ship.hullDamage < WRECK_DAMAGE) {
+#else
             if (rangeHundreds < s_strikeRangeHundreds && ship.hullDamage < WRECK_DAMAGE) {
+#endif
                 QueuePlaySound2D(S2D_ShipBattle_Cheer, -1, -1, -1, NULL, -1.0f, -1);
                 g_textFormatter.SetText("As your ship approaches, the enemy strikes her colors. ");
                 int shipIndex = ship.shipIndex;

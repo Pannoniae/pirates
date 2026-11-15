@@ -157,7 +157,7 @@ NiPoint3 SwapLightDirection(const NiPoint3& direction) {
 void SetGoodPrices(int cityIndex) {
     City& c = g_cities[cityIndex];
     const CityStats& stats = g_cityStats[cityIndex];
-    int population = (unsigned char)stats.populationLevel;
+    int population = stats.populationLevel;
     c.goodPrices[GT_Gold] = 1;
     int level = population;
     if (level < 0) {
@@ -263,7 +263,7 @@ eCityRank GetCityRank(int cityIndex) {
     if (cityIndex > MAJOR_CITY_COUNT) {
         return (eCityRank)(stats.type + CL_TradingPost);
     }
-    int population = (unsigned char)stats.populationLevel;
+    int population = stats.populationLevel;
     int wealth = stats.wealthLevel;
     int fortified = stats.garrisonLevel * 300 / g_avgMajorCityGarrisonLevel / (wealth + population);
     if (fortified < 0) {
@@ -279,7 +279,7 @@ eCityRank GetCityRank(int cityIndex) {
 int GetCityProsperity(int cityIndex) {
     const CityStats& stats = g_cityStats[cityIndex];
     int sizeWeight = (stats.flags & CF_ChangedHands) ? 0 : 25;
-    int prosperity = sizeWeight * (unsigned char)stats.populationLevel / g_avgMajorCityPopulationLevel
+    int prosperity = sizeWeight * stats.populationLevel / g_avgMajorCityPopulationLevel
         + stats.wealthLevel / 4;
     if (prosperity < 1) {
         return 1;
@@ -299,7 +299,7 @@ void UpdateAllCityAveragesAndGoodStatsAndReduceAnger(int mode) {
         const CityStats& stats = g_cityStats[i];
         City& c = g_cities[i];
         if (!(stats.flags & CF_Invisible)) {
-            populationSum += (unsigned char)stats.populationLevel;
+            populationSum += stats.populationLevel;
             wealthSum += stats.wealthLevel;
             g_avgMajorCitySophistication += c.sophistication;
             g_avgMajorCityGarrisonLevel += stats.garrisonLevel;
@@ -324,9 +324,15 @@ void UpdateAllCityAveragesAndGoodStatsAndReduceAnger(int mode) {
         if (stats.flags & CF_Invisible) {
             continue;
         }
-        int population = (unsigned char)stats.populationLevel;
+        int population = stats.populationLevel;
         int wealth = stats.wealthLevel;
+#ifdef PIRATES_MODERN
+        // A town past the original's population byte (FIX_PopulationOverflow) offers as many men as a full one.
+        int recruitPopulation = population > CITY_BYTE_POPULATION_MAX ? CITY_BYTE_POPULATION_MAX : population;
+        int men = (recruitPopulation + 10) * 150 / (wealth + 100);
+#else
         int men = (population + 10) * 150 / (wealth + 100);
+#endif
         int gold = (GetCityProsperity(i) + 4) * 50;
         unsigned char rank = (unsigned char)g_player.promotions[stats.nation];
         if (rank >= R_Captain) {

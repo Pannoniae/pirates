@@ -10,4 +10,10 @@
 // is put back outside the town, turned around.
 void DrawMapCells(bool* townAudible, bool* townNear, int* townFade, bool inBattle);
 
+#ifdef PIRATES_MODERN
+// DrawMapCells' arrival of the landing party at the city: the port entered, the party put back outside the town.
+// The replay of an Iron-man town fight (game/Challenge.h).
+void EnterPortOverLand(int cityIndex);
+#endif
+
 #endif

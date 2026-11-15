@@ -15,6 +15,7 @@
 #include "core/TextWrap.h"
 #include "duel/DuelIntro.h"
 #include "duel/DuelSetup.h"
+#include "game/Challenge.h"
 #include "game/CityEconomy.h"
 #include "game/GameGlobals.h"
 #include "game/GameState.h"
@@ -541,6 +542,33 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
                   int opponentLevel, int nation, eVillain villain, int pirateCaptain, SceneModel* tavernInterface,
                   DuelOptions* options)
 {
+#ifdef PIRATES_MODERN
+    // Iron-man (game/Challenge.h): a window close during the duel is the original's. The replay of a loaded fight
+    // takes a decided duel's result, and loses one a close cut short with all of the player's men.
+    IronManScene ironManScene;
+    {
+        int result;
+        int crew;
+        int replay = ironManScene.Replay(&result, &crew);
+        if (replay != IRP_Play) {
+            if (replay == IRP_Lost) {
+                result = DO_Lost;
+                crew = playerCrew == -1 ? -1 : 0;
+                ironManScene.Result(result, crew, false);
+            }
+            if (result == DO_Won) {
+                g_hintFlags |= 2;
+            } else if (!(g_gameFlags & GF_Practice)) {
+                g_gameFlags |= GF_LostDuel;
+            }
+            pOutcome->wonLost = (eDuelOutcome)result;
+            pOutcome->playerCrew = crew;
+            pOutcome->enemyCrew = opponentCrew;
+            return pOutcome;
+        }
+        ironManScene.Started();
+    }
+#endif
     WaitCursor waitCursor;
     Reflection waterReflection;
     int savedObjectDetail = g_objectDetail;
@@ -3645,5 +3673,8 @@ duelOver:
     pOutcome->wonLost = (eDuelOutcome)crewResult;
     pOutcome->playerCrew = playerCrewLeft;
     pOutcome->enemyCrew = opponentCrewLeft;
+#ifdef PIRATES_MODERN
+    ironManScene.Result(crewResult, playerCrewLeft, false);
+#endif
     return pOutcome;
 }

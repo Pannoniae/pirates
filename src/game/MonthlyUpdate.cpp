@@ -6,6 +6,7 @@
 #include "core/Angles.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
+#include "game/Challenge.h"
 #include "game/CityEconomy.h"
 #include "game/CityQueries.h"
 #include "game/CrewAllocation.h"
@@ -139,6 +140,16 @@ void SpawnDeliveryMissionsNearPlayer()
 void OnNewMonth()
 {
     g_elapsedYears = g_elapsedGameTicks / (12 * TICKS_PER_MONTH);
+#ifdef PIRATES_MODERN
+    // Indian relations: the Indians forgive, one month in four, by 1 a time until they are neutral again.
+    if (g_bIndianRelations && g_player.favorWithNations[NAT_Indian] < 0 && (rand() & 3) == 0) {
+        ++g_player.favorWithNations[NAT_Indian];
+    }
+    // Pirate-haven relations: the pirates forgive the same way.
+    if (g_bPirateHavenRelations && g_player.favorWithNations[NAT_Pirate] < 0 && (rand() & 3) == 0) {
+        ++g_player.favorWithNations[NAT_Pirate];
+    }
+#endif
 
     int treasureShips = 0;
     for (int i = 0; i < SHIP_COUNT; ++i) {
@@ -268,11 +279,11 @@ void OnNewMonth()
         switch (delivery.type) {
         case MT_DeliverImmigrants:
             AddLogEvent(LE_ImmigrantsFlockingToCity, target, 0, 0);
-            g_cityStats[target].populationLevel += 10;
+            AddCityPopulation(g_cityStats[target], 10);
             break;
         case MT_DeliverMedicineMan:
             AddLogEvent(LE_MalariaStruckCity, target, 0, 0);
-            g_cityStats[target].populationLevel -= (unsigned char)g_cityStats[target].populationLevel / 3;
+            g_cityStats[target].populationLevel -= g_cityStats[target].populationLevel / 3;
             break;
         case MT_DeliverNewGovernor:
             AddLogEvent(LE_NewGovernorOutcome, target, 0, 0);

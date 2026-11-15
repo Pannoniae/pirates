@@ -59,6 +59,8 @@
 ??_E?$NiPointer@VNiScreenTexture@@@@QAEPAXI@Z		unclaimed						
 ??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed						
 ??_I@YGXPAXIHP6EX0@Z@Z		unclaimed						
+?AddCityGarrison@@YAXAAUCityStats@@H@Z		unclaimed						
+?AddCityPopulation@@YAXAAUCityStats@@H@Z		unclaimed						
 ?AddMission@@YAHHW4eBasicMissionType@@HW4eMissionType@@@Z	4d140	match	0.322	41/46			~-g_missions+4 ~-g_missions+c ~-g_missions+10 ~-g_missions+14	
 ?AppendShipMissionDescription@@YAXH@Z	4ce60	match	0.678	214/214				
 ?ApplyAttackDiplomacy@@YAXH@Z		unclaimed						
@@ -73,7 +75,7 @@
 ?GetClosestCityMission@@YAHHW4eBasicMissionType@@W4eMissionType@@@Z	4d1d0	match	0.481	98/85			~-PlayerX+c ~-PlayerY+10 ~-g_missions+34 ~-g_cityLocations+14 ~+g_ships ~+g_missions+2c ~+g_cityLocations+c	
 ?GetRoughDistanceFromComponents@@YAHHH@Z		unclaimed						
 ?GiveMontalbanMission@@YAHH@Z	4c4a0	match	0.637	171/168			~-ship_record+40 ~-g_missions+34 ~-g_cityLocations+14 ~+g_missions+20 ~+g_cityLocations	
-?HandleMissionOutcome@@YAXHW4eMissionStatus@@@Z	4d2e0	open	0.194	1457/1554	-FUN_004757c0 +FUN_004a29c0 +ApplyAttackDiplomacy	+0xffff7fff	-g_logEventCount -g_oldEventLog +ScreenId +DAT_007268f4 +ScreenDepth ~-ShipNationality+4 ~-ship_record+3e ~-ship_record+40 ~-ShipFlags+58 ~-g_warPeace+20 ~-g_warPeace+40 ~-g_warPeace+60 ~-g_missions+4 ~-g_missions+c ~-g_missions+14 ~-g_missions+1c ~-g_villainQuests+a ~-g_player+a ~-g_player+c ~-g_player+e ~+g_ships	unexplained: -g_logEventCount -g_oldEventLog +ApplyAttackDiplomacy
+?HandleMissionOutcome@@YAXHW4eMissionStatus@@@Z	4d2e0	open	0.191	1454/1554	-FUN_004757c0 +FUN_004a29c0 +ApplyAttackDiplomacy	+0xffff7fff	-g_logEventCount -g_oldEventLog +ScreenId +DAT_007268f4 +ScreenDepth ~-ShipNationality+4 ~-ship_record+3e ~-ship_record+40 ~-ShipFlags+58 ~-g_warPeace+20 ~-g_warPeace+40 ~-g_warPeace+60 ~-g_missions+4 ~-g_missions+c ~-g_missions+14 ~-g_missions+1c ~-g_villainQuests+a ~-g_player+a ~-g_player+c ~-g_player+e ~+g_ships	unexplained: -g_logEventCount -g_oldEventLog +ApplyAttackDiplomacy
 ?Header@?$BasicString@D@@QBEPAUstring@@XZ		unclaimed						
 ?LeaveSailingScreen@@YAX_N@Z		unclaimed						
 ?Length@?$BasicString@D@@QBEHXZ		unclaimed						

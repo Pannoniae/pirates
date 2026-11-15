@@ -95,10 +95,12 @@
 ?GetAnimationDuration@SceneModel@@QAEMH@Z		unclaimed						
 ?GetAt@?$NiTMapBase@V?$DFALL@H@@PBDH@@QBE_NPBDAAH@Z		unclaimed						
 ?GetAudioSystem@@YAAAVAudioSystem@@XZ		unclaimed						
+?GetBaseShotStep@@YAHH@Z		unclaimed						
 ?GetElapsedTimeMs@@YAIXZ		unclaimed						
 ?GetInput@@YAHPBD@Z		unclaimed						
 ?GetRoughDistanceFromComponents@@YAHHH@Z		unclaimed						
 ?GetShotRange@@YAHABUBattleShip@@H@Z		unclaimed						
+?GetShotStep@@YAHH@Z		unclaimed						
 ?GetWorldTranslate@NiAVObject@@QBEABVNiPoint3@@XZ		unclaimed						
 ?Header@?$BasicString@D@@QBEPAUstring@@XZ		unclaimed						
 ?IncRefCount@NiRefObject@@QAEXXZ		unclaimed						

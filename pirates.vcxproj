@@ -362,6 +362,7 @@
     <ClCompile Include="src\game\ShipSpawn.cpp" />
     <ClCompile Include="src\game\NameTables.cpp" />
     <ClCompile Include="src\game\CityEconomy.cpp" />
+    <ClCompile Include="src\game\Challenge.cpp" />
     <ClCompile Include="src\game\NameKeyboard.cpp" />
     <ClCompile Include="src\town\TownGossip.cpp" />
     <ClCompile Include="src\town\Shipwright.cpp" />
@@ -477,6 +478,7 @@
     <ClInclude Include="src\duel\DuelIntro.h" />
     <ClInclude Include="src\duel\DuelSetup.h" />
     <ClInclude Include="src\game\CityEconomy.h" />
+    <ClInclude Include="src\game\Challenge.h" />
     <ClInclude Include="src\game\CityQueries.h" />
     <ClInclude Include="src\game\CrewAllocation.h" />
     <ClInclude Include="src\game\EventLog.h" />

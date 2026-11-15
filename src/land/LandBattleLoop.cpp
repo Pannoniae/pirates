@@ -15,6 +15,7 @@
 #include "audio/LandBattleSounds.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
+#include "game/Challenge.h"
 #include "game/GameGlobals.h"
 #include "game/GameState.h"
 #include "game/ShipSpawn.h"
@@ -63,6 +64,28 @@ static __forceinline void ShowLandMessage(const char* text)
 
 DuelOutcome RunLandBattle(int city)
 {
+#ifdef PIRATES_MODERN
+    // Iron-man (game/Challenge.h): a window close during the battle is the original's. The replay of a loaded fight
+    // takes a decided battle's result, and loses one a close cut short with all of the party's men.
+    IronManScene ironManScene;
+    {
+        int result;
+        int crew;
+        int replay = ironManScene.Replay(&result, &crew);
+        if (replay != IRP_Play) {
+            if (replay == IRP_Lost) {
+                result = 0;
+                crew = 0;
+                ironManScene.Result(result, crew, false);
+            }
+            DuelOutcome replayed;
+            replayed.wonLost = (eDuelOutcome)result;
+            replayed.playerCrew = crew;
+            return replayed;
+        }
+        ironManScene.Started();
+    }
+#endif
     StartLandTurn(LAND_SIDE_PARTY);
     g_landBattleOutcome = 0;
     g_landFrame = 0;
@@ -471,6 +494,9 @@ DuelOutcome RunLandBattle(int city)
     DuelOutcome outcome;
     outcome.wonLost = (eDuelOutcome)(g_landBattleOutcome > 0);
     outcome.playerCrew = men;
+#ifdef PIRATES_MODERN
+    ironManScene.Result(outcome.wonLost, men, false);
+#endif
     return outcome;
 }
 

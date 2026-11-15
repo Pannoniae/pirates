@@ -12,6 +12,7 @@
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
 #include "duel/Duel.h"
+#include "game/Challenge.h"
 #include "game/CityEconomy.h"
 #include "game/CityQueries.h"
 #include "game/CrewAllocation.h"
@@ -241,6 +242,21 @@ void VisitTavern(int cityIndex)
     int animation = TOWN_ANIM_IDLE;
     g_tavernMenuCursorX = -1;
     g_tavernMenuCursorY = -1;
+#ifdef PIRATES_MODERN
+    // Pirate-haven relations: a haven's tavern turns away a pirate-hunter at the door, as its merchant does.
+    if (g_bPirateHavenRelations && g_cityStats[cityIndex].nation == NAT_Pirate &&
+        g_player.favorWithNations[NAT_Pirate] < HAVEN_HOSTILE_FAVOR_BELOW) {
+        PlayTownSceneAnimation(animation);
+        SetTavernLighting(TAVERN_LIGHTS_ROOM);
+        g_textFormatter.SetText(g_textPirateHunter);
+        WordWrap(48, 0);
+        ShowTavernBox(g_hudWidth / 16, g_hudHeight / 16, MESSAGE_BOX_NO_TIMEOUT);
+        EndTownScene();
+        g_clickRegionCount = 0;
+        StopTavernSounds(false, true);
+        return;
+    }
+#endif
     for (;;) {
         SortTopPirates();
         PlayTownSceneAnimation(animation);
@@ -356,7 +372,7 @@ void VisitTavern(int cityIndex)
                             } else if (stats.wealthLevel > rand() % s_tavernRichWealthSpread + s_tavernRichWealth) {
                                 remark = "'There's a whole lot of stinkin' rich folks in this town. A pirate attack "
                                          "might put the fear of God in 'em!'\n";
-                            } else if ((unsigned char)stats.populationLevel < g_avgMajorCityPopulationLevel) {
+                            } else if (stats.populationLevel < g_avgMajorCityPopulationLevel) {
                                 remark = "'This town needs some fresh blood. I understand some European immigrants "
                                          "have arrived at the nearest Jesuit Mission.'\n";
                             } else {

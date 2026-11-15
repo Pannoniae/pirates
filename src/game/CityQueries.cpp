@@ -12,6 +12,7 @@
 #include "core/String.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
+#include "game/Challenge.h"
 #include "game/CrewAllocation.h"
 #include "game/EventLog.h"
 #include "game/GameGlobals.h"
@@ -85,8 +86,18 @@ void DoShipBattle(int shipIndex)
     if (g_ships[shipIndex].type == ST_None) {
         return;
     }
+#ifdef PIRATES_MODERN
+    // Iron-man: no battle save, which would let a lost battle be fought again; the career's save notes the battle
+    // instead (game/Challenge.h).
+    IronManFightGuard ironManFight(IMF_SeaBattle, shipIndex);
+    if (!g_bIronManCareer) {
+        g_textFormatter.SetText("battle");
+        SaveGame(g_strBuffer, 0, false);
+    }
+#else
     g_textFormatter.SetText("battle");
     SaveGame(g_strBuffer, 0, false);
+#endif
     bool wasCloseView = (g_gameFlags >> 6 & 1) != 0;
     g_lastAutoSave = AUTOSAVE_Battle;
     int savedZoomLevel = g_zoomLevel;
@@ -106,7 +117,28 @@ void DoShipBattle(int shipIndex)
         bRichPrize = g_ships[shipIndex].stock.normal.gold / 500 >= 2;
     }
     LeaveSailingScreen(false);
+#ifdef PIRATES_MODERN
+    // Iron-man (game/Challenge.h): the battle's result is saved with the ships as the battle left them; a loaded save
+    // replays it from here: the decided battle's result, or lost with the flagship sunk if a close cut it short.
+    ironManFight.SetTarget(shipIndex);
+    int outcome;
+    {
+        IronManScene battleScene;
+        int crew;
+        int replay = battleScene.Replay(&outcome, &crew);
+        if (replay == IRP_Lost) {
+            outcome = SBO_PlayerShipSunk;
+        } else if (replay == IRP_Play) {
+            battleScene.Started();
+            outcome = CreateBattleShipsAndDoBattle(shipIndex);
+        }
+        if (replay != IRP_Recorded) {
+            battleScene.Result(outcome, g_player.crew, true);
+        }
+    }
+#else
     int outcome = CreateBattleShipsAndDoBattle(shipIndex);
+#endif
     ReturnToSailingScreen(false);
     Ship& enemy = g_ships[shipIndex];
     short missionIndex = enemy.missionIndex;

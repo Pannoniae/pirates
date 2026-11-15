@@ -26,6 +26,20 @@ void DrawPrisonScene();
 // escape through the window (both through SneakAroundTown), or the full sentence. He loses some of his crew.
 void SpendTimeInPrison(int cityIndex);
 
+#ifdef PIRATES_MODERN
+// Where an Iron-man career in prison was saved (game/Challenge.h), each just before what it names.
+enum ePrisonStage {
+    PRISON_STAGE_BRIBE,          // the bribe's offer (and the lockpicks' chance)
+    PRISON_STAGE_LOCKPICK_SNEAK, // the escape with the lockpicks
+    PRISON_STAGE_MONTHS,         // the first months
+    PRISON_STAGE_WINDOW,         // the window's choice: escape or stay
+    PRISON_STAGE_WINDOW_SNEAK,   // the escape through the window
+    PRISON_STAGE_SENTENCE,       // the rest of the sentence
+};
+// A loaded save made in prison: the prison from that stage on; an escape a close cut short is caught.
+void ResumeIronManPrison(int cityIndex, int stage);
+#endif
+
 // ---- Rescue scenes
 
 // Who the player finds: a relative of his lost family, or (LR_Daughter) the governor's daughter he rescued.

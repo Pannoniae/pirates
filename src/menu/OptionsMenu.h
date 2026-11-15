@@ -47,6 +47,7 @@ enum eOptionRow {
     OPT_ControlScheme,        // the key map, the number pad's or WASD (input/Input.h's eControlScheme)
     OPT_ShipHails,            // how long a ship's hail lines are shown (sailing/SailingRender.h's g_shipHailPercent)
     OPT_GameplayFixes,        // opens the list of the gameplay fixes (game/GameGlobals.h's eGameplayFix) to toggle
+    OPT_Challenge,            // opens the list of the Challenge Pack's settings (game/Challenge.h) to change
 #endif
     OPT_AbandonGame,          // shown in a game only
     OPT_QuitGame,             // shown in a game only

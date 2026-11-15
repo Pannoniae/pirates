@@ -183,7 +183,7 @@ void GetCityDescription(int cityIndex)
         g_textFormatter.SetText("@CITYNAME is a @ECONOMY @NATIONALITY @CITYTYPE.", g_cityNames[cityIndex],
                           g_cityStats[cityIndex].wealthLevel / 50, g_cityStats[cityIndex].nation, rank);
         g_textFormatter.AppendText(" The town has a population of @NUM @URBAN.",
-                             (unsigned char)g_cityStats[cityIndex].populationLevel * 200,
+                             g_cityStats[cityIndex].populationLevel * 200,
                              g_cityStats[cityIndex].wealthLevel / 101 + g_cities[cityIndex].sophistication / 67 * 2);
         if (g_cityStats[cityIndex].garrisonLevel != 0) {
             g_textFormatter.AppendText(" The town garrison consists of @NUM soldiers. ",
@@ -905,6 +905,85 @@ static void ClampMapOrigin(int zoom, int* originX, int* originY)
     }
 }
 
+#ifdef PIRATES_MODERN
+// Whether a rutter names a hidden settlement (city, at or past the first site) the player has not found. Gameplay fix:
+// in the original either rutter names all of them, though the Pedia gives the Dutch rutter "some" and the Spanish
+// "many"; the fix lets the Dutch rutter name every other one (the Challenge Pack's choice) and the Spanish all.
+static bool DoesRutterShowSite(int city)
+{
+    int rutter = (unsigned char)g_player.specialItems[IT_Rutter];
+    if (!IsFixEnabled(FIX_RutterDetail)) {
+        return rutter != 0;
+    }
+    return rutter >= 2 || (rutter == 1 && (city & 1) != 0);
+}
+
+// Dragging the pause menu's map with the left button, as in a map program: a press on the map (a city or the open
+// map, not the page's buttons) waits; held and moved past s_mapDragThreshold it drags the map under the cursor, and
+// released without that it is the click it would have been, delivered then. Not the original's, which scrolls only by
+// keys and the screen's edges.
+static const int s_mapDragThreshold = 4;  // interface units
+struct MapDrag {
+    bool pressed;
+    bool dragging;
+    int pressX;
+    int pressY;
+    int pressOriginX;
+    int pressOriginY;
+    int pressZoom;
+    int pendingInput;  // the press's input, for the click on release
+};
+
+static int TrackMapDrag(MapDrag& drag, int input, int* originX, int* originY, int zoom)
+{
+    if (!drag.pressed) {
+        if (g_clickButton != MOUSE_BUTTON_LEFT) {
+            return input;
+        }
+        // On the open map (a plain click, no region) or a city; anything else the press brought (the page's tabs,
+        // its buttons) goes through untouched.
+        bool onMap = input == INPUT_KEY_VIRTUAL + VK_LBUTTON
+                     || (input >= INPUT_KEY_REGION + MAP_REGION_CITY
+                         && input < INPUT_KEY_REGION + MAP_REGION_CITY + MAJOR_CITY_COUNT);
+        if (!onMap) {
+            return input;
+        }
+        drag.pressed = true;
+        drag.dragging = false;
+        drag.pressX = g_clickX;
+        drag.pressY = g_clickY;
+        drag.pressOriginX = *originX;
+        drag.pressOriginY = *originY;
+        drag.pressZoom = zoom;
+        drag.pendingInput = input;
+        return 0;
+    }
+    if (!(g_mouseButtons & MOUSE_BUTTON_LEFT)) {
+        drag.pressed = false;
+        return drag.dragging ? input : drag.pendingInput;
+    }
+    if (zoom != drag.pressZoom) {
+        // The wheel zoomed during the drag: it goes on from here.
+        drag.pressX = g_cursorX;
+        drag.pressY = g_cursorY;
+        drag.pressOriginX = *originX;
+        drag.pressOriginY = *originY;
+        drag.pressZoom = zoom;
+    }
+    int dx = g_cursorX - drag.pressX;
+    int dy = g_cursorY - drag.pressY;
+    if (!drag.dragging && (abs(dx) > s_mapDragThreshold || abs(dy) > s_mapDragThreshold)) {
+        drag.dragging = true;
+    }
+    if (drag.dragging) {
+        // MapPositionToScreen's scale, the other way: the map point under the cursor stays under it.
+        *originX = drag.pressOriginX - dx * s_mapViewWidth / (g_hudWidth * zoom);
+        *originY = drag.pressOriginY - dy * s_mapViewHeight / ((g_hudHeight - s_mapViewBottomBand) * zoom);
+    }
+    return input;
+}
+#endif
+
 void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, bool inPauseMenu, int focusCity)
 {
     // [0] is drawn on no city: the town icons by population are [1] .. [4].
@@ -929,6 +1008,9 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
     int focus = focusCity;
     int hoveredRegion = -1;
     MapView view;
+#ifdef PIRATES_MODERN
+    MapDrag drag = {};
+#endif
     view.zoom = zoom;
     view.originX = -1;
     view.originY = -1;
@@ -1113,7 +1195,7 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
                         int count = 0;
                         if (((stats.flags & (CF_DetailsKnown | CF_LocationKnown)) != 0 || (g_gameFlags & GF_DebugMode) != 0)
                             && (focus == -1 || focus == city)) {
-                            int size = (unsigned char)stats.populationLevel * 2 / g_avgMajorCityPopulationLevel + 1;
+                            int size = stats.populationLevel * 2 / g_avgMajorCityPopulationLevel + 1;
                             if (size < 1) {
                                 size = 1;
                             } else if (size > 4) {
@@ -1207,7 +1289,11 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
                     }
                 }
                 if (city >= s_mapSiteFirst && zoom >= 4
+#ifdef PIRATES_MODERN
+                    && ((stats.flags & CF_LocationKnown) != 0 || DoesRutterShowSite(city)
+#else
                     && ((stats.flags & CF_LocationKnown) != 0 || g_player.specialItems[5] != 0
+#endif
                         || (g_gameFlags & GF_DebugMode) != 0)
                     && focus == -1) {
                     FFont* font = GetMapLabelFont(s_mapLabels[0].font);
@@ -1536,6 +1622,13 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
             RenderFrame(false, 0.0f, NULL);
             input = GetInput("Map");
         }
+#ifdef PIRATES_MODERN
+        if (inPauseMenu) {
+            input = TrackMapDrag(drag, input, &originX, &originY, zoom);
+        } else {
+            drag.pressed = false;
+        }
+#endif
         if (input >= INPUT_KEY_REGION + MAP_REGION_CITY
             && input < INPUT_KEY_REGION + MAP_REGION_CITY + MAJOR_CITY_COUNT) {
             // A city clicked on the pause menu's map: shown close up, as a focus city, until Escape.
@@ -1602,6 +1695,10 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
             step *= 5;
             break;
         }
+#ifdef PIRATES_MODERN
+        // The on-screen arrows' click (a step five times a key's); the keys themselves are read as held below.
+        bool arrowButtonScroll = step != s_mapScrollStep / zoom;
+#endif
         if (inPauseMenu) {
             // The view stays centred on about the same point.
             if (g_zoomLevel < 0 && zoom < s_mapZoomMax) {
@@ -1638,16 +1735,26 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
             int screenWidth;
             int screenHeight;
             GetHudScreenRect(&screenLeft, &screenTop, &screenWidth, &screenHeight);
-            if (g_cursorX < screenLeft + 2 || input == INPUT_KEY_VIRTUAL + VK_LEFT) {
+            // The scroll keys (the arrows, or WASD's letters) scroll every frame while held, as the screen's edges
+            // do; the original took one step per key press, so a held key crept along by its auto-repeat (and WASD's
+            // letters, which do not repeat as arrows, not at all). The edges keep still while the map is dragged.
+            float heldX = GetInputAxis(INPUT_AXIS_X, "Map");
+            float heldY = GetInputAxis(INPUT_AXIS_Y, "Map");
+            bool edges = !drag.dragging;
+            if ((edges && g_cursorX < screenLeft + 2) || heldX < -0.5f
+                || (arrowButtonScroll && input == INPUT_KEY_VIRTUAL + VK_LEFT)) {
                 originX -= step;
             }
-            if (g_cursorX >= screenLeft + screenWidth - 2 || input == INPUT_KEY_VIRTUAL + VK_RIGHT) {
+            if ((edges && g_cursorX >= screenLeft + screenWidth - 2) || heldX > 0.5f
+                || (arrowButtonScroll && input == INPUT_KEY_VIRTUAL + VK_RIGHT)) {
                 originX += step;
             }
-            if (g_cursorY < screenTop + 2 || input == INPUT_KEY_VIRTUAL + VK_UP) {
+            if ((edges && g_cursorY < screenTop + 2) || heldY > 0.5f
+                || (arrowButtonScroll && input == INPUT_KEY_VIRTUAL + VK_UP)) {
                 originY -= step;
             }
-            if (g_cursorY >= screenTop + screenHeight - 2 || input == INPUT_KEY_VIRTUAL + VK_DOWN) {
+            if ((edges && g_cursorY >= screenTop + screenHeight - 2) || heldY < -0.5f
+                || (arrowButtonScroll && input == INPUT_KEY_VIRTUAL + VK_DOWN)) {
                 originY += step;
             }
 #else

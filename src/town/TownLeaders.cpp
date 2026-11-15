@@ -6,6 +6,7 @@
 #include "audio/GameAudio.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
+#include "game/Challenge.h"
 #include "game/CityQueries.h"
 #include "game/EventLog.h"
 #include "game/GameGlobals.h"
@@ -58,6 +59,12 @@ static const int s_daughterRelativeNewsBelow = 4;
 static const int s_daughterRelativeVillainAbove = 2;
 // A nation's favour below this puts a price on the player's head.
 static const int s_priceOnHeadFavorBelow = -1;
+#ifdef PIRATES_MODERN
+// The artifact levels the Minor Relations leaders ask for: the Jesuit one's Sacred Relic for the abbot's amnesty, the
+// Indian one's Shaman Stick for the chief's raid (with the Shrunken Head he still refuses).
+static const int s_abbotAmnestyArtifactLevel = 2;
+static const int s_chiefRaidArtifactLevel = 2;
+#endif
 // SetMessagePicture's nation for a picture without a flag.
 static const int s_leaderPictureNoFlag = 4;
 // She offers scoreLevel + 1 items, at most this many, drawn from the first eight special items.
@@ -158,6 +165,17 @@ void SpeakToPirateCaptain(int cityIndex)
             g_textFormatter.SetText("'Since you were last here the men have set out to sea seeking plunder. They should "
                               "return in a few months.'\n");
             PirateCaptainSays();
+#ifdef PIRATES_MODERN
+        } else if (g_bPirateHavenRelations && g_player.favorWithNations[NAT_Pirate] < HAVEN_RAID_FAVOR) {
+            // The raid is offered only to a friend of the pirates. The refusal leaves the haven's month unused, as a
+            // declined offer does: only an accepted raid sets the cooldown.
+            if (g_player.favorWithNations[NAT_Pirate] < HAVEN_HOSTILE_FAVOR_BELOW) {
+                g_textFormatter.SetText(g_textPirateHunter);
+            } else {
+                g_textFormatter.SetText(g_textHavenPlunder);
+            }
+            PirateCaptainSays();
+#endif
         } else {
             g_textFormatter.SetText("My men have gambled away their last golden doubloons. It is time to take to the seas to "
                               "plunder and pillage! ");
@@ -284,6 +302,17 @@ void SpeakToAbbot(int cityIndex)
         g_leaderSceneAnimation = LEADER_ANIM_TRADER_GENERIC;
         PlayLeaderMusic(S2D_Carib_Monk_GenFidget);
         ShowLeaderBox(g_hudWidth / 12, g_hudHeight / 12);
+#ifdef PIRATES_MODERN
+    } else if (g_bJesuitRelations && g_player.specialItems[IT_JesuitArtifact] == 0) {
+        // Jesuit relations: nothing for a player without the Jesuit artifact; the mission's month is used up as by
+        // any visit.
+        g_cityStats[cityIndex].flags = (eCityFlags)(g_cityStats[cityIndex].flags | CF_Cooldown);
+        g_textFormatter.SetText(g_textAbbotNoHelp);
+        WordWrap(48, 0);
+        g_leaderSceneAnimation = LEADER_ANIM_TRADER_GENERIC;
+        PlayLeaderMusic(S2D_Carib_Monk_GenFidget);
+        ShowLeaderBox(g_hudWidth / 12, g_hudHeight / 12);
+#endif
     } else {
         g_cityStats[cityIndex].flags = (eCityFlags)(g_cityStats[cityIndex].flags | CF_Cooldown);
         if (GetClosestCityMission(-1, BMT_VillainRoaming, MT_DefeatRaymondo) <= 0 &&
@@ -307,7 +336,14 @@ void SpeakToAbbot(int cityIndex)
         } else if (g_cities[cityIndex].escortOrAttackMission == 0) {
             int city = GetClosestCity(g_cityStats[cityIndex].xPosLo, g_cityStats[cityIndex].yPosLo, -1,
                                       ANY_DISTANCE, s_leaderUnreachableCityFlags);
+#ifdef PIRATES_MODERN
+            // Jesuit relations: only the Sacred Relic gets a wanted player the amnesty; the Golden Cross gets the
+            // refugees as anyone else does.
+            if (g_player.favorWithNations[g_cityStats[city].nation] >= s_priceOnHeadFavorBelow ||
+                (g_bJesuitRelations && g_player.specialItems[IT_JesuitArtifact] < s_abbotAmnestyArtifactLevel)) {
+#else
             if (g_player.favorWithNations[g_cityStats[city].nation] >= s_priceOnHeadFavorBelow) {
+#endif
                 g_textFormatter.SetText("A ship carrying refugees from Europe has arrived at our mission. ");
                 g_textFormatter.AppendText("These hard-working immigrants seek a home in the New World, can you help "
                                      "them?\n");
@@ -373,6 +409,31 @@ void SpeakToIndianChief(int cityIndex)
     g_bMusicPlaying = 0;
     g_bMusic2Playing = 0;
     if (g_cities[cityIndex].escortOrAttackMission == 0 && !(g_cityStats[cityIndex].flags & CF_Cooldown)) {
+#ifdef PIRATES_MODERN
+        if (g_bIndianRelations) {
+            // Indian relations: the raid is offered only to a player who knows the Indians' ways (the artifact's
+            // second level) and has not wronged them; a refusal uses up the village's month as the offer does.
+            int artifact = (unsigned char)g_player.specialItems[IT_IndianArtifact];
+            const char* refusal = NULL;
+            if (artifact == 0) {
+                refusal = g_textIndianNoHelp;
+            } else if (artifact < s_chiefRaidArtifactLevel) {
+                refusal = g_textIndianNoRisk;
+            } else if (g_player.favorWithNations[NAT_Indian] < 0) {
+                refusal = g_textIndianCruel;
+            }
+            if (refusal != NULL) {
+                g_cityStats[cityIndex].flags = (eCityFlags)(g_cityStats[cityIndex].flags | CF_Cooldown);
+                g_textFormatter.SetText(refusal);
+                WordWrap(32, 0);
+                StopLeaderMusic();
+                ShowLeaderBox(g_hudWidth / 12, g_hudHeight / 12);
+                EndLeaderScene();
+                StopLeaderMusic();
+                return;
+            }
+        }
+#endif
         g_cityStats[cityIndex].flags = (eCityFlags)(g_cityStats[cityIndex].flags | CF_Cooldown);
         g_textFormatter.SetText("Our warriors grow tired of the presence of the European colonists. Our war canoe is "
                           "prepared.");

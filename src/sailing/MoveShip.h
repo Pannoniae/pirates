@@ -10,4 +10,9 @@ void MoveShip(int shipIndex);
 // The first pirate hunter on the map that is not sinking, -1 for none.
 int FindActivePirateHunter();
 
+#ifdef PIRATES_MODERN
+// MoveShip's arrival of the flagship at the city's port. The replay of an Iron-man town fight (game/Challenge.h).
+void EnterPortFromSea(int cityIndex);
+#endif
+
 #endif

@@ -17,6 +17,7 @@
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
 #include "duel/Duel.h"
+#include "game/Challenge.h"
 #include "game/CrewAllocation.h"
 #include "game/GameGlobals.h"
 #include "game/GameState.h"
@@ -146,6 +147,87 @@ static __forceinline void SelectShot(int shotType, int sound)
     QueuePlaySound2D(sound, -1, -1, -1, NULL, -1.0f, -1);
 }
 
+#ifdef PIRATES_MODERN
+int g_battleShotSpeed = SHOT_SPEED_ORIGINAL;
+
+// The fast shot (g_battleShotSpeed above 1). How far the ball reaches around its path when tested against a hull
+// (scene units); a choice, not the ball model's measured size.
+static const float s_fastBallReach = 4.0f;
+
+// The fast ball's altitude at a progress, before chain shot's doubling: the original's arc over the same distance.
+// The original's peak is 50 per frame of its flight, so the height comes from the frames the original would fly
+// (FireCannon gives the fast ball the original's moving frames in its own steps, and the two that do not move).
+static int GetFastBallArc(const CannonBall& ball, int progress)
+{
+    int originalFrames = (ball.maxProgress - 2) * g_battleShotSpeed + 2;
+    return SafeGetAxisAlignedDistance((int)(0x80000000u / (unsigned int)ball.maxProgress) * progress,
+                                      originalFrames * 100) / 2;
+}
+
+// Where a ball at (x, y) and altitude is drawn (scene units).
+static NiPoint3 GetFastBallScenePoint(int x, int y, int altitude, int waterZ)
+{
+    return NiPoint3(x / 400.0f + g_battleOriginXPosMed, y / 400.0f + g_battleOriginYPosMed,
+                    (float)((altitude / 100 + waterZ) * 10 / 4));
+}
+
+// Where the ball's path from 'from' to 'to' (scene units) first enters the ship's collision box, the one
+// SetCollisionBox gives its hull, grown by the ball's reach: the fraction of the path, or -1 when it misses. Unlike
+// ModelsCollide, which looks at the ball where it is drawn, this catches a ball that crosses the hull between two
+// frames. The box is turned with the ship's heading as its hull is drawn; the swell's pitch and roll and the heel (a
+// few degrees) are left out. The box stands where the hull is drawn: the low detail hull, which has no animations,
+// is drawn lower the more it is damaged.
+static float GetFastBallHullEntry(const BattleShip& ship, SceneModel* hull, const NiPoint3& from, const NiPoint3& to,
+                                  int waterZ)
+{
+    const ShipType& type = g_shipTypes[ship.type];
+    float scale = ShipModelSize(ship.type) * 0.01f;
+    NiMatrix3 rotation = MakeEulerRotation(HeadingToRadians(ship.heading - ANGLE_HALF_TURN), 0.0f, 0.0f);
+    int hullZ = waterZ;
+    if (hull->GetAnimationKeyTimeMs(SHA_SailTrim, NULL) == 0) {
+        hullZ -= (type.size - 1) * ship.hullDamage / 50;
+    }
+    NiPoint3 origin((float)SceneX(ship.xPos), (float)SceneY(ship.yPos), (float)hullZ);
+    const float centre[3] = {(float)type.collisionCentreX, (float)type.collisionCentreY,
+                             (float)type.collisionCentreZ};
+    const int extents[3] = {type.collisionExtentX, type.collisionExtentY, type.collisionExtentZ};
+    // In the hull's own space, axis by axis (slabs): the part of the path inside all three.
+    float enter = 0.0f;
+    float leave = 1.0f;
+    for (int axis = 0; axis < 3; axis++) {
+        NiPoint3 column;
+        rotation.GetCol(axis, column);
+        float half = extents[axis] * 0.5f + s_fastBallReach / scale;
+        float a = column.Dot(from - origin) / scale - centre[axis];
+        float b = column.Dot(to - origin) / scale - centre[axis];
+        float d = b - a;
+        if (d == 0.0f) {
+            if (a < -half || a > half) {
+                return -1.0f;
+            }
+            continue;
+        }
+        float t0 = (-half - a) / d;
+        float t1 = (half - a) / d;
+        if (t0 > t1) {
+            float t = t0;
+            t0 = t1;
+            t1 = t;
+        }
+        if (t0 > enter) {
+            enter = t0;
+        }
+        if (t1 < leave) {
+            leave = t1;
+        }
+        if (enter > leave) {
+            return -1.0f;
+        }
+    }
+    return enter;
+}
+#endif
+
 int DoShipBattleCore(int forReal)
 {
     g_cameraAimX = 16000;
@@ -221,6 +303,9 @@ int DoShipBattleCore(int forReal)
         g_battleCloudX = g_cameraTargetX;
         int startHeading = (rand() % 91 * ANGLE_DEGREES(5) + 0x60000019) / 5;
         memset(g_cannonBalls, 0, sizeof(g_cannonBalls));
+#ifdef PIRATES_MODERN
+        g_battleShotSpeed = g_shotSpeedMultiplier;
+#endif
         memset(g_debris, 0, sizeof(g_debris));
         memset(g_battleEffects, 0, sizeof(g_battleEffects));
         if (!forReal) {
@@ -962,14 +1047,22 @@ int DoShipBattleCore(int forReal)
                         }
                         if (ball.progress > 1) {
                             if (!paused) {
-                                ball.xPos += SafeGetAxisAlignedDistance(ball.heading, g_shotSpeeds[ball.shotType] * 4 / 8);
+                                ball.xPos += SafeGetAxisAlignedDistance(ball.heading, GetShotStep(ball.shotType));
                                 ball.yPos += SafeGetAxisAlignedDistance(ball.heading + ANGLE_QUARTER_TURN,
-                                                                        g_shotSpeeds[ball.shotType] * 4 / 8);
+                                                                        GetShotStep(ball.shotType));
                             }
                             int waterZ = (int)g_pWater->m_height;
-                            ball.altitude =
-                                SafeGetAxisAlignedDistance((int)(0x80000000u / (unsigned int)ball.maxProgress) * ball.progress,
-                                                           ball.maxProgress * 100) / 2;
+#ifdef PIRATES_MODERN
+                            if (g_battleShotSpeed > 1) {
+                                ball.altitude = GetFastBallArc(ball, ball.progress);
+                            } else
+#endif
+                            {
+                                ball.altitude =
+                                    SafeGetAxisAlignedDistance((int)(0x80000000u / (unsigned int)ball.maxProgress) *
+                                                                   ball.progress,
+                                                               ball.maxProgress * 100) / 2;
+                            }
                             int sizeDivisor = (g_gameFlags & GF_CloseView | 0x80) >> 6;
                             if (ball.shotType == SHT_Chain) {
                                 ball.altitude *= 2;
@@ -1013,12 +1106,13 @@ int DoShipBattleCore(int forReal)
                                                  10, 0, 0, 0, -1, splashTime, 25);
                                 }
                                 if (!(g_gameFlags & GF_Paused)) {
+                                    // At the original's speed whatever the battle's: the sinking ball's drift.
                                     int slowing = landed / 2 + 1;
                                     ball.xPos += SafeGetAxisAlignedDistance(
-                                        ball.heading, g_shotSpeeds[ball.shotType] * 4 / 8 / slowing);
+                                        ball.heading, GetBaseShotStep(ball.shotType) / slowing);
                                     ball.yPos += SafeGetAxisAlignedDistance(
                                         ball.heading + ANGLE_QUARTER_TURN,
-                                        g_shotSpeeds[ball.shotType] * 4 / 8 / slowing);
+                                        GetBaseShotStep(ball.shotType) / slowing);
                                 }
                                 DrawModelAt(ballModel, SceneX(ball.xPos), SceneY(ball.yPos), ball.progress * 2 + 4, 0,
                                              0, 0, -1, 0, 1250 / ((g_gameFlags & GF_CloseView | 0x80) >> 6));
@@ -1053,9 +1147,9 @@ int DoShipBattleCore(int forReal)
                                 // A hit: the impact, drifting downwind.
                                 if (!paused) {
                                     ball.xPos -= SafeGetAxisAlignedDistance(g_battleWindFromHeading,
-                                                                            g_shotSpeeds[ball.shotType] * 4 / 8 / 2);
+                                                                            GetBaseShotStep(ball.shotType) / 2);
                                     ball.yPos -= SafeGetAxisAlignedDistance(g_battleWindFromHeading + ANGLE_QUARTER_TURN,
-                                                                            g_shotSpeeds[ball.shotType] * 4 / 8 / 2);
+                                                                            GetBaseShotStep(ball.shotType) / 2);
                                 }
                                 int hitType = g_battleShips[(1 - side) * BATTLE_SIDE_SLOTS + ball.hitState].type;
                                 int size = ((hitType / SHIP_KINDS + 3) * (g_shipTypes[hitType].size + 3) + 50) / 4;
@@ -1073,7 +1167,44 @@ int DoShipBattleCore(int forReal)
                         }
 
                         // Low enough to hit the other side's ships.
+#ifdef PIRATES_MODERN
+                        // The fast shot hits along the whole flight: its path this frame is tested against each of
+                        // the other side's hulls, and the first it enters is hit, where it entered.
+                        int fastTarget = -1;
+                        if (g_battleShotSpeed > 1 && !paused && ball.progress > 1) {
+                            int step = GetShotStep(ball.shotType);
+                            int fromX = ball.xPos - SafeGetAxisAlignedDistance(ball.heading, step);
+                            int fromY = ball.yPos - SafeGetAxisAlignedDistance(ball.heading + ANGLE_QUARTER_TURN, step);
+                            int fromAltitude =
+                                GetFastBallArc(ball, ball.progress + 1) * (ball.shotType == SHT_Chain ? 2 : 1);
+                            int waterZ = (int)g_pWater->m_height;
+                            NiPoint3 from = GetFastBallScenePoint(fromX, fromY, fromAltitude, waterZ);
+                            NiPoint3 to = GetFastBallScenePoint(ball.xPos, ball.yPos, ball.altitude, waterZ);
+                            float first = 2.0f;
+                            for (int target = 0; target < BATTLE_SIDE_SLOTS; target++) {
+                                const BattleShip& candidate = g_battleShips[(1 - side) * BATTLE_SIDE_SLOTS + target];
+                                if (!(candidate.flags & BSF_InBattle)) {
+                                    continue;
+                                }
+                                float entry = GetFastBallHullEntry(candidate, g_battleHullModels[1 - side][target], from,
+                                                                   to, waterZ);
+                                if (entry >= 0.0f && entry < first) {
+                                    first = entry;
+                                    fastTarget = target;
+                                }
+                            }
+                            if (fastTarget != -1) {
+                                ball.xPos = fromX + (int)((ball.xPos - fromX) * first);
+                                ball.yPos = fromY + (int)((ball.yPos - fromY) * first);
+                                ball.altitude = fromAltitude + (int)((ball.altitude - fromAltitude) * first);
+                            }
+                        }
+                        if (g_battleShotSpeed > 1 ? fastTarget != -1
+                                                  : !(g_gameFlags & GF_Paused) && ball.progress < s_ballHitWindow &&
+                                                        ball.progress >= 0) {
+#else
                         if (!(g_gameFlags & GF_Paused) && ball.progress < s_ballHitWindow && ball.progress >= 0) {
+#endif
                             // What a hit does (eHitEffect), by shot type: one of five at random.
                             signed char hitEffects[3][5] = {
                                 {HIT_Sails, HIT_Crew, HIT_Cannon, HIT_Cannon, HIT_Hull},
@@ -1086,13 +1217,22 @@ int DoShipBattleCore(int forReal)
                                 if (!(hitShip.flags & BSF_InBattle)) {
                                     continue;
                                 }
-                                int chance = ball.progress / 2;
-                                if (chance > 0 && rand() % chance != 0) {
-                                    continue;
-                                }
-                                if (!ModelsCollide(g_cannonBallModels[side][slot][i],
-                                                   g_battleHullModels[1 - side][target])) {
-                                    continue;
+#ifdef PIRATES_MODERN
+                                if (g_battleShotSpeed > 1) {
+                                    if (target != fastTarget) {
+                                        continue;
+                                    }
+                                } else
+#endif
+                                {
+                                    int chance = ball.progress / 2;
+                                    if (chance > 0 && rand() % chance != 0) {
+                                        continue;
+                                    }
+                                    if (!ModelsCollide(g_cannonBallModels[side][slot][i],
+                                                       g_battleHullModels[1 - side][target])) {
+                                        continue;
+                                    }
                                 }
                                 bool hitSound = true;
                                 if ((side == 0 || (rand() % 4 <= g_bPersistentFoe + g_difficulty &&

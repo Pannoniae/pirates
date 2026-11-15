@@ -734,12 +734,45 @@ enum eGameplayFix {
     FIX_TreasureTemples,       // the world generator places the inland treasure temples it was written to place
     FIX_ArtifactVillages,      // the Indian artifact's monthly odds go to the Indian villages, not the English cities
     FIX_SineTableEnd,          // the sine table's last step ends at the sine of a quarter turn, not past the table
+    FIX_PopulationOverflow,    // a town's population grows past 255 levels instead of wrapping to almost none
+    FIX_GarrisonOverflow,      // a garrison stops at 127 levels instead of wrapping negative (and so to none)
+    FIX_DivideLootMorale,      // the plunder division sets the crew's morale when agreed to, not when merely offered
+    FIX_RutterDetail,          // the Dutch rutter names some hidden settlements (every other), as its Pedia entry says
     FIX_COUNT
 };
 extern bool g_fixEnabled[FIX_COUNT];
 inline bool IsFixEnabled(eGameplayFix fix) {
     return g_fixEnabled[fix];
 }
+#endif
+
+// A town's population and garrison grow through these: the original's plain adds, which wrap; with the gameplay
+// fixes, the population grows on (to the wider field's end) and the garrison stops at the byte's end.
+inline void AddCityPopulation(CityStats& stats, int levels) {
+#ifdef PIRATES_MODERN
+    int population = stats.populationLevel + levels;
+    if (IsFixEnabled(FIX_PopulationOverflow)) {
+        stats.populationLevel = (unsigned short)(population > 0xffff ? 0xffff : population);
+    } else {
+        stats.populationLevel = (unsigned char)population;
+    }
+#else
+    stats.populationLevel += levels;
+#endif
+}
+inline void AddCityGarrison(CityStats& stats, int levels) {
+#ifdef PIRATES_MODERN
+    int garrison = stats.garrisonLevel + levels;
+    if (IsFixEnabled(FIX_GarrisonOverflow) && garrison > CITY_BYTE_GARRISON_MAX) {
+        garrison = CITY_BYTE_GARRISON_MAX;
+    }
+    stats.garrisonLevel = (char)garrison;
+#else
+    stats.garrisonLevel += levels;
+#endif
+}
+
+#ifdef PIRATES_MODERN
 // The fix's line on the options page's Gameplay Fixes list (platform/WinMain.cpp, beside its key).
 const char* GetFixLabel(eGameplayFix fix);
 #endif

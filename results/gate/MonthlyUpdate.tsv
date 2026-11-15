@@ -55,9 +55,10 @@
 ??_E?$NiPointer@VNiScreenTexture@@@@QAEPAXI@Z		unclaimed						
 ??_H@YGXPAXIHP6EPAX0@Z@Z		unclaimed						
 ??_I@YGXPAXIHP6EX0@Z@Z		unclaimed						
+?AddCityPopulation@@YAXAAUCityStats@@H@Z		unclaimed						
 ?CheckIfOffTheMap@@YA_NHH_N00@Z	60f50	match	0.523	218/233				
 ?DecRefCount@NiRefObject@@QAEXXZ		unclaimed						
 ?GetRoughDistanceFromComponents@@YAHHH@Z		unclaimed						
-?OnNewMonth@@YAXXZ	60480	open	0.680	832/822		-0x118 ~+0x9	~-kShipPurpose+2 ~-ShipNationality+4 ~-g_ships+26 ~-g_ships+30 ~-ship_record+3e ~-ship_record+40 ~-g_topPirates ~-g_topPirates+12 ~+g_topPirates+1c	
+?OnNewMonth@@YAXXZ	60480	open	0.679	833/822		-0x118 ~+0x9	~-kShipPurpose+2 ~-ShipNationality+4 ~-g_ships+26 ~-g_ships+30 ~-ship_record+3e ~-ship_record+40 ~-g_topPirates ~-g_topPirates+12 ~+g_topPirates+1c	
 ?SpawnDeliveryMissionsNearPlayer@@YAXXZ	600d0	match	0.420	302/307		~+0x4	~-ShipFlags+58 ~+g_ships	
 ?rand1@@YAHH@Z		unclaimed						

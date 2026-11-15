@@ -130,6 +130,29 @@ __forceinline int GetShotRange(const BattleShip& ship, int shotType)
     return g_shotRanges[shotType + (ship.upgrades >> 6 & 1) * 4];
 }
 
+#ifdef PIRATES_MODERN
+// The Challenge option's shot speed (g_shotSpeedMultiplier) as it was when the battle began: balls fired in it all fly
+// alike. 1 is the original's flight. Not the original's.
+extern int g_battleShotSpeed;
+#endif
+
+// How far a cannonball of the type (eShotType) flies in a frame (battle units), at the original's speed.
+__forceinline int GetBaseShotStep(int shotType)
+{
+    return g_shotSpeeds[shotType] * 4 / 8;
+}
+
+// How far a cannonball of the type flies in a frame in this battle: the original's step, times the battle's shot speed
+// in the modern build.
+__forceinline int GetShotStep(int shotType)
+{
+#ifdef PIRATES_MODERN
+    return GetBaseShotStep(shotType) * g_battleShotSpeed;
+#else
+    return GetBaseShotStep(shotType);
+#endif
+}
+
 bool IsLandAt(int x, int y);
 void DrawBattleButtons();
 bool DrawBowFroth(SceneModel* model, int side, int slot);

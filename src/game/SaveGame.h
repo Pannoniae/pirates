@@ -34,4 +34,10 @@ void LoadOrSaveChampions(int* pNewestIndex, void* records, NameRecord* names, in
 bool LoadChampions(const char* fileName, int* pNewestIndex, void* records, NameRecord* names, int count);
 bool SaveChampions(const char* fileName, int newestIndex, void* records, NameRecord* names, int count);
 
+#ifdef PIRATES_MODERN
+// Writes g_ironManFight over the fight chunk of the Iron-man career's save on disk (game/Challenge.h), leaving the
+// rest of the save as it was.
+bool PatchIronManFightInSave();
+#endif
+
 #endif

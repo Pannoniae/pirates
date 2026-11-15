@@ -19,6 +19,7 @@
 #include "core/Angles.h"
 #include "core/Remarks.h"
 #include "core/TextFormat.h"
+#include "game/Challenge.h"
 #include "game/CityQueries.h"
 #include "game/CrewAllocation.h"
 #include "game/GameGlobals.h"
@@ -522,7 +523,17 @@ void EnterPort(int cityIndex)
     g_playerXPosLo = g_cityStats[cityIndex].xPosLo;
     g_playerYPosLo = g_cityStats[cityIndex].yPosLo;
     g_textFormatter.SetText("arrival");
+#ifdef PIRATES_MODERN
+    // Iron-man: the career's one save is written here instead.
+    if (g_bIronManCareer) {
+        g_textFormatter.SetText(g_ironManSaveName);
+    }
+#endif
     SaveGame(g_strBuffer, NULL, false);
+#ifdef PIRATES_MODERN
+    // Iron-man: a window close in the town is the original's.
+    IronManScene townScene;
+#endif
     g_lastAutoSave = AUTOSAVE_Arrival;
     g_lastSailingEventFrame = g_sailingFrameCount;
     ResetStormPositions();
@@ -530,6 +541,9 @@ void EnterPort(int cityIndex)
         for (int i = 0; i < FLEET_SIZE; i++) {
             g_ships[i].heading += ANGLE_HALF_TURN;
         }
+#ifdef PIRATES_MODERN
+        g_bIronManHeadingsTurned = true;
+#endif
     }
     g_gameFlags &= ~GF_Spyglass;
     g_screenDepth--;
@@ -537,6 +551,9 @@ void EnterPort(int cityIndex)
     static_cast<NiFogProperty*>(g_spSceneRoot->GetProperty(NiProperty::FOG))->SetDepth(0.6f);
     UpdateFogShaderConstants();
     bool visited = VisitTown(cityIndex);
+#ifdef PIRATES_MODERN
+    g_bIronManHeadingsTurned = false;
+#endif
     if (!visited) {
         g_framesToSkip++;
     }

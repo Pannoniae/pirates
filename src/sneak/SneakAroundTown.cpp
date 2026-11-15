@@ -20,6 +20,7 @@
 #include "core/Remarks.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
+#include "game/Challenge.h"
 #include "game/GameGlobals.h"
 #include "game/GameState.h"
 #include "game/ShipSpawn.h"
@@ -504,6 +505,29 @@ void TearDownSneakScene()
 
 int SneakAroundTown(int cityIndex, eNation nation, int variant, int bEscapingPrison)
 {
+#ifdef PIRATES_MODERN
+    // Iron-man (game/Challenge.h): a window close while sneaking is the original's. The replay of a loaded fight takes
+    // a decided sneak's result (and where it led), and has the player caught in one a close cut short (also the
+    // prison's escape, resumed).
+    IronManScene ironManScene;
+    {
+        int result;
+        int destination;
+        int replay = ironManScene.Replay(&result, &destination);
+        if (replay != IRP_Play) {
+            g_lastCityVisited = cityIndex;
+            if (replay == IRP_Lost) {
+                g_textFormatter.SetText("The guards have been alerted! You are dragged off to prison.\n");
+                WordWrap(s_sneakMessageLineLength, 0);
+                ironManScene.Result(0, 0, false);
+                return 0;
+            }
+            g_sneakDestination = (char)destination;
+            return result;
+        }
+        ironManScene.Started();
+    }
+#endif
     g_lastCityVisited = cityIndex;
     bool waterShown = g_pWater->m_bShown;
     g_pWater->Hide();
@@ -806,5 +830,8 @@ int SneakAroundTown(int cityIndex, eNation nation, int variant, int bEscapingPri
         result = g_sneakAlert <= s_sneakAlertPrison;
     }
     SetCursor(previousCursor);
+#ifdef PIRATES_MODERN
+    ironManScene.Result(result, g_sneakDestination, false);
+#endif
     return result;
 }

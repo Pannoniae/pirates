@@ -10,6 +10,7 @@
 #include "core/Angles.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
+#include "game/Challenge.h"
 #include "game/CrewAllocation.h"
 #include "game/GameGlobals.h"
 #include "game/GameState.h"
@@ -376,6 +377,25 @@ void Shipwright::Run()
     int lastCursorY = -1;
     SceneModelPtr spShipIcon = new SceneModel("mapShipIcon01.nif", 0, g_spInterfaceRoot, 0, 0, 0, 0,
                                               s_shipwrightModelColour, 0, 0, 0, 0);
+#ifdef PIRATES_MODERN
+    // Pirate-haven relations: a haven's shipwright turns away a pirate-hunter and the one who dug up the resident
+    // captain's treasure.
+    if (g_bPirateHavenRelations && g_cityStats[m_cityIndex].nation == NAT_Pirate) {
+        const char* refusal = NULL;
+        if (g_player.favorWithNations[NAT_Pirate] < HAVEN_HOSTILE_FAVOR_BELOW) {
+            refusal = g_textPirateHunter;
+        } else if (HasHavenCaptainGrudge(m_cityIndex)) {
+            refusal = g_textCaptainGrudge;
+        }
+        if (refusal != NULL) {
+            g_textFormatter.SetText(refusal);
+            WordWrap(48, 0);
+            ShowMessageBox(g_hudWidth / 16, g_hudHeight / 16, "", 0, MESSAGE_BOX_NO_TIMEOUT, DrawShipwrightScene, NULL,
+                           -1, false, false);
+            return;
+        }
+    }
+#endif
     for (;;) {
         if (g_bQuitting) {
             return;

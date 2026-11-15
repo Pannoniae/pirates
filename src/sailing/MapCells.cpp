@@ -118,6 +118,33 @@ static __forceinline int CellsWealthStep(int wealth)
     return step;
 }
 
+// The landing party has walked into the town: the port is entered, then the party is put back outside it.
+static __forceinline void EnterPortOverLandInline(int landingCity)
+{
+    EnterPort(landingCity);
+    // Back out of the town the way the party came, a sixteenth of a cell at a time.
+    g_landingParty.heading[0] -= ANGLE_HALF_TURN;
+    int partyX = g_landingParty.xPosHi[0];
+    int partyY = g_landingParty.yPosHi[0];
+    do {
+        partyX += SafeGetAxisAlignedDistance(g_landingParty.heading[0], s_cellsLandingStep);
+        partyY += SafeGetAxisAlignedDistance(g_landingParty.heading[0] + ANGLE_QUARTER_TURN, s_cellsLandingStep);
+    } while (GetClosestCityMed(partyX / HI_PER_MED, partyY / HI_PER_MED, ALL_NATIONS, 1000, CF_Invisible)
+             != s_cellsNoCity);
+    g_landingParty.yPosHi[0] = partyY;
+    g_landingParty.xPosHi[0] = partyX;
+    if (!IsLandingPartyOnLand()) {
+        EndLandingParty(true);
+    }
+}
+
+#ifdef PIRATES_MODERN
+void EnterPortOverLand(int cityIndex)
+{
+    EnterPortOverLandInline(cityIndex);
+}
+#endif
+
 void DrawMapCells(bool* townAudible, bool* townNear, int* townFade, bool inBattle)
 {
     g_bDrawingBattleMap = inBattle;
@@ -209,7 +236,15 @@ void DrawMapCells(bool* townAudible, bool* townNear, int* townFade, bool inBattl
                         fortSteps = s_maxFortCorners;
                     }
                     int fortHeading = loc.fortHeading;
+#ifdef PIRATES_MODERN
+                    // A town past the original's population byte (FIX_PopulationOverflow) keeps a full town's fort
+                    // distance; further out, the fort stood in the sea.
+                    int fortPopulation = stats.populationLevel > CITY_BYTE_POPULATION_MAX ? CITY_BYTE_POPULATION_MAX
+                                                                                          : stats.populationLevel;
+                    int fortDistance = (fortPopulation / 10 + 10 + g_townSizeStep) * MED_PER_LO / 12;
+#else
                     int fortDistance = (stats.populationLevel / 10 + 10 + g_townSizeStep) * MED_PER_LO / 12;
+#endif
                     town.fortXPosMed = SafeGetAxisAlignedDistance(fortHeading, fortDistance) + townX;
                     town.fortYPosMed =
                         SafeGetAxisAlignedDistance(fortHeading + ANGLE_QUARTER_TURN, fortDistance) + townY;
@@ -648,20 +683,6 @@ void DrawMapCells(bool* townAudible, bool* townNear, int* townFade, bool inBattl
     }
 
     if (landingCity != s_cellsNoCity) {
-        EnterPort(landingCity);
-        // Back out of the town the way the party came, a sixteenth of a cell at a time.
-        g_landingParty.heading[0] -= ANGLE_HALF_TURN;
-        int partyX = g_landingParty.xPosHi[0];
-        int partyY = g_landingParty.yPosHi[0];
-        do {
-            partyX += SafeGetAxisAlignedDistance(g_landingParty.heading[0], s_cellsLandingStep);
-            partyY += SafeGetAxisAlignedDistance(g_landingParty.heading[0] + ANGLE_QUARTER_TURN, s_cellsLandingStep);
-        } while (GetClosestCityMed(partyX / HI_PER_MED, partyY / HI_PER_MED, ALL_NATIONS, 1000, CF_Invisible)
-                 != s_cellsNoCity);
-        g_landingParty.yPosHi[0] = partyY;
-        g_landingParty.xPosHi[0] = partyX;
-        if (!IsLandingPartyOnLand()) {
-            EndLandingParty(true);
-        }
+        EnterPortOverLandInline(landingCity);
     }
 }
