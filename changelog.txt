@@ -12,7 +12,7 @@ Features
 - Challenge: Jesuit missions help only bearers of the Jesuit artifact, and only the Sacred Relic gets a wanted man the amnesty offer. (`JesuitRelations`) (game, feature)
 - Challenge: pirate havens turn away pirate hunters, from the captain to the tavern, and a haven whose captain's treasure you dug up won't trade with you. The haven's captain only offers a raid to a proven friend. Bad blood fades slowly. (`PirateHavenRelations`) (game, feature)
 - Challenge: a disguise helps a landing party walk into a hostile town. (`DisguisesOnFoot`) (game, feature)
-- Challenge: Iron-man careers. Each career keeps one save of its own, written when you reach port and when you quit. No saving or loading during the game, no Abandon Game, and closing the window at sea saves and quits. Quitting out of a fight doesn't get you a second try: loading counts it as lost. Takes effect for careers started while it is on. (`IronMan`) (game, feature)
+- Challenge: Iron-man careers. Each career keeps one save of its own, written when you reach port and when you quit. No saving or loading during the game, no Abandon Game, and closing the window at sea saves and quits. Quitting out of a fight doesn't get you a second try: loading counts an unfinished fight as lost and keeps a decided one decided. Closing the game in prison puts you back at the choice you were facing. The load page lists every Iron-man career, with a scrollbar. Takes effect for careers started while it is on. (`IronMan`) (game, feature)
 - Challenge: cannonballs can fly at 3, 5 or 10 times their speed, so there is no dodging them, and every ball that crosses a hull hits it. (`ShotSpeed` = 1, 3, 5 or 10) (game, feature)
 
 Fixes (always on)

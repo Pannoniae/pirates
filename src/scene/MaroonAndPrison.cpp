@@ -720,9 +720,12 @@ void SpendTimeInPrison(int cityIndex)
         PopScreenState();
     }
 #ifdef PIRATES_MODERN
-    ServePrison(cityIndex, PRISON_STAGE_BRIBE);
-}
-#else
+    // Iron-man: the prison saves at each of its choices (ServePrison); any other career's is the original's, below.
+    if (g_bIronManCareer) {
+        ServePrison(cityIndex, PRISON_STAGE_BRIBE);
+        return;
+    }
+#endif
     int nation = g_cityStats[cityIndex].nation;
     int bribe = g_player.favorWithNations[nation] * PRISON_BRIBE_PER_DISFAVOR;
     if (bribe < PRISON_BRIBE_MIN) {
@@ -812,7 +815,6 @@ out:
     EndPrisonScene();
     g_framesToSkip = 1;
 }
-#endif
 
 void PlayFoundPersonAnimationAndUpdateState(int relative, int daughterCity, bool bOfferLostCityMap)
 {
