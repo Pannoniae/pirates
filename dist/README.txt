@@ -20,6 +20,13 @@ up-to-date driver with Vulkan 1.4 support; there is no fallback to Windows' own 
 "Unable to initialize DirectX", update your graphics driver. If Windows says d3d9x64.dll was not found, unpack
 the archive again: the game cannot start without that file.
 
+Steam
+-----
+To play through Steam (the overlay, screenshots with F12, friends seeing you in game, Steam Input for your
+controller): in the Steam library choose "Add a Game" > "Add a Non-Steam Game...", browse to pirates64.exe in your
+Pirates! folder and add it. Start it from that library entry. Steam counts its play time separately from the
+original Pirates!.
+
 Settings and saves
 ------------------
 - Settings: Config.ini in the Pirates! folder, written by the game on its first run with every setting in it.
