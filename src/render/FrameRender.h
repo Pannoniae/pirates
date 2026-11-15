@@ -95,6 +95,14 @@ void ReleaseLastFrame();
 // DrawScene and the frame's aspect bars (render/Widescreen.h): the frame as presented, for a capture at the back
 // buffer's size.
 void DrawSceneWithAspectBars();
+// Frames drawn over a held picture while the game stands still (the cheat console, cheats/Console.h): Begin sets the
+// HUD being drawn aside and gives the overlay an empty node; each PresentOverlayFrame shows that HUD when the screen
+// had drawn one, else the last frame (as DrawLastFrame), with this frame's overlay over it, presents it, and empties
+// the overlay; End puts the HUD back.
+// Nothing of the scene is updated, and the scaled clock stands.
+void BeginOverlayFrames();
+void PresentOverlayFrame();
+void EndOverlayFrames();
 #endif
 
 #endif

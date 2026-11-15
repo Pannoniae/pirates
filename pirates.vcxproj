@@ -351,6 +351,8 @@
     <ClCompile Include="src\core\Thread.cpp" />
     <ClCompile Include="src\core\CsvTable.cpp" />
     <ClCompile Include="src\core\AssetIndex.cpp" />
+    <ClCompile Include="src\cheats\CheatCommands.cpp" />
+    <ClCompile Include="src\cheats\Console.cpp" />
     <ClCompile Include="src\core\Angles.cpp" />
     <ClCompile Include="src\core\TextFile.cpp" />
     <ClCompile Include="src\core\IniFile.cpp" />
@@ -455,6 +457,8 @@
     <ClInclude Include="src\battle\BattleSetup.h" />
     <ClInclude Include="src\battle\BattleShipMotion.h" />
     <ClInclude Include="src\battle\ShipBattleCore.h" />
+    <ClInclude Include="src\cheats\CheatCommands.h" />
+    <ClInclude Include="src\cheats\Console.h" />
     <ClInclude Include="src\core\Angles.h" />
     <ClInclude Include="src\core\AssetIndex.h" />
     <ClInclude Include="src\core\BackgroundLoader.h" />

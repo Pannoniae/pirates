@@ -22,6 +22,10 @@
 //                            the working directory)
 //     <ms> wait <n> [<ms>]   until signal n (0..15) has been raised once more than at the previous wait on it, or
 //                            the timeout (default 120 s); the script's clock restarts at this action's time
+//     <ms> cmd <line>        the rest of the line run through the cheats' command layer (cheats/CheatCommands.h),
+//                            as the console runs it, at the game's next input read; its output lines are written as
+//                            "headless: cmd> ..."
+// Key names also take "console" (the console's key, VK_OEM_3).
 // <ms> is the time since the script started; "+<ms>" is the time after the previous action. Each action is
 // written to the debugger output ("headless: ...").
 // The signals are raised from outside, by a debugger breakpoint at the event waited for, e.g.
@@ -36,6 +40,9 @@ bool HeadlessKeyHeld(int virtualKey);
 int HeadlessMainMenuAction();
 // Called by RenderFrame before Present: saves the back buffer when a `shot` action asked for it.
 void HeadlessCaptureFrame();
+// Runs the `cmd` lines the script has queued, on the game's thread (cheats/Console.h's RunConsoleIfRequested, from
+// GetRawInput). True when one ran.
+bool RunHeadlessCommands();
 #endif
 
 #endif

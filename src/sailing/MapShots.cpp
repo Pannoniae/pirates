@@ -5,6 +5,7 @@
 
 #include "audio/AudioScripts.h"
 #include "audio/GameAudio.h"
+#include "cheats/CheatCommands.h"
 #include "core/Angles.h"
 #include "game/CityQueries.h"
 #include "game/GameGlobals.h"
@@ -133,7 +134,12 @@ void UpdateMapShots()
                     if (model != NULL && ModelsCollide(ball, model)) {
                         shot.flags |= MSF_Hit;
                         shot.frame = shot.flightFrames;
+#ifdef PIRATES_MODERN
+                        // Cheat (cheats/CheatCommands.h): the forts' shots do not hole the player's ships.
+                        if (rand1(5 - g_difficulty) <= s && !g_bCheatInvulnerable) {
+#else
                         if (rand1(5 - g_difficulty) <= s) {
+#endif
                             int damage = target.hullDamage + 4 + g_difficulty * 2;
                             if (damage < s_shotMinHullDamage) {
                                 damage = s_shotMinHullDamage;

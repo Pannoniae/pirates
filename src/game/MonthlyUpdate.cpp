@@ -410,7 +410,12 @@ void OnNewMonth()
                 g_warPeace[b * NATION_SLOTS + a] = WP_War;
                 g_warPeace[a * NATION_SLOTS + b] = WP_War;
             }
+#ifdef PIRATES_MODERN
+        // EndlessWars (game/Challenge.h): no truce. The draw is the same, so the rest of the game's chances are too.
+        } else if (relation == WP_War && warsA > 1 && warsB > 1 && !g_bEndlessWars) {
+#else
         } else if (relation == WP_War && warsA > 1 && warsB > 1) {
+#endif
             AddLogEvent(LE_TruceDeclared, pair, 0, 0);
             g_warPeace[b * NATION_SLOTS + a] = WP_Neutral;
             g_warPeace[a * NATION_SLOTS + b] = WP_Neutral;

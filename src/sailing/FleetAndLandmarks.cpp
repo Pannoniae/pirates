@@ -16,6 +16,7 @@
 #include "audio/GameAudio.h"
 #include "battle/BattleCannon.h"
 #include "battle/BattleShipMotion.h"
+#include "cheats/CheatCommands.h"
 #include "core/Angles.h"
 #include "core/Remarks.h"
 #include "core/TextFormat.h"
@@ -188,7 +189,14 @@ void CheckShipsOnReef(int xLo, int yLo, int fleetRange, int otherRange, bool ste
             int limit = (i != 0 ? 10 : 0) + 100 - s.hullDamage;
             int damage = limit > 0 ? rand() % limit : 0;
             NiPoint3 position(s.xPosHi * 0.001f, s.yPosHi * 0.001f, 0.0f);
+#ifdef PIRATES_MODERN
+            // Cheat (cheats/CheatCommands.h): the reef does not hole the player's ships.
+            if (!g_bCheatInvulnerable) {
+                s.hullDamage += (short)(damage / (10 - g_shipTypes[s.type].size));
+            }
+#else
             s.hullDamage += (short)(damage / (10 - g_shipTypes[s.type].size));
+#endif
             QueuePlayOrResume3D(&g_reefSound, S3D_Sailing_ReefHit, position, -1, -1, -1, -1, -1.0f, -1);
             if (i == 0) {
                 g_ships[0].speed -= g_ships[0].speed / 4;

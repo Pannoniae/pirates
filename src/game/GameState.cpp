@@ -391,6 +391,18 @@ void AdjustFavorAfterAttack(int favorPoints, int bAngerNations, eNation attacked
         if (g_player.favorWithNations[attackedNation] > 0) {
             g_player.favorWithNations[attackedNation] -= (short)favorPoints;
         }
+#ifdef PIRATES_MODERN
+        // AttackMakesWanted and AttackCostsRank (game/Challenge.h): the European nations only, where the original
+        // angers them.
+        if (attackedNation >= NAT_Spanish && attackedNation <= NAT_Dutch) {
+            if (g_bAttackMakesWanted && g_player.favorWithNations[attackedNation] > -favorPoints) {
+                g_player.favorWithNations[attackedNation] = (short)-favorPoints;
+            }
+            if (g_attackRankCost == ATTACK_RANK_EVERY) {
+                TakeRankForAttack(attackedNation);
+            }
+        }
+#endif
         entry.offended |= 1 << attackedNation;
     }
     for (int nation = 0; nation < NAT_Pirate; ++nation) {
@@ -592,6 +604,13 @@ int ApproachTown(int cityIndex) {
         g_topPirates[0].goldPlundered += ransom;
         AddLogEvent(LE_PlayerCapturedTown, cityIndex, -1, 0);
         AdjustFavorAfterAttack(2, 1, (eNation)stats.nation);
+#ifdef PIRATES_MODERN
+        // AttackCostsRank at "sacking towns": the sack costs a rank with the town's nation (at "every attack",
+        // AdjustFavorAfterAttack has taken it already).
+        if (g_attackRankCost == ATTACK_RANK_TOWNS) {
+            TakeRankForAttack(stats.nation);
+        }
+#endif
         if (g_player.crew > soldiers && !(stats.flags & CF_MarriedDaughter)) {
             g_textFormatter.SetText("Would you like to appoint a new governor?\n");
             g_textFormatter.AppendText(" Yes, a Spanish Viceroy.\n Yes, an English Lord.\n Yes, a French "

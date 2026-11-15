@@ -40,6 +40,34 @@ enum eOptionRow {
     OPT_DanceMusicVolume,
     OPT_3DSoundDriver,
     OPT_ExitAudioSettings,
+#ifdef PIRATES_MODERN
+    // The Challenge settings (game/Challenge.h), on two pages: headings (IsOptionHeading), check boxes and choices
+    // that a click steps through. Each changes at once and is written to Config.ini when the page closes.
+    OPT_ChallengeCareer,      // heading
+    OPT_IronMan,              // taken by the next career that starts
+    OPT_Aging,
+    OPT_ChallengeCrew,        // heading
+    OPT_CrewHappiness,
+    OPT_ChallengeBattle,      // heading
+    OPT_TenaciousTopPirates,
+    OPT_ShotSpeed,            // taken by the next battle
+    OPT_ChallengePromotions,  // heading
+    OPT_PromotionDifficulty,
+    OPT_ResetFavorOnPromotion,
+    OPT_NoGovernorDiscount,
+    OPT_RelationsSettings,    // opens the second page
+    OPT_ExitChallengeSettings,
+    OPT_ChallengeRelations,   // heading
+    OPT_IndianRelations,
+    OPT_JesuitRelations,
+    OPT_PirateHavenRelations,
+    OPT_DisguisesOnFoot,
+    OPT_AttackMakesWanted,
+    OPT_AttackCostsRank,
+    OPT_EndlessWars,
+    OPT_EnemyMerchantsRefuse,
+    OPT_ExitRelationsSettings,
+#endif
     OPT_VideoSettings,
     OPT_AudioSettings,
     OPT_SailsAndFlags,
@@ -47,7 +75,7 @@ enum eOptionRow {
     OPT_ControlScheme,        // the key map, the number pad's or WASD (input/Input.h's eControlScheme)
     OPT_ShipHails,            // how long a ship's hail lines are shown (sailing/SailingRender.h's g_shipHailPercent)
     OPT_GameplayFixes,        // opens the list of the gameplay fixes (game/GameGlobals.h's eGameplayFix) to toggle
-    OPT_Challenge,            // opens the list of the Challenge Pack's settings (game/Challenge.h) to change
+    OPT_Challenge,            // opens the Challenge settings' first page
 #endif
     OPT_AbandonGame,          // shown in a game only
     OPT_QuitGame,             // shown in a game only
@@ -69,6 +97,12 @@ enum {
     OPT_AUDIO_LAST = OPT_ExitAudioSettings,
     OPT_MAIN_FIRST = OPT_VideoSettings,
     OPT_MAIN_LAST = OPT_DrawSafeArea,
+#ifdef PIRATES_MODERN
+    OPT_CHALLENGE_FIRST = OPT_ChallengeCareer,
+    OPT_CHALLENGE_LAST = OPT_ExitChallengeSettings,
+    OPT_RELATIONS_FIRST = OPT_ChallengeRelations,
+    OPT_RELATIONS_LAST = OPT_ExitRelationsSettings,
+#endif
 };
 
 // A display mode the resolution slider offers: the adapter's mode index and its size.

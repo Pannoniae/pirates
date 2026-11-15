@@ -3,8 +3,10 @@ Sid Meier's Pirates! rebuild: everything that differs from the original game (ne
 == Unreleased ==
 
 Features
+- Added a cheat console: the key left of 1 opens it and pauses the game. Type `help` for the commands (gold, crew, items, ships, teleport, war, towns, months, battle and minigame cheats, and more); names can be shortened and Tab completes them. Never in an Iron-man career. (game, feature)
+- The cheat console can be switched off with `Enabled = 0` in `Config.ini`'s `[Cheats]` group. (game, feature)
 - The world map can be dragged with the mouse, like a map app: click is still click, press and move to drag. (game, feature)
-- Added Challenge Options to the options page: Adam Milazzo's Challenge Pack mods, rebuilt into the game, each off by default (`[Challenge]` group in `Config.ini`). (game, feature)
+- Added Challenge Settings to the options page, two pages laid out like Video Settings: Adam Milazzo's Challenge Pack mods, rebuilt into the game, and some of our own, each off by default (`[Challenge]` group in `Config.ini`). (game, feature)
 - Challenge: Aging can come on at three quarters (the Challenge Pack's Slower Aging), half or a quarter of the normal rate, or not at all. Your age in years still counts normally. (`AgingRate` = 100, 75, 50, 25 or 0) (game, feature)
 - Challenge: top pirates never surrender. Crippled, they fight on or run, and you have to board them and win the duel. (`TenaciousTopPirates`) (game, feature)
 - Challenge: the crew wants paying for their months at sea. No purse keeps them out past about five and a half years (longer with instruments), and the plunder division counts the length of the voyage. (`CrewHappiness`) (game, feature)
@@ -14,6 +16,13 @@ Features
 - Challenge: a disguise helps a landing party walk into a hostile town. (`DisguisesOnFoot`) (game, feature)
 - Challenge: Iron-man careers. Each career keeps one save of its own, written when you reach port and when you quit. No saving or loading during the game, no Abandon Game, and closing the window at sea saves and quits. Quitting out of a fight doesn't get you a second try: loading counts an unfinished fight as lost and keeps a decided one decided. Closing the game in prison puts you back at the choice you were facing. The load page lists every Iron-man career, with a scrollbar. Takes effect for careers started while it is on. (`IronMan`) (game, feature)
 - Challenge: cannonballs can fly at 3, 5 or 10 times their speed, so there is no dodging them, and every ball that crosses a hull hits it. (`ShotSpeed` = 1, 3, 5 or 10) (game, feature)
+- Challenge: promotions can need twice, 4 or 8 times the favor, the letter of marque a governor hands out unasked included. (`PromotionDifficulty` = 1, 2, 4 or 8) (game, feature)
+- Challenge: a promotion spends your favor with the nation. Whatever is over goes into your estate as before, and the next rank has to be earned from nothing. (`ResetFavorOnPromotion`) (game, feature)
+- Challenge: no governor discount. What you have done for a governor's own town (rescuing his daughter, earlier promotions there) no longer counts towards a promotion. (`NoGovernorDiscount`) (game, feature)
+- Challenge: attacking a nation's ship or town puts a price on your head with it, whatever your standing was. (`AttackMakesWanted`) (game, feature)
+- Challenge: attacks on a nation whose rank you hold cost you a rank with it, down to losing your letter of marque: for sacking its towns, or for every attack. Privateering against your patrons' enemies costs nothing. (`AttackCostsRank` = 0 never, 1 towns, 2 every attack) (game, feature)
+- Challenge: wars never end in a truce by themselves. Peace offers you escort for a governor still make peace. (`EndlessWars`) (game, feature)
+- Challenge: every nation's merchants act like the Spanish ones with heretics. A nation at war with yours won't trade with you without rank or a disguise, and none will trade with you when you are in their bad books, unless your disguise makes up for it. Small towns still trade. (`EnemyMerchantsRefuse`) (game, feature)
 
 Fixes (always on)
 - Holding a scroll key on the world map (WASD or the arrows) now scrolls it smoothly, as fast as the screen edge does. Before, WASD moved it one small step per press. (game)

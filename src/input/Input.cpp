@@ -30,6 +30,7 @@
 #include "platform/MovieAndGamepad.h"
 #include "platform/WinMain.h"
 #ifdef PIRATES_MODERN
+#include "cheats/Console.h"
 #include "platform/CrashHandler.h"
 #endif
 #include "quest/TreasureMaps.h"
@@ -153,6 +154,9 @@ bool FilterInputMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
         return false;
     }
 #ifdef PIRATES_MODERN
+    if (ConsoleFilterMessage(msg, wParam, lParam)) {
+        return true;
+    }
     // Widescreen: the interface is a 4:3 rectangle centred in the screen, so the client point is moved to where the
     // interface code below (the cursor, the click latch, the widgets' hit test, all "x * width / window width")
     // expects it. Vanilla stretches the interface over the window. The cursor and the click take the HUD point
@@ -999,6 +1003,16 @@ int GetRawInput(const char* inputType) {
                 break;
             }
         }
+#ifdef PIRATES_MODERN
+        // The cheat console, opened by the message just pumped, stands the game still until it closes; what was
+        // typed or clicked meanwhile was the console's.
+        if (RunConsoleIfRequested(inputType)) {
+            s_mouseClick = 0;
+            g_lastCharTyped = 0;
+            g_lastVKeyPressed = 0;
+            return 0;
+        }
+#endif
         g_clickX = s_mouseDownX;
         g_clickY = s_mouseDownY;
         g_clickButton = s_mouseClick;

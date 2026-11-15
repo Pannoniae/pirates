@@ -7,6 +7,7 @@
 #include "audio/AudioScripts.h"
 #include "audio/GameAudio.h"
 #include "battle/BattleShipMotion.h"
+#include "cheats/CheatCommands.h"
 #include "core/Angles.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
@@ -374,7 +375,12 @@ void MoveShip(int shipIndex)
                     g_flagshipStormLevel = STORM_Core;
                     if (!(g_gameFlags & (GF_Paused | GF_InLandingParty | GF_PassingTime))) {
                         Ship& battered = g_ships[rand() % FLEET_SIZE];
+#ifdef PIRATES_MODERN
+                        // Cheat (cheats/CheatCommands.h): the storm does not tear the player's sails.
+                        if (battered.sailDamage < 70 && !g_bCheatInvulnerable) {
+#else
                         if (battered.sailDamage < 70) {
+#endif
                             battered.sailDamage++;
                         }
                     }
@@ -500,6 +506,12 @@ void MoveShip(int shipIndex)
     if (s.hullDamage >= s_wreckedHull) {
         speed = 0;
     }
+#ifdef PIRATES_MODERN
+    // Cheat (cheats/CheatCommands.h): the flagship's speed times a factor; the fleet follows the flagship's.
+    if (shipIndex == 0) {
+        speed = speed * g_cheatFleetSpeedPercent / 100;
+    }
+#endif
     int paused = g_gameFlags & GF_Paused;
     if (!paused) {
         int change = speed - currentSpeed;

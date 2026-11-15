@@ -7,6 +7,7 @@
 
 #include "audio/AudioManager.h"
 #include "audio/AudioSystem.h"
+#include "cheats/CheatCommands.h"
 #include "core/FileStream.h"
 #include "core/IniFile.h"
 #include "core/Remarks.h"
@@ -187,6 +188,13 @@ static const char* const CONFIG_JESUIT_RELATIONS = "JesuitRelations";
 static const char* const CONFIG_PIRATE_HAVEN_RELATIONS = "PirateHavenRelations";
 static const char* const CONFIG_DISGUISES_ON_FOOT = "DisguisesOnFoot";
 static const char* const CONFIG_SHOT_SPEED = "ShotSpeed";
+static const char* const CONFIG_PROMOTION_DIFFICULTY = "PromotionDifficulty";
+static const char* const CONFIG_RESET_FAVOR_ON_PROMOTION = "ResetFavorOnPromotion";
+static const char* const CONFIG_NO_GOVERNOR_DISCOUNT = "NoGovernorDiscount";
+static const char* const CONFIG_ATTACK_MAKES_WANTED = "AttackMakesWanted";
+static const char* const CONFIG_ATTACK_COSTS_RANK = "AttackCostsRank";
+static const char* const CONFIG_ENDLESS_WARS = "EndlessWars";
+static const char* const CONFIG_ENEMY_MERCHANTS_REFUSE = "EnemyMerchantsRefuse";
 // Whether new careers are Iron-man (game/Challenge.h's g_bIronManNewCareers).
 static const char* const CONFIG_IRON_MAN = "IronMan";
 static void LoadChallengeOptions(IniFile* ini, const String& path);
@@ -201,6 +209,12 @@ static const char* const CONFIG_CLIP_CURSOR = "ClipCursor";
 
 static void LoadModernOptions(IniFile* ini, const String& path);
 static void WriteModernOptions(IniFile* ini);
+
+// The cheat console (cheats/Console.h): the [Cheats] group's Enabled, cheats/CheatCommands.h's g_bCheatsEnabled.
+static const char* const s_cheatGroup = "Cheats";
+static const char* const CONFIG_CHEATS_ENABLED = "Enabled";
+static void LoadCheatOptions(IniFile* ini, const String& path);
+static void WriteCheatOptions(IniFile* ini);
 
 // The key map, in [Modern]: input/Input.h's eControlScheme (0 the number pad, the original's; 1 WASD).
 static const char* const CONFIG_CONTROL_SCHEME = "ControlScheme";
@@ -400,6 +414,7 @@ void LoadConfigFile(const char* fileName) {
         }
 #ifdef PIRATES_MODERN
         LoadModernOptions(&ini, path);
+        LoadCheatOptions(&ini, path);
         LoadFixOptions(&ini, path);
         LoadChallengeOptions(&ini, path);
 #endif
@@ -508,6 +523,7 @@ void WriteConfigFile(const char* fileName) {
     WriteConfigBool(&ini, CONFIG_IS_SLOW_MACHINE, g_bIsSlowMachine != 0);
 #ifdef PIRATES_MODERN
     WriteModernOptions(&ini);
+    WriteCheatOptions(&ini);
     WriteFixOptions(&ini);
     WriteChallengeOptions(&ini);
 #endif
@@ -597,6 +613,47 @@ static void LoadChallengeOptions(IniFile* ini, const String& path) {
     } else {
         missing = true;
     }
+    if (ini->GetInt(CONFIG_PROMOTION_DIFFICULTY, &value)) {
+        // One of the steps, as ShotSpeed.
+        g_promotionDifficulty = value >= PROMOTION_DIFFICULTY_HARDEST ? PROMOTION_DIFFICULTY_HARDEST
+                                : value >= PROMOTION_DIFFICULTY_HARDER ? PROMOTION_DIFFICULTY_HARDER
+                                : value >= PROMOTION_DIFFICULTY_HARD   ? PROMOTION_DIFFICULTY_HARD
+                                                                       : PROMOTION_DIFFICULTY_ORIGINAL;
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_RESET_FAVOR_ON_PROMOTION, &value)) {
+        g_bResetFavorOnPromotion = value != 0;
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_NO_GOVERNOR_DISCOUNT, &value)) {
+        g_bNoGovernorDiscount = value != 0;
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_ATTACK_MAKES_WANTED, &value)) {
+        g_bAttackMakesWanted = value != 0;
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_ATTACK_COSTS_RANK, &value)) {
+        g_attackRankCost = value <= ATTACK_RANK_OFF     ? ATTACK_RANK_OFF
+                           : value >= ATTACK_RANK_EVERY ? ATTACK_RANK_EVERY
+                                                        : value;
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_ENDLESS_WARS, &value)) {
+        g_bEndlessWars = value != 0;
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_ENEMY_MERCHANTS_REFUSE, &value)) {
+        g_bEnemyMerchantsRefuse = value != 0;
+    } else {
+        missing = true;
+    }
     if (missing) {
         WriteChallengeOptions(ini);
         ini->Save(path.m_chars, false);
@@ -614,6 +671,13 @@ static void WriteChallengeOptions(IniFile* ini) {
     WriteConfigBool(ini, CONFIG_DISGUISES_ON_FOOT, g_bDisguisesOnFoot);
     WriteConfigInt(ini, CONFIG_SHOT_SPEED, g_shotSpeedMultiplier);
     WriteConfigBool(ini, CONFIG_IRON_MAN, g_bIronManNewCareers);
+    WriteConfigInt(ini, CONFIG_PROMOTION_DIFFICULTY, g_promotionDifficulty);
+    WriteConfigBool(ini, CONFIG_RESET_FAVOR_ON_PROMOTION, g_bResetFavorOnPromotion);
+    WriteConfigBool(ini, CONFIG_NO_GOVERNOR_DISCOUNT, g_bNoGovernorDiscount);
+    WriteConfigBool(ini, CONFIG_ATTACK_MAKES_WANTED, g_bAttackMakesWanted);
+    WriteConfigInt(ini, CONFIG_ATTACK_COSTS_RANK, g_attackRankCost);
+    WriteConfigBool(ini, CONFIG_ENDLESS_WARS, g_bEndlessWars);
+    WriteConfigBool(ini, CONFIG_ENEMY_MERCHANTS_REFUSE, g_bEnemyMerchantsRefuse);
 }
 
 // Reads the [Modern] group: the keys the original does not have. Without WindowMode, a file from the original keeps
@@ -698,6 +762,23 @@ static void WriteModernOptions(IniFile* ini) {
     WriteConfigBool(ini, CONFIG_SCENE_FADES, g_bSceneFades);
     WriteConfigInt(ini, CONFIG_TEXTURE_FILTERING, g_textureFiltering);
     WriteConfigInt(ini, CONFIG_SHIP_HAIL_TIME, g_shipHailPercent);
+}
+
+// Reads the [Cheats] group; a file without it gets it written back, as LoadFixOptions does.
+static void LoadCheatOptions(IniFile* ini, const String& path) {
+    int value;
+    ini->AddGroup(s_cheatGroup);
+    if (ini->GetInt(CONFIG_CHEATS_ENABLED, &value)) {
+        g_bCheatsEnabled = value != 0;
+    } else {
+        WriteCheatOptions(ini);
+        ini->Save(path.m_chars, false);
+    }
+}
+
+static void WriteCheatOptions(IniFile* ini) {
+    ini->AddGroup(s_cheatGroup);
+    WriteConfigBool(ini, CONFIG_CHEATS_ENABLED, g_bCheatsEnabled);
 }
 #endif
 

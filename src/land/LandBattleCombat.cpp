@@ -6,6 +6,7 @@
 #include "audio/GameAudio.h"
 #include "audio/AudioScripts.h"
 #include "audio/LandBattleSounds.h"
+#include "cheats/CheatCommands.h"
 #include "core/Angles.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
@@ -690,8 +691,15 @@ void UpdateLandBattleSide(int side)
                         g_landHintsShown = LAND_ALL_HINTS;
                         unit.lastSeenX = unit.figureX[0];
                         unit.lastSeenY = unit.figureY[0];
+#ifdef PIRATES_MODERN
+                        // Cheat (cheats/CheatCommands.h): the party's units lose no men.
+                        if (rand1(inMelee ? 100 : 20) < hitChance
+                            && (LAND_ROUTED - enemy.pendingPanic) / 13 + 1 < enemy.figures
+                            && !(side != LAND_SIDE_PARTY && g_bCheatImmortal)) {
+#else
                         if (rand1(inMelee ? 100 : 20) < hitChance
                             && (LAND_ROUTED - enemy.pendingPanic) / 13 + 1 < enemy.figures) {
+#endif
                             int victim;
                             int tries = 0;
                             do {

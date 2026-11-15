@@ -57,6 +57,44 @@ enum {
     SHOT_SPEED_FASTEST = 10,
 };
 extern int g_shotSpeedMultiplier;
+// Settings of our own, in the Challenge Pack's spirit. Promotions: how many times the original's favour a promotion
+// needs ([Challenge] PromotionDifficulty), the governor's requirement and the favour that brings the unasked letter of
+// marque alike.
+enum {
+    PROMOTION_DIFFICULTY_ORIGINAL = 1,
+    PROMOTION_DIFFICULTY_HARD = 2,
+    PROMOTION_DIFFICULTY_HARDER = 4,
+    PROMOTION_DIFFICULTY_HARDEST = 8,
+};
+extern int g_promotionDifficulty;
+// A promotion spends the nation's favour ([Challenge] ResetFavorOnPromotion): after it, and after the estate the
+// governor makes of what is left over, a favour above 0 goes back to 0, so the next rank's whole requirement has to
+// be earned again.
+extern bool g_bResetFavorOnPromotion;
+// The favour the player has with a governor's own town (the daughter rescued, the earlier promotions there) no longer
+// counts towards a promotion ([Challenge] NoGovernorDiscount).
+extern bool g_bNoGovernorDiscount;
+// An attack that angers a European nation (AdjustFavorAfterAttack) leaves its favour below 0, at most minus the
+// attack's favour points: a price on the player's head ([Challenge] AttackMakesWanted).
+extern bool g_bAttackMakesWanted;
+// Attacks on a European nation cost a rank with it, a letter of marque included ([Challenge] AttackCostsRank): never
+// (0, the original), for sacking one of its towns (1), or for every attack that angers it (2). Only a nation whose
+// rank the player holds can take one: privateering against the enemies of his patrons costs nothing.
+enum {
+    ATTACK_RANK_OFF = 0,
+    ATTACK_RANK_TOWNS = 1,
+    ATTACK_RANK_EVERY = 2,
+};
+extern int g_attackRankCost;
+// Takes a rank with the nation for an attack on it (g_attackRankCost): the European nations only.
+void TakeRankForAttack(int nation);
+// Wars never end in a truce by themselves (the monthly update); a peace proposal a governor sends with the player's
+// escort still makes peace ([Challenge] EndlessWars).
+extern bool g_bEndlessWars;
+// The original's Spanish merchants' refusal of "heretics" for every European nation's merchants ([Challenge]
+// EnemyMerchantsRefuse): a nation at war with the player's own refuses as Spain does, and any nation refuses a player
+// it is hostile to, unless the disguise makes up for it.
+extern bool g_bEnemyMerchantsRefuse;
 // Iron-man: a career that cannot be reloaded after a mistake. Whether a career is Iron-man is decided when it starts
 // (StartIronManCareer, from g_bIronManNewCareers, [Challenge] IronMan) and travels with its saves (game/SaveGame.cpp's
 // extension); changing the setting never changes a running career. Each career has its own save,
@@ -155,6 +193,9 @@ extern const char g_textAbbotNoHelp[];
 extern const char g_textPirateHunter[];
 extern const char g_textHavenPlunder[];
 extern const char g_textCaptainGrudge[];
+// EnemyMerchantsRefuse's refusals: the enemy of the merchant's King, and a villain in bad standing.
+extern const char g_textMerchantEnemy[];
+extern const char g_textMerchantVillain[];
 
 // The elapsed years the effects of age are taken from, at g_agingPercent of the real rate.
 int GetAgingYears(int elapsedYears);

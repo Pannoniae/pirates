@@ -73,6 +73,44 @@ static const char* const s_windowModeNames[WMODE_COUNT] = {
     "Borderless Full Screen",
 };
 static int s_monitorCount;  // the monitors when the page was opened (platform/Application.h's GetMonitorList)
+
+// The Challenge pages' check boxes: the row, its widget's name and its setting.
+struct ChallengeCheckRow {
+    int row;
+    const char* widget;
+    bool* setting;
+};
+static const ChallengeCheckRow s_challengeCheckRows[] = {
+    {OPT_IronMan, "IronManCheckbox", &g_bIronManNewCareers},
+    {OPT_CrewHappiness, "CrewHappinessCheckbox", &g_bReformedCrewHappiness},
+    {OPT_TenaciousTopPirates, "TopPiratesCheckbox", &g_bTenaciousTopPirates},
+    {OPT_ResetFavorOnPromotion, "ResetFavorCheckbox", &g_bResetFavorOnPromotion},
+    {OPT_NoGovernorDiscount, "GovernorDiscountCheckbox", &g_bNoGovernorDiscount},
+    {OPT_IndianRelations, "IndianRelationsCheckbox", &g_bIndianRelations},
+    {OPT_JesuitRelations, "JesuitRelationsCheckbox", &g_bJesuitRelations},
+    {OPT_PirateHavenRelations, "PirateHavenCheckbox", &g_bPirateHavenRelations},
+    {OPT_DisguisesOnFoot, "DisguisesOnFootCheckbox", &g_bDisguisesOnFoot},
+    {OPT_AttackMakesWanted, "AttackWantedCheckbox", &g_bAttackMakesWanted},
+    {OPT_EndlessWars, "EndlessWarsCheckbox", &g_bEndlessWars},
+    {OPT_EnemyMerchantsRefuse, "EnemyMerchantsCheckbox", &g_bEnemyMerchantsRefuse},
+};
+
+static const ChallengeCheckRow* FindChallengeCheckRow(int row)
+{
+    for (int i = 0; i < (int)(sizeof(s_challengeCheckRows) / sizeof(s_challengeCheckRows[0])); i++) {
+        if (s_challengeCheckRows[i].row == row) {
+            return &s_challengeCheckRows[i];
+        }
+    }
+    return NULL;
+}
+
+// A heading of the Challenge pages: its label only, never chosen.
+static bool IsOptionHeading(int row)
+{
+    return row == OPT_ChallengeCareer || row == OPT_ChallengeCrew || row == OPT_ChallengeBattle ||
+           row == OPT_ChallengePromotions || row == OPT_ChallengeRelations;
+}
 #endif
 
 bool IsKnown3DSoundProvider(String name)
@@ -391,7 +429,79 @@ void SetOptionLabel(int row)
         g_textFormatter.SetText("Gameplay Fixes...");
         break;
     case OPT_Challenge:
-        g_textFormatter.SetText("Challenge Options...");
+        g_textFormatter.SetText("Challenge Settings");
+        break;
+    case OPT_ChallengeCareer:
+        g_textFormatter.SetText("Career");
+        break;
+    case OPT_IronMan:
+        g_textFormatter.SetText("Iron-man (New Careers)");
+        break;
+    case OPT_Aging:
+        g_textFormatter.SetText("Aging");
+        break;
+    case OPT_ChallengeCrew:
+        g_textFormatter.SetText("Crew");
+        break;
+    case OPT_CrewHappiness:
+        g_textFormatter.SetText("Crew Wants Paying");
+        break;
+    case OPT_ChallengeBattle:
+        g_textFormatter.SetText("Battle");
+        break;
+    case OPT_TenaciousTopPirates:
+        g_textFormatter.SetText("Top Pirates Never Surrender");
+        break;
+    case OPT_ShotSpeed:
+        g_textFormatter.SetText("Cannonball Speed");
+        break;
+    case OPT_ChallengePromotions:
+        g_textFormatter.SetText("Promotions");
+        break;
+    case OPT_PromotionDifficulty:
+        g_textFormatter.SetText("Favor Needed");
+        break;
+    case OPT_ResetFavorOnPromotion:
+        g_textFormatter.SetText("Promotions Spend Favor");
+        break;
+    case OPT_NoGovernorDiscount:
+        g_textFormatter.SetText("No Governor Discount");
+        break;
+    case OPT_RelationsSettings:
+        g_textFormatter.SetText("Relations Settings");
+        break;
+    case OPT_ExitChallengeSettings:
+        g_textFormatter.SetText("Exit Challenge Settings");
+        break;
+    case OPT_ChallengeRelations:
+        g_textFormatter.SetText("Relations");
+        break;
+    case OPT_IndianRelations:
+        g_textFormatter.SetText("Indian Relations");
+        break;
+    case OPT_JesuitRelations:
+        g_textFormatter.SetText("Jesuit Relations");
+        break;
+    case OPT_PirateHavenRelations:
+        g_textFormatter.SetText("Pirate Haven Relations");
+        break;
+    case OPT_DisguisesOnFoot:
+        g_textFormatter.SetText("Disguises on Foot");
+        break;
+    case OPT_AttackMakesWanted:
+        g_textFormatter.SetText("Attacks Make You Wanted");
+        break;
+    case OPT_AttackCostsRank:
+        g_textFormatter.SetText("Attacks Cost Rank");
+        break;
+    case OPT_EndlessWars:
+        g_textFormatter.SetText("Endless Wars");
+        break;
+    case OPT_EnemyMerchantsRefuse:
+        g_textFormatter.SetText("Enemy Merchants Refuse");
+        break;
+    case OPT_ExitRelationsSettings:
+        g_textFormatter.SetText("Exit Relations Settings");
         break;
 #endif
     case OPT_AbandonGame:
@@ -446,6 +556,13 @@ bool IsOptionDisabled(int row)
     case OPT_ClipCursor:
         // A window's cursor is never confined (platform/Application's ClipCursorToWindow).
         return g_windowMode == WMODE_Windowed;
+    case OPT_ChallengeCareer:
+    case OPT_ChallengeCrew:
+    case OPT_ChallengeBattle:
+    case OPT_ChallengePromotions:
+    case OPT_ChallengeRelations:
+        // The headings: passed over by the arrow keys and given no click region.
+        return true;
 #endif
     }
     return false;
@@ -490,6 +607,33 @@ void DrawOptionValue(int row, NiPointer<FxWidget>* widgets, int x, int y)
         g_textFormatter.SetText(GetTextureFilteringName(g_textureFiltering));
         g_hudTextSize = 100;
         DrawHudText(NULL, g_strBuffer, x, y, 100, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
+    } else if (row == OPT_Aging || row == OPT_ShotSpeed || row == OPT_PromotionDifficulty
+               || row == OPT_AttackCostsRank) {
+        const char* value;
+        if (row == OPT_Aging) {
+            value = g_agingPercent >= AGING_PERCENT_DEFAULT  ? "Normal"
+                    : g_agingPercent >= AGING_PERCENT_SLOWER ? "Slower (3/4)"
+                    : g_agingPercent >= AGING_PERCENT_SLOW   ? "Slow (1/2)"
+                    : g_agingPercent > AGING_PERCENT_NONE    ? "Slowest (1/4)"
+                                                             : "None";
+        } else if (row == OPT_ShotSpeed) {
+            value = g_shotSpeedMultiplier >= SHOT_SPEED_FASTEST  ? "10 Times"
+                    : g_shotSpeedMultiplier >= SHOT_SPEED_FASTER ? "5 Times"
+                    : g_shotSpeedMultiplier >= SHOT_SPEED_FAST   ? "3 Times"
+                                                                 : "Normal";
+        } else if (row == OPT_AttackCostsRank) {
+            value = g_attackRankCost >= ATTACK_RANK_EVERY   ? "Every Attack"
+                    : g_attackRankCost >= ATTACK_RANK_TOWNS ? "Sacking Towns"
+                                                            : "Never";
+        } else {
+            value = g_promotionDifficulty >= PROMOTION_DIFFICULTY_HARDEST  ? "8 Times"
+                    : g_promotionDifficulty >= PROMOTION_DIFFICULTY_HARDER ? "4 Times"
+                    : g_promotionDifficulty >= PROMOTION_DIFFICULTY_HARD   ? "Twice"
+                                                                           : "Normal";
+        }
+        g_textFormatter.SetText(value);
+        g_hudTextSize = 100;
+        DrawHudText(NULL, g_strBuffer, x, y, 100, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
 #endif
     }
 }
@@ -512,6 +656,13 @@ int MeasureOptionRows(int first, int last, NiPointer<FxWidget>* widgets, bool wi
         if (NiIsKindOf(FxDragWidget, widgets[row])) {
             hasSlider = true;
         }
+#ifdef PIRATES_MODERN
+        // The Challenge pages' values (a check box or a choice's name) are placed as the video page's are (no page of
+        // the original has check boxes alone, so their narrower room is untried).
+        if (row >= OPT_CHALLENGE_FIRST && row <= OPT_RELATIONS_LAST) {
+            hasSlider = true;
+        }
+#endif
         if (width > widest) {
             widest = width;
         }
@@ -628,6 +779,11 @@ void ShowOptionRows(int first, int last, int centreX, NiPointer<FxWidget>* widge
                                            19);
             break;
         }
+#ifdef PIRATES_MODERN
+        if (const ChallengeCheckRow* check = FindChallengeCheckRow(row)) {
+            widgets[row] = AddOptionCheckBox(check->widget, "CheckBox24_24.kfm", row, *check->setting, x, y + 4.0f);
+        }
+#endif
         // Check boxes are toggled by their rows, not clicked themselves.
 #ifdef PIRATES_BUGFIX
         // The 3D sound driver and sails rows have no widget: disabled, they made a call through NULL.
@@ -767,6 +923,11 @@ void ApplyOptionRows(int first, int last, NiPointer<FxWidget>* widgets)
             }
             break;
         }
+#ifdef PIRATES_MODERN
+        if (const ChallengeCheckRow* check = FindChallengeCheckRow(row)) {
+            checkBox->SetChecked(*check->setting);
+        }
+#endif
     }
 }
 
@@ -815,6 +976,15 @@ void RunOptionsPage(bool filesEnabled)
             }
             unsigned int colour = 0xffffffff;
             SetOptionLabel(row);
+#ifdef PIRATES_MODERN
+            // A Challenge page's heading: gold, from where the rows' bullets are, and nothing else.
+            if (IsOptionHeading(row)) {
+                DrawHudText(NULL, g_strBuffer, (centreX * 2 - width) / 2 + 4, g_hudHeight / 5 + y, 100,
+                            MENU_GOLD_COLOUR, HUD_ALIGN_LEFT, -1, 0);
+                y += s_optionRowSpacing;
+                continue;
+            }
+#endif
             if (row == cursor) {
                 colour = MENU_GOLD_COLOUR;
                 DrawHudQuad(NULL, 0, 0, 0, 0, (centreX * 2 - width) / 2, g_hudHeight / 5 + y,
@@ -893,11 +1063,21 @@ void RunOptionsPage(bool filesEnabled)
         case MI_Escape:
         case INPUT_KEY_REGION + OPT_ExitVideoSettings:
         case INPUT_KEY_REGION + OPT_ExitAudioSettings:
+#ifdef PIRATES_MODERN
+        case INPUT_KEY_REGION + OPT_ExitChallengeSettings:
+        case INPUT_KEY_REGION + OPT_ExitRelationsSettings:
+#endif
         case INPUT_KEY_REGION + OPT_Return:
             PlayMenuSound(MNS_Back);
             if (first == OPT_MAIN_FIRST || key == INPUT_KEY_REGION + OPT_Return) {
                 goto close;
             }
+#ifdef PIRATES_MODERN
+            // The Relations page goes back to the Challenge page it was opened from.
+            if (first == OPT_RELATIONS_FIRST) {
+                goto challengeList;
+            }
+#endif
             centreX = g_hudWidth / 2;
             first = OPT_MAIN_FIRST;
             last = OPT_MAIN_LAST;
@@ -910,6 +1090,23 @@ void RunOptionsPage(bool filesEnabled)
             last = OPT_VIDEO_LAST;
             ShowOptionRows(first, last, centreX, widgets);
             goto newList;
+#ifdef PIRATES_MODERN
+        case INPUT_KEY_REGION + OPT_Challenge:
+            QueuePlaySound2D(S2D_Generic_IFSelect, -1, -1, -1, NULL, -1.0f, -1);
+        challengeList:
+            centreX = g_hudWidth / 2 - s_videoListShift;
+            first = OPT_CHALLENGE_FIRST;
+            last = OPT_CHALLENGE_LAST;
+            ShowOptionRows(first, last, centreX, widgets);
+            goto newList;
+        case INPUT_KEY_REGION + OPT_RelationsSettings:
+            QueuePlaySound2D(S2D_Generic_IFSelect, -1, -1, -1, NULL, -1.0f, -1);
+            centreX = g_hudWidth / 2 - s_videoListShift;
+            first = OPT_RELATIONS_FIRST;
+            last = OPT_RELATIONS_LAST;
+            ShowOptionRows(first, last, centreX, widgets);
+            goto newList;
+#endif
         case INPUT_KEY_REGION + OPT_AudioSettings:
             QueuePlaySound2D(S2D_Generic_IFSelect, -1, -1, -1, NULL, -1.0f, -1);
             centreX = g_hudWidth / 2;
@@ -1145,98 +1342,55 @@ void RunOptionsPage(bool filesEnabled)
             ClipCursorToWindow(g_app.m_hWnd, true);
             QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
             break;
-        case INPUT_KEY_REGION + OPT_Challenge: {
-            // The Challenge Pack's settings, as the gameplay fixes' list: a line chosen changes its setting at once
-            // and the box comes back on the same line; Done or Escape leaves. Written when the page closes.
-            enum {
-                CHALLENGE_Aging,
-                CHALLENGE_TopPirates,
-                CHALLENGE_CrewHappiness,
-                CHALLENGE_IndianRelations,
-                CHALLENGE_JesuitRelations,
-                CHALLENGE_PirateHavenRelations,
-                CHALLENGE_DisguisesOnFoot,
-                CHALLENGE_ShotSpeed,
-                CHALLENGE_IronMan,
-                CHALLENGE_COUNT
-            };
-            PlayMenuSound(MNS_Select2);
-            int choice = 0;
-            SetPauseMenuWidgetsHidden(g_pPauseMenu, true);
-            for (;;) {
-                g_textFormatter.SetText("Challenge Options (Off: as the original)\n");
-                strcat(g_strBuffer, g_agingPercent >= AGING_PERCENT_DEFAULT  ? " Aging: Normal\n"
-                                    : g_agingPercent >= AGING_PERCENT_SLOWER ? " Aging: Slower (3/4)\n"
-                                    : g_agingPercent >= AGING_PERCENT_SLOW   ? " Aging: Slow (1/2)\n"
-                                    : g_agingPercent > AGING_PERCENT_NONE    ? " Aging: Slowest (1/4)\n"
-                                                                             : " Aging: None\n");
-                strcat(g_strBuffer, g_bTenaciousTopPirates ? " Top pirates never surrender: On\n"
-                                                           : " Top pirates never surrender: Off\n");
-                strcat(g_strBuffer, g_bReformedCrewHappiness ? " Crew wants paying: On\n" : " Crew wants paying: Off\n");
-                strcat(g_strBuffer, g_bIndianRelations ? " Indian relations: On\n" : " Indian relations: Off\n");
-                strcat(g_strBuffer, g_bJesuitRelations ? " Jesuit relations: On\n" : " Jesuit relations: Off\n");
-                strcat(g_strBuffer, g_bPirateHavenRelations ? " Pirate haven relations: On\n"
-                                                            : " Pirate haven relations: Off\n");
-                strcat(g_strBuffer, g_bDisguisesOnFoot ? " Disguises on foot: On\n" : " Disguises on foot: Off\n");
-                strcat(g_strBuffer, g_shotSpeedMultiplier >= SHOT_SPEED_FASTEST ? " Cannonball speed: 10x\n"
-                                    : g_shotSpeedMultiplier >= SHOT_SPEED_FASTER ? " Cannonball speed: 5x\n"
-                                    : g_shotSpeedMultiplier >= SHOT_SPEED_FAST   ? " Cannonball speed: 3x\n"
-                                                                                 : " Cannonball speed: Normal\n");
-                strcat(g_strBuffer, g_bIronManNewCareers ? " Iron-man (new careers): On\n"
-                                                         : " Iron-man (new careers): Off\n");
-                strcat(g_strBuffer, " Done\n");
-                g_hudTextSize = 100;
-                g_clickRegionCount = 0;
-                choice = ShowMessageBox(g_hudWidth / 4, g_hudHeight / 8 + 1, "pauseMenuBG.dds", 0,
-                                        MESSAGE_BOX_NO_TIMEOUT, NULL, NULL, choice, 0, 0);
-                if (choice < 0 || choice >= CHALLENGE_COUNT) {
-                    break;
-                }
-                switch (choice) {
-                case CHALLENGE_Aging:
-                    // Normal, three quarters, half, a quarter, none, and round again; a Config.ini value between the
-                    // steps goes to the next step down.
-                    g_agingPercent = g_agingPercent > AGING_PERCENT_SLOWER  ? AGING_PERCENT_SLOWER
-                                     : g_agingPercent > AGING_PERCENT_SLOW    ? AGING_PERCENT_SLOW
-                                     : g_agingPercent > AGING_PERCENT_SLOWEST ? AGING_PERCENT_SLOWEST
-                                     : g_agingPercent > AGING_PERCENT_NONE    ? AGING_PERCENT_NONE
-                                                                              : AGING_PERCENT_DEFAULT;
-                    break;
-                case CHALLENGE_TopPirates:
-                    g_bTenaciousTopPirates = !g_bTenaciousTopPirates;
-                    break;
-                case CHALLENGE_CrewHappiness:
-                    g_bReformedCrewHappiness = !g_bReformedCrewHappiness;
-                    break;
-                case CHALLENGE_IndianRelations:
-                    g_bIndianRelations = !g_bIndianRelations;
-                    break;
-                case CHALLENGE_JesuitRelations:
-                    g_bJesuitRelations = !g_bJesuitRelations;
-                    break;
-                case CHALLENGE_PirateHavenRelations:
-                    g_bPirateHavenRelations = !g_bPirateHavenRelations;
-                    break;
-                case CHALLENGE_DisguisesOnFoot:
-                    g_bDisguisesOnFoot = !g_bDisguisesOnFoot;
-                    break;
-                case CHALLENGE_ShotSpeed:
-                    // Normal, 3, 5 and 10 times, and round again; taken by the next battle.
-                    g_shotSpeedMultiplier = g_shotSpeedMultiplier < SHOT_SPEED_FAST     ? SHOT_SPEED_FAST
-                                            : g_shotSpeedMultiplier < SHOT_SPEED_FASTER  ? SHOT_SPEED_FASTER
-                                            : g_shotSpeedMultiplier < SHOT_SPEED_FASTEST ? SHOT_SPEED_FASTEST
-                                                                                         : SHOT_SPEED_ORIGINAL;
-                    break;
-                case CHALLENGE_IronMan:
-                    // Taken by the next career that starts; the running one keeps its own.
-                    g_bIronManNewCareers = !g_bIronManNewCareers;
-                    break;
-                }
-                QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
-            }
-            SetPauseMenuWidgetsHidden(g_pPauseMenu, false);
+        case INPUT_KEY_REGION + OPT_IronMan:
+        case INPUT_KEY_REGION + OPT_CrewHappiness:
+        case INPUT_KEY_REGION + OPT_TenaciousTopPirates:
+        case INPUT_KEY_REGION + OPT_ResetFavorOnPromotion:
+        case INPUT_KEY_REGION + OPT_NoGovernorDiscount:
+        case INPUT_KEY_REGION + OPT_IndianRelations:
+        case INPUT_KEY_REGION + OPT_JesuitRelations:
+        case INPUT_KEY_REGION + OPT_PirateHavenRelations:
+        case INPUT_KEY_REGION + OPT_DisguisesOnFoot:
+        case INPUT_KEY_REGION + OPT_AttackMakesWanted:
+        case INPUT_KEY_REGION + OPT_EndlessWars:
+        case INPUT_KEY_REGION + OPT_EnemyMerchantsRefuse: {
+            // A Challenge check box: at once (Iron-man: the next career that starts; the running one keeps its own).
+            bool* setting = FindChallengeCheckRow(key - INPUT_KEY_REGION)->setting;
+            *setting = !*setting;
+            QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
             break;
         }
+        case INPUT_KEY_REGION + OPT_Aging:
+            // Normal, three quarters, half, a quarter, none, and round again; a Config.ini value between the steps
+            // goes to the next step down.
+            g_agingPercent = g_agingPercent > AGING_PERCENT_SLOWER    ? AGING_PERCENT_SLOWER
+                             : g_agingPercent > AGING_PERCENT_SLOW    ? AGING_PERCENT_SLOW
+                             : g_agingPercent > AGING_PERCENT_SLOWEST ? AGING_PERCENT_SLOWEST
+                             : g_agingPercent > AGING_PERCENT_NONE    ? AGING_PERCENT_NONE
+                                                                      : AGING_PERCENT_DEFAULT;
+            QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
+            break;
+        case INPUT_KEY_REGION + OPT_ShotSpeed:
+            // Normal, 3, 5 and 10 times, and round again; taken by the next battle.
+            g_shotSpeedMultiplier = g_shotSpeedMultiplier < SHOT_SPEED_FAST      ? SHOT_SPEED_FAST
+                                    : g_shotSpeedMultiplier < SHOT_SPEED_FASTER  ? SHOT_SPEED_FASTER
+                                    : g_shotSpeedMultiplier < SHOT_SPEED_FASTEST ? SHOT_SPEED_FASTEST
+                                                                                 : SHOT_SPEED_ORIGINAL;
+            QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
+            break;
+        case INPUT_KEY_REGION + OPT_AttackCostsRank:
+            // Never, sacking towns, every attack, and round again.
+            g_attackRankCost = g_attackRankCost >= ATTACK_RANK_EVERY ? ATTACK_RANK_OFF : g_attackRankCost + 1;
+            QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
+            break;
+        case INPUT_KEY_REGION + OPT_PromotionDifficulty:
+            // Normal, 2, 4 and 8 times, and round again.
+            g_promotionDifficulty = g_promotionDifficulty < PROMOTION_DIFFICULTY_HARD      ? PROMOTION_DIFFICULTY_HARD
+                                    : g_promotionDifficulty < PROMOTION_DIFFICULTY_HARDER  ? PROMOTION_DIFFICULTY_HARDER
+                                    : g_promotionDifficulty < PROMOTION_DIFFICULTY_HARDEST ? PROMOTION_DIFFICULTY_HARDEST
+                                                                                           : PROMOTION_DIFFICULTY_ORIGINAL;
+            QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
+            break;
         case INPUT_KEY_REGION + OPT_GameplayFixes: {
             // A message box of one line per fix, "<label>: On / Off", and Done. A line chosen toggles its fix (they
             // are tested at run time, so at once) and the box comes back on the same line; Done or Escape leaves.

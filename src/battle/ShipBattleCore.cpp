@@ -13,6 +13,7 @@
 #include "battle/BattleCannon.h"
 #include "battle/BattleSetup.h"
 #include "battle/BattleShipMotion.h"
+#include "cheats/CheatCommands.h"
 #include "core/Angles.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
@@ -1235,9 +1236,16 @@ int DoShipBattleCore(int forReal)
                                     }
                                 }
                                 bool hitSound = true;
+#ifdef PIRATES_MODERN
+                                // Cheat (cheats/CheatCommands.h): the player's ships are not hit.
+                                if ((side == 0 || (rand() % 4 <= g_bPersistentFoe + g_difficulty &&
+                                                   ((g_hintFlags & HF_CapturedShip) || g_difficulty > DIF_Adventurer))) &&
+                                    g_boardingCounter == 0 && !(side != 0 && g_bCheatInvulnerable)) {
+#else
                                 if ((side == 0 || (rand() % 4 <= g_bPersistentFoe + g_difficulty &&
                                                    ((g_hintFlags & HF_CapturedShip) || g_difficulty > DIF_Adventurer))) &&
                                     g_boardingCounter == 0) {
+#endif
                                     switch (hitEffects[ball.shotType][rand() % 5]) {
                                         case HIT_Sails: {
                                             int sailHit = ((hitShip.flags & BSF_FullSails) ? 100 : 50) /

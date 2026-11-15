@@ -224,6 +224,21 @@ bool WillCityTradeWithPlayer(int cityIndex)
             return false;
         }
     }
+#ifdef PIRATES_MODERN
+    // EnemyMerchantsRefuse: the rule above for every European nation, its rank part for a nation at war with the
+    // player's own (as Spain is with every other, to the Spaniards) and its favour part for any.
+    if (g_bEnemyMerchantsRefuse && stats.nation >= NAT_Spanish && stats.nation <= NAT_Dutch) {
+        int disguise = g_player.specialItems[IT_Disguise];
+        bool enemy = stats.nation != g_player.startingNation && g_player.startingNation >= NAT_Spanish &&
+                     g_player.startingNation < NATION_SLOTS &&
+                     g_warPeace[stats.nation * NATION_SLOTS + g_player.startingNation] == WP_War;
+        if (((enemy && (unsigned char)g_player.promotions[stats.nation] <= -disguise) ||
+             g_cities[cityIndex].playerFavor + g_player.favorWithNations[stats.nation] < disguise * -5) &&
+            stats.wealthLevel / 5 + stats.populationLevel > 25 && stats.type != CT_Settlement) {
+            return false;
+        }
+    }
+#endif
     return true;
 }
 
@@ -253,6 +268,16 @@ void VisitMerchant(int cityIndex)
         } else if (g_bPirateHavenRelations && g_cityStats[cityIndex].nation == NAT_Pirate) {
             refusal = g_player.favorWithNations[NAT_Pirate] < HAVEN_HOSTILE_FAVOR_BELOW ? g_textPirateHunter
                                                                                        : g_textCaptainGrudge;
+        } else if (g_bEnemyMerchantsRefuse && g_cityStats[cityIndex].nation >= NAT_Spanish
+                   && g_cityStats[cityIndex].nation <= NAT_Dutch
+                   && !(g_cityStats[cityIndex].nation == NAT_Spanish && g_player.startingNation != NAT_Spanish)) {
+            // EnemyMerchantsRefuse: the Spaniards' "heretics" stays theirs; another nation's merchant turns away the
+            // enemy of his King, or a villain in bad standing with the town and the nation.
+            int nation = g_cityStats[cityIndex].nation;
+            bool enemy = nation != g_player.startingNation && g_player.startingNation >= NAT_Spanish
+                         && g_player.startingNation < NATION_SLOTS
+                         && g_warPeace[nation * NATION_SLOTS + g_player.startingNation] == WP_War;
+            refusal = enemy ? g_textMerchantEnemy : g_textMerchantVillain;
         }
         if (refusal != NULL) {
             g_textFormatter.SetText(refusal);

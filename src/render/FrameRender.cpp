@@ -408,6 +408,50 @@ void DrawSceneWithAspectBars() {
     DrawScene();
     DrawAspectBars();
 }
+
+// The HUD node BeginOverlayFrames set aside (the screen may have been part-way through drawing it).
+static NiAVObjectPtr s_spOverlaySavedHud;
+
+void BeginOverlayFrames() {
+    s_spOverlaySavedHud = g_spInterfaceRoot->SetAt(0, new NiNode);
+}
+
+void PresentOverlayFrame() {
+    UpdateInputLogTime(true);
+    NiAVObjectPtr spOverlay = g_spInterfaceRoot->GetAt(0);
+    // A screen that reads its input after drawing its HUD and before presenting it (the main menu) had this frame's
+    // HUD in hand: that is shown. Otherwise the last frame's, held by ClearHudNodes.
+    NiNode* pending = NiDynamicCast(NiNode, s_spOverlaySavedHud);
+    bool showPending = pending != NULL && pending->GetChildCount() != 0;
+    if (showPending) {
+        g_spInterfaceRoot->SetAt(0, pending);
+    } else {
+        SwapLastFrameHud(true);
+    }
+    g_spInterfaceRoot->AttachChild(spOverlay, true);
+    g_spInterfaceRoot->Update(0.0f, true);
+    g_spInterfaceRoot->UpdateEffects();
+    g_spInterfaceRoot->UpdateProperties();
+    // DrawScene clears the backdrop bit after drawing it; the held frame needs it again on the next.
+    int screenId = g_screenId;
+    DrawScene();
+    g_screenId = screenId;
+    g_spInterfaceRoot->DetachChild(spOverlay);
+    if (!showPending) {
+        SwapLastFrameHud(false);
+    }
+    DrawLastFrameAspectBars();
+    HeadlessCaptureFrame();
+    g_spCamera->SwapBuffers();
+    NoteFrameForHangWatchdog(g_app.m_hWnd);
+    g_spInterfaceRoot->SetAt(0, new NiNode);
+    PurgeTextCache();
+}
+
+void EndOverlayFrames() {
+    g_spInterfaceRoot->SetAt(0, s_spOverlaySavedHud);
+    s_spOverlaySavedHud = NULL;
+}
 #endif
 
 void DrawScene() {

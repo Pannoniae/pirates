@@ -10,6 +10,7 @@
 #include "core/TextWrap.h"
 #include "dance/Dance.h"
 #include "duel/Duel.h"
+#include "game/Challenge.h"
 #include "game/CrewAllocation.h"
 #include "game/EventLog.h"
 #include "game/GameGlobals.h"
@@ -239,6 +240,9 @@ void SpeakToLeader(int cityIndex)
     int standing;
     int beauty;
     int danceRank;
+#ifdef PIRATES_MODERN
+    bool promoted = false;  // ResetFavorOnPromotion
+#endif
 
     if (romance == RP_Rescued) {
         PlayTownSceneAnimation(GOVERNOR_ANIM_RESCUED);
@@ -428,12 +432,26 @@ void SpeakToLeader(int cityIndex)
             strcat(g_strBuffer, ". ");
         }
         unsigned char rank = RankWith(stats.nation);
+#ifdef PIRATES_MODERN
+        // PromotionDifficulty: the requirement (the Duke's included) multiplied; NoGovernorDiscount: the town's own
+        // favour left out.
+        int required = (rank + 1) * (rank + 1) / 2 + g_player.promotions[stats.nation];
+        if (g_player.promotions[stats.nation] == R_Duke) {
+            required -= R_Duke;
+        }
+        standing = g_player.favorWithNations[stats.nation] - required * g_promotionDifficulty;
+        if (!g_bNoGovernorDiscount) {
+            standing += town.playerFavor;
+        }
+        farewell = GOVERNOR_FAREWELL_ALONE;
+#else
         standing = g_player.favorWithNations[stats.nation] - (rank + 1) * (rank + 1) / 2 -
                    g_player.promotions[stats.nation] + town.playerFavor;
         farewell = GOVERNOR_FAREWELL_ALONE;
         if (g_player.promotions[stats.nation] == R_Duke) {
             standing += R_Duke;
         }
+#endif
         if (RankWith(stats.nation) == R_None) {
             standing = 0;
         }
@@ -500,7 +518,12 @@ void SpeakToLeader(int cityIndex)
     if (g_player.promotions[stats.nation] >= R_Duke) {
         goto grantEstate;
     }
+#ifdef PIRATES_MODERN
+    if (RankWith(stats.nation) == R_None &&
+        g_player.favorWithNations[stats.nation] >= s_governorFavorForLetter * g_promotionDifficulty) {
+#else
     if (RankWith(stats.nation) == R_None && g_player.favorWithNations[stats.nation] >= s_governorFavorForLetter) {
+#endif
         g_player.promotions[stats.nation]++;
     }
     if (standing < 0 && RankWith(stats.nation) != R_None) {
@@ -578,6 +601,9 @@ void SpeakToLeader(int cityIndex)
             RedressTownScenePlayer(cityIndex, -1);
             QueuePlaySound2D(S2D_Generic_FameSting, -1, -1, -1, NULL, -1.0f, -1);
             g_topPirates[0].promotionsEarned++;
+#ifdef PIRATES_MODERN
+            promoted = true;
+#endif
         }
         bool highest = true;
         for (int other = 0; other <= NAT_Dutch; ++other) {
@@ -619,6 +645,14 @@ grantEstate:
 #endif
         g_player.favorWithNations[stats.nation] -= standing;
     }
+#ifdef PIRATES_MODERN
+    // ResetFavorOnPromotion: the estate has taken what was over the requirement; the promotion spends the rest. The
+    // favour is a running total (each rank's requirement includes the ones before), so taking the requirement away
+    // instead would leave minus the town's favour: a price on the head for a promotion.
+    if (g_bResetFavorOnPromotion && promoted && g_player.favorWithNations[stats.nation] > 0) {
+        g_player.favorWithNations[stats.nation] = 0;
+    }
+#endif
 
 nearestEnemy:
     // A new privateer is shown the nearest enemy port and, sailing for his first nation, a ship to follow there.

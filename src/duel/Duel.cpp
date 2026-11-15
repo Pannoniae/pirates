@@ -9,6 +9,7 @@
 #include "audio/GameAudio.h"
 #include "audio/SceneSounds.h"
 #include "battle/BattleSetup.h"
+#include "cheats/CheatCommands.h"
 #include "core/Angles.h"
 #include "core/String.h"
 #include "core/TextFormat.h"
@@ -546,6 +547,7 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
     // Iron-man (game/Challenge.h): a window close during the duel is the original's. The replay of a loaded fight
     // takes a decided duel's result, and loses one a close cut short with all of the player's men.
     IronManScene ironManScene;
+    CheatDuelScope cheatDuel;
     {
         int result;
         int crew;
@@ -1994,7 +1996,13 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
                 }
                 // Driven off the end of the deck: the duel is over.
                 if (i != 0) {
+#ifdef PIRATES_MODERN
+                    // Cheat (cheats/CheatCommands.h): `duel win` ends the duel as this does.
+                    if ((fighter.anim == DAN_Surrender && fighter.deckPos < DUEL_OPPONENT_DECK_EDGE) ||
+                        TakeCheatDuelWin()) {
+#else
                     if (fighter.anim == DAN_Surrender && fighter.deckPos < DUEL_OPPONENT_DECK_EDGE) {
+#endif
                         if (!(g_gameFlags & GF_Practice)) {
                             PlayDuelVictory(winCameraModel, stageModel, tavernInterface, smoke, fighters, crew, props,
                                             duelProps, options);

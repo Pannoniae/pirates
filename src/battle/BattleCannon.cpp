@@ -8,6 +8,7 @@
 #include "battle/BattleSetup.h"
 #include "battle/BattleShipMotion.h"
 #include "battle/ShipBattleCore.h"
+#include "cheats/CheatCommands.h"
 #include "core/Angles.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
@@ -347,6 +348,12 @@ int FireCannon(int side, int slot, int x, int y)
             crew = ship.cannons * 4;
         }
         ship.reloadTimeLeft = ship.reloadTime = reloadRate * ship.cannons * 8 / (crew + 2);
+#ifdef PIRATES_MODERN
+        // Cheat (cheats/CheatCommands.h): the player's guns are loaded again at once.
+        if (side == 0 && g_bCheatNoReload) {
+            ship.reloadTimeLeft = 0;
+        }
+#endif
     } else {
         // The rest of the broadside spreads, less with a sound hull and a good crew, less again with bronze cannon.
         ball.heading = Sign(bearing) * ANGLE_QUARTER_TURN + ship.heading;
@@ -426,7 +433,14 @@ void CheckBattleShipsOnReef(int xLo, int yLo)
             if (side == 0) {
                 int damage = rand1((slot != 0 ? 100 : 110) - ship.hullDamage);
                 NiPoint3 position((float)x, (float)y, 0.0f);
+#ifdef PIRATES_MODERN
+                // Cheat (cheats/CheatCommands.h): the reef does not hole the player's ships.
+                if (!g_bCheatInvulnerable) {
+                    ship.hullDamage += damage / (10 - g_shipTypes[ship.type].size) / 2;
+                }
+#else
                 ship.hullDamage += damage / (10 - g_shipTypes[ship.type].size) / 2;
+#endif
                 QueuePlayOrResume3D(&g_reefSound, S3D_ShipBattle_ReefHit, position, -1, -1, -1, -1, -1.0f, -1);
                 if (slot == 0) {
                     g_battleShips[0].speed -= g_battleShips[0].speed / 4;

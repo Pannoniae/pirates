@@ -4200,3 +4200,31 @@ The user: ship "clean" keypad faces and draw the bound keys where the digits wer
   reloading; one slot shared by all Iron-man careers; a close during a sailing message box quits without saving);
   Minor Relations design gaps (pirate favour never recovers; the haven tavern is untouched; refusals do not use the
   leader's cooldown). None of it has been run in the game.
+
+## 2026-11-15 (night): the cheat console (cheats/Console, cheats/CheatCommands; [Cheats] Enabled)
+
+- One command layer (cheats/CheatCommands.cpp's table: name, argument help, handler); the console and the headless
+  harness's `cmd <line>` action (platform/HeadlessScript) are its two front ends. Names come from the game's own
+  text (g_textFormatter's @NATIONALITY, @ITEM, @PROP1 / @PROP2, @SPEC, @SPECIALSKILL, @DIFFICULTY, @SHIPTYPE,
+  @NATIONALITY @RANK; g_cityNames, g_topPirateNames, g_evilNames), matched case- and punctuation-blind on a unique
+  start of the name, then of any later word. g_strBuffer is kept across a command (the screens' text is in it).
+- The console is modal: GetRawInput runs it after its pump (so every screen pauses the same way), its frames are
+  FrameRender's overlay frames over the HUD the screen had in hand (the main menu draws, then reads input) or else
+  ClearHudNodes' held last frame; the scaled clock stands (UpdateInputLogTime(true)). Keys are taken in
+  FilterInputMessage; the key is VK_OEM_3 or scan code 0x29, whatever the layout.
+- Where the commands may run: the career's sailing loop is on (g_bIronManSailing, set for every career) for the
+  world commands; "at sea" (teleport, spawn, storm) is a read of the "Sail" input type (only the sailing loop's own
+  read uses it; the start-of-career town menu runs inside the loop, so the loop flag alone let teleport run there);
+  a sea battle is g_bBattleActive with g_battleEndCode BEC_Running; a duel is CheatDuelScope in Duel.
+- Flag sites (PIRATES_MODERN, rand() consumption unchanged): invulnerable at ShipBattleCore's hit gate (side != 0),
+  BattleCannon's reef, FleetAndLandmarks' reef, MoveShip's storm, MapShots' fort shots; noreload after FireCannon sets
+  reloadTimeLeft; speed on the flagship's target speed in MoveShip (the fleet follows it); immortal on
+  LandBattleCombat's kill test for the defenders' side (units can still rout); dance auto at the judging (pressed =
+  step), perfect on the flourish window; duel win on the opponent's driven-off test.
+- Left out: wind (direction is eased each frame towards the difficulty's wander, strength is derived from storm 0:
+  needs a per-frame override), relatives complete / reset, lostcity complete, toppirate revive (each is a chain of
+  scenes, log entries and map pieces in the game; partial writes would desync it).
+- Headless (build/run64/cheats_career.txt, new career): every command ran without a crash; the world commands, the
+  name matching, the town-menu refusal of teleport / spawn and the console's drawing (screenshot) were checked. The
+  script never left the start town's menu, so teleport, spawn and storm at sea ran only in an earlier run whose
+  at-sea test was still the loop flag (no crash). Sea battle, duel, dance and land-battle cheats were not run.

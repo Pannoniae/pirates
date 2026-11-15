@@ -19,6 +19,13 @@ bool g_bJesuitRelations = false;
 bool g_bPirateHavenRelations = false;
 bool g_bDisguisesOnFoot = false;
 int g_shotSpeedMultiplier = SHOT_SPEED_ORIGINAL;
+int g_promotionDifficulty = PROMOTION_DIFFICULTY_ORIGINAL;
+bool g_bResetFavorOnPromotion = false;
+bool g_bNoGovernorDiscount = false;
+bool g_bAttackMakesWanted = false;
+int g_attackRankCost = ATTACK_RANK_OFF;
+bool g_bEndlessWars = false;
+bool g_bEnemyMerchantsRefuse = false;
 
 const char g_textIndianNoHelp[] =
     "'Your people have shown no understanding of ours, only cruelty. Why should I help you?'";
@@ -31,6 +38,9 @@ const char g_textAbbotNoHelp[] = "'Hello, friend. I'm sorry we can't be of more 
 const char g_textPirateHunter[] = "'You're a filthy pirate-hunter! Get out of here!'";
 const char g_textHavenPlunder[] = "'How goes the plunder? Perhaps in the future we can work together.'";
 const char g_textCaptainGrudge[] = "'Get out of here! The cap'n 'll have me neck if I'm caught helpin' you!'";
+const char g_textMerchantEnemy[] = "'I'll not sell a single biscuit to the enemies of my King. Be off with you!'";
+const char g_textMerchantVillain[] =
+    "'Trade with villainous scum like you? Out of my shop before I call the guard, you black-hearted cutthroat!'";
 
 bool g_bIronManNewCareers = false;
 bool g_bIronManCareer = false;
@@ -262,6 +272,12 @@ bool SaveIronManCareerOnClose() {
 
 void SetIronManForcedLoss() {
     s_bIronManForcedLoss = true;
+}
+
+void TakeRankForAttack(int nation) {
+    if (nation >= NAT_Spanish && nation <= NAT_Dutch && (unsigned char)g_player.promotions[nation] != R_None) {
+        g_player.promotions[nation]--;
+    }
 }
 
 bool HasHavenCaptainGrudge(int cityIndex) {

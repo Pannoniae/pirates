@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cheats/CheatCommands.h"
 #include "menu/MainMenu.h"
 #include "platform/Application.h"
 #include "render/Renderer.h"
@@ -14,12 +15,16 @@
 
 namespace {
 
+const int CMD_TEXT_CAPACITY = 160;
+const int CMD_QUEUE_CAPACITY = 32;
+
 struct HeadlessAction {
     DWORD timeMs;
     char verb[8];
     char arg[32];
     int x;
     int y;
+    char text[CMD_TEXT_CAPACITY];  // a `cmd` action's line
 };
 
 HWND s_headlessWindow;
@@ -30,6 +35,9 @@ volatile LONG s_headlessHeld[256];
 CRITICAL_SECTION s_shotLock;
 char s_shotPath[32];
 bool s_bShotLockReady;
+// `cmd` lines waiting for the game's thread (RunHeadlessCommands), under s_shotLock.
+char s_commandQueue[CMD_QUEUE_CAPACITY][CMD_TEXT_CAPACITY];
+int s_commandsQueued;
 
 int HeadlessVirtualKey(const char* name) {
     static const struct {
@@ -39,7 +47,7 @@ int HeadlessVirtualKey(const char* name) {
         {"enter", VK_RETURN}, {"escape", VK_ESCAPE}, {"space", VK_SPACE}, {"up", VK_UP}, {"down", VK_DOWN},
         {"left", VK_LEFT}, {"right", VK_RIGHT}, {"tab", VK_TAB}, {"shift", VK_SHIFT}, {"control", VK_CONTROL},
         {"pageup", VK_PRIOR}, {"pagedown", VK_NEXT}, {"home", VK_HOME}, {"end", VK_END},
-        {"clear", VK_CLEAR},
+        {"clear", VK_CLEAR}, {"console", VK_OEM_3},
     };
     for (const auto& entry : s_names) {
         if (_stricmp(entry.name, name) == 0) {
@@ -163,6 +171,14 @@ DWORD WINAPI HeadlessScriptThread(void*) {
             EnterCriticalSection(&s_shotLock);
             strcpy(s_shotPath, action.arg);
             LeaveCriticalSection(&s_shotLock);
+        } else if (strcmp(action.verb, "cmd") == 0) {
+            EnterCriticalSection(&s_shotLock);
+            if (s_commandsQueued < CMD_QUEUE_CAPACITY) {
+                strcpy(s_commandQueue[s_commandsQueued++], action.text);
+            } else {
+                HeadlessLog("headless: cmd queue full");
+            }
+            LeaveCriticalSection(&s_shotLock);
         }
     }
     HeadlessLog("headless: script done");
@@ -249,6 +265,12 @@ void StartHeadlessScript(HWND window, const char* commandLine) {
         }
         if (strcmp(action.verb, "click") == 0 || strcmp(action.verb, "move") == 0) {
             sscanf(line, "%15s %7s %d %d", timeText, action.verb, &action.x, &action.y);
+        } else if (strcmp(action.verb, "cmd") == 0) {
+            // The rest of the line, as typed into the console.
+            const char* rest = strstr(line, "cmd") + strlen("cmd");
+            rest += strspn(rest, " \t");
+            strncpy(action.text, rest, sizeof(action.text) - 1);
+            action.text[strcspn(action.text, "\r\n")] = '\0';
         }
         DWORD time = (DWORD)strtoul(timeText + (timeText[0] == '+'), NULL, 10);
         action.timeMs = timeText[0] == '+' ? previous + time : time;
@@ -296,6 +318,40 @@ int HeadlessMainMenuAction() {
     }
     HeadlessLog("headless: unknown /mode");
     return -1;
+}
+
+namespace {
+class HeadlessCheatOutput : public CheatOutput {
+public:
+    virtual void Line(const char* text) {
+        HeadlessLog("headless: cmd> %s", text);
+    }
+};
+}  // namespace
+
+bool RunHeadlessCommands() {
+    if (!s_bShotLockReady) {
+        return false;
+    }
+    bool ran = false;
+    for (;;) {
+        char line[CMD_TEXT_CAPACITY];
+        EnterCriticalSection(&s_shotLock);
+        bool any = s_commandsQueued != 0;
+        if (any) {
+            strcpy(line, s_commandQueue[0]);
+            memmove(s_commandQueue[0], s_commandQueue[1], (s_commandsQueued - 1) * sizeof(s_commandQueue[0]));
+            s_commandsQueued--;
+        }
+        LeaveCriticalSection(&s_shotLock);
+        if (!any) {
+            return ran;
+        }
+        HeadlessLog("headless: cmd %s", line);
+        HeadlessCheatOutput out;
+        RunCheatCommand(line, out);
+        ran = true;
+    }
 }
 
 bool HeadlessKeyHeld(int virtualKey) {

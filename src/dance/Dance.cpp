@@ -12,6 +12,7 @@
 #include "audio/GameAudio.h"
 #include "audio/SceneSounds.h"
 #include "battle/BattleSetup.h"
+#include "cheats/CheatCommands.h"
 #include "core/Angles.h"
 #include "core/AssetIndex.h"
 #include "core/TextFormat.h"
@@ -739,6 +740,12 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
             if (i == 0) {
                 // The player's step is judged a beat into it.
                 if (!(dancer.flags & DF_JUDGED) && dancer.timeMs >= stepMs / s_danceBeatsPerBar) {
+#ifdef PIRATES_MODERN
+                    // Cheat (cheats/CheatCommands.h): the step is made for the player.
+                    if (g_bCheatDanceAuto) {
+                        dancer.pressed = dancer.step;
+                    }
+#endif
                     if (dancer.pressed == dancer.step || dancer.step == STEP_NONE) {
                         score += (pattern + hearts + 3) / ((dancer.flags & DF_FLOURISH) ? 1 : 2);
                         if (score > bestScore) {
@@ -1163,11 +1170,20 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
             }
             if (key > 0) {
                 // The right key early or late in the step is a flourish.
+#ifdef PIRATES_MODERN
+                // Cheat (cheats/CheatCommands.h): every right key is on the beat.
+                if ((g_bCheatDancePerfect || s_dancers[0].timeMs < (10 - g_difficulty) * 20 ||
+                     s_dancers[0].timeMs > stepMs - (5 - g_difficulty) * 20) &&
+                    presses < 2 && s_dancers[0].pressed == s_dancers[0].step) {
+                    s_bDanceFlourishPending = 1;
+                }
+#else
                 if ((s_dancers[0].timeMs < (10 - g_difficulty) * 20 ||
                      s_dancers[0].timeMs > stepMs - (5 - g_difficulty) * 20) &&
                     presses < 2 && s_dancers[0].pressed == s_dancers[0].step) {
                     s_bDanceFlourishPending = 1;
                 }
+#endif
                 presses++;
             }
         } while (key != 0);
