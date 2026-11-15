@@ -1,6 +1,6 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
-== Unreleased ==
+== 0.3.0 (2026-11-15) ==
 
 Features
 - Added a cheat console: the key left of 1 opens it and pauses the game. Type `help` for the commands (gold, crew, items, ships, teleport, war, towns, months, battle and minigame cheats, and more); names can be shortened and Tab completes them. Never in an Iron-man career. (game, feature)
