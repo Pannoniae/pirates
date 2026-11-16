@@ -41,6 +41,9 @@
 #include "ui/FxWidgets.h"
 #include "ui/MessageBox.h"
 #include "ui/PadGlyphs.h"
+#ifdef PIRATES_MODERN
+#include "ui/ControlsPage.h"
+#endif
 
 // The rows are 26 units apart from a fifth of the screen down; the highlight bar is 24 high and 32 wider than the
 // widest label.
@@ -150,6 +153,10 @@ static __forceinline bool IsOptionRowShown(int row)
 #ifdef PIRATES_MODERN
     case OPT_Monitor:
         return s_monitorCount > 1;
+    case OPT_ControllerLayout:
+    case OPT_Vibration:
+        // Off in Config.ini (Gamepad = 0), the pads are not read: no rows for them (D16).
+        return g_bGamepadEnabled;
 #endif
     }
     return true;
@@ -423,8 +430,8 @@ void SetOptionLabel(int row)
     case OPT_ControlScheme:
         g_textFormatter.SetText(g_controlScheme == CTRL_SCHEME_Wasd ? "Controls: WASD" : "Controls: Numpad");
         break;
-    case OPT_Gamepad:
-        g_textFormatter.SetText(g_bGamepadEnabled ? "Controller: On" : "Controller: Off");
+    case OPT_ControllerLayout:
+        g_textFormatter.SetText("Controller Layout");
         break;
     case OPT_Vibration:
         g_textFormatter.SetText(g_bGamepadVibration ? "Controller Vibration: On" : "Controller Vibration: Off");
@@ -566,8 +573,6 @@ bool IsOptionDisabled(int row)
     case OPT_ClipCursor:
         // A window's cursor is never confined (platform/Application's ClipCursorToWindow).
         return g_windowMode == WMODE_Windowed;
-    case OPT_Vibration:
-        return !g_bGamepadEnabled;
     case OPT_ChallengeCareer:
     case OPT_ChallengeCrew:
     case OPT_ChallengeBattle:
@@ -1358,10 +1363,9 @@ void RunOptionsPage(bool filesEnabled)
             ReloadKeyMaps();
             QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
             break;
-        case INPUT_KEY_REGION + OPT_Gamepad:
-            // The pads start or stop at once; written to Config.ini when the page closes.
-            SetGamepadsEnabled(!g_bGamepadEnabled);
-            QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
+        case INPUT_KEY_REGION + OPT_ControllerLayout:
+            QueuePlaySound2D(S2D_Generic_IFSelect, -1, -1, -1, NULL, -1.0f, -1);
+            RunControlsPage();
             break;
         case INPUT_KEY_REGION + OPT_Vibration:
             g_bGamepadVibration = !g_bGamepadVibration;

@@ -163,6 +163,36 @@ Made during the work (the user reviews these in the morning):
 - D34. **Headless runs can fake the family**: `pad xbox|playstation|nintendo` re-plugs the script's pad with an Xbox
   Series, DualSense or Switch Pro pad's USB ids, so SDL's type, and the glyphs and the page, follow.
 
+## v2 (2026-11-16, after the user's first test)
+
+The user's verdict on v1: most screens unusable with a pad, no indication anywhere of what to press, the left stick
+in menus erratic ("feels like there's zero deadzone", "only registers sometimes"), the controls page art "deepfried".
+The goal, agreed: **a pad player always knows where they are and what to press, the same input does the same thing
+everywhere, and it feels native to the game, not an afterthought** (bindings may change).
+
+- D35. **One menu navigation for every menu** (input/Input.cpp, GetModernMenuGamepadKey): the d-pad and the left
+  stick are the same arrows with the same repeat (first repeat after 400 ms, then every 120 ms). A stick engages past
+  0.3 of its travel beyond the dead zone on its stronger axis and holds until it is back under 0.1; it turns to the
+  other axis only when that one clearly takes over. The cause of v1's stick: the original map fired on the dead
+  zone's edge but needed half the travel to name a direction, so a slow push was swallowed, and a stick resting on
+  the edge pressed again on every wobble (its channels also fell through as button codes). **Menu bindings:** A
+  confirm, B back, LB / RB the pause menu's tabs (was LT / RT), LT / RT their own codes (the trade screen's whole
+  row), Start back to the game from the pause menu, X / Y the screen's own actions (always in its legend), the right
+  stick up / down the original's Home / Page Up (the Pedia's entries, the map's zoom).
+- D36. **Back opens the map at sea** (and on land), as modern games put the map on View; RB no longer does (one
+  button per action). **Start opens the pause menu in every scene, the dance included.** The controls page moves off
+  Back into the options: a **Controller Layout** row, opening on the scene played last, LB / RB (or left / right)
+  through every scene's page. The options' **Controller On/Off row is gone** (Config.ini's `Gamepad = 0` stays);
+  Controller Layout and Vibration show only with the pads read.
+- D37. **A legend bar on every screen** while the pad is the device in use (ui/PadLegend.h): "<A> Select   <B> Back"
+  at the bottom right of the 4:3 interface, over the tabs in the pause menu. Each screen declares its legend with a
+  PadLegendScope for as long as it runs; the innermost one is drawn by RenderFrame each frame, so nested screens and
+  message boxes cover their parents' and a screen's legend changes with its state (`Set`). Wording: short verbs,
+  three spaces between entries, the screen's own actions first, then the shared ones (pages, back). In the scenes
+  the keypad overlay stays the legend (the user likes it); its line names what the keypad has no key for.
+- D38. **Controls page art: real product photos** of the three pads, cut out, no stylisation (the user: "use a
+  photo"), 2048 x 1024.
+
 ## State at the end of the night (2026-11-16)
 
 Branch `gamepad`: 2292714 (foundation, art), a0732c5 (navigation, glyphs, prompts, keypad, controls page, Start

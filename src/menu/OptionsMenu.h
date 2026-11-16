@@ -73,8 +73,8 @@ enum eOptionRow {
     OPT_SailsAndFlags,
 #ifdef PIRATES_MODERN
     OPT_ControlScheme,        // the key map, the number pad's or WASD (input/Input.h's eControlScheme)
-    OPT_Gamepad,              // the gamepads read or not (platform/Gamepad.h's g_bGamepadEnabled)
-    OPT_Vibration,            // the gamepads' rumble (platform/Gamepad.h's g_bGamepadVibration); greyed without pads
+    OPT_ControllerLayout,     // opens the controls page (ui/ControlsPage.h); with the pads read (Config.ini's Gamepad)
+    OPT_Vibration,            // the gamepads' rumble (platform/Gamepad.h's g_bGamepadVibration); with the pads read
     OPT_ShipHails,            // how long a ship's hail lines are shown (sailing/SailingRender.h's g_shipHailPercent)
     OPT_GameplayFixes,        // opens the list of the gameplay fixes (game/GameGlobals.h's eGameplayFix) to toggle
     OPT_Challenge,            // opens the Challenge settings' first page

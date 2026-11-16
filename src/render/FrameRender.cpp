@@ -36,6 +36,9 @@
 #include "terrain/LandscapeConfig.h"
 #include "terrain/Terrain.h"
 #include "ui/FxWidgets.h"
+#ifdef PIRATES_MODERN
+#include "ui/PadLegend.h"
+#endif
 
 // RenderFrame's keepHud of the frame before.
 static bool s_bLastFrameKeptHud;
@@ -241,6 +244,11 @@ void RenderFrame(bool keepHud, float flashDuration, const NiPoint3* lightCentre)
     g_spBackdropRoot->Update(0.0f, true);
     g_spBackdropRoot->UpdateEffects();
     g_spBackdropRoot->UpdateProperties();
+#ifdef PIRATES_MODERN
+    // The pad's legend bar for the screen shown (ui/PadLegend.h), over its HUD: before the interface's update, which
+    // gives its text its properties.
+    DrawPadLegend();
+#endif
     g_spInterfaceRoot->Update(0.0f, true);
     g_spInterfaceRoot->UpdateEffects();
     g_spInterfaceRoot->UpdateProperties();

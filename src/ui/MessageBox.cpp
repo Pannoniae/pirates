@@ -25,6 +25,10 @@
 #include "render/Widescreen.h"
 #include "sailing/WorldLocations.h"
 #include "ui/FFont.h"
+#ifdef PIRATES_MODERN
+#include "ui/PadGlyphs.h"
+#include "ui/PadLegend.h"
+#endif
 
 // Lines of a box's text.
 static const int s_messageBoxMaxLines = 64;
@@ -557,6 +561,11 @@ int ShowMessageBox(int x, int y, const char* image, unsigned int disabledOptions
     }
     FlushInput();
     SetCursor(previousCursor);
+#ifdef PIRATES_MODERN
+    // The pad's legend (ui/PadLegend.h): a choice, or a message to go on from; a timed message closes itself.
+    PadLegendScope legend(optionCount > 0 ? (noEscape ? "<A> Select" : "<A> Select   <B> Back")
+                          : timeoutMs == MESSAGE_BOX_NO_TIMEOUT ? "<A> Continue" : NULL);
+#endif
 
     int result;
     for (;;) {
@@ -685,6 +694,15 @@ int ShowMessageBox(int x, int y, const char* image, unsigned int disabledOptions
 
         int key = GetInput("Menu");
         int cursorY = g_cursorY + 1;
+#ifdef PIRATES_MODERN
+        // While the pad is the device in use the mouse's place does not choose: the box opened with its line
+        // selected (D26), and a mouse resting over the box took that from it at the first frame. A real mouse move
+        // makes the mouse the device in use again (platform/Gamepad.h).
+        if (UsePadPrompts()) {
+            lastCursorX = g_cursorX;
+            lastCursorY = cursorY;
+        }
+#endif
         if (lastCursorX != g_cursorX || lastCursorY != cursorY) {
             int option = (int)((unsigned int)(cursorY - optionTop) / (unsigned int)lineHeight);
             lastCursorX = g_cursorX;

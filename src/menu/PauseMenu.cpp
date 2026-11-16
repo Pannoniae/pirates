@@ -33,6 +33,9 @@
 #include "ui/MapScreen.h"
 #include "ui/StatusScreen.h"
 #include "game/CityQueries.h"
+#ifdef PIRATES_MODERN
+#include "ui/PadLegend.h"
+#endif
 
 const char* g_menuFontFiles[MENU_FONT_COUNT] = {"capt kidd 30pt.fnt", "capt kidd 48pt.fnt", "piratesHand.fnt"};
 
@@ -65,6 +68,34 @@ static inline int TabX(int page)
 {
     return page * s_tabSpacing + s_firstTabX;
 }
+
+#ifdef PIRATES_MODERN
+// The pad's legend on a page (ui/PadLegend.h): what the page takes, then the tabs and the way out, which every page
+// shares.
+#define PAUSE_MENU_LEGEND_TABS "<LB> <RB> Pages   <B> Resume"
+static const char* GetPauseMenuPageLegend(int page)
+{
+    switch (page) {
+    case PMP_Status:
+    case PMP_Log:
+        return "<LS> Scroll   " PAUSE_MENU_LEGEND_TABS;
+    case PMP_Fleet:
+        return "<A> Orders   " PAUSE_MENU_LEGEND_TABS;
+    case PMP_Player:
+        return "<A> Replay   " PAUSE_MENU_LEGEND_TABS;
+    case PMP_TreasureMaps:
+        return "<DPADLEFT> <DPADRIGHT> Maps   " PAUSE_MENU_LEGEND_TABS;
+    case PMP_Map:
+        return "<X> Cities   <Y> Panel   <RS> Zoom   " PAUSE_MENU_LEGEND_TABS;
+    case PMP_Pedia:
+        return "<A> Open   <X> <Y> Entries   " PAUSE_MENU_LEGEND_TABS;
+    case PMP_Options:
+    case PMP_Files:
+        return "<A> Select   " PAUSE_MENU_LEGEND_TABS;
+    }
+    return PAUSE_MENU_LEGEND_TABS;
+}
+#endif
 
 // The scrollbar the mouse wheel moves (FXE_WheelUp / FXE_WheelDown): the pedia article's, when it has one.
 static NiPointer<FxScrollbar> GetWheelScrollbar()
@@ -388,8 +419,16 @@ void PauseMenu::Run(int page, bool filesEnabled, bool playerEnabled, bool pauseA
         m_page = page;
     }
     Open(filesEnabled, playerEnabled, pauseAudio);
+#ifdef PIRATES_MODERN
+    // The pad's legend for each page (ui/PadLegend.h, D37); a page's own states (a list opened over it, a message
+    // box) put theirs over it.
+    PadLegendScope legend(NULL);
+#endif
     while (m_pageChanged) {
         m_pageChanged = false;
+#ifdef PIRATES_MODERN
+        legend.Set(GetPauseMenuPageLegend(m_page));
+#endif
         if (m_shownPage != m_page) {
             if (m_buttons[m_shownPage]->m_enabled) {
                 FAnimation* animation = m_buttons[m_shownPage]->m_animation;
@@ -554,6 +593,19 @@ bool PauseMenu::HandleKey(int key, bool filesEnabled, bool playerEnabled, bool p
         } else if (key == INPUT_KEY_VIRTUAL + VK_NEXT) {
             key = INPUT_KEY_VIRTUAL + VK_F12;
         }
+#ifdef PIRATES_MODERN
+        // The pad (D35): LB / RB the previous / next tab, as modern games page; Start back to the game.
+        if (key == INPUT_KEY_GAMEPAD + GPAD_WHITE) {
+            key = INPUT_KEY_VIRTUAL + VK_F11;
+        } else if (key == INPUT_KEY_GAMEPAD + GPAD_BLACK) {
+            key = INPUT_KEY_VIRTUAL + VK_F12;
+        } else if (key == INPUT_KEY_GAMEPAD + GPAD_START) {
+            QueuePlaySound2D(S2D_Generic_IFSelect, -1, -1, -1, NULL, -1.0f, -1);
+            m_page = PMP_ReturnToGame;
+            m_pageChanged = true;
+            return true;
+        }
+#endif
     }
     // With the menu closed, F11 / F12 open it on page playerEnabled (the status page when the sailing loop calls).
     int page = playerEnabled;

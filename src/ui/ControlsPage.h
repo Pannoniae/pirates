@@ -4,8 +4,9 @@
 #ifdef PIRATES_MODERN
 
 // The controls page (docs/features/gamepad.md): the active pad family's controller over the chart, with a callout
-// from each button the scene uses to what it does there, as the Xbox build's controller diagram. Opened by the pad's
-// Back in a scene (the input read, GetRawInput), closed by B, Back, A, Escape, Enter or a click.
+// from each button the scene uses to what it does there, as the Xbox build's controller diagram. Opened by the
+// options' Controller Layout row (D36: the pad's Back is the map at sea), on the scene played last; LB / RB turn to
+// the other scenes' pages; closed by B, A, Escape, Enter or a click.
 enum eControlsScene {
     CTS_Sailing = 0,
     CTS_OnLand = 1,     // the landing party
@@ -19,9 +20,11 @@ enum eControlsScene {
 
 // The page's scene for an input read's type ("Sail", "Battle", ...), -1 for one without a page (the menus).
 int GetControlsScene(const char* inputType);
-// Shows the page of the input type's scene, standing the scene still, and gives the input read's text buffer, text
-// size and click regions back. False (nothing shown) for a type without a page, or with the page already up.
-bool RunControlsPage(const char* inputType);
+// The input read's type, by GetRawInput: a scene's makes it the one the page opens on.
+void NoteControlsScene(const char* inputType);
+// Shows the page of the scene played last (sailing before any), and gives the caller's text buffer, text size and
+// click regions back. False (nothing shown) with the page already up.
+bool RunControlsPage();
 
 #endif
 

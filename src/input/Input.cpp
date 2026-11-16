@@ -31,6 +31,7 @@
 #include "platform/WinMain.h"
 #ifdef PIRATES_MODERN
 #include "cheats/Console.h"
+#include "platform/Application.h"
 #include "platform/CrashHandler.h"
 #include "platform/Gamepad.h"
 #include "ui/ControlsPage.h"
@@ -398,6 +399,197 @@ bool GamepadButtonFired(int pad, int channel) {
     return state.nextRepeatMs != 0;
 }
 
+#ifdef PIRATES_MODERN
+// ---- The menus' navigation (docs/features/gamepad.md D35)
+//
+// One reading of the pad for every menu: the d-pad and the left stick are the same arrows with the same repeat. The
+// original's maps fired a stick on its dead zone's edge but asked for half its travel to name a direction, so a slow
+// push was swallowed, and a stick resting on the edge pressed again on every wobble. Here a stick engages past
+// s_navStickEngage on its stronger axis and holds until it is back under s_navStickRelease (the values are of the
+// travel past the dead zone); it turns to the other axis only when that one has clearly taken over.
+static const float s_navStickEngage = 0.3f;
+static const float s_navStickRelease = 0.1f;
+static const unsigned int s_navRepeatDelayMs = 400;
+static const unsigned int s_navRepeatMs = 120;
+
+enum eNavDirection {
+    NAV_None = 0,
+    NAV_Up = 1,
+    NAV_Down = 2,
+    NAV_Left = 3,
+    NAV_Right = 4,
+};
+
+// A direction being held and when it fires next.
+struct NavRepeat {
+    int direction;
+    unsigned int nextMs;
+};
+
+static int s_navDpadHeld;
+static int s_navLeftStickHeld;
+static int s_navRightStickHeld;
+static NavRepeat s_navRepeat;
+static NavRepeat s_navRightRepeat;
+
+static int GetStickDirection(float x, float y, int held) {
+    float absX = (float)fabs((double)x);
+    float absY = (float)fabs((double)y);
+    if (held != NAV_None) {
+        bool vertical = held == NAV_Up || held == NAV_Down;
+        float along = vertical ? y : x;
+        float across = vertical ? absX : absY;
+        int same = vertical ? (along > 0.0f ? NAV_Up : NAV_Down) : (along > 0.0f ? NAV_Right : NAV_Left);
+        float absAlong = (float)fabs((double)along);
+        if (same == held && absAlong >= s_navStickRelease && !(across >= s_navStickEngage && across > absAlong * 2.0f)) {
+            return held;
+        }
+    }
+    if (absX < s_navStickEngage && absY < s_navStickEngage) {
+        return NAV_None;
+    }
+    if (absY >= absX) {
+        return y > 0.0f ? NAV_Up : NAV_Down;
+    }
+    return x > 0.0f ? NAV_Right : NAV_Left;
+}
+
+static int GetDpadDirection(const GamepadInput& pad, int held) {
+    static const int s_dpadChannels[5] = {-1, GPAD_DPAD_UP, GPAD_DPAD_DOWN, GPAD_DPAD_LEFT, GPAD_DPAD_RIGHT};
+    if (held != NAV_None && pad.channels[s_dpadChannels[held]].value != 0.0f) {
+        return held;
+    }
+    for (int direction = NAV_Up; direction <= NAV_Right; direction++) {
+        if (pad.channels[s_dpadChannels[direction]].value != 0.0f) {
+            return direction;
+        }
+    }
+    return NAV_None;
+}
+
+// The direction when it fires: as it comes, then after the delay, then at the repeat rate. Timed by the clock, not
+// g_gamepadTimeMs: that one gains a millisecond on every read within a tick (UpdateGamepads keeps it rising), and
+// the menus read in tight loops, so it ran about five times as fast as the clock and the original's repeats with it.
+static int FireNavRepeat(NavRepeat& repeat, int direction) {
+    unsigned int now = GetElapsedTimeMs();
+    if (direction == NAV_None) {
+        repeat.direction = NAV_None;
+        return NAV_None;
+    }
+    if (direction != repeat.direction) {
+        repeat.direction = direction;
+        repeat.nextMs = now + s_navRepeatDelayMs;
+        return direction;
+    }
+    if ((int)(now - repeat.nextMs) < 0) {
+        return NAV_None;
+    }
+    repeat.nextMs += s_navRepeatMs;
+    if ((int)(now - repeat.nextMs) >= 0) {
+        repeat.nextMs = now + s_navRepeatMs;
+    }
+    return direction;
+}
+
+static int GetNavArrowKey(int direction) {
+    switch (direction) {
+    case NAV_Up:
+        return INPUT_KEY_VIRTUAL + VK_UP;
+    case NAV_Down:
+        return INPUT_KEY_VIRTUAL + VK_DOWN;
+    case NAV_Left:
+        return INPUT_KEY_VIRTUAL + VK_LEFT;
+    case NAV_Right:
+        return INPUT_KEY_VIRTUAL + VK_RIGHT;
+    }
+    return 0;
+}
+
+// The arrow the d-pad or the left stick fires this read (0: none); the d-pad wins while it is held.
+static int ReadNavArrow(const GamepadInput& pad) {
+    s_navDpadHeld = GetDpadDirection(pad, s_navDpadHeld);
+    s_navLeftStickHeld =
+        GetStickDirection(pad.channels[GPAD_LEFT_X].value, pad.channels[GPAD_LEFT_Y].value, s_navLeftStickHeld);
+    int direction = s_navDpadHeld != NAV_None ? s_navDpadHeld : s_navLeftStickHeld;
+    int fired = FireNavRepeat(s_navRepeat, direction);
+    if (fired != NAV_None && g_bHeadlessTest) {
+        // For the scripted runs to count the steps.
+        char text[64];
+        sprintf(text, "headless: pad nav %d at %u\n", fired, GetElapsedTimeMs());
+        OutputDebugStringA(text);
+    }
+    return GetNavArrowKey(fired);
+}
+
+// The right stick up or down, with the same repeat: the original's Home (up) and Page Up (down), the Pedia's next and
+// previous entry and the map's zoom.
+static int ReadNavRightStick(const GamepadInput& pad) {
+    s_navRightStickHeld = GetStickDirection(0.0f, pad.channels[GPAD_RIGHT_Y].value, s_navRightStickHeld);
+    switch (FireNavRepeat(s_navRightRepeat, s_navRightStickHeld)) {
+    case NAV_Up:
+        return INPUT_KEY_VIRTUAL + VK_HOME;
+    case NAV_Down:
+        return INPUT_KEY_VIRTUAL + VK_PRIOR;
+    }
+    return 0;
+}
+
+// The buttons the menus take as they are (INPUT_KEY_GAMEPAD + the channel), on the press: the sticks' and the
+// d-pad's channels are not among them (they are the arrows).
+static int ReadMenuButton(const GamepadInput& pad) {
+    static const int s_menuButtons[] = {GPAD_START, GPAD_BACK, GPAD_X, GPAD_Y, GPAD_WHITE, GPAD_BLACK,
+                                        GPAD_LEFT_TRIGGER, GPAD_RIGHT_TRIGGER, GPAD_LEFT_THUMB, GPAD_RIGHT_THUMB};
+    for (int i = 0; i < (int)(sizeof(s_menuButtons) / sizeof(s_menuButtons[0])); i++) {
+        if (WasPressed(pad.channels[s_menuButtons[i]])) {
+            return INPUT_KEY_GAMEPAD + s_menuButtons[i];
+        }
+    }
+    return 0;
+}
+
+// The "Menu" map (D35): A Enter, B Escape, the arrows from the d-pad and the left stick, the right stick the
+// original's Home / Page Up, every other button itself: LB / RB the pause menu's tabs (PauseMenu::HandleKey), LT /
+// RT the trade screen's whole row, Start the way out of the pause menu, X and Y the screens' own actions.
+static int GetModernMenuGamepadKey() {
+    const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
+    int arrow = ReadNavArrow(pad);
+    int rightStick = ReadNavRightStick(pad);
+    if (WasPressed(pad.channels[GPAD_A])) {
+        return '\r';
+    }
+    if (WasPressed(pad.channels[GPAD_B])) {
+        return '\x1b';
+    }
+    if (arrow != 0) {
+        return arrow;
+    }
+    int button = ReadMenuButton(pad);
+    if (button != 0) {
+        return button;
+    }
+    return rightStick;
+}
+
+// The "Map" map (sailing's map, not the pause menu's page): A and B close it, the arrows as the menus', the right
+// stick zooms; Start opens the pause menu (it is the sailing loop's Escape).
+static int GetModernMapGamepadKey() {
+    const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
+    int arrow = ReadNavArrow(pad);
+    int rightStick = ReadNavRightStick(pad);
+    if (WasPressed(pad.channels[GPAD_A]) || WasPressed(pad.channels[GPAD_B]) || WasPressed(pad.channels[GPAD_BACK])) {
+        return '\x1b';
+    }
+    if (arrow != 0) {
+        return arrow;
+    }
+    int button = ReadMenuButton(pad);
+    if (button != 0) {
+        return button;
+    }
+    return rightStick;
+}
+#endif
+
 static int GetShellGamepadKey() {
     const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
     if (WasPressed(pad.channels[GPAD_A])) {
@@ -536,7 +728,12 @@ static int GetDanceGamepadKey() {
         return INPUT_KEY_VIRTUAL + VK_UP;
     }
     if (WasPressed(pad.channels[GPAD_START])) {
+#ifdef PIRATES_MODERN
+        // Start opens the pause menu in every scene (D27, D36): the dance's Escape does that too.
+        return VK_ESCAPE;
+#else
         return 'P';
+#endif
     }
     if (WasPressed(pad.channels[GPAD_DPAD_UP])) {
         return INPUT_KEY_VIRTUAL + VK_UP;
@@ -608,9 +805,16 @@ static int GetSailGamepadKey() {
     } else if (WasPressed(pad.channels[GPAD_Y])) {
         return '\t';
     }
+#ifdef PIRATES_MODERN
+    // Back (View) opens the map, as modern games have it (D36), in place of the Xbox's Black (RB).
+    if (WasPressed(pad.channels[GPAD_BACK])) {
+        return INPUT_KEY_VIRTUAL + VK_F6;
+    }
+#else
     if (WasPressed(pad.channels[GPAD_BLACK])) {
         return INPUT_KEY_VIRTUAL + VK_F6;
     }
+#endif
     if (WasPressed(pad.channels[GPAD_WHITE])) {
         return INPUT_KEY_VIRTUAL + VK_F3;
     }
@@ -795,10 +999,18 @@ static int GetGamepadKey(const char* inputType) {
             return GetShellGamepadKey();
         }
         if (_stricmp(inputType, "Menu") == 0) {
+#ifdef PIRATES_MODERN
+            return GetModernMenuGamepadKey();
+#else
             return GetMenuGamepadKey();
+#endif
         }
         if (_stricmp(inputType, "Map") == 0) {
+#ifdef PIRATES_MODERN
+            return GetModernMapGamepadKey();
+#else
             return GetMapGamepadKey();
+#endif
         }
         if (_stricmp(inputType, "Duel") == 0) {
             return GetDuelGamepadKey();
@@ -1066,11 +1278,8 @@ int GetRawInput(const char* inputType) {
         int gamepadKey = GetGamepadKey(inputType);
 #ifdef PIRATES_MODERN
         s_bLastInputGamepad = gamepadKey != 0;
-        // The pad's Back in a scene shows the scene's controls page (ui/ControlsPage.h), the scene standing still;
-        // the Xbox's controller help was on Back. The menus have no page and get the button as before.
-        if (gamepadKey == INPUT_KEY_GAMEPAD + GPAD_BACK && RunControlsPage(inputType)) {
-            return 0;
-        }
+        // The scene read last is the one the options' Controller Layout page opens on (ui/ControlsPage.h).
+        NoteControlsScene(inputType);
 #endif
         int typed = g_lastCharTyped;
         int pressed = g_lastVKeyPressed;
