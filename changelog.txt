@@ -1,5 +1,11 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== Unreleased ==
+
+Features
+- Controllers work: Xbox, PlayStation, Switch Pro and other gamepads, plugged in before or during the game, with the Xbox version's button layout (its Black and White buttons are the shoulder buttons) and rumble in sea battles. `Gamepad` and `Vibration` in `Config.ini`'s `[Modern]` group, and Controller and Controller Vibration on the options page, turn them off. (game, feature)
+- Pulling out the controller you are playing with pauses the game with a message until you plug it back in or carry on with the keyboard and mouse. (game, feature)
+
 == 0.3.1 (2026-11-16) ==
 
 Fixes (always on)

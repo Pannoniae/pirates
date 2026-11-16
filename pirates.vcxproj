@@ -118,14 +118,17 @@
     <PiratesDxvk>$(ProjectDir)artifacts\dxvk\</PiratesDxvk>
     <PiratesD3d9Lib Condition="'$(Platform)'=='x64'">$(IntDir)d3d9x64.lib</PiratesD3d9Lib>
     <PiratesD3d9Lib Condition="'$(Platform)'!='x64'">d3d9.lib</PiratesD3d9Lib>
+    <!-- SDL3 (checked in at third_party\SDL3, the release's VC development package without the PDBs, the test
+         library and arm64): the gamepads (platform/Gamepad.cpp). -->
+    <PiratesSdl3>$(ProjectDir)third_party\SDL3\</PiratesSdl3>
     <PiratesBits Condition="'$(Platform)'=='x64'">64</PiratesBits>
     <PiratesBits Condition="'$(Platform)'!='x64'">32</PiratesBits>
     <!-- The game code's floating-point model (/p:PiratesFpModel=Precise for a measurement build): Fast contracts
          a * b + c into FMA under AVX2, which the original's x87 never does (NOTES.md 2026-11-13). -->
     <PiratesFpModel Condition="'$(PiratesFpModel)'==''">Fast</PiratesFpModel>
     <!-- External: the game's warning level does not apply to the libraries' headers. -->
-    <ExternalIncludePath>$(ExternalIncludePath);$(PiratesGamebryo122Include);$(PiratesD3dx)include;$(PiratesMiles9)include;$(PiratesBink)include</ExternalIncludePath>
-    <LibraryPath>$(LibraryPath);$(PiratesGamebryo122Lib)$(PiratesArch);$(PiratesD3dx)release\lib\$(PiratesArch);$(PiratesMiles9)lib\$(PiratesMilesArch);$(PiratesBink)lib\$(PiratesArch)</LibraryPath>
+    <ExternalIncludePath>$(ExternalIncludePath);$(PiratesGamebryo122Include);$(PiratesD3dx)include;$(PiratesMiles9)include;$(PiratesBink)include;$(PiratesSdl3)include</ExternalIncludePath>
+    <LibraryPath>$(LibraryPath);$(PiratesGamebryo122Lib)$(PiratesArch);$(PiratesD3dx)release\lib\$(PiratesArch);$(PiratesMiles9)lib\$(PiratesMilesArch);$(PiratesBink)lib\$(PiratesArch);$(PiratesSdl3)lib\$(PiratesArch)</LibraryPath>
   </PropertyGroup>
 
   <!-- Both modes. -->
@@ -203,7 +206,7 @@
       <!-- /HIGHENTROPYVA exists only for x64: the x86 linker refuses the switch in either form (LNK1246). -->
       <AdditionalOptions Condition="'$(Platform)' == 'x64'">/HIGHENTROPYVA:NO /CETCOMPAT:NO %(AdditionalOptions)</AdditionalOptions>
       <AdditionalOptions Condition="'$(Platform)' != 'x64'">/CETCOMPAT:NO %(AdditionalOptions)</AdditionalOptions>
-      <AdditionalDependencies>$(PiratesGamebryo122Libs);d3dx9.lib;$(PiratesD3d9Lib);dxguid.lib;dinput8.lib;$(PiratesMilesLib);$(PiratesBinkLib);winmm.lib;version.lib;shcore.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>$(PiratesGamebryo122Libs);d3dx9.lib;$(PiratesD3d9Lib);dxguid.lib;dinput8.lib;$(PiratesMilesLib);$(PiratesBinkLib);SDL3.lib;winmm.lib;version.lib;shcore.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <UACExecutionLevel>AsInvoker</UACExecutionLevel>
       <!-- src/cpu_gate.cpp: checks the CPU for the AVX2 build's features before the CRT starts, then chains to
            WinMainCRTStartup. -->
@@ -642,6 +645,7 @@
       <PiratesRuntime Include="$(PiratesD3dx)release\bin\$(PiratesArch)\D3DCompiler_43.dll" />
       <PiratesRuntime Include="$(PiratesMiles9)runtime\$(PiratesMilesArch)\*.dll" />
       <PiratesRuntime Include="$(PiratesBink)runtime\$(PiratesArch)\*.dll" />
+      <PiratesRuntime Include="$(PiratesSdl3)lib\$(PiratesArch)\SDL3.dll" />
     </ItemGroup>
     <Copy SourceFiles="@(PiratesRuntime)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
     <!-- Miles 9.3's codecs and filters (the MP3 decoder): AudioDriver::Init points Miles at miles9\ (the game folder's

@@ -32,6 +32,7 @@
 #ifdef PIRATES_MODERN
 #include "cheats/Console.h"
 #include "platform/CrashHandler.h"
+#include "platform/Gamepad.h"
 #endif
 #include "quest/TreasureMaps.h"
 #include "render/AdvancedLighting.h"
@@ -166,6 +167,13 @@ bool FilterInputMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     bool mouseMapped = false;
     int mouseX = 0;  // the HUD point
     int mouseY = 0;
+    // The keyboard and mouse as the device in use (platform/Gamepad.h): a key, a button, the wheel, or a real move.
+    if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_MOUSEWHEEL
+        || (msg >= WM_LBUTTONDOWN && msg <= WM_XBUTTONDBLCLK)) {
+        NoteKeyboardMouseInput();
+    } else if (msg == WM_MOUSEMOVE) {
+        NoteMouseMoveInput((short)LOWORD(lParam), (short)HIWORD(lParam));
+    }
     if (msg >= WM_MOUSEFIRST && msg <= WM_XBUTTONDBLCLK && msg != WM_MOUSEWHEEL && msg != WM_XBUTTONDOWN) {
         MapMouseToHud((short)LOWORD(lParam), (short)HIWORD(lParam), &mouseX, &mouseY);
         lParam = MapMouseLParam(lParam);
@@ -976,6 +984,10 @@ static void UpdateFreeCamera() {
 }
 
 int GetRawInput(const char* inputType) {
+#ifdef PIRATES_MODERN
+    // A pad pulled out while in use stops the game here with a message (platform/Gamepad.h).
+    RunGamepadDisconnectPause();
+#endif
     int messages = 1;
     int reads = 0;
     for (;;) {

@@ -203,6 +203,9 @@ void MoveShip(int shipIndex)
         if (!(g_gameFlags & GF_Paused)) {
             int previousRudder = s.rudder;
             s.rudder = (short)(GetInputAxis(INPUT_AXIS_X, "Sail") * 2);
+            // The WinMM joystick, read only with g_joystickEnabled, which nothing sets. The modern build drops it:
+            // its pads steer through GetInputAxis (the left stick), and an XInput pad is also WinMM's joystick 1.
+#ifndef PIRATES_MODERN
             if (g_joystickEnabled != 0) {
                 JOYINFOEX joystick = {sizeof(JOYINFOEX), JOY_RETURNALL};
                 joyGetPosEx(JOYSTICKID1, &joystick);
@@ -231,6 +234,7 @@ void MoveShip(int shipIndex)
                     s.rudder = 2;
                 }
             }
+#endif
             if (s.rudder != 0) {
                 s.targetHeading = 0;
             } else if (s.targetHeading != 0) {

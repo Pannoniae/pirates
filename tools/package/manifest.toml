@@ -73,6 +73,12 @@ dest = "binkw64.dll"
 src = "artifacts/extracted/bink-med2/runtime/x64/binkw64.dll"
 what = "Bink Video, x64"
 
+# The gamepad layer (platform/Gamepad.cpp): SDL3's gamepad API, checked in at third_party/SDL3 (docs/features/gamepad.md).
+[[file]]
+dest = "SDL3.dll"
+src = "third_party/SDL3/lib/x64/SDL3.dll"
+what = "SDL 3.4.20, x64: the gamepads"
+
 [[file]]
 dest = "KeyMap_WASD.ini"
 src = "dist/KeyMap_WASD.ini"
@@ -115,6 +121,11 @@ template = true
 dest = "pirates64_license_dxvk.txt"
 src = "artifacts/dxvk/{dxvk}/LICENSE"
 what = "DXVK's licence (zlib)"
+
+[[file]]
+dest = "pirates64_license_sdl3.txt"
+src = "third_party/SDL3/LICENSE.txt"
+what = "SDL's licence (zlib)"
 
 # Sharp text: the game's font textures at 4x (2x for the 1024-wide ones), made from the original textures by
 # tools/assets/font_hires.py (docs/features/fonts.md). Loaded by path in place of the original texture

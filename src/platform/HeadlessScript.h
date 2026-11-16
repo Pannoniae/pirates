@@ -25,6 +25,15 @@
 //     <ms> cmd <line>        the rest of the line run through the cheats' command layer (cheats/CheatCommands.h),
 //                            as the console runs it, at the game's next input read; its output lines are written as
 //                            "headless: cmd> ..."
+//     <ms> pad <button> [<ms>] a button of the script's gamepad pressed, held for the time (default 100 ms), let go
+//                            (names, by position as the game reads them: a b x y (bottom, right, left, top),
+//                            black white (the right and left shoulder buttons), start back, lthumb rthumb (the
+//                            sticks' clicks), up down left right (the d-pad))
+//     <ms> pad unplug|plug   the script's gamepad pulled out / plugged in again
+//     <ms> stick <left|right> <x> <y> <ms>  a stick held at (x, y), each -1..1 with y up, for the time, then centred
+//     <ms> trigger <left|right> <v> <ms>    a trigger held at v (0..1) for the time, then let go
+// The script's gamepad is an SDL virtual pad, attached when the pads start (platform/Gamepad.cpp) and the only pad a
+// /headlesstest run reads (none of the machine's own); its rumble is written as "headless: pad rumble <low> <high>".
 // Key names also take "console" (the console's key, VK_OEM_3).
 // <ms> is the time since the script started; "+<ms>" is the time after the previous action. Each action is
 // written to the debugger output ("headless: ...").
@@ -43,6 +52,16 @@ void HeadlessCaptureFrame();
 // Runs the `cmd` lines the script has queued, on the game's thread (cheats/Console.h's RunConsoleIfRequested, from
 // GetRawInput). True when one ran.
 bool RunHeadlessCommands();
+// The script's gamepad as the actions left it: SDL_GamepadButton bits (the first HEADLESS_PAD_BUTTONS, SOUTH to
+// DPAD_RIGHT), SDL_GamepadAxis values (SDL's ranges: y down, a trigger at rest -32768), and whether it is plugged in.
+#define HEADLESS_PAD_BUTTONS 15
+#define HEADLESS_PAD_AXES 6
+struct HeadlessPadState {
+    unsigned int buttons;
+    short axes[HEADLESS_PAD_AXES];
+    bool plugged;
+};
+void GetHeadlessPad(HeadlessPadState* state);
 #endif
 
 #endif

@@ -6,6 +6,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_joystick.h>
+
 #include "cheats/CheatCommands.h"
 #include "menu/MainMenu.h"
 #include "platform/Application.h"
@@ -24,8 +27,14 @@ struct HeadlessAction {
     char arg[32];
     int x;
     int y;
+    float fx;  // `stick`'s x and y, `trigger`'s value
+    float fy;
     char text[CMD_TEXT_CAPACITY];  // a `cmd` action's line
 };
+
+static_assert(HEADLESS_PAD_BUTTONS == SDL_GAMEPAD_BUTTON_DPAD_RIGHT + 1,
+              "the script's pad has SDL's standard buttons");
+static_assert(HEADLESS_PAD_AXES == SDL_GAMEPAD_AXIS_COUNT, "the script's pad has SDL's axes");
 
 HWND s_headlessWindow;
 HeadlessAction* s_headlessActions;
@@ -38,6 +47,43 @@ bool s_bShotLockReady;
 // `cmd` lines waiting for the game's thread (RunHeadlessCommands), under s_shotLock.
 char s_commandQueue[CMD_QUEUE_CAPACITY][CMD_TEXT_CAPACITY];
 int s_commandsQueued;
+// The script's gamepad (GetHeadlessPad): its buttons, its axes (the triggers at rest), and pulled out.
+volatile LONG s_padButtons;
+volatile LONG s_padAxes[HEADLESS_PAD_AXES] = {0, 0, 0, 0, SDL_JOYSTICK_AXIS_MIN, SDL_JOYSTICK_AXIS_MIN};
+volatile LONG s_bPadUnplugged;
+
+// A `pad` action's button name: its SDL_GamepadButton, -1 for none.
+int HeadlessPadButton(const char* name) {
+    static const struct {
+        const char* name;
+        int button;
+    } s_names[] = {
+        {"a", SDL_GAMEPAD_BUTTON_SOUTH}, {"b", SDL_GAMEPAD_BUTTON_EAST}, {"x", SDL_GAMEPAD_BUTTON_WEST},
+        {"y", SDL_GAMEPAD_BUTTON_NORTH}, {"black", SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER},
+        {"white", SDL_GAMEPAD_BUTTON_LEFT_SHOULDER}, {"start", SDL_GAMEPAD_BUTTON_START},
+        {"back", SDL_GAMEPAD_BUTTON_BACK}, {"lthumb", SDL_GAMEPAD_BUTTON_LEFT_STICK},
+        {"rthumb", SDL_GAMEPAD_BUTTON_RIGHT_STICK}, {"up", SDL_GAMEPAD_BUTTON_DPAD_UP},
+        {"down", SDL_GAMEPAD_BUTTON_DPAD_DOWN}, {"left", SDL_GAMEPAD_BUTTON_DPAD_LEFT},
+        {"right", SDL_GAMEPAD_BUTTON_DPAD_RIGHT},
+    };
+    for (const auto& entry : s_names) {
+        if (_stricmp(entry.name, name) == 0) {
+            return entry.button;
+        }
+    }
+    return -1;
+}
+
+// -1..1 as an SDL stick axis; a trigger's 0..1 as SDL's full-range trigger axis.
+LONG HeadlessStickAxis(float value) {
+    value = value < -1.0f ? -1.0f : value > 1.0f ? 1.0f : value;
+    return (LONG)(value * 32767.0f);
+}
+
+LONG HeadlessTriggerAxis(float value) {
+    value = value < 0.0f ? 0.0f : value > 1.0f ? 1.0f : value;
+    return (LONG)(SDL_JOYSTICK_AXIS_MIN + value * 65535.0f);
+}
 
 int HeadlessVirtualKey(const char* name) {
     static const struct {
@@ -165,6 +211,35 @@ DWORD WINAPI HeadlessScriptThread(void*) {
                              MAKELPARAM(point.x, point.y));
                 Sleep(50);
             }
+        } else if (strcmp(action.verb, "pad") == 0) {
+            if (_stricmp(action.arg, "unplug") == 0 || _stricmp(action.arg, "plug") == 0) {
+                InterlockedExchange(&s_bPadUnplugged, _stricmp(action.arg, "unplug") == 0 ? 1 : 0);
+                continue;
+            }
+            int button = HeadlessPadButton(action.arg);
+            if (button < 0) {
+                HeadlessLog("headless: unknown pad button %s", action.arg);
+                continue;
+            }
+            InterlockedOr(&s_padButtons, 1 << button);
+            Sleep(action.x > 0 ? (DWORD)action.x : 100);
+            InterlockedAnd(&s_padButtons, ~(1 << button));
+        } else if (strcmp(action.verb, "stick") == 0) {
+            // y up, as the game's thumbs; SDL's is down.
+            bool left = _stricmp(action.arg, "left") == 0;
+            int axisX = left ? SDL_GAMEPAD_AXIS_LEFTX : SDL_GAMEPAD_AXIS_RIGHTX;
+            int axisY = left ? SDL_GAMEPAD_AXIS_LEFTY : SDL_GAMEPAD_AXIS_RIGHTY;
+            InterlockedExchange(&s_padAxes[axisX], HeadlessStickAxis(action.fx));
+            InterlockedExchange(&s_padAxes[axisY], HeadlessStickAxis(-action.fy));
+            Sleep((DWORD)action.x);
+            InterlockedExchange(&s_padAxes[axisX], 0);
+            InterlockedExchange(&s_padAxes[axisY], 0);
+        } else if (strcmp(action.verb, "trigger") == 0) {
+            int axis =
+                _stricmp(action.arg, "left") == 0 ? SDL_GAMEPAD_AXIS_LEFT_TRIGGER : SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+            InterlockedExchange(&s_padAxes[axis], HeadlessTriggerAxis(action.fx));
+            Sleep((DWORD)action.x);
+            InterlockedExchange(&s_padAxes[axis], SDL_JOYSTICK_AXIS_MIN);
         } else if (strcmp(action.verb, "quit") == 0) {
             PostMessageA(s_headlessWindow, WM_CLOSE, 0, 0);
         } else if (strcmp(action.verb, "shot") == 0) {
@@ -265,6 +340,11 @@ void StartHeadlessScript(HWND window, const char* commandLine) {
         }
         if (strcmp(action.verb, "click") == 0 || strcmp(action.verb, "move") == 0) {
             sscanf(line, "%15s %7s %d %d", timeText, action.verb, &action.x, &action.y);
+        } else if (strcmp(action.verb, "stick") == 0) {
+            sscanf(line, "%15s %7s %31s %f %f %d", timeText, action.verb, action.arg, &action.fx, &action.fy,
+                   &action.x);
+        } else if (strcmp(action.verb, "trigger") == 0) {
+            sscanf(line, "%15s %7s %31s %f %d", timeText, action.verb, action.arg, &action.fx, &action.x);
         } else if (strcmp(action.verb, "cmd") == 0) {
             // The rest of the line, as typed into the console.
             const char* rest = strstr(line, "cmd") + strlen("cmd");
@@ -352,6 +432,14 @@ bool RunHeadlessCommands() {
         RunCheatCommand(line, out);
         ran = true;
     }
+}
+
+void GetHeadlessPad(HeadlessPadState* state) {
+    state->buttons = (unsigned int)s_padButtons;
+    for (int axis = 0; axis < HEADLESS_PAD_AXES; axis++) {
+        state->axes[axis] = (short)s_padAxes[axis];
+    }
+    state->plugged = s_bPadUnplugged == 0;
 }
 
 bool HeadlessKeyHeld(int virtualKey) {

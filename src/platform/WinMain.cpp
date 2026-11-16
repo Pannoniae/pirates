@@ -19,6 +19,7 @@
 #include "menu/MainMenu.h"
 #include "platform/Benchmark.h"
 #include "platform/CrashHandler.h"
+#include "platform/Gamepad.h"
 #include "platform/HeadlessScript.h"
 #include "platform/MovieAndGamepad.h"
 #include "quest/TreasureMaps.h"
@@ -234,6 +235,10 @@ static const char* const CONFIG_TEXTURE_FILTERING = "TextureFiltering";
 // How long each line of a ship's hail at sea is shown, in [Modern]: sailing/SailingRender.h's g_shipHailPercent
 // (100 the original's time, up to 400).
 static const char* const CONFIG_SHIP_HAIL_TIME = "ShipHailTime";
+// The gamepads, in [Modern]: platform/Gamepad.h's g_bGamepadEnabled (1 read through SDL3, 0 the original's: none) and
+// g_bGamepadVibration.
+static const char* const CONFIG_GAMEPAD = "Gamepad";
+static const char* const CONFIG_VIBRATION = "Vibration";
 
 // The release is unpacked into the game's folder, beside the original's exe. Our Config.ini lives there too (the
 // original keeps its own in My Games, so the two never collide); an unwritable game folder falls back to
@@ -741,6 +746,16 @@ static void LoadModernOptions(IniFile* ini, const String& path) {
     } else {
         missing = true;
     }
+    if (ini->GetInt(CONFIG_GAMEPAD, &value)) {
+        g_bGamepadEnabled = value != 0;
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_VIBRATION, &value)) {
+        g_bGamepadVibration = value != 0;
+    } else {
+        missing = true;
+    }
     if (missing) {
         WriteModernOptions(ini);
         ini->Save(path.m_chars, false);
@@ -763,6 +778,8 @@ static void WriteModernOptions(IniFile* ini) {
     WriteConfigBool(ini, CONFIG_SCENE_FADES, g_bSceneFades);
     WriteConfigInt(ini, CONFIG_TEXTURE_FILTERING, g_textureFiltering);
     WriteConfigInt(ini, CONFIG_SHIP_HAIL_TIME, g_shipHailPercent);
+    WriteConfigBool(ini, CONFIG_GAMEPAD, g_bGamepadEnabled);
+    WriteConfigBool(ini, CONFIG_VIBRATION, g_bGamepadVibration);
 }
 
 // Reads the [Cheats] group; a file without it gets it written back, as LoadFixOptions does.
@@ -1066,6 +1083,9 @@ void ShutdownEngine() {
     }
     g_textFormatter.Reset();
     ShutdownAssetIndexes();
+#ifdef PIRATES_MODERN
+    CloseGamepads();
+#endif
     DestroyRenderer();
 }
 

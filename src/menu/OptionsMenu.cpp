@@ -23,6 +23,9 @@
 #include "input/Input.h"
 #include "menu/PauseMenu.h"
 #include "platform/WinMain.h"
+#ifdef PIRATES_MODERN
+#include "platform/Gamepad.h"
+#endif
 #include "render/FrameRender.h"
 #include "render/HudDraw.h"
 #include "render/HudPanel.h"
@@ -419,6 +422,12 @@ void SetOptionLabel(int row)
     case OPT_ControlScheme:
         g_textFormatter.SetText(g_controlScheme == CTRL_SCHEME_Wasd ? "Controls: WASD" : "Controls: Numpad");
         break;
+    case OPT_Gamepad:
+        g_textFormatter.SetText(g_bGamepadEnabled ? "Controller: On" : "Controller: Off");
+        break;
+    case OPT_Vibration:
+        g_textFormatter.SetText(g_bGamepadVibration ? "Controller Vibration: On" : "Controller Vibration: Off");
+        break;
     case OPT_ShipHails:
         g_textFormatter.SetText(g_shipHailPercent <= 100   ? "Ship Hails: Normal"
                                 : g_shipHailPercent <= 150 ? "Ship Hails: Slow"
@@ -556,6 +565,8 @@ bool IsOptionDisabled(int row)
     case OPT_ClipCursor:
         // A window's cursor is never confined (platform/Application's ClipCursorToWindow).
         return g_windowMode == WMODE_Windowed;
+    case OPT_Vibration:
+        return !g_bGamepadEnabled;
     case OPT_ChallengeCareer:
     case OPT_ChallengeCrew:
     case OPT_ChallengeBattle:
@@ -1327,6 +1338,15 @@ void RunOptionsPage(bool filesEnabled)
             // Takes effect at once; written to Config.ini when the page closes.
             g_controlScheme = g_controlScheme == CTRL_SCHEME_Wasd ? CTRL_SCHEME_Numpad : CTRL_SCHEME_Wasd;
             ReloadKeyMaps();
+            QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
+            break;
+        case INPUT_KEY_REGION + OPT_Gamepad:
+            // The pads start or stop at once; written to Config.ini when the page closes.
+            SetGamepadsEnabled(!g_bGamepadEnabled);
+            QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
+            break;
+        case INPUT_KEY_REGION + OPT_Vibration:
+            g_bGamepadVibration = !g_bGamepadVibration;
             QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
             break;
         case INPUT_KEY_REGION + OPT_ShipHails:

@@ -125,6 +125,9 @@ void MoveBattleShip(int side, int slot, bool playerSteered)
             }
         }
         PlayHelmSound(side, slot, helm, ship.helm);
+        // The WinMM joystick, read only with g_joystickEnabled, which nothing sets. The modern build drops it: its pads
+        // steer through GetInputAxis (the left stick), and an XInput pad is also WinMM's joystick 1.
+#ifndef PIRATES_MODERN
         if (g_joystickEnabled != 0) {
             JOYINFOEX joystick = {sizeof(JOYINFOEX), JOY_RETURNALL};
             joyGetPosEx(JOYSTICKID1, &joystick);
@@ -153,6 +156,7 @@ void MoveBattleShip(int side, int slot, bool playerSteered)
                 ship.helm = 2;
             }
         }
+#endif
     }
 
     // The turn: the helm's rate (slower for a ship that turns heavily), eased in; drifting astern the ship falls off
