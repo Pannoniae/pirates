@@ -57,6 +57,12 @@ static const int s_videoListShift = 32;
 #ifdef PIRATES_MODERN
 // How far the version is lifted in the pause menu while the pad's legend is drawn where it was.
 static const int s_versionLegendLift = 16;
+// The room a list has (GetOptionListLayout): in the pause menu it ends above the pad's legend over the tab bar
+// (ui/PadLegend.cpp's, its text from y 404), elsewhere above the legend at the bottom of the screen (from y 450); a
+// list that would not fit starts at s_listTopRaised instead of a fifth of the way down, its rows closer.
+static const int s_listBottomOverLegend = 398;
+static const int s_listBottomOverBarLegend = 446;
+static const int s_listTopRaised = 80;
 #endif
 // A provider name longer than this is cut to s_providerNameCut characters and "...".
 static const unsigned int s_providerNameMax = 43;
@@ -720,9 +726,37 @@ void InitOptionsPage()
 #endif
 }
 
+#ifdef PIRATES_MODERN
+// Where the list [first, last] goes: a list too long for the room above the bottom strip (the pause menu's tab bar
+// with the pad's legend over it; the legend at the bottom of the screen elsewhere) starts higher and closes up. The
+// Challenge pages ran under the tab bar, and the in-game list under the legend. The same whether the legend is shown
+// or not: the rows' widgets are placed once, when the list is shown.
+static void GetOptionListLayout(int first, int last, int* top, int* spacing)
+{
+    *top = g_hudHeight / 5;
+    *spacing = s_optionRowSpacing;
+    int shownRows = 0;
+    for (int row = first; row <= last; row++) {
+        shownRows += IsOptionRowShown(row) ? 1 : 0;
+    }
+    int bottom = g_pPauseMenu->m_open ? s_listBottomOverLegend : s_listBottomOverBarLegend;
+    if (shownRows > 1 && *top + (shownRows - 1) * *spacing + s_optionRowHeight > bottom) {
+        *top = s_listTopRaised;
+        int fit = (bottom - *top - s_optionRowHeight) / (shownRows - 1);
+        *spacing = fit < *spacing ? fit : *spacing;
+    }
+}
+#endif
+
 void ShowOptionRows(int first, int last, int centreX, NiPointer<FxWidget>* widgets)
 {
     float y = g_hudHeight * 0.2f;
+#ifdef PIRATES_MODERN
+    int listTop;
+    int rowSpacing;
+    GetOptionListLayout(first, last, &listTop, &rowSpacing);
+    y = (float)listTop;
+#endif
     float x = (float)((MeasureOptionRows(first, last, widgets, false) + centreX * 2) / 2 - 63);
     for (int row = 0; row < OPT_COUNT; row++) {
         if (row < first || row > last || !IsOptionRowShown(row)) {
@@ -815,7 +849,11 @@ void ShowOptionRows(int first, int last, int centreX, NiPointer<FxWidget>* widge
 #endif
             widgets[row]->SetEnabled(false);
         }
+#ifdef PIRATES_MODERN
+        y += (float)rowSpacing;
+#else
         y += 26.0f;
+#endif
     }
 }
 
@@ -1035,6 +1073,11 @@ void RunOptionsPage(bool filesEnabled)
         }
 #endif
         int y = 0;
+        int listTop = g_hudHeight / 5;
+        int rowSpacing = s_optionRowSpacing;
+#ifdef PIRATES_MODERN
+        GetOptionListLayout(first, last, &listTop, &rowSpacing);
+#endif
         for (int row = first; row <= last; row++) {
             if (!IsOptionRowShown(row)) {
                 continue;
@@ -1044,37 +1087,37 @@ void RunOptionsPage(bool filesEnabled)
 #ifdef PIRATES_MODERN
             // A Challenge page's heading: gold, from where the rows' bullets are, and nothing else.
             if (IsOptionHeading(row)) {
-                DrawHudText(NULL, g_strBuffer, (centreX * 2 - width) / 2 + 4, g_hudHeight / 5 + y, 100,
+                DrawHudText(NULL, g_strBuffer, (centreX * 2 - width) / 2 + 4, listTop + y, 100,
                             MENU_GOLD_COLOUR, HUD_ALIGN_LEFT, -1, 0);
-                y += s_optionRowSpacing;
+                y += rowSpacing;
                 continue;
             }
 #endif
             if (row == cursor) {
                 colour = MENU_GOLD_COLOUR;
-                DrawHudQuad(NULL, 0, 0, 0, 0, (centreX * 2 - width) / 2, g_hudHeight / 5 + y,
+                DrawHudQuad(NULL, 0, 0, 0, 0, (centreX * 2 - width) / 2, listTop + y,
                          width + s_optionRowMargin, s_optionRowHeight, MENU_BAR_COLOUR, MENU_BAR_FLAGS);
             }
             bool disabled = IsOptionDisabled(row);
             int left = (centreX * 2 - width) / 2;
-            DrawSceneModelScaled(&g_menuBulletDownModel, left + 12, g_hudHeight / 5 + y + 12, 12.0f);
-            DrawHudText(NULL, g_strBuffer, left + 24, g_hudHeight / 5 + y, 100, disabled ? MENU_DISABLED_COLOUR : colour,
+            DrawSceneModelScaled(&g_menuBulletDownModel, left + 12, listTop + y + 12, 12.0f);
+            DrawHudText(NULL, g_strBuffer, left + 24, listTop + y, 100, disabled ? MENU_DISABLED_COLOUR : colour,
                         HUD_ALIGN_LEFT, -1, 0);
             if (!disabled) {
-                AddClickRegion(row, left, g_hudHeight / 5 + y, width + left + s_optionRowMargin,
-                               g_hudHeight / 5 + y + s_optionRowHeight);
+                AddClickRegion(row, left, listTop + y, width + left + s_optionRowMargin,
+                               listTop + y + s_optionRowHeight);
             }
             if (NiIsKindOf(FxDragWidget, widgets[row])) {
                 int barHeight = 16;
                 int barWidth = 256;
                 NiTexture* bar = LoadInterfaceTexture("SliderBar.dds", 0, 0, &barWidth, &barHeight);
                 DrawHudQuad(bar, 0, 0, barWidth, barHeight, (width + centreX * 2) / 2 - s_optionControlOffset,
-                         g_hudHeight / 5 + y + 9, 190, 8, 0xffffffff, 0);
+                         listTop + y + 9, 190, 8, 0xffffffff, 0);
             }
             DrawOptionValue(row, widgets, (width + centreX * 2) / 2 - s_optionControlOffset,
-                            g_hudHeight / 5 + y);
+                            listTop + y);
             ApplyOptionRows(first, last, widgets);
-            y += s_optionRowSpacing;
+            y += rowSpacing;
         }
 
         // A slider being dragged keeps the cursor on its row; the others snap to their nearest step.

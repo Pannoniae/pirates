@@ -23,6 +23,7 @@
 #include "render/Sky.h"
 #include "render/Widescreen.h"
 #ifdef PIRATES_MODERN
+#include "ui/PadLegend.h"
 #include "ui/RegionFocus.h"
 #endif
 
@@ -229,6 +230,12 @@ static int TopTenColumnX(int column)
 
 static int TopTenRowY(int row)
 {
+#ifdef PIRATES_MODERN
+    // The pad's legend over the tabs (ui/PadLegend.h) takes the tenth row's place: the rows close up above it.
+    if (IsPadLegendShown()) {
+        return g_hudHeight * row / 16 + g_hudHeight / 5;
+    }
+#endif
     return g_hudHeight * row / 15 + g_hudHeight / 5;
 }
 

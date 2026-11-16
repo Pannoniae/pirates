@@ -271,17 +271,55 @@ static __forceinline void DrawSlotPageFrame(bool standalone, const char* title)
     DrawHudText(g_fonts[MENU_FONT_TITLE], g_strBuffer, g_hudWidth / 2, 12, 100, 0xffffffff, HUD_ALIGN_CENTRED, -1, 0);
 }
 
+#ifdef PIRATES_MODERN
+// The slot pages' line pitch (SetSlotLinePitch): a thirtieth of the screen, closer in the pause menu when Cancel would
+// reach the tab bar, the pad's legend over it included (ui/PadLegend.cpp's, from y 404). The load page's three
+// Iron-man lines put Cancel under the tabs.
+static int s_slotLinePitch;
+static const int s_slotPageBottomOverTabs = 398;
+
+static __forceinline int GetSlotLinePitch()
+{
+    return s_slotLinePitch;
+}
+
+static void SetSlotLinePitch(int cancelLine, bool standalone)
+{
+    s_slotLinePitch = g_hudHeight / s_slotLinesPerScreen;
+    int top = g_hudHeight / 4 - 50;
+    if (!standalone && top + s_slotLinePitch * (cancelLine + 1) > s_slotPageBottomOverTabs) {
+        s_slotLinePitch = (s_slotPageBottomOverTabs - top) / (cancelLine + 1);
+    }
+}
+
+// The lines' text size, smaller with the lines closer.
+static __forceinline int GetSlotLineSize()
+{
+    return s_slotLineSize * s_slotLinePitch / (g_hudHeight / s_slotLinesPerScreen);
+}
+#else
+static __forceinline int GetSlotLinePitch()
+{
+    return g_hudHeight / s_slotLinesPerScreen;
+}
+
+static __forceinline int GetSlotLineSize()
+{
+    return s_slotLineSize;
+}
+#endif
+
 // The y of a slot page's line (Cancel's is one past the last slot's).
 static __forceinline int GetSlotLineY(int line)
 {
-    return g_hudHeight / s_slotLinesPerScreen * line - 50 + g_hudHeight / 4;
+    return GetSlotLinePitch() * line - 50 + g_hudHeight / 4;
 }
 
 // The bar behind the line of the cursor.
 static __forceinline void DrawSlotCursorBar(int line)
 {
-    DrawHudQuad(NULL, 0, 0, 0, 0, g_hudWidth / 9 - 32, g_hudHeight / s_slotLinesPerScreen * line - 48 + g_hudHeight / 4,
-             g_hudWidth / 4, g_hudHeight / s_slotLinesPerScreen / 2 + 8, 0xff1d5d90, MENU_BAR_FLAGS);
+    DrawHudQuad(NULL, 0, 0, 0, 0, g_hudWidth / 9 - 32, GetSlotLinePitch() * line - 48 + g_hudHeight / 4,
+             g_hudWidth / 4, GetSlotLinePitch() / 2 + 8, 0xff1d5d90, MENU_BAR_FLAGS);
 }
 
 // One line of a slot's details: the label and the text, cut to fit half the screen.
@@ -313,11 +351,11 @@ static __forceinline void DrawSaveSlotDetails(const SaveSlotInfo& slot, SceneMod
 static __forceinline void DrawSlotPageCancelAndMap(int cancelLine, int cancelId, int colour, SceneModel* xMark)
 {
     g_textFormatter.SetText("Cancel");
-    DrawHudText(NULL, g_strBuffer, g_hudWidth / 9, GetSlotLineY(cancelLine), s_slotLineSize, colour,
+    DrawHudText(NULL, g_strBuffer, g_hudWidth / 9, GetSlotLineY(cancelLine), GetSlotLineSize(), colour,
                 HUD_ALIGN_LEFT, -1, 0);
     DrawSceneModelScaled(xMark, g_hudWidth / 9 - 21, GetSlotLineY(cancelLine) + 2, 50.0f);
     AddClickRegion(cancelId, g_hudWidth / 9, GetSlotLineY(cancelLine), g_hudWidth / 9 + g_hudWidth / 2,
-                   GetSlotLineY(cancelLine) + g_hudHeight / s_slotLinesPerScreen);
+                   GetSlotLineY(cancelLine) + GetSlotLinePitch());
     int mapHeight = 510;
     int mapWidth = 512;
     NiTexture* map = LoadInterfaceTexture("LoadSaveMap.dds", 0, 0, &mapWidth, &mapHeight);
@@ -413,6 +451,11 @@ bool RunLoadGamePage(bool standalone)
     }
 #ifdef PIRATES_MODERN
     ScanIronManSaves();
+    // Cancel follows the last line shown: without an Iron-man save the three Iron-man lines are not kept for them.
+    int cancelLine = s_ironManSaves.empty() ? LOAD_SLOT_IRON_MAN + 1 : LOAD_SLOT_COUNT + 1;
+    SetSlotLinePitch(cancelLine, standalone);
+#else
+    int cancelLine = LOAD_SLOT_COUNT + 1;
 #endif
     for (int i = 0; i < LOAD_SLOT_COUNT; i++) {
         slots[i] = ReadSaveSlot(i);
@@ -473,7 +516,7 @@ bool RunLoadGamePage(bool standalone)
             if (cursor < 0 || cursor > LOAD_SLOT_COUNT) {
                 cursor = LOAD_SLOT_COUNT;
             }
-            int line = cursor == LOAD_SLOT_COUNT ? LOAD_SLOT_COUNT + 1 : cursor;
+            int line = cursor == LOAD_SLOT_COUNT ? cancelLine : cursor;
             DrawSlotCursorBar(line);
             if (line >= 0 && line < LOAD_SLOT_COUNT && slots[line].used) {
                 DrawSaveSlotDetails(slots[line], townIcon);
@@ -490,16 +533,16 @@ bool RunLoadGamePage(bool standalone)
             DrawSceneModelScaled(&g_menuBulletDownModel, g_hudWidth / 9 - 12, GetSlotLineY(line) + 10, 12.0f);
             if (slots[line].used) {
                 DrawHudText(NULL, slots[line].saveName.m_chars, g_hudWidth / 9, GetSlotLineY(line),
-                            s_slotLineSize, cursor == line ? MENU_GOLD_COLOUR : 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
+                            GetSlotLineSize(), cursor == line ? MENU_GOLD_COLOUR : 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
                 AddClickRegion(line, g_hudWidth / 9 - g_hudWidth / 2 / 2, GetSlotLineY(line),
                                g_hudWidth / 9 - g_hudWidth / 2 / 2 + g_hudWidth / 2,
-                               GetSlotLineY(line) + g_hudHeight / s_slotLinesPerScreen);
+                               GetSlotLineY(line) + GetSlotLinePitch());
             } else {
                 DrawHudText(NULL, slots[line].saveName.m_chars, g_hudWidth / 9, GetSlotLineY(line),
-                            s_slotLineSize, MENU_DISABLED_COLOUR, HUD_ALIGN_LEFT, -1, 0);
+                            GetSlotLineSize(), MENU_DISABLED_COLOUR, HUD_ALIGN_LEFT, -1, 0);
             }
         }
-        DrawSlotPageCancelAndMap(line + 1, LOAD_SLOT_COUNT, cursor == LOAD_SLOT_COUNT ? MENU_GOLD_COLOUR : 0xffffffff,
+        DrawSlotPageCancelAndMap(cancelLine, LOAD_SLOT_COUNT, cursor == LOAD_SLOT_COUNT ? MENU_GOLD_COLOUR : 0xffffffff,
                                  xMark);
         int hit = HitTestClickRegions(g_cursorX, g_cursorY);
 #ifdef PIRATES_MODERN
@@ -632,6 +675,9 @@ bool RunSaveGamePage(bool standalone)
     for (int i = 0; i < SAVE_SLOT_COUNT; i++) {
         slots[i] = ReadSaveSlot(i);
     }
+#ifdef PIRATES_MODERN
+    SetSlotLinePitch(SAVE_SLOT_COUNT + 1, standalone);
+#endif
     SceneModelPtr xMark = new SceneModel("xMark.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
     SceneModelPtr townIcon = new SceneModel("townicon_0.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0,
                                             0);
@@ -673,11 +719,11 @@ bool RunSaveGamePage(bool standalone)
             } else {
                 text = slots[line].saveName.m_chars;
             }
-            DrawHudText(NULL, text, g_hudWidth / 9, GetSlotLineY(line), s_slotLineSize, colour, HUD_ALIGN_LEFT, -1,
+            DrawHudText(NULL, text, g_hudWidth / 9, GetSlotLineY(line), GetSlotLineSize(), colour, HUD_ALIGN_LEFT, -1,
                         0);
             AddClickRegion(line, g_hudWidth / 9 - g_hudWidth / 2 / 2, GetSlotLineY(line),
                            g_hudWidth / 9 - g_hudWidth / 2 / 2 + g_hudWidth / 2,
-                           GetSlotLineY(line) + g_hudHeight / s_slotLinesPerScreen);
+                           GetSlotLineY(line) + GetSlotLinePitch());
         }
         DrawSlotPageCancelAndMap(line + 1, SAVE_SLOT_COUNT, cursor == SAVE_SLOT_COUNT ? MENU_GOLD_COLOUR : 0xffffffff,
                                  xMark);
