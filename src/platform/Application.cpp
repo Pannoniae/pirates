@@ -89,6 +89,14 @@ int GameApp::Run() {
                 Quit(0);
             }
         }
+#ifdef PIRATES_MODERN
+        // Quitting, and the queue is empty without the WM_QUIT that Quit posted: another message pump on this thread
+        // took it and dropped it. SDL's event poll (platform/Gamepad.cpp) does, with a controller open; the loop
+        // spun on with no window, the process never ending. The window is gone, so nothing is left to pump.
+        else {
+            return m_exitCode;
+        }
+#endif
     } while (msg.message != WM_QUIT);
     return (int)msg.wParam;
 }
@@ -96,6 +104,9 @@ int GameApp::Run() {
 void GameApp::Quit(int exitCode) {
     if (!m_bQuitting) {
         m_bQuitting = true;
+#ifdef PIRATES_MODERN
+        m_exitCode = exitCode;
+#endif
         DestroyWindow(m_hWnd);
         PostQuitMessage(exitCode);
     }

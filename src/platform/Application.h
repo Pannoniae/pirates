@@ -76,6 +76,9 @@ public:
     HINSTANCE m_hInstance;
     HMODULE m_hWtsApi;  // wtsapi32.dll, for the session notifications
     HWND m_hWnd;
+#ifdef PIRATES_MODERN
+    int m_exitCode = 0;  // Quit's, for a loop whose WM_QUIT another message pump took
+#endif
 };
 
 #ifdef PIRATES_MODERN
