@@ -44,6 +44,8 @@ static const int s_optionIndent = 16;
 static const int s_firstOptionGap = 5;       // above the options when text comes before them
 static const unsigned int s_copyrightColour = 0xffffff80;
 static const int s_copyrightTextSize = 50;
+// The main menu's notice and version, raised over the pad's legend bar while it shows (HUD units).
+static const int s_copyrightLegendLift = 22;
 static const int s_copyrightWrapWidth = 900;
 // The Continue button's animation while the cursor is over it.
 static const int s_continueHoverAnimation = 7;
@@ -800,8 +802,15 @@ int ShowMessageBox(int x, int y, const char* image, unsigned int disabledOptions
         if (image != NULL && strcmp(image, "pauseMenuBG.dds") == 0 && !g_bNoCopyrightNotice) {
             strcpy(g_strBuffer, MESSAGE_BOX_COPYRIGHT_NOTICE);
             WordWrap(120, 0);
+            // The pad's legend takes the bottom right: the notice and the version move up out of its way.
+            int legendLift = 0;
+#ifdef PIRATES_MODERN
+            if (IsPadLegendShown()) {
+                legendLift = s_copyrightLegendLift;
+            }
+#endif
             g_hudTextSize = s_copyrightTextSize;
-            DrawHudText(NULL, g_strBuffer, g_hudWidth / 2, g_hudHeight - g_hudHeight / 8,
+            DrawHudText(NULL, g_strBuffer, g_hudWidth / 2, g_hudHeight - g_hudHeight / 8 - legendLift,
                         s_copyrightTextSize, s_copyrightColour, HUD_ALIGN_WRAP | HUD_ALIGN_CENTRED,
                         s_copyrightWrapWidth, 0);
             String version;
@@ -809,7 +818,7 @@ int ShowMessageBox(int x, int y, const char* image, unsigned int disabledOptions
                            g_versionText.m_chars);
             g_hudTextSize = s_copyrightTextSize;
             DrawHudText(NULL, version.m_chars, g_hudWidth - g_hudWidth / 32,
-                        g_hudHeight - g_hudHeight / 6, s_copyrightTextSize, s_copyrightColour,
+                        g_hudHeight - g_hudHeight / 6 - legendLift, s_copyrightTextSize, s_copyrightColour,
                         HUD_ALIGN_RIGHT, -1, 0);
         }
         float anchor = 0.0f;

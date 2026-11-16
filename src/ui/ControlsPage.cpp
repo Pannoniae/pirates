@@ -17,6 +17,7 @@
 #include "render/InterfaceTexture.h"
 #include "render/Widescreen.h"
 #include "ui/PadGlyphs.h"
+#include "ui/PadLegend.h"
 
 // What a button does in a scene: input/Input.cpp's pad map for the scene's input type and what the scene does with
 // the key it gives (the Xbox's CONTROLLER_* lists for the wording). A label may run to a second line and name other
@@ -37,27 +38,25 @@ static const ControlsScene s_controlsScenes[CONTROLS_SCENE_COUNT] = {
       {PADB_A, "Bombard nearest city\n<RT> + <A>: change view"},
       {PADB_X, "Attack nearby ship"},
       {PADB_Y, "Cycle flagship"},
-      {PADB_RB, "Map"},
+      {PADB_BACK, "Map"},
       {PADB_LB, "Personal status"},
       {PADB_LT, "Zoom in"},
       {PADB_RT, "Zoom out"},
       {PADB_RS, "Move pointer"},
       {PADB_R3, "Spyglass"},
       {PADB_START, "Menu"},
-      {PADB_BACK, "Controls"},
       {-1, NULL}}},
     {"On Land",
      {{PADB_LS, "Walk and turn"},
       {PADB_A, "Stop walking"},
       {PADB_Y, "Return to ship"},
-      {PADB_RB, "Map"},
+      {PADB_BACK, "Map"},
       {PADB_LB, "Personal status"},
       {PADB_LT, "Zoom in"},
       {PADB_RT, "Zoom out"},
       {PADB_RS, "Move pointer"},
       {PADB_R3, "Spyglass"},
       {PADB_START, "Menu"},
-      {PADB_BACK, "Controls"},
       {-1, NULL}}},
     {"Ship Battles",
      {{PADB_LS, "Steer ship"},
@@ -67,7 +66,6 @@ static const ControlsScene s_controlsScenes[CONTROLS_SCENE_COUNT] = {
       {PADB_Y, "Full / battle sails"},
       {PADB_RB, "Change view"},
       {PADB_START, "Menu"},
-      {PADB_BACK, "Controls"},
       {-1, NULL}}},
     {"Dueling",
      {{PADB_A, "Thrust\nUp: chop, down: slash"},
@@ -76,7 +74,6 @@ static const ControlsScene s_controlsScenes[CONTROLS_SCENE_COUNT] = {
       {PADB_LS, "Up / down with a button:\nhigh / low move"},
       {PADB_DPAD, "Up / down with a button:\nhigh / low move"},
       {PADB_START, "Menu"},
-      {PADB_BACK, "Controls"},
       {-1, NULL}}},
     {"Dancing",
      {{PADB_Y, "Step forward"},
@@ -86,8 +83,7 @@ static const ControlsScene s_controlsScenes[CONTROLS_SCENE_COUNT] = {
       {PADB_LT, "Turn right"},
       {PADB_RT, "Turn left"},
       {PADB_DPAD, "Steps, as the buttons"},
-      {PADB_START, "Pause"},
-      {PADB_BACK, "Controls"},
+      {PADB_START, "Menu"},
       {-1, NULL}}},
     {"Land Battles",
      {{PADB_LS, "Point the move"},
@@ -95,24 +91,22 @@ static const ControlsScene s_controlsScenes[CONTROLS_SCENE_COUNT] = {
       {PADB_X, "Fire"},
       {PADB_Y, "Hold: end the unit's turn"},
       {PADB_START, "Menu"},
-      {PADB_BACK, "Controls"},
       {-1, NULL}}},
     {"Sneaking",
      {{PADB_LS, "Walk, back away and turn"},
       {PADB_LT, "Hold to run"},
       {PADB_RT, "Hold to run"},
       {PADB_START, "Menu"},
-      {PADB_BACK, "Controls"},
       {-1, NULL}}},
 };
 
 // The layout, in HUD units (the 640 x 480 interface, which the page fills; black beside it): the controller picture
-// (1024 x 512) centred, the callouts' labels in a column on either side, ending (left) or starting (right) at the
+// (2048 x 1024) centred, the callouts' labels in a column on either side, ending (left) or starting (right) at the
 // columns' inner edges, their first lines' middles as near their anchors' heights as they fit between the limits.
 static const float s_controlsPictureWidth = 380.0f;
 static const float s_controlsPictureTop = 150.0f;
-static const float s_controlsPictureArtWidth = 1024.0f;
-static const float s_controlsPictureArtHeight = 512.0f;
+static const float s_controlsPictureArtWidth = 2048.0f;
+static const float s_controlsPictureArtHeight = 1024.0f;
 static const float s_controlsLeftColumnEdge = 182.0f;
 static const float s_controlsRightColumnEdge = 458.0f;
 static const float s_controlsColumnTop = 62.0f;
@@ -431,17 +425,31 @@ static void DrawControlsPage(int scene)
     g_hudTextSize = s_controlsTitleSize;
     DrawHudText(g_fonts[MENU_FONT_TITLE], title, g_hudWidth / 2, s_controlsTitleY, s_controlsTitleSize,
                 s_controlsTextColour, HUD_ALIGN_CENTRED, -1, 0);
-    g_hudTextSize = s_controlsFooterSize;
-    DrawHudText(NULL, ChoosePrompt("Escape: Back", "<B> Back"), g_hudWidth / 2, s_controlsFooterY,
-                s_controlsFooterSize, s_controlsTextColour, HUD_ALIGN_CENTRED, -1, 0);
+    if (!UsePadPrompts()) {
+        g_hudTextSize = s_controlsFooterSize;
+        DrawHudText(NULL, "Left / Right: other pages    Escape: Back", g_hudWidth / 2, s_controlsFooterY,
+                    s_controlsFooterSize, s_controlsTextColour, HUD_ALIGN_CENTRED, -1, 0);
+    }
 }
 
-bool RunControlsPage(const char* inputType)
+// The scene played last, the page's first.
+static int s_controlsLastScene = CTS_Sailing;
+
+void NoteControlsScene(const char* inputType)
 {
     int scene = GetControlsScene(inputType);
-    if (scene < 0 || s_bControlsPageUp || g_spInterfaceRoot == NULL) {
+    if (scene >= 0) {
+        s_controlsLastScene = scene;
+    }
+}
+
+bool RunControlsPage()
+{
+    int scene = s_controlsLastScene;
+    if (s_bControlsPageUp || g_spInterfaceRoot == NULL) {
         return false;
     }
+    PadLegendScope legend("<LB> <RB> Other scenes   <B> Back");
     s_bControlsPageUp = true;
     // The page takes the text buffer and the click regions from whatever read the input; they are put back.
     static char s_controlsSavedText[sizeof(g_strBuffer)];
@@ -456,17 +464,32 @@ bool RunControlsPage(const char* inputType)
     int textSize = g_hudTextSize;
     g_clickRegionCount = 0;
     FlushInput();
+    // Opened from the options, whose rows and the pause menu's tabs are widgets drawn over the HUD.
+    bool widgetsHidden = g_pPauseMenu != NULL && g_pPauseMenu->m_widgets != NULL
+        && g_pPauseMenu->m_widgets->m_root->GetAppCulled();
+    if (g_pPauseMenu != NULL && g_pPauseMenu->m_widgets != NULL) {
+        SetPauseMenuWidgetsHidden(g_pPauseMenu, true);
+    }
     for (;;) {
         DrawControlsPage(scene);
         int key = GetInput("Menu");
-        if (key == '\x1b' || key == '\r' || key == INPUT_KEY_GAMEPAD + GPAD_BACK || g_clickButton != 0 ||
-            g_bQuitting) {
+        if (key == '\x1b' || key == '\r' || g_clickButton != 0 || g_bQuitting) {
             break;
+        }
+        if (key == INPUT_KEY_GAMEPAD + GPAD_WHITE || key == INPUT_KEY_VIRTUAL + VK_LEFT) {
+            scene = (scene + CONTROLS_SCENE_COUNT - 1) % CONTROLS_SCENE_COUNT;
+            PlayMenuSound(MNS_Select);
+        } else if (key == INPUT_KEY_GAMEPAD + GPAD_BLACK || key == INPUT_KEY_VIRTUAL + VK_RIGHT) {
+            scene = (scene + 1) % CONTROLS_SCENE_COUNT;
+            PlayMenuSound(MNS_Select);
         }
         RenderFrame(false, 0.0f, NULL);
         Sleep(10);
     }
     FlushInput();
+    if (g_pPauseMenu != NULL && g_pPauseMenu->m_widgets != NULL) {
+        SetPauseMenuWidgetsHidden(g_pPauseMenu, widgetsHidden);
+    }
     memcpy(g_strBuffer, s_controlsSavedText, sizeof(g_strBuffer));
     memcpy(g_clickRegionX0, s_controlsSavedRegions[0], sizeof(g_clickRegionX0));
     memcpy(g_clickRegionY0, s_controlsSavedRegions[1], sizeof(g_clickRegionY0));
