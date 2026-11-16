@@ -9,6 +9,7 @@
 #include "game/GameGlobals.h"
 #include "input/Input.h"
 #include "platform/HeadlessScript.h"
+#include "platform/WinMain.h"
 #include "render/FrameRender.h"
 #include "render/HudDraw.h"
 #include "render/SceneModel.h"
@@ -90,7 +91,9 @@ bool ConsoleFilterMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     if (msg == WM_KEYDOWN && IsConsoleKey(wParam, lParam)) {
         if (s_bConsoleOpen) {
             s_bConsoleOpen = false;
-        } else if (!g_bCheatsEnabled || s_bConsoleRunning) {
+        } else if (!g_bCheatsEnabled || s_bConsoleRunning || !g_bIronManSailing) {
+            // Only in a career (its sailing loop running, towns and fights included): the main menu and its practice
+            // scenes have no game to cheat in, and the console was half drawn over the menu.
             return false;
         } else if (g_bIronManCareer) {
             PlayMenuSound(MNS_Error);
@@ -179,27 +182,40 @@ static void DrawConsole() {
     int screenWidth;
     int screenHeight;
     GetHudScreenRect(&screenX, &screenY, &screenWidth, &screenHeight);
+    // The interface camera sees the HUD in perspective (InitEngine): the console, drawn in front of everything else
+    // (CONSOLE_DEPTH_FIRST), is nearer to it than the HUD's plane, and would come out magnified about the screen's
+    // centre, its text running off the left edge. It is laid out that much nearer the centre, and smaller, so that
+    // it lands where the layout puts it.
+    float depth = (g_bHudDepthReversed ? -1.0f : 1.0f) * CONSOLE_DEPTH_FIRST / 100.0f;
+    float toPlane = (g_interfaceCameraDistance - depth) / g_interfaceCameraDistance;
+    int centreX = g_interfaceWidth / 2;
+    int centreY = g_interfaceHeight / 2;
+    int textSize = (int)(CONSOLE_TEXT_SIZE * toPlane);
     g_hudTextSize = CONSOLE_TEXT_SIZE;
     int lineHeight = (int)GetHudTextHeight(NULL, "Ay");
     g_hudTextSize = 100;
     int bandHeight = (CONSOLE_VISIBLE_LINES + 1) * lineHeight + CONSOLE_MARGIN * 2;
     g_hudModelCount = CONSOLE_DEPTH_FIRST;
-    DrawHudQuad(NULL, 0, 0, 1, 1, screenX, screenY, screenWidth, bandHeight, s_consoleBandColour, 0);
-    int x = screenX + CONSOLE_MARGIN;
-    int y = screenY + CONSOLE_MARGIN;
+    DrawHudQuad(NULL, 0, 0, 1, 1, centreX + (int)((screenX - centreX) * toPlane),
+                centreY + (int)((screenY - centreY) * toPlane), (int)(screenWidth * toPlane) + 1,
+                (int)(bandHeight * toPlane) + 1, s_consoleBandColour, 0);
+    int x = centreX + (int)((screenX + CONSOLE_MARGIN - centreX) * toPlane);
+    float lineY = (float)(screenY + CONSOLE_MARGIN);
     int newest = s_consoleLineCount - 1 - s_consoleScroll;
     for (int row = 0; row < CONSOLE_VISIBLE_LINES; row++) {
         int index = newest - (CONSOLE_VISIBLE_LINES - 1 - row);
         if (index >= 0 && index > s_consoleLineCount - 1 - CONSOLE_SCROLLBACK) {
-            DrawHudText(NULL, s_consoleLines[index % CONSOLE_SCROLLBACK], x, y, CONSOLE_TEXT_SIZE,
-                        s_consoleTextColour, HUD_ALIGN_LEFT, -1, 0);
+            DrawHudText(NULL, s_consoleLines[index % CONSOLE_SCROLLBACK], x,
+                        centreY + (int)((lineY - centreY) * toPlane), textSize, s_consoleTextColour, HUD_ALIGN_LEFT,
+                        -1, 0);
         }
-        y += lineHeight;
+        lineY += lineHeight;
     }
     char input[CONSOLE_INPUT_CAPACITY + 8];
     bool cursorShown = (GetTickCount() / 500) % 2 == 0;
     sprintf(input, "%s> %s%s", s_consoleScroll != 0 ? "^ " : "", s_consoleInput, cursorShown ? "_" : "");
-    DrawHudText(NULL, input, x, y, CONSOLE_TEXT_SIZE, s_consoleInputColour, HUD_ALIGN_LEFT, -1, 0);
+    DrawHudText(NULL, input, x, centreY + (int)((lineY - centreY) * toPlane), textSize, s_consoleInputColour,
+                HUD_ALIGN_LEFT, -1, 0);
     g_hudDrawShiftX = savedShiftX;
     g_hudDrawShiftY = savedShiftY;
 }

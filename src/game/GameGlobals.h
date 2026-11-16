@@ -738,6 +738,7 @@ enum eGameplayFix {
     FIX_GarrisonOverflow,      // a garrison stops at 127 levels instead of wrapping negative (and so to none)
     FIX_DivideLootMorale,      // the plunder division sets the crew's morale when agreed to, not when merely offered
     FIX_RutterDetail,          // the Dutch rutter names some hidden settlements (every other), as its Pedia entry says
+    FIX_AllegiancePledge,      // a governor offers his crown's allegiance to a player whose ranks and favour tie at the top
     FIX_COUNT
 };
 extern bool g_fixEnabled[FIX_COUNT];

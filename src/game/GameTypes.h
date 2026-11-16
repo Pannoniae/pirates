@@ -1087,7 +1087,7 @@ struct PlayerData
     short favorWithNations[8];  // indexed by nation. can be negative to indicate disfavor. one positive point will get you 50 acres of land (and progress towards promotion). one negative point gets a 1000 gold bounty
     short promotions[8];  // enum eRank. indexed by nation
     short promotionCities[8];  // the most recent cities to give promotions. indexed by nation
-    short startingNation;  // enum eNation. the nation the user selected at the start of the game
+    short allegiance;  // enum eNation: the start town's nation, then that of a promotion to a rank higher than every other
     enum ePlayerGameFlags gameFlags;
     int crew;  // current crew count
     int stock[7];

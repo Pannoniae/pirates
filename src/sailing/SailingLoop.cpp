@@ -359,7 +359,7 @@ void PlayCareer(int quickStart)
         g_player.stock[GT_Gold] += s_startApprenticeGold;
     }
     g_topPirates[0].goldPlundered = g_player.stock[GT_Gold];
-    g_player.startingNation = (short)g_cityStats[city].nation;
+    g_player.allegiance = (short)g_cityStats[city].nation;
     g_cameraZoom = s_startCameraZoom;
     g_playerXPosLo = g_cityStats[city].xPosLo;
     g_playerYPosLo = g_cityStats[city].yPosLo;

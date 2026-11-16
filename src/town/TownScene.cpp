@@ -195,7 +195,7 @@ void BeginLeaderScene(int cityIndex, bool bMerchant)
         s_pLeaderScenePlayer = LoadCharacterModel(g_spActorRoot, "merchant_pc.kfm", 0, 0, 0, 0, LEADER_MODEL_WHITE,
                                                   SMF_BACKGROUND, 0, 0, 0, 0);
         if (*cityNation == NAT_Pirate) {
-            DressPlayerModel(s_pLeaderScenePlayer, R_None, (eNation)g_player.startingNation, g_player.aging);
+            DressPlayerModel(s_pLeaderScenePlayer, R_None, (eNation)g_player.allegiance, g_player.aging);
         } else {
             int promotion = (unsigned char)g_player.promotions[*cityNation];
             eRank rank;

@@ -378,7 +378,7 @@ bool LoadOrSaveGameCore(int mode) {
     }
     if (mode == SV_LoadOld) {
         memcpy(&g_player, &g_oldPlayer, sizeof(g_oldPlayer));
-        memcpy(&g_player.startingNation, g_oldPlayer.startingNationOn, sizeof(g_oldPlayer.startingNationOn));
+        memcpy(&g_player.allegiance, g_oldPlayer.allegianceOn, sizeof(g_oldPlayer.allegianceOn));
         for (int nation = 0; nation < 8; ++nation) {
             g_player.promotions[nation] &= 0xff;
         }

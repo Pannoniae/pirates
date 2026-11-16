@@ -279,7 +279,7 @@ void Shipwright::Open()
         DressPlayerModel(s_shipwrightModels[SWM_Player], (eRank)g_player.promotions[nation], (eNation)nation,
                          g_player.aging);
     } else {
-        DressPlayerModel(s_shipwrightModels[SWM_Player], R_None, (eNation)g_player.startingNation, g_player.aging);
+        DressPlayerModel(s_shipwrightModels[SWM_Player], R_None, (eNation)g_player.allegiance, g_player.aging);
     }
     s_shipwrightModels[SWM_Scene]->GetRoot();
     AttachEffectToDummies(s_shipwrightModels[SWM_Scene], "fx_dock", s_shipwrightModels[SWM_Dock], 50, -1);

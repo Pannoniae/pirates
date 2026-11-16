@@ -20,7 +20,7 @@ enum { SAVE_FORMAT_MARKER = 100 };
 // The player record as saves of the old format hold it: PlayerData without promotionCities and reservedC8.
 struct OldPlayerData {
     unsigned char upToPromotionCities[offsetof(PlayerData, promotionCities)];
-    unsigned char startingNationOn[offsetof(PlayerData, reservedC8) - offsetof(PlayerData, startingNation)];
+    unsigned char allegianceOn[offsetof(PlayerData, reservedC8) - offsetof(PlayerData, allegiance)];
 };
 
 void ResetPlayer(bool bResetMissions, eResetPlayer resetType);

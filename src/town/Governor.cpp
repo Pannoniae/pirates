@@ -178,6 +178,29 @@ static __forceinline eWarPeace RelationOf(int nation, int other)
     return g_warPeace[nation * 8 + other];
 }
 
+#ifdef PIRATES_MODERN
+// Gameplay fix (FIX_AllegiancePledge): the allegiance follows only a promotion to a rank above every other, so ranks
+// tied at the top (Duke with every crown, at the end) hold it where it was for good. A governor may offer his crown's
+// allegiance to a player with a rank there as high as any he holds and no more favour with another crown.
+static bool CanPledgeAllegiance(int nation)
+{
+    if (nation < NAT_Spanish || nation > NAT_Dutch || nation == g_player.allegiance || RankWith(nation) == R_None) {
+        return false;
+    }
+    for (int other = NAT_Spanish; other <= NAT_Dutch; ++other) {
+        if (other != nation && (RankWith(other) > RankWith(nation)
+                                || g_player.favorWithNations[other] > g_player.favorWithNations[nation])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+enum {
+    PLEDGE_CHOICE_YES = 0,  // "Yes, I will serve the ... crown."
+};
+#endif
+
 static __forceinline int ShowGovernorBox(int x, int y, unsigned int timeoutMs)
 {
     return ShowMessageBox(x, y, "", 0, timeoutMs, (MessageBoxSceneFn)DrawTownScene, NULL, -1, false, false);
@@ -612,7 +635,7 @@ void SpeakToLeader(int cityIndex)
             }
         }
         if (highest) {
-            g_player.startingNation = stats.nation;
+            g_player.allegiance = stats.nation;
         }
         stats.flags = (eCityFlags)(stats.flags | CF_PromotedThisVisit);
         PlayTownSceneAnimation(RankWith(stats.nation) > R_LetterOfMarque ? GOVERNOR_ANIM_PROMOTE : GOVERNOR_ANIM_LETTER);
@@ -655,6 +678,22 @@ grantEstate:
 #endif
 
 nearestEnemy:
+#ifdef PIRATES_MODERN
+    // The pledge of allegiance (CanPledgeAllegiance): asked once a visit, free; the player's dress follows it.
+    if (IsFixEnabled(FIX_AllegiancePledge) && CanPledgeAllegiance(stats.nation)) {
+        g_textFormatter.SetText("Captain, no crown has a more loyal servant than the @NATIONALITY crown has in you. Will "
+                                "you swear your allegiance to our King?\n I would be honored.\n Perhaps another time.\n",
+                                (int)stats.nation);
+        WordWrap(48, 0);
+        PlayTownSceneAnimation(GOVERNOR_ANIM_AT_PEACE);
+        g_pendingScreenFlash = s_governorBoxAnchor;
+        if (ShowGovernorBox(g_hudWidth / 12, g_hudHeight / 16, MESSAGE_BOX_NO_TIMEOUT) == PLEDGE_CHOICE_YES) {
+            g_player.allegiance = stats.nation;
+            RedressTownScenePlayer(cityIndex, -1);
+        }
+        StopTownDialogSounds();
+    }
+#endif
     // A new privateer is shown the nearest enemy port and, sailing for his first nation, a ship to follow there.
     if (enemyCity != -1 && RankWith(stats.nation) == R_LetterOfMarque && enemyDistance < s_governorMapReach) {
         PlayTownSceneAnimation(GOVERNOR_ANIM_MAP);
@@ -676,7 +715,7 @@ nearestEnemy:
         ShowCityRouteOnMap(g_strBuffer, cityIndex, enemyCity);
         Sleep(s_governorMapWaitMs);
         FlushInput();
-        if (g_player.startingNation == stats.nation &&
+        if (g_player.allegiance == stats.nation &&
             GetRoughDistanceBetweenCities(enemyCity, cityIndex) > s_governorBlockadeMinDistance &&
             (stats.flags & CF_HasPort)) {
             if (g_difficulty >= DIF_Adventurer) {

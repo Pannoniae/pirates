@@ -105,7 +105,7 @@ void BeginPirateCaptainScene(int cityIndex, int captain)
     eNation nation;
     eRank rank;
     if (cityIndex == -1 || g_cityStats[cityIndex].nation >= NAT_Pirate) {
-        nation = (eNation)g_player.startingNation;
+        nation = (eNation)g_player.allegiance;
         rank = R_None;
     } else {
         nation = (eNation)g_cityStats[cityIndex].nation;

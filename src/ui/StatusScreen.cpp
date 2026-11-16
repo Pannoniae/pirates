@@ -86,7 +86,7 @@ void ShowStatusScreen()
         DrawHudText(g_fonts[MENU_FONT_HEADING], g_strBuffer, g_infoColumnX[0], g_infoRowY[1] - 30, g_hudTextSize,
                     s_statusTextColour, HUD_ALIGN_LEFT, -1, 0);
         g_textFormatter.SetText("You started your career in @ERAS as @ANATIONALITY captain. ",
-                          (g_eraStartYear - s_statusEraYearOrigin) / s_statusYearsPerEra, g_player.startingNation);
+                          (g_eraStartYear - s_statusEraYearOrigin) / s_statusYearsPerEra, g_player.allegiance);
         g_textFormatter.AppendText("You are currently @ADIFFICULTY captain with @SPECIALSKILL. ", g_difficulty,
                              g_playerSkill);
         g_textFormatter.AppendText("You are now @NUM years old and in @HEALTH health. ",

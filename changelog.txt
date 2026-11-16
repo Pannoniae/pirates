@@ -1,5 +1,15 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== 0.3.1 (2026-11-16) ==
+
+Fixes (always on)
+- Fixed the cheat console's text running off the left edge of the screen. (game)
+- The cheat console now opens only during a career; it no longer half-opens over the main menu. (game)
+- Holding a scroll key on the world map now moves it at a steady pace, the same at any frame rate. (game)
+
+Gameplay fixes (on by default; each has a Config.ini key to turn it off)
+- A governor now offers you his crown's allegiance when your rank there is as high as any you hold and no other nation favors you more. Vanilla never moved your allegiance once your top ranks were tied. (game, gameplay fix: `AllegiancePledge`)
+
 == 0.3.0 (2026-11-15) ==
 
 Features

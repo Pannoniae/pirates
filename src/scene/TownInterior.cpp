@@ -339,7 +339,7 @@ void BeginTownScene(int place, int cityIndex)
                     }
                     DressPlayerModel(g_townSceneModels[i], rank, (eNation)nation, g_player.aging);
                 } else {
-                    DressPlayerModel(g_townSceneModels[i], R_None, (eNation)g_player.startingNation, g_player.aging);
+                    DressPlayerModel(g_townSceneModels[i], R_None, (eNation)g_player.allegiance, g_player.aging);
                 }
                 break;
             }
@@ -456,7 +456,7 @@ void RedressTownScenePlayer(int cityIndex, int nation)
         }
         DressPlayerModel(player, rank, (eNation)nation, g_player.aging);
     } else {
-        DressPlayerModel(player, R_None, (eNation)g_player.startingNation, g_player.aging);
+        DressPlayerModel(player, R_None, (eNation)g_player.allegiance, g_player.aging);
     }
 }
 

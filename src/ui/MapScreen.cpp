@@ -923,6 +923,10 @@ static bool DoesRutterShowSite(int city)
 // released without that it is the click it would have been, delivered then. Not the original's, which scrolls only by
 // keys and the screen's edges.
 static const int s_mapDragThreshold = 4;  // interface units
+// A held scroll key: one key step (s_mapScrollStep / zoom) every this many milliseconds, about the original's edge
+// scrolling at 25 frames a second; a long frame counts as at most s_mapKeyScrollMaxFrameMs.
+static const unsigned int s_mapKeyScrollMsPerStep = 40;
+static const unsigned int s_mapKeyScrollMaxFrameMs = 100;
 struct MapDrag {
     bool pressed;
     bool dragging;
@@ -1010,6 +1014,9 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
     MapView view;
 #ifdef PIRATES_MODERN
     MapDrag drag = {};
+    // The scroll keys' timing (s_mapKeyScrollMsPerStep): the time of the last frame and the part of a step owed.
+    unsigned int keyScrollTimeMs = GetElapsedTimeMs();
+    float keyScrollOwed = 0.0f;
 #endif
     view.zoom = zoom;
     view.originX = -1;
@@ -1741,21 +1748,45 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
             float heldX = GetInputAxis(INPUT_AXIS_X, "Map");
             float heldY = GetInputAxis(INPUT_AXIS_Y, "Map");
             bool edges = !drag.dragging;
-            if ((edges && g_cursorX < screenLeft + 2) || heldX < -0.5f
-                || (arrowButtonScroll && input == INPUT_KEY_VIRTUAL + VK_LEFT)) {
+            // A held key moves by time, not by frame: a key's step every s_mapKeyScrollMsPerStep, whatever the frame
+            // rate (the page draws as fast as it can, so a step a frame made a tap jump).
+            unsigned int nowMs = GetElapsedTimeMs();
+            unsigned int elapsedMs = nowMs - keyScrollTimeMs;
+            keyScrollTimeMs = nowMs;
+            int keyStep = 0;
+            if (heldX < -0.5f || heldX > 0.5f || heldY < -0.5f || heldY > 0.5f) {
+                if (elapsedMs > s_mapKeyScrollMaxFrameMs) {
+                    elapsedMs = s_mapKeyScrollMaxFrameMs;
+                }
+                keyScrollOwed += (float)(s_mapScrollStep / zoom) * elapsedMs / s_mapKeyScrollMsPerStep;
+                keyStep = (int)keyScrollOwed;
+                keyScrollOwed -= keyStep;
+            } else {
+                keyScrollOwed = 0.0f;
+            }
+            if ((edges && g_cursorX < screenLeft + 2) || (arrowButtonScroll && input == INPUT_KEY_VIRTUAL + VK_LEFT)) {
                 originX -= step;
             }
-            if ((edges && g_cursorX >= screenLeft + screenWidth - 2) || heldX > 0.5f
+            if ((edges && g_cursorX >= screenLeft + screenWidth - 2)
                 || (arrowButtonScroll && input == INPUT_KEY_VIRTUAL + VK_RIGHT)) {
                 originX += step;
             }
-            if ((edges && g_cursorY < screenTop + 2) || heldY > 0.5f
-                || (arrowButtonScroll && input == INPUT_KEY_VIRTUAL + VK_UP)) {
+            if ((edges && g_cursorY < screenTop + 2) || (arrowButtonScroll && input == INPUT_KEY_VIRTUAL + VK_UP)) {
                 originY -= step;
             }
-            if ((edges && g_cursorY >= screenTop + screenHeight - 2) || heldY < -0.5f
+            if ((edges && g_cursorY >= screenTop + screenHeight - 2)
                 || (arrowButtonScroll && input == INPUT_KEY_VIRTUAL + VK_DOWN)) {
                 originY += step;
+            }
+            if (heldX < -0.5f) {
+                originX -= keyStep;
+            } else if (heldX > 0.5f) {
+                originX += keyStep;
+            }
+            if (heldY > 0.5f) {
+                originY -= keyStep;
+            } else if (heldY < -0.5f) {
+                originY += keyStep;
             }
 #else
             if (g_cursorX < 2 || input == INPUT_KEY_VIRTUAL + VK_LEFT) {

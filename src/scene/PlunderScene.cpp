@@ -252,7 +252,7 @@ void BeginPlunderScene(int scene, int specialist, bool bUnlit)
         s_plunderCandle = candle;
         // The player in his rank with the nation of the city last visited; as he started in a pirate or native one.
         if (g_lastCityVisited == -1 || g_cityStats[g_lastCityVisited].nation >= NAT_Pirate) {
-            DressPlayerModel(s_plunderModels[PM_FIGURE_B], R_None, (eNation)g_player.startingNation, g_player.aging);
+            DressPlayerModel(s_plunderModels[PM_FIGURE_B], R_None, (eNation)g_player.allegiance, g_player.aging);
         } else {
             char nation = g_cityStats[g_lastCityVisited].nation;
             int promotion = (unsigned char)g_player.promotions[nation];

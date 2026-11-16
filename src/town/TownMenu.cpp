@@ -216,7 +216,7 @@ bool WillCityTradeWithPlayer(int cityIndex)
         return g_player.favorWithNations[NAT_Pirate] >= HAVEN_HOSTILE_FAVOR_BELOW && !HasHavenCaptainGrudge(cityIndex);
     }
 #endif
-    if (stats.nation == NAT_Spanish && g_player.startingNation != NAT_Spanish) {
+    if (stats.nation == NAT_Spanish && g_player.allegiance != NAT_Spanish) {
         int disguise = g_player.specialItems[IT_Disguise];
         if (((unsigned char)g_player.promotions[NAT_Spanish] <= -disguise ||
              g_cities[cityIndex].playerFavor + g_player.favorWithNations[NAT_Spanish] < disguise * -5) &&
@@ -229,9 +229,9 @@ bool WillCityTradeWithPlayer(int cityIndex)
     // player's own (as Spain is with every other, to the Spaniards) and its favour part for any.
     if (g_bEnemyMerchantsRefuse && stats.nation >= NAT_Spanish && stats.nation <= NAT_Dutch) {
         int disguise = g_player.specialItems[IT_Disguise];
-        bool enemy = stats.nation != g_player.startingNation && g_player.startingNation >= NAT_Spanish &&
-                     g_player.startingNation < NATION_SLOTS &&
-                     g_warPeace[stats.nation * NATION_SLOTS + g_player.startingNation] == WP_War;
+        bool enemy = stats.nation != g_player.allegiance && g_player.allegiance >= NAT_Spanish &&
+                     g_player.allegiance < NATION_SLOTS &&
+                     g_warPeace[stats.nation * NATION_SLOTS + g_player.allegiance] == WP_War;
         if (((enemy && (unsigned char)g_player.promotions[stats.nation] <= -disguise) ||
              g_cities[cityIndex].playerFavor + g_player.favorWithNations[stats.nation] < disguise * -5) &&
             stats.wealthLevel / 5 + stats.populationLevel > 25 && stats.type != CT_Settlement) {
@@ -270,13 +270,13 @@ void VisitMerchant(int cityIndex)
                                                                                        : g_textCaptainGrudge;
         } else if (g_bEnemyMerchantsRefuse && g_cityStats[cityIndex].nation >= NAT_Spanish
                    && g_cityStats[cityIndex].nation <= NAT_Dutch
-                   && !(g_cityStats[cityIndex].nation == NAT_Spanish && g_player.startingNation != NAT_Spanish)) {
+                   && !(g_cityStats[cityIndex].nation == NAT_Spanish && g_player.allegiance != NAT_Spanish)) {
             // EnemyMerchantsRefuse: the Spaniards' "heretics" stays theirs; another nation's merchant turns away the
             // enemy of his King, or a villain in bad standing with the town and the nation.
             int nation = g_cityStats[cityIndex].nation;
-            bool enemy = nation != g_player.startingNation && g_player.startingNation >= NAT_Spanish
-                         && g_player.startingNation < NATION_SLOTS
-                         && g_warPeace[nation * NATION_SLOTS + g_player.startingNation] == WP_War;
+            bool enemy = nation != g_player.allegiance && g_player.allegiance >= NAT_Spanish
+                         && g_player.allegiance < NATION_SLOTS
+                         && g_warPeace[nation * NATION_SLOTS + g_player.allegiance] == WP_War;
             refusal = enemy ? g_textMerchantEnemy : g_textMerchantVillain;
         }
         if (refusal != NULL) {
@@ -285,12 +285,12 @@ void VisitMerchant(int cityIndex)
             ShowMessageBox(g_hudWidth / 16, g_hudHeight / 16, "", 0, MESSAGE_BOX_NO_TIMEOUT, NULL, UpdateLeaderScene,
                            -1, false, false);
         } else {
-            g_textFormatter.SetText("We do not trade with @NATIONALITY heretics.\n", (int)g_player.startingNation);
+            g_textFormatter.SetText("We do not trade with @NATIONALITY heretics.\n", (int)g_player.allegiance);
             ShowMessageBox(g_hudWidth / 4, g_hudHeight / 12, "", 0, MESSAGE_BOX_NO_TIMEOUT, NULL, UpdateLeaderScene,
                            -1, false, false);
         }
 #else
-        g_textFormatter.SetText("We do not trade with @NATIONALITY heretics.\n", (int)g_player.startingNation);
+        g_textFormatter.SetText("We do not trade with @NATIONALITY heretics.\n", (int)g_player.allegiance);
         ShowMessageBox(g_hudWidth / 4, g_hudHeight / 12, "", 0, MESSAGE_BOX_NO_TIMEOUT, NULL, UpdateLeaderScene, -1,
                        false, false);
 #endif

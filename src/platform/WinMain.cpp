@@ -160,6 +160,7 @@ static constexpr FixOption s_fixOptions[] = {
     {FIX_GarrisonOverflow, "GarrisonOverflow", "Garrison overflow"},
     {FIX_DivideLootMorale, "DivideLootMorale", "Morale when offered a division"},
     {FIX_RutterDetail, "RutterDetail", "Dutch rutter: some settlements"},
+    {FIX_AllegiancePledge, "AllegiancePledge", "Pledge allegiance at a tie"},
 };
 static_assert(sizeof(s_fixOptions) / sizeof(s_fixOptions[0]) == FIX_COUNT, "an entry for every gameplay fix");
 static constexpr bool AreFixOptionsInOrder() {

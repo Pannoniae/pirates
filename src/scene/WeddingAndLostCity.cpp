@@ -77,7 +77,7 @@ void PlayWeddingScene(int cityIndex, SceneModel* player, SceneModel* bride)
             }
             DressPlayerModel(player, rank, (eNation)cityNation, g_player.aging);
         } else {
-            DressPlayerModel(player, R_None, (eNation)g_player.startingNation, g_player.aging);
+            DressPlayerModel(player, R_None, (eNation)g_player.allegiance, g_player.aging);
         }
         bride = CreateDaughterModel(cityIndex, (cityIndex & 1) + 1, g_cities[cityIndex].daughterBeauty % 3,
                                     DAUGHTER_POSE_GOVERNOR);
