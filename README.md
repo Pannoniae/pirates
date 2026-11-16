@@ -35,3 +35,10 @@ notebook; this file is just the map.
     python tools/ghidra/export_facts.py   # flat TSV facts -> build/<target>/ghidra/facts
 
 Every tool works on the default target (`gog`); `PIRATES_TARGET=retail05` selects the other.
+
+## Thanks
+
+To Adam Milazzo (adammil.net). His annotated IDA database of the game is where this reconstruction started, and
+many names in `src/` are his. The Challenge settings (Iron-man careers, slower aging, tenacious top pirates, the
+reformed crew happiness, the minor-nation relations, disguises and artifacts with a use, realistic cannonball speed)
+are his Sid Meier's Pirates! Challenge Pack, rebuilt in the game's code: the ideas and the design are his.

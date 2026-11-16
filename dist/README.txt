@@ -90,3 +90,12 @@ Delete these from the Pirates! folder:
     pirates64_hang_*.txt and pirates64_hang_*.dmp  (freeze reports, likewise)
 
 Third-party components and their licences: pirates64_third_party.txt.
+
+Thanks
+------
+Adam Milazzo (adammil.net) made the Sid Meier's Pirates! Challenge Pack, and the settings under Challenge
+Settings are his ideas. Iron-man careers, slower aging, top pirates who never surrender, a crew that wants paying,
+Indian, Jesuit and pirate-haven relations, useful disguises and artifacts, and realistic cannonball speed all
+come from his pack, which players have enjoyed for years. We rebuilt them inside the game, but the design is his.
+His annotated disassembly of the game was also where this rebuild started: many of the names in our source are
+the names he gave them. Thank you, Adam.
