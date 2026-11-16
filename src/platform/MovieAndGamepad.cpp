@@ -311,6 +311,11 @@ bool BinkMovie::ShowFrame() {
         DrawPadLegend();
         PurgeTextCache();
         g_spInterfaceRoot->Update(0.0f, true);
+        // The button pictures are quads made this frame: they get their properties here, as RenderFrame gives
+        // the HUD's (the subtitles' text has its own, so this path never needed it; without it the renderer read a
+        // missing alpha property).
+        g_spInterfaceRoot->UpdateProperties();
+        g_spInterfaceRoot->UpdateEffects();
         g_spInterfaceCamera->Clear(6);
         g_spInterfaceCamera->Click();
         ClearHudNodes(false);

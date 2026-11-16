@@ -16,7 +16,8 @@
 # (build\msbuild\x64\Release, his Config.ini and saves) is never written. No run starts while a pirates64.exe this
 # script did not start is running: it waits for it (-WaitSeconds), then gives up.
 param([int]$Seconds = 60, [string]$Exe = 'pirates64.exe', [string]$GameArgs = '', [string[]]$Commands = @(),
-      [string]$BuildDir = '', [int]$WaitSeconds = 600, [string]$CommandsFile = '', [switch]$NoCopy)
+      [string]$BuildDir = '', [int]$WaitSeconds = 600, [string]$CommandsFile = '', [switch]$NoCopy,
+      [switch]$Movies)
 # -CommandsFile: cdb commands from a file, one per line (for callers that cannot pass an array).
 if ($CommandsFile -ne '') { $Commands += @(Get-Content $CommandsFile) }
 $ErrorActionPreference = 'Stop'
@@ -42,6 +43,8 @@ $script = Join-Path $run 'cdb.txt'
 
 $config = @('[User Settings]', 'FullScreen=0', 'WindowMode=0', 'ClipCursor=0', 'WindowWidth=640', 'WindowHeight=480',
             'SkipIntro=1', 'SkipMovie=1', 'Remarks=1')
+# -Movies: the intro and the movies play (they are skipped otherwise, for speed).
+if ($Movies) { $config = $config | Where-Object { $_ -notmatch '^Skip(Intro|Movie)=' } }
 $userDir = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ('My Games\' + (Split-Path $run -Leaf))
 New-Item -ItemType Directory -Force $userDir | Out-Null
 $config | Set-Content -Encoding ascii (Join-Path $userDir 'Config.ini')
