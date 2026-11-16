@@ -946,6 +946,69 @@ static int GetDuelGamepadKey() {
     }
     bool up = pad.channels[GPAD_DPAD_UP].value != 0.0f || pad.channels[GPAD_LEFT_Y].value > 0.0f;
     bool down = pad.channels[GPAD_DPAD_DOWN].value != 0.0f || pad.channels[GPAD_LEFT_Y].value < 0.0f;
+#ifdef PIRATES_MODERN
+    // The chord's grace: a button and a direction pressed together are the chord in either order. A button pressed
+    // with no direction held waits up to DUEL_CHORD_MS for one; a direction let go less than DUEL_CHORD_MS before the
+    // button still counts. The original took the direction held at the button's press only, so a button a frame
+    // ahead of the direction gave the middle row's move (a thrust for a chop).
+    const unsigned int DUEL_CHORD_MS = 70;
+    static int s_pendingColumn = -1;  // 0 A, 1 B, 2 X: pressed, waiting for a direction
+    static unsigned int s_pendingSinceMs;
+    static unsigned int s_upSeenMs;
+    static unsigned int s_downSeenMs;
+    static const int s_duelKeys[3][3] = {
+        // up, middle, down
+        {INPUT_KEY_VIRTUAL + VK_HOME, INPUT_KEY_VIRTUAL + VK_LEFT, INPUT_KEY_VIRTUAL + VK_END},
+        {INPUT_KEY_VIRTUAL + VK_UP, INPUT_KEY_VIRTUAL + VK_CLEAR, INPUT_KEY_VIRTUAL + VK_DOWN},
+        {INPUT_KEY_VIRTUAL + VK_PRIOR, INPUT_KEY_VIRTUAL + VK_RIGHT, INPUT_KEY_VIRTUAL + VK_NEXT},
+    };
+    unsigned int nowMs = GetElapsedTimeMs();
+    auto chord = [nowMs](int column, int row) {
+        if (g_bHeadlessTest) {
+            char text[64];
+            sprintf(text, "headless: duel chord %c%c at %u\n", "ABX"[column], "U-D"[row], nowMs);
+            OutputDebugStringA(text);
+        }
+        return s_duelKeys[column][row];
+    };
+    if (up) {
+        s_upSeenMs = nowMs;
+    }
+    if (down) {
+        s_downSeenMs = nowMs;
+    }
+    bool upRecent = up || (s_upSeenMs != 0 && nowMs - s_upSeenMs <= DUEL_CHORD_MS);
+    bool downRecent = down || (s_downSeenMs != 0 && nowMs - s_downSeenMs <= DUEL_CHORD_MS);
+    int pressedColumn = WasPressed(pad.channels[GPAD_A])   ? 0
+                        : WasPressed(pad.channels[GPAD_B]) ? 1
+                        : WasPressed(pad.channels[GPAD_X]) ? 2
+                                                           : -1;
+    if (s_pendingColumn >= 0 && nowMs - s_pendingSinceMs > 500) {
+        s_pendingColumn = -1;  // left from a duel that ended before it was read again
+    }
+    if (s_pendingColumn >= 0) {
+        int column = s_pendingColumn;
+        if (up || down) {
+            s_pendingColumn = pressedColumn;  // a second button starts its own wait
+            s_pendingSinceMs = nowMs;
+            return chord(column, up ? 0 : 2);
+        }
+        if (pressedColumn >= 0 || nowMs - s_pendingSinceMs >= DUEL_CHORD_MS) {
+            s_pendingColumn = pressedColumn;
+            s_pendingSinceMs = nowMs;
+            return chord(column, 1);
+        }
+        return 0;
+    }
+    if (pressedColumn >= 0) {
+        if (upRecent || downRecent) {
+            return chord(pressedColumn, upRecent && (!downRecent || s_upSeenMs >= s_downSeenMs) ? 0 : 2);
+        }
+        s_pendingColumn = pressedColumn;
+        s_pendingSinceMs = nowMs;
+        return 0;
+    }
+#endif
     if (WasPressed(pad.channels[GPAD_A])) {
         if (up) {
             return INPUT_KEY_VIRTUAL + VK_HOME;
