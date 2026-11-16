@@ -40,6 +40,14 @@ static int PediaToUpper(int c) {
 // The index page's input: a letter's region or key opens the index at that letter, a title's region its article; the
 // arrows move the selection, Enter opens it.
 void Pedia::HandleIndexInput(int input) {
+#ifdef PIRATES_MODERN
+    // The pad: the Xbox's X / Y step to the previous / next entry, as the right stick does (Home / Page Up).
+    if (input == INPUT_KEY_GAMEPAD + GPAD_X) {
+        input = INPUT_KEY_VIRTUAL + VK_HOME;
+    } else if (input == INPUT_KEY_GAMEPAD + GPAD_Y) {
+        input = INPUT_KEY_VIRTUAL + VK_PRIOR;
+    }
+#endif
     for (int i = 0; i < m_letterCount; i++) {
         if (input == INPUT_KEY_REGION + PEDIA_FIRST_LINK + i ||
             (PediaIsAlpha(input) && m_letters.m_chars[i] == PediaToUpper((char)input))) {

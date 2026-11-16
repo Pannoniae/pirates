@@ -21,6 +21,11 @@
 #include "render/Widescreen.h"
 #include "ui/FFont.h"
 #include "ui/FxWidgets.h"
+#ifdef PIRATES_MODERN
+#include "platform/Gamepad.h"
+#include "ui/PadGlyphs.h"
+#include "ui/PadLegend.h"
+#endif
 
 int g_signupCursor = -1;
 bool g_signupChoicesEnabled = true;
@@ -353,7 +358,14 @@ void DrawSignupSheet(bool enteringName)
     }
     DrawSignupHint(g_signupCursor, enteringName);
     AddClickRegion(SI_Continue, 522, 388, 564, 428);
+#ifdef PIRATES_MODERN
+    // The pad's cursor on Continue names it as the mouse over it does (ChooseSignupOptions).
+    bool continueFocused = UsePadPrompts() ? !enteringName && g_signupCursor == SI_Continue
+                                           : HitTestClickRegions(g_cursorX, g_cursorY) == SI_Continue;
+    if (continueFocused) {
+#else
     if (HitTestClickRegions(g_cursorX, g_cursorY) == SI_Continue) {
+#endif
         g_textFormatter.SetText("Continue");
         g_hudTextSize = s_signupContinueSize;
         DrawHudText(NULL, g_strBuffer, 523, 388, s_signupContinueSize, s_signupTextColour, HUD_ALIGN_CENTRED, -1,
@@ -367,8 +379,30 @@ bool ChooseSignupOptions()
     int lastCursorX = -1;
     int lastCursorY = -1;
     int key;
+#ifdef PIRATES_MODERN
+    // The pad: the cursor starts on the experience ticked; A ticks the choice under it, and below the last choice is
+    // Continue (the button lit as under the mouse), where A goes on.
+    PadLegendScope legend(NULL);
+    bool continueLit = false;
+    if (IsLastInputGamepad()) {
+        g_signupCursor = SI_Difficulty + g_difficulty;
+    }
+#endif
     do {
         DrawSignupSheet(false);
+#ifdef PIRATES_MODERN
+        if (UsePadPrompts()) {
+            // The mouse's resting place does not take the cursor from the pad.
+            lastCursorX = g_cursorX;
+            lastCursorY = g_cursorY;
+            bool lit = g_signupCursor == SI_Continue;
+            if (lit != continueLit) {
+                g_pSignupContinueButton->m_animation->Play(lit ? FXB_Highlight : FXB_Normal, 1.0f, 0, 0, 1.0f);
+                continueLit = lit;
+            }
+        }
+        legend.Set(g_signupCursor == SI_Continue ? "<A> Continue   <B> Back" : "<A> Select   <B> Back");
+#endif
         if (lastCursorX == -1 || lastCursorX != g_cursorX || lastCursorY != g_cursorY) {
             lastCursorX = g_cursorX;
             lastCursorY = g_cursorY;
@@ -389,6 +423,34 @@ bool ChooseSignupOptions()
         } else if (g_clickButton == 1) {
             key = MI_Space;
         }
+#ifdef PIRATES_MODERN
+        // The pad's A ticks the choice under the cursor (the keyboard's Space); on Continue it goes on (Enter).
+        if (key == MI_Enter && IsLastInputGamepad()) {
+            if (g_signupCursor == SI_Continue) {
+                g_pSignupContinueButton->m_animation->Play(FXB_Clicked, 1.0f, 1, 0, 1.0f);
+                g_pSignupContinueButton->m_animation->Queue(FXB_Normal, 1.0f, 1, 0.0f, 1.0f);
+            } else {
+                key = MI_Space;
+            }
+        }
+        // Down past the last choice is Continue, up from it the last choice.
+        if (IsLastInputGamepad()) {
+            int lastChoice = g_difficulty == DIF_Apprentice ? SI_Era - 1 : SI_EraEnd - 1;
+            if (key == INPUT_KEY_VIRTUAL + VK_DOWN && g_signupCursor == lastChoice) {
+                g_signupCursor = SI_Continue;
+                PlayMenuSound(MNS_MouseOver);
+                continue;
+            }
+            if (key == INPUT_KEY_VIRTUAL + VK_UP && g_signupCursor == SI_Continue) {
+                g_signupCursor = lastChoice;
+                PlayMenuSound(MNS_MouseOver);
+                continue;
+            }
+            if (key == INPUT_KEY_VIRTUAL + VK_DOWN && g_signupCursor == SI_Continue) {
+                continue;
+            }
+        }
+#endif
         if (key == MI_Space) {
             if (g_signupCursor >= SI_Difficulty && g_signupCursor < SI_Skill) {
                 g_difficulty = g_signupCursor - SI_Difficulty;
@@ -445,6 +507,10 @@ void EnterPlayerName()
 {
     String saved(g_playerName.text.m_chars);
     FlushInput();
+#ifdef PIRATES_MODERN
+    // The name is typed (the keyboard's); the pad takes it as it is, or clears it.
+    PadLegendScope legend("<A> Done   <B> Clear");
+#endif
     bool cursorShown = true;
     String name(g_playerName.text.m_chars);
     int startMs = GetElapsedTimeMs();
@@ -530,6 +596,10 @@ void EnterShipName(int shipIndex)
     String name(g_playerShipNames[shipIndex].text.m_chars);
     String saved(name);
     Ship* pShip = &g_ships[shipIndex];
+#ifdef PIRATES_MODERN
+    // The name is typed (the keyboard's); the pad takes it as it is, or clears it.
+    PadLegendScope legend("<A> Done   <B> Clear");
+#endif
     do {
         // The backdrop is the top left 1024 x 768 (or 512 x 384) of its texture.
         if (width == DESIGN_WIDTH) {

@@ -28,6 +28,9 @@
 #include "sailing/MapShips.h"
 #include "ui/FFont.h"
 #include "ui/FxWidgets.h"
+#ifdef PIRATES_MODERN
+#include "ui/PadLegend.h"
+#endif
 
 // A hint is drawn at random among those not given yet; after this many draws of given ones there is none.
 static const int s_villainHintTries = 100;
@@ -549,6 +552,7 @@ void ShowVillainQuestSummary(int questIndex)
     }
 #ifdef PIRATES_MODERN
     DismissKeys dismiss;
+    PadLegendScope legend("<A> Continue");
 #endif
     do {
         g_clickRegionCount = 0;
@@ -708,6 +712,10 @@ void ShowVillainQuestSummary(int questIndex)
         if (dismiss.Accepts(key)) {
             key = VK_ESCAPE;
         }
+        // The pad's B leaves too (it goes back everywhere, docs/features/gamepad.md D35).
+        if (key == INPUT_KEY_GAMEPAD + GPAD_B) {
+            key = VK_ESCAPE;
+        }
 #endif
         if (key == VK_ESCAPE || key == INPUT_KEY_REGION + VSR_Exit) {
             QueuePlayOrResume2D(&g_menuSelectSound, S2D_Generic_IFButtonClick, -1, -1, -1, -1.0f, -1);
@@ -788,6 +796,9 @@ void ShowDefeatedTopPirateAnimation(int topPirate)
               0.01f);
 #endif
     FlushInput();
+#ifdef PIRATES_MODERN
+    PadLegendScope legend("<A> Continue");
+#endif
     int snapshotWidth = 0;
     int snapshotHeight = 0;
     NiPointer<NiTexture> spSnapshot = LoadInterfaceTexture("snap", 0, 0, &snapshotWidth, &snapshotHeight);

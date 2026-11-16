@@ -31,6 +31,11 @@
 #include "render/TimedEffects.h"
 #include "render/Widescreen.h"
 #include "ui/MessageBox.h"
+#ifdef PIRATES_MODERN
+#include "ui/PadGlyphs.h"
+#include "ui/PadLegend.h"
+#include "ui/PadSkip.h"
+#endif
 
 static const int s_introScreenClear = SCREEN_DRAW_SKY | SCREEN_DRAW_WATER;
 static const int s_introScreenSet = SCREEN_DRAW_TERRAIN | SCREEN_DRAW_WIDGETS;
@@ -310,8 +315,16 @@ bool PlayIntroTavernShot(IntroTavernScene* scene, const char* background, int an
     PrepareMusic(music, -1, nation, -1);
     StartPreparedMusic();
     int elapsedMs = 0;
+#ifdef PIRATES_MODERN
+    PadLegendScope legend("<A> Skip");
+#endif
     while (elapsedMs <= length) {
         int key = GetRawInput(NULL);
+#ifdef PIRATES_MODERN
+        if (IsPadSkipKey(key)) {
+            key = MI_Escape;
+        }
+#endif
         if (key == MI_Escape || key == MI_Space || key == MI_Enter || g_clickButton != 0 ||
             g_bQuitting) {
             if (music != -1 && g_bMusicPlaying) {
@@ -407,8 +420,16 @@ void PlayIntroTavern()
         scene.animation = s_introAnimSignOnWait;
         float endSecs = (float)g_currentScaledInputLogTimeSecs + s_introSignOnWaitSecs;
         g_pCurrentFont = g_pDefaultFont;
+#ifdef PIRATES_MODERN
+        PadLegendScope legend("<A> Continue");
+#endif
         while (g_currentScaledInputLogTimeSecs < endSecs) {
             int key = GetRawInput(NULL);
+#ifdef PIRATES_MODERN
+            if (IsPadSkipKey(key)) {
+                key = MI_Escape;
+            }
+#endif
             if (key == MI_Escape || key == MI_Space || key == MI_Enter || g_clickButton != 0 ||
                 g_bQuitting) {
                 break;
@@ -416,7 +437,14 @@ void PlayIntroTavern()
             DrawIntroTavernScene();
             DrawIntroCaption();
             DrawIntroBars(&scene);
+#ifdef PIRATES_MODERN
+            // The pad's legend says it where the button stands (bottom right): the button gives way to it.
+            if (!IsPadLegendShown()) {
+                DrawContinueButton(g_hudHeight - g_hudHeight / 16, 0, g_hudWidth - g_hudWidth / 16, -1);
+            }
+#else
             DrawContinueButton(g_hudHeight - g_hudHeight / 16, 0, g_hudWidth - g_hudWidth / 16, -1);
+#endif
             RenderFrame(false, 0.0f, NULL);
         }
     }
@@ -444,10 +472,21 @@ void PlayIntroTavern()
     int lastCursorY = -1;
     scene.background = LoadInterfaceTexture("intro_s2.dds", 0, 0, &width, &height);
     int selected = 0;
+#ifdef PIRATES_MODERN
+    PadLegendScope legend("<DPADLEFT> <DPADRIGHT> Choose   <A> Select");
+    // The pad has no pointer: while it is the device in use the first table's captain is lit from the start.
+    bool padLit = false;
+#endif
     while (g_playersInitialCity == -1) {
         if (g_bQuitting) {
             break;
         }
+#ifdef PIRATES_MODERN
+        if (!padLit && selected != -1 && UsePadPrompts()) {
+            HighlightIntroCaptain(&scene, selected, -1);
+            padLit = true;
+        }
+#endif
         DrawIntroTavernScene();
         g_textFormatter.SetText("There be French, Spanish, Dutch and English ships a'\nlookin' for able-bodied lads such as "
                           "yerself.  Take yer pick!");
@@ -456,6 +495,13 @@ void PlayIntroTavern()
         RenderFrame(false, 0.0f, NULL);
         Sleep(5);
         int previous = selected;
+#ifdef PIRATES_MODERN
+        // While the pad is the device in use the mouse's resting place does not take the choice from it.
+        if (UsePadPrompts()) {
+            lastCursorX = g_cursorX;
+            lastCursorY = g_cursorY;
+        }
+#endif
         if (lastCursorX != g_cursorX || lastCursorY != g_cursorY) {
             lastCursorX = g_cursorX;
             lastCursorY = g_cursorY;
@@ -521,6 +567,9 @@ void PlayIntroTavern()
         }
         if (previous != selected) {
             HighlightIntroCaptain(&scene, selected, previous);
+#ifdef PIRATES_MODERN
+            padLit = true;
+#endif
         }
     }
     if (!g_bQuitting) {

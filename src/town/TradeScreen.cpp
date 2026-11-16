@@ -31,6 +31,10 @@
 #include "ui/FxText.h"
 #include "ui/FxWidgets.h"
 #include "ui/MessageBox.h"
+#ifdef PIRATES_MODERN
+#include "ui/PadGlyphs.h"
+#include "ui/PadLegend.h"
+#endif
 
 static const char* s_tradeFontFiles[TRADE_FONT_COUNT] = {"capt kidd 30pt.fnt", "capt kidd 48pt.fnt", "piratesHand.fnt"};
 
@@ -373,6 +377,10 @@ void TradeScreen::Run()
         g_pSceneLight->AttachAffectedNode(m_prizeModel->GetRoot());
         g_pAmbientLight->AttachAffectedNode(m_prizeModel->GetRoot());
     }
+#ifdef PIRATES_MODERN
+    // The pad's legend (ui/PadLegend.h, D37): what the highlighted row takes.
+    PadLegendScope legend(NULL);
+#endif
     while (!m_done) {
         g_hudModelCount += 52;
         if (g_bQuitting) {
@@ -381,6 +389,11 @@ void TradeScreen::Run()
 #ifdef PIRATES_MODERN
         // The pad has no pointer: while it is the device in use the highlight starts on the first good.
         if (m_row == TR_None && IsLastInputGamepad()) {
+            m_row = GT_Food;
+        }
+        // Nor does it stay on Sell All / Take All once that has gone (it went, it emptied the hold).
+        if (IsLastInputGamepad() && ((m_row == TR_SellAll && (m_mode != TM_Merchant || GetSellAllValue() <= 0)) ||
+                                     (m_row == TR_TakeAll && !CanTakeAll()))) {
             m_row = GT_Food;
         }
 #endif
@@ -398,6 +411,14 @@ void TradeScreen::Run()
         // The row under the mouse, when it moved; an icon is its good's row.
         int cursorX = g_cursorX;
         int cursorY = g_cursorY;
+#ifdef PIRATES_MODERN
+        // While the pad is the device in use the mouse's resting place does not choose the row (it took the
+        // highlight at the first frame and after Sell All); a real mouse move makes the mouse the device again.
+        if (UsePadPrompts()) {
+            lastCursorX = cursorX;
+            lastCursorY = cursorY;
+        }
+#endif
         int row = HitTestClickRegions(cursorX, cursorY);
         if (row >= TR_IconFirst && row <= TR_IconLast) {
             if (lastCursorX != cursorX || lastCursorY != cursorY) {
@@ -444,6 +465,12 @@ void TradeScreen::Run()
             showTip = HitTestClickRegions(g_cursorX, g_cursorY) == TR_SellAll;
             g_textFormatter.SetText("Sell all cargo for @NUM gold", sellAllValue);
         }
+#ifdef PIRATES_MODERN
+        // The tips sit at the mouse: not where the mouse rests while the pad is the device in use.
+        if (UsePadPrompts()) {
+            showTip = false;
+        }
+#endif
         if (showTip) {
             spTip->SetText(g_strBuffer);
             int tipX = m_row == TR_Exit ? g_cursorX - 16 : g_cursorX + 16;
@@ -472,16 +499,43 @@ void TradeScreen::Run()
             m_repeatDelay = s_tradeRepeatDelay;
         }
 
+#ifdef PIRATES_MODERN
+        bool canAll = m_mode == TM_Merchant ? sellAllValue > 0 : CanTakeAll();
+        {
+            bool merchant = m_mode == TM_Merchant;
+            const char* back = merchant ? "<B> Back" : "<B> Done";
+            const char* all = !canAll ? "" : merchant ? "<Y> Sell all   " : "<Y> Take all   ";
+            char text[160];
+            if (m_row >= GT_Food && m_row <= GT_Cannons) {
+                sprintf(text, "%s   <LT> <RT> Whole row   %s%s",
+                        merchant ? "<DPADLEFT> <DPADRIGHT> Buy / Sell" : "<DPADLEFT> <DPADRIGHT> Take / Drop", all,
+                        back);
+            } else {
+                sprintf(text, "<A> Select   %s%s", all, back);
+            }
+            legend.Set(text);
+        }
+#endif
         RenderFrame(false, 0.0f, NULL);
         int key = GetInput("Menu");
         if (key == '\r' || key == INPUT_KEY_VIRTUAL + VK_CLEAR) {
             key = m_row + INPUT_KEY_REGION;
         }
 #ifdef PIRATES_MODERN
-        // The Xbox's trade keys, which the pad's menu map still produces: Y sells all or takes all (the row of
-        // that), the left trigger (End) takes the whole row, the right one (Page Down) sells or drops it.
+        // The Xbox's trade keys: Y sells all or takes all (the row of that), the left trigger takes the whole row,
+        // the right one sells or drops it; the keyboard's End and Page Down do the same.
+        if (key == INPUT_KEY_GAMEPAD + GPAD_LEFT_TRIGGER) {
+            key = INPUT_KEY_VIRTUAL + VK_END;
+        } else if (key == INPUT_KEY_GAMEPAD + GPAD_RIGHT_TRIGGER) {
+            key = INPUT_KEY_VIRTUAL + VK_NEXT;
+        }
         if (key == INPUT_KEY_GAMEPAD + GPAD_Y) {
-            key = INPUT_KEY_REGION + (m_mode == TM_Merchant ? TR_SellAll : TR_TakeAll);
+            if (canAll) {
+                key = INPUT_KEY_REGION + (m_mode == TM_Merchant ? TR_SellAll : TR_TakeAll);
+            } else {
+                QueuePlayOrResume2D(&g_menuRefusedSound, S2D_Generic_IFError, -1, -1, -1, -1.0f, -1);
+                key = 0;
+            }
         } else if ((key == INPUT_KEY_VIRTUAL + VK_END || key == INPUT_KEY_VIRTUAL + VK_NEXT) && m_row >= GT_Food
                    && m_row <= GT_Cannons) {
             bool moved = false;

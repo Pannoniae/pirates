@@ -13,6 +13,8 @@
 #include "input/Input.h"
 #ifdef PIRATES_MODERN
 #include "platform/Gamepad.h"
+#include "ui/PadGlyphs.h"
+#include "ui/PadLegend.h"
 #endif
 #include "platform/MovieAndGamepad.h"
 #include "quest/Missions.h"
@@ -326,6 +328,14 @@ int HandleTavernMenuInput(int selected, int* pHovered)
     int cursorX = g_cursorX;
     int cursorY = g_cursorY;
     *pHovered = selected;
+#ifdef PIRATES_MODERN
+    // While the pad is the device in use the mouse's resting place does not choose (it took the highlight at the
+    // first frame); a real mouse move makes the mouse the device again.
+    if (UsePadPrompts()) {
+        g_tavernMenuCursorX = cursorX;
+        g_tavernMenuCursorY = cursorY;
+    }
+#endif
     if (cursorX != g_tavernMenuCursorX || cursorY != g_tavernMenuCursorY) {
         *pHovered = HitTestClickRegions(cursorX, cursorY);
         g_tavernMenuCursorX = cursorX;
@@ -453,8 +463,23 @@ int ChooseTavernPerson(int command)
         selected = command - TC_Person;
     }
     int result;
+#ifdef PIRATES_MODERN
+    // The pad's legend (ui/PadLegend.h, D37); the people are in a row, left to right.
+    PadLegendScope legend(NULL);
+#endif
     do {
         int hovered = -1;
+#ifdef PIRATES_MODERN
+        {
+            int talkable = 0;
+            for (int slot = 0; slot < TAVERN_SLOT_COUNT; ++slot) {
+                talkable += CanTalkToPersonInBar(slot);
+            }
+            legend.Set(talkable > 1   ? "<DPADLEFT> <DPADRIGHT> Choose   <A> Talk   <B> Leave"
+                       : talkable > 0 ? "<A> Talk   <B> Leave"
+                                      : "<B> Leave");
+        }
+#endif
         DrawTownScene();
         g_hudTextSize = s_tavernPromptSize;
         int y;

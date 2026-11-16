@@ -15,6 +15,7 @@
 #include "menu/PauseMenu.h"
 #ifdef PIRATES_MODERN
 #include "platform/Gamepad.h"
+#include "ui/PadGlyphs.h"
 #endif
 #include "render/FAnimation.h"
 #include "render/FrameRender.h"
@@ -246,6 +247,14 @@ void ShowFleetScreen(bool editable)
             }
         }
 
+#ifdef PIRATES_MODERN
+        // While the pad is the device in use the mouse's resting place does not choose the row (it took the
+        // selection at the first frame); a real mouse move makes the mouse the device again.
+        if (UsePadPrompts()) {
+            lastCursorX = g_cursorX;
+            lastCursorY = g_cursorY;
+        }
+#endif
         // The mouse moved over another ship's row: it is selected, and its flagship button no longer highlighted.
         if (lastCursorX != g_cursorX || lastCursorY != g_cursorY) {
             lastCursorX = g_cursorX;

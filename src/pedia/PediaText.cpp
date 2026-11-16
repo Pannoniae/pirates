@@ -1,5 +1,6 @@
 #include "pedia/PediaText.h"
 
+#include <ctype.h>
 #include <string.h>
 
 #include "game/GameGlobals.h"
@@ -13,6 +14,10 @@
 #include "render/HudDraw.h"
 #include "render/SceneLighting.h"
 #include "ui/FxWidgets.h"
+#ifdef PIRATES_MODERN
+#include "platform/Gamepad.h"
+#include "ui/PadLegend.h"
+#endif
 
 const int PEDIA_ARTICLE_SCREEN_ID =
     SCREEN_DRAW_ACTORS | SCREEN_DRAW_INTERFACE | SCREEN_DRAW_BACKDROP | SCREEN_DRAW_WIDGETS;
@@ -24,8 +29,21 @@ const int PEDIA_TEXT_TOP = 96;
 void Pedia::RunArticle(String title) {
     bool closed = false;
     OpenArticle(title);
+#ifdef PIRATES_MODERN
+    // The pad's legend (ui/PadLegend.h, D37): B goes back to the index (HandleArticleInput).
+    PadLegendScope legend(g_pPauseMenu->m_open
+                              ? "<A> Open   <X> <Y> Entries   <B> Index"
+                              : "<A> Open   <X> <Y> Entries   <B> Index");
+#endif
     while (m_bArticleShown) {
         DrawArticle();
+#ifdef PIRATES_MODERN
+        UpdatePediaNavigationForPad();
+        // The pad: a link is selected from the start while the article has one, so A opens what is shown.
+        if (m_selectedLink.value == -1 && m_linkCount > 0 && IsLastInputGamepad()) {
+            m_selectedLink.Set(m_links[0].text, m_links[0].value);
+        }
+#endif
         m_lastCursorX = g_cursorX;
         m_lastCursorY = g_cursorY;
         int input;
@@ -423,6 +441,34 @@ void ParseLink(String tag, String* title) {
 // The article page's input: a click on a link, the keys that move the link selection and open it, scrolling,
 // the navigation buttons, and leaving the pedia.
 void Pedia::HandleArticleInput(int input) {
+#ifdef PIRATES_MODERN
+    // The pad: the Xbox's X / Y step to the previous / next entry, as the right stick does (Home / Page Up).
+    if (input == INPUT_KEY_GAMEPAD + GPAD_X) {
+        input = INPUT_KEY_VIRTUAL + VK_HOME;
+    } else if (input == INPUT_KEY_GAMEPAD + GPAD_Y) {
+        input = INPUT_KEY_VIRTUAL + VK_PRIOR;
+    }
+    // B goes back one level, to the index at the article's letter, as the index button does (at the first letter);
+    // the keyboard's Escape still closes the Pedia.
+    if (input == MI_Escape && IsLastInputGamepad()) {
+        int letter = 0;
+        if (m_currentTopic.Length() > 0) {
+            for (int i = 0; i < m_letters.Length(); i++) {
+                if (toupper((unsigned char)m_letters.m_chars[i]) == toupper((unsigned char)m_currentTopic.m_chars[0])) {
+                    letter = i;
+                    break;
+                }
+            }
+        }
+        m_padIndexTopic = m_currentTopic;
+        m_selectedLink.Clear();
+        m_currentTopic.AssignChar(m_letters.m_chars[letter]);
+        m_nextPage = PEDIA_PAGE_INDEX;
+        m_bArticleShown = false;
+        PlayMenuSound(MNS_Back);
+        return;
+    }
+#endif
     bool selectionShown = false;
     for (int i = 0; i < m_linkCount; i++) {
         if (input == INPUT_KEY_REGION + m_links[i].value && HasArticle(m_links[i].text)) {

@@ -43,6 +43,7 @@
 #include "ui/PadGlyphs.h"
 #ifdef PIRATES_MODERN
 #include "ui/ControlsPage.h"
+#include "ui/PadLegend.h"
 #endif
 
 // The rows are 26 units apart from a fifth of the screen down; the highlight bar is 24 high and 32 wider than the
@@ -53,6 +54,10 @@ static const int s_optionRowMargin = 32;
 // The slider's bar is drawn 174 units left of the middle of the label column's right side.
 static const int s_optionControlOffset = 174;
 static const int s_videoListShift = 32;
+#ifdef PIRATES_MODERN
+// How far the version is lifted in the pause menu while the pad's legend is drawn where it was.
+static const int s_versionLegendLift = 16;
+#endif
 // A provider name longer than this is cut to s_providerNameCut characters and "...".
 static const unsigned int s_providerNameMax = 43;
 static const int s_providerNameCut = 40;
@@ -954,6 +959,25 @@ void ApplyOptionRows(int first, int last, NiPointer<FxWidget>* widgets)
     }
 }
 
+#ifdef PIRATES_MODERN
+// The pad's legend (ui/PadLegend.h) of the list from first, with the cursor on a row. The main list in the pause menu
+// has the pause menu's own Options legend (menu/PauseMenu.cpp's GetPauseMenuPageLegend): B resumes (the tabs' LB / RB
+// are drawn by the pause menu at the ends of its tab bar).
+static const char* GetOptionsPageLegend(int first, int cursor, NiPointer<FxWidget>* widgets)
+{
+    if (first == OPT_MAIN_FIRST) {
+        return g_pPauseMenu->m_open ? "<A> Select   <B> Resume" : "<A> Select   <B> Back";
+    }
+    if (first == OPT_CHALLENGE_FIRST || first == OPT_RELATIONS_FIRST) {
+        return "<A> Select   <LT> <RT> Challenge pages   <B> Back";
+    }
+    if (cursor >= 0 && widgets[cursor] != NULL && NiIsKindOf(FxDragWidget, widgets[cursor])) {
+        return "<DPADLEFT> <DPADRIGHT> Adjust   <B> Back";
+    }
+    return "<A> Select   <B> Back";
+}
+#endif
+
 void RunOptionsPage(bool filesEnabled)
 {
     int cursor = -1;
@@ -966,6 +990,13 @@ void RunOptionsPage(bool filesEnabled)
     InitOptionsPage();
     ShowOptionRows(first, last, centreX, widgets);
     int width = MeasureOptionRows(first, last, widgets, true);
+#ifdef PIRATES_MODERN
+    PadLegendScope legend(NULL);
+    // The pad comes back from a list to the row that opened it: the main list's row, then the row given here when a
+    // list is shown (-1: its first row).
+    int mainListRow = -1;
+    int returnRow = -1;
+#endif
     if (!g_pPauseMenu->m_open) {
         g_pInterface = new FInterface;
         g_pInterface->m_widgets = g_pPauseMenu->m_widgets;
@@ -1059,6 +1090,14 @@ void RunOptionsPage(bool filesEnabled)
                 slider->SetStepX(slider->GetStepX());
             }
         }
+#ifdef PIRATES_MODERN
+        // While the pad is the device in use the mouse's resting place does not take the cursor from it; a real
+        // mouse move makes the mouse the device in use again (platform/Gamepad.h).
+        if (UsePadPrompts()) {
+            lastCursorX = g_cursorX;
+            lastCursorY = g_cursorY;
+        }
+#endif
         if (lastCursorX != g_cursorX || lastCursorY != g_cursorY) {
             lastCursorX = g_cursorX;
             lastCursorY = g_cursorY;
@@ -1069,13 +1108,28 @@ void RunOptionsPage(bool filesEnabled)
             cursor = hit;
         }
     hovered:
+#ifdef PIRATES_MODERN
+        legend.Set(GetOptionsPageLegend(first, cursor, widgets));
+#endif
         if (first == OPT_MAIN_FIRST) {
             String version;
             version.Format(g_app.m_version.major < 1 ? "Beta Version %s\n" : "Version %s\n",
                            g_versionText.m_chars);
             g_hudTextSize = 50;
+#ifdef PIRATES_MODERN
+            // In the pause menu the pad's legend is drawn where the version is, bottom right over the tabs (the tab
+            // bar's LB glyph is at its left end): while it is shown the version goes a line up.
+            if (g_pPauseMenu->m_open && IsPadLegendShown()) {
+                DrawHudText(NULL, version.m_chars, g_hudWidth - g_hudWidth / 32,
+                            g_hudHeight - g_hudHeight / 6 - s_versionLegendLift, 50, 0xffffff80, HUD_ALIGN_RIGHT, -1, 0);
+            } else {
+                DrawHudText(NULL, version.m_chars, g_hudWidth - g_hudWidth / 32,
+                            g_hudHeight - g_hudHeight / 6, 50, 0xffffff80, HUD_ALIGN_RIGHT, -1, 0);
+            }
+#else
             DrawHudText(NULL, version.m_chars, g_hudWidth - g_hudWidth / 32,
                         g_hudHeight - g_hudHeight / 6, 50, 0xffffff80, HUD_ALIGN_RIGHT, -1, 0);
+#endif
         }
 
         int key;
@@ -1109,16 +1163,35 @@ void RunOptionsPage(bool filesEnabled)
 #ifdef PIRATES_MODERN
             // The Relations page goes back to the Challenge page it was opened from.
             if (first == OPT_RELATIONS_FIRST) {
+                returnRow = OPT_RelationsSettings;
                 goto challengeList;
             }
+            returnRow = mainListRow;
 #endif
             centreX = g_hudWidth / 2;
             first = OPT_MAIN_FIRST;
             last = OPT_MAIN_LAST;
             ShowOptionRows(first, last, centreX, widgets);
             goto newList;
+#ifdef PIRATES_MODERN
+        case INPUT_KEY_GAMEPAD + GPAD_LEFT_TRIGGER:
+        case INPUT_KEY_GAMEPAD + GPAD_RIGHT_TRIGGER:
+            // The Challenge settings' two pages, by the pad's triggers (LB / RB are the pause menu's tabs).
+            if (first == OPT_CHALLENGE_FIRST) {
+                QueuePlaySound2D(S2D_Generic_IFSelect, -1, -1, -1, NULL, -1.0f, -1);
+                goto relationsList;
+            }
+            if (first == OPT_RELATIONS_FIRST) {
+                QueuePlaySound2D(S2D_Generic_IFSelect, -1, -1, -1, NULL, -1.0f, -1);
+                goto challengeList;
+            }
+            break;
+#endif
         case INPUT_KEY_REGION + OPT_VideoSettings:
             QueuePlaySound2D(S2D_Generic_IFSelect, -1, -1, -1, NULL, -1.0f, -1);
+#ifdef PIRATES_MODERN
+            mainListRow = OPT_VideoSettings;
+#endif
             centreX = g_hudWidth / 2 - s_videoListShift;
             first = OPT_VIDEO_FIRST;
             last = OPT_VIDEO_LAST;
@@ -1127,6 +1200,7 @@ void RunOptionsPage(bool filesEnabled)
 #ifdef PIRATES_MODERN
         case INPUT_KEY_REGION + OPT_Challenge:
             QueuePlaySound2D(S2D_Generic_IFSelect, -1, -1, -1, NULL, -1.0f, -1);
+            mainListRow = OPT_Challenge;
         challengeList:
             centreX = g_hudWidth / 2 - s_videoListShift;
             first = OPT_CHALLENGE_FIRST;
@@ -1135,6 +1209,7 @@ void RunOptionsPage(bool filesEnabled)
             goto newList;
         case INPUT_KEY_REGION + OPT_RelationsSettings:
             QueuePlaySound2D(S2D_Generic_IFSelect, -1, -1, -1, NULL, -1.0f, -1);
+        relationsList:
             centreX = g_hudWidth / 2 - s_videoListShift;
             first = OPT_RELATIONS_FIRST;
             last = OPT_RELATIONS_LAST;
@@ -1143,6 +1218,9 @@ void RunOptionsPage(bool filesEnabled)
 #endif
         case INPUT_KEY_REGION + OPT_AudioSettings:
             QueuePlaySound2D(S2D_Generic_IFSelect, -1, -1, -1, NULL, -1.0f, -1);
+#ifdef PIRATES_MODERN
+            mainListRow = OPT_AudioSettings;
+#endif
             centreX = g_hudWidth / 2;
             first = OPT_AUDIO_FIRST;
             last = OPT_AUDIO_LAST;
@@ -1150,6 +1228,12 @@ void RunOptionsPage(bool filesEnabled)
         newList:
             width = MeasureOptionRows(first, last, widgets, true);
             cursor = -1;
+#ifdef PIRATES_MODERN
+            if (IsLastInputGamepad() && returnRow != -1 && IsOptionRowShown(returnRow) && !IsOptionDisabled(returnRow)) {
+                cursor = returnRow;
+            }
+            returnRow = -1;
+#endif
             break;
         case INPUT_KEY_VIRTUAL + VK_LEFT:
             if (cursor != -1 && widgets[cursor] != NULL && !widgets[cursor]->m_disabled
@@ -1667,6 +1751,10 @@ bool RunSailsAndFlagsPage(bool standalone, int sailCount, NiTArray<String>* sail
     int shownFlag = -1;
     NiTexturePtr spSailThumbnails[3];
     NiTexturePtr spFlagThumbnails[3];
+#ifdef PIRATES_MODERN
+    // The d-pad picks the row (the framed one) and steps through it; A takes the sail and flag shown, B leaves them.
+    PadLegendScope legend("<DPAD> Choose   <A> Accept   <B> Cancel");
+#endif
 
     do {
         if (g_bQuitting) {
@@ -1762,6 +1850,14 @@ bool RunSailsAndFlagsPage(bool standalone, int sailCount, NiTArray<String>* sail
         drawn->SetZRotation(-0x20000000);
         drawn->GetRoot()->SetRotate(MakeEulerRotation(s_pickerShipTilt, 0.0f, 0.0f));
 
+#ifdef PIRATES_MODERN
+        // While the pad is the device in use the mouse's resting place picks no row and names no button.
+        if (UsePadPrompts()) {
+            lastCursorX = g_cursorX;
+            lastCursorY = g_cursorY;
+            hit = -1;
+        }
+#endif
         if (lastCursorX != g_cursorX || lastCursorY != g_cursorY) {
             lastCursorX = g_cursorX;
             lastCursorY = g_cursorY;

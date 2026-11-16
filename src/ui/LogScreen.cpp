@@ -17,6 +17,9 @@
 #include "render/SceneModel.h"
 #include "render/Widescreen.h"
 #include "ui/FxWidgets.h"
+#ifdef PIRATES_MODERN
+#include "ui/PadLegend.h"
+#endif
 
 // An entry of the log as the page lays it out.
 struct LogScreenEntry {
@@ -162,6 +165,10 @@ void ShowLogScreen(int backdrop, const char* image, int showTypes, int unhideTyp
     int hit;
 #ifdef PIRATES_MODERN
     DismissKeys dismiss;
+    // The pad's legend, over the page's (menu/PauseMenu.cpp): the scrolling only when the log takes more than the
+    // page.
+    PadLegendScope legend(scroller != NULL ? "<DPADUP> <DPADDOWN> Scroll   <B> Resume"
+                                           : "<B> Resume");
 #endif
     do {
         if (g_bQuitting) {

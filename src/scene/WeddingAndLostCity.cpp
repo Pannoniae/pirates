@@ -23,6 +23,10 @@
 #include "render/Sky.h"
 #include "scene/CrewModels.h"
 #include "scene/TownInterior.h"
+#ifdef PIRATES_MODERN
+#include "ui/PadLegend.h"
+#include "ui/PadSkip.h"
+#endif
 
 // The cutscenes' screen id.
 static const int SCREEN_ID_CUTSCENE = SCREEN_DRAW_ALL & ~SCREEN_DRAW_WIDGETS;
@@ -43,6 +47,11 @@ static const int LOST_CITY_ANIM_END = 103;
 
 static inline bool CutsceneSkipKey(int key)
 {
+#ifdef PIRATES_MODERN
+    if (IsPadSkipKey(key)) {
+        return true;
+    }
+#endif
     return key == VK_ESCAPE || key == VK_SPACE || key == VK_RETURN || g_clickButton != 0 || g_bQuitting;
 }
 
@@ -104,6 +113,9 @@ void PlayWeddingScene(int cityIndex, SceneModel* player, SceneModel* bride)
     if (g_strBuffer[0] != '\0') {
         captionMs = CUTSCENE_CAPTION_DELAY_MS - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
     }
+#ifdef PIRATES_MODERN
+    PadLegendScope legend("<A> Skip");
+#endif
     StartPreparedMusic();
     for (int animation = WEDDING_ANIM_FIRST; animation < WEDDING_ANIM_END; animation++) {
         int timeMs = 0;
@@ -209,6 +221,9 @@ void PlayLostCityScene(SceneModel* player)
     firstMate->m_shadowPoint = shadowPoint;
     crewman0->m_shadowPoint = shadowPoint;
     crewman1->m_shadowPoint = shadowPoint;
+#ifdef PIRATES_MODERN
+    PadLegendScope legend("<A> Skip");
+#endif
     StartPreparedMusic();
     for (int animation = LOST_CITY_ANIM_FIRST; animation < LOST_CITY_ANIM_END; animation++) {
         int timeMs = 0;

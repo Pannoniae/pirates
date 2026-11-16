@@ -35,6 +35,11 @@
 #include "ui/CareerScreen.h"
 #include "ui/HallOfFame.h"
 #include "ui/MessageBox.h"
+#ifdef PIRATES_MODERN
+#include "ui/PadGlyphs.h"
+#include "ui/PadLegend.h"
+#include "ui/RegionFocus.h"
+#endif
 
 static const int s_retireScreenId = SCREEN_DRAW_INTERFACE;
 static const int s_retireTextWidth = 72;
@@ -121,6 +126,11 @@ void ShowRetirementScreen()
     LoadMenuFonts();
 #ifdef PIRATES_MODERN
     DismissKeys dismiss;
+    // The icons by the arrows and the pad: the focused one is named as the mouse's is, and Enter (A) clicks it,
+    // replaying its scene. While the pad is the device in use the Exit button gives way to the legend (it sits where
+    // the legend is drawn): B leaves.
+    RegionFocus focus(0, s_retireRegionExit);
+    PadLegendScope legend(NULL);
 #endif
 
     do {
@@ -264,13 +274,32 @@ void ShowRetirementScreen()
         DrawHudText(NULL, g_strBuffer, g_hudWidth * 5 / 6 + 18, g_hudHeight * 3 / 4 + 32, 68,
                     s_retireTextColour, HUD_ALIGN_CENTRED, -1, 0);
 
+#ifdef PIRATES_MODERN
+        if (!UsePadPrompts()) {
+#endif
         exitButton->Draw(g_hudWidth - g_interfaceWidth / 2 - 40, -10, -(g_hudHeight - g_interfaceHeight / 2 - 28),
                          MakeEulerRotation(0.0f, 0.0f, 0.0f), 60, exitAnimation, g_currentScaledInputLogTimeMs);
         AddClickRegion(s_retireRegionExit, g_hudWidth - 56, g_hudHeight - 36, g_hudWidth - 56 + 38,
                        g_hudHeight - 36 + 28);
+#ifdef PIRATES_MODERN
+        }
+#endif
 
         // What the cursor is over, named in the highlight colour.
+#ifdef PIRATES_MODERN
+        int hover = focus.Hover();
+        // A rank not reached (none, or a letter of marque) has nothing to replay.
+        bool noReplay = hover == -1 || hover == s_retireRegionExit
+                     || (hover >= s_retireRegionRanks && hover <= s_retireRegionRanks + 3
+                         && (unsigned char)g_player.promotions[hover - s_retireRegionRanks] <= R_LetterOfMarque);
+        if (noReplay) {
+            legend.Set("<B> Exit");
+        } else {
+            legend.Set("<A> Replay   <B> Exit");
+        }
+#else
         int hover = HitTestClickRegions(g_cursorX, g_cursorY);
+#endif
         g_strBuffer[0] = '\0';
         exitAnimation = 0;
         if (hover != -1) {
@@ -346,6 +375,7 @@ void ShowRetirementScreen()
         Sleep(5);
         int input = GetInput("Menu");
 #ifdef PIRATES_MODERN
+        input = focus.Filter(input);
         // Enter (the message boxes' keys) leaves too; the original takes only Escape and Exit.
         if (dismiss.Accepts(input)) {
             input = MI_Escape;

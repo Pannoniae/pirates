@@ -191,7 +191,43 @@ everywhere, and it feels native to the game, not an afterthought** (bindings may
   three spaces between entries, the screen's own actions first, then the shared ones (pages, back). In the scenes
   the keypad overlay stays the legend (the user likes it); its line names what the keypad has no key for.
 - D38. **Controls page art: real product photos** of the three pads, cut out, no stylisation (the user: "use a
-  photo"), 2048 x 1024.
+  photo"), 2048 x 1024: Microsoft's Carbon Black render, PlayStation's DualSense render, Nintendo's Pro Controller
+  front shot (the softest of the three: Nintendo's largest original is 1200 px wide). Sources and the cut-out script
+  in build/gamepad_art/.
+- D39. **RB at sea and on land opens the Fleet page** (F2), beside LB's Personal Status (the sailing keypad's Fleet
+  Status key gets its RB glyph); **RB in a land battle is the next target** (the keyboard's Tab: the pad had no way to
+  change it).
+- D40. **The pad clock.** g_gamepadTimeMs gains a millisecond on every read within a tick (UpdateGamepads keeps it
+  rising), and the menus read in tight loops, so it ran about five times as fast as the clock: every repeat built on
+  it fired five times too fast (v1's "very sensitive"). The menu navigation's repeat is timed by GetElapsedTimeMs.
+- D41. **The legend's own node** (ui/PadLegend.cpp): drawn under the frame's HUD in a node of its own, emptied each
+  frame, culled while a snapshot ("SNAP" pictures behind message boxes) is taken, so a page's legend never shows
+  through a box's and a screen that keeps its HUD does not keep a stale legend. The pause menu's **LB / RB glyphs sit
+  at the two ends of its tab bar** (the Xbox's banner had its tab glyphs there); the pages' legends leave "pages" out.
+- D42. **While the pad is the device in use** the mouse's pointer is hidden and its resting place selects nothing
+  (message boxes, trade, options, lists, the sign-up, the captains' tables); mouse-only buttons that sit where the
+  legend goes give way to it (the Pedia's navigation arrows, the Hall of Champions' Exit and Clear, the retirement
+  screen's Exit); a real mouse move brings all of it back.
+- D43. Made by the screen work (each in its file's comments):
+  1. **Town menu:** the pad's B moves the highlight to the leave line instead of leaving at once (one B too many on
+     the way out of a screen sailed away); A there leaves. The menu comes back on the line the pad left it by.
+  2. **Pedia:** X / Y the previous / next entry (the Xbox's); an article opens with its first link selected; B in an
+     article goes back to the index at its letter (the keyboard's Escape still closes the Pedia).
+  3. **Options:** LT / RT flip the Challenge and Relations pages (LB / RB are the pause menu's tabs); B from a
+     sub-page comes back on the row that opened it.
+  4. **Sign-up sheet:** A ticks the choice under the cursor (the pad has no Space), down past the last choice
+     reaches Continue.
+  5. **Cutscenes and still screens** (intro shots, wedding, lost city, prison, marooning, relatives, the duel's and
+     the dance's scenes, villain summaries, map pieces): the pad's A, B and Start skip or close them (ui/PadSkip.h);
+     the original compared the read with Escape, Space and Enter only, so a pad could skip none, and could not leave
+     the marooning at all. The legend names A.
+  6. **Keypad line:** Start is "Menu" last on every scene's line; the Pause key has no glyph (the pad's pause is the
+     menu); "<A> Stop" is left off on land (A only stops a walk started by a click).
+  7. **Main menu:** its legend has no "<B> Back" (there is nowhere to go back to). A pad A on a box with nothing
+     selected selects the default line first rather than answering blind.
+
+Known, for the user's verdict: the Top Ten table's last row runs under the legend and the LB glyph; the pause menu's
+Challenge list ("Exit Challenge Settings") and the Load list's Cancel (the original's layout) run under the tab bar.
 
 ## State at the end of the night (2026-11-16)
 

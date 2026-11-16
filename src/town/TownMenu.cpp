@@ -42,6 +42,7 @@
 #include "ui/MessageBox.h"
 #include "ui/RetirementScreen.h"
 #ifdef PIRATES_MODERN
+#include "platform/Gamepad.h"
 #include "render/TimedEffects.h"
 #include "render/Widescreen.h"
 #endif
@@ -685,6 +686,9 @@ bool VisitTown(int cityIndex)
     int pirateHere;
     int choice;
     int waterDetail;
+#ifdef PIRATES_MODERN
+    int padLine = -1;  // the menu's line the pad left it by (-1: the menu's own start)
+#endif
 restock:
     // The day's offers and the shop's stock.
     g_curUpgradeOffered = (town.daughterBeauty + cityIndex) % s_townUpgradeKinds;
@@ -910,7 +914,20 @@ stocked:
             RenderFrame(false, g_pendingScreenFlash, NULL);
             PopScreenState();
         }
+#ifdef PIRATES_MODERN
+        // The pad (D35): the menu comes back on the line the player left it by, as console menus do (the keyboard
+        // and mouse start as vanilla). B, which leaves the town at once as the original's Escape, moves the
+        // highlight to the leave line instead, so a B pressed once too often on the way out of a screen does not sail
+        // away; A on that line leaves.
+        choice = ShowTownCard(TOWN_CARD_WAIT, disabledOptions, cityIndex, IsLastInputGamepad() ? padLine : -1);
+        if (choice == MBR_CANCELLED && IsLastInputGamepad() && !g_bQuitting) {
+            padLine = stats.type == CT_JesuitMission || stats.type == CT_IndianVillage ? 3 : 6;
+            continue;
+        }
+        padLine = choice >= 0 ? choice : -1;
+#else
         choice = ShowTownCard(TOWN_CARD_WAIT, disabledOptions, cityIndex);
+#endif
         // A village's or a mission's menu is talk, trade, status, leave.
         if ((stats.type == CT_JesuitMission || stats.type == CT_IndianVillage) && choice > 0) {
             choice += choice != 1 ? 3 : 1;

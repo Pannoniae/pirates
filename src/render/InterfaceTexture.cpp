@@ -19,6 +19,9 @@
 #include "render/FrameRender.h"
 #include "render/Renderer.h"
 #include "render/SneakLighting.h"
+#ifdef PIRATES_MODERN
+#include "ui/PadLegend.h"
+#endif
 
 enum {
     SNAPSHOT_SIZE = 0x400,
@@ -368,7 +371,12 @@ NiTexture* LoadInterfaceTexture(const char* name, int x, int y, int* width, int*
         if ((*width | *height | x | y) == 0) {
             GetFrameCaptureSize(&snapWidth, &snapHeight);
         }
-        NiTexture* texture = CreateSnapshotTexture(snapWidth, snapHeight);
+        NiTexture* texture;
+        {
+            // The pad's legend belongs to the screen over the snapshot, not to the picture (ui/PadLegend.h).
+            PadLegendHidden noLegend;
+            texture = CreateSnapshotTexture(snapWidth, snapHeight);
+        }
         PopScreenState();
         g_bSnapshotTaken = true;
         if ((*width | *height | x | y) == 0) {
@@ -390,6 +398,9 @@ NiTexture* LoadInterfaceTexture(const char* name, int x, int y, int* width, int*
         return texture;
     }
     if (_stricmp(name, "SNAPWITHMENUS") == 0) {
+#ifdef PIRATES_MODERN
+        PadLegendHidden noLegend;
+#endif
         NiTexture* texture = CreateSnapshotTexture(SNAPSHOT_SIZE, SNAPSHOT_SIZE);
         g_bSnapshotTaken = true;
         if ((*width | *height | x | y) == 0) {

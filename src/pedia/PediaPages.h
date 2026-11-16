@@ -12,6 +12,10 @@ extern float g_pediaSavedCameraNear;
 
 // Takes the navigation buttons and their click regions off the screen.
 void RemoveNavigationButtons();
+#ifdef PIRATES_MODERN
+// The pad in use hides the navigation buttons; the mouse shows them again (once a frame).
+void UpdatePediaNavigationForPad();
+#endif
 // Deletes every <...> tag from the text.
 void RemoveTags(String* text);
 

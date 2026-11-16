@@ -349,6 +349,9 @@ public:
     int m_linkCount;
     PediaLink m_links[PEDIA_LINK_MAX];     // the page's links, by click region id
     PediaLink m_selectedLink;              // the link the keys or the mouse picked (its region id; -1 for none)
+#ifdef PIRATES_MODERN
+    String m_padIndexTopic;                // the article the pad's B left, selected on the index it goes back to
+#endif
     NiPointer<FxScrollbar> m_spScrollbar;  // the article's, when it does not fit on the page
     SceneModelPtr m_spPictureModel;
     int m_pictureKind;                     // ePediaPictureKind

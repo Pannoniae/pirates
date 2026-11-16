@@ -24,6 +24,7 @@
 #include "platform/Gamepad.h"
 #ifdef PIRATES_MODERN
 #include "platform/CrashHandler.h"
+#include "ui/PadLegend.h"
 #endif
 #include "platform/WinMain.h"
 #include "render/FrameRender.h"
@@ -136,6 +137,10 @@ bool PlayBikMovie(const char* path, float volume) {
     }
     CursorHider cursorHider;
     FlushInput();
+#ifdef PIRATES_MODERN
+    // Any of the "Menu" map's buttons stops the movie, A among them.
+    PadLegendScope legend("<A> Skip");
+#endif
     bool finished = true;
     BinkMovie movie;
     BinkMovie::UseDirectSound();
@@ -300,6 +305,17 @@ bool BinkMovie::ShowFrame() {
         }
     }
     m_subtitles.Update();
+#ifdef PIRATES_MODERN
+    // The pad's legend, which RenderFrame draws elsewhere: drawn over the frame as the subtitles are.
+    if (IsPadLegendShown()) {
+        DrawPadLegend();
+        PurgeTextCache();
+        g_spInterfaceRoot->Update(0.0f, true);
+        g_spInterfaceCamera->Clear(6);
+        g_spInterfaceCamera->Click();
+        ClearHudNodes(false);
+    }
+#endif
     GetD3DDevice()->Present(NULL, NULL, NULL, NULL);
 nextFrame:
     g_bMovieHasMoreFrames = m_bink->FrameNum < m_bink->Frames;

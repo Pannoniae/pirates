@@ -52,6 +52,9 @@
 #include "ui/MapScreen.h"
 #include "ui/MessageBox.h"
 #include "ui/PadGlyphs.h"
+#ifdef PIRATES_MODERN
+#include "ui/PadLegend.h"
+#endif
 
 // The simulator's battle is fought off this city.
 static const int s_simulatorCity = C_PortRoyale;
@@ -281,8 +284,17 @@ int DoShipBattleCore(int forReal)
         y += 16;
         g_textFormatter.SetText("(right to left)");
         DrawHudText(NULL, g_strBuffer, g_hudWidth / 2, y, g_hudTextSize, -1, HUD_ALIGN_CENTRED, -1, 0);
+#ifdef PIRATES_MODERN
+        {
+            // Any key goes on (the keyboard's too); the legend names the pad's A.
+            PadLegendScope legend("<A> Continue");
+            RenderFrame(false, 0.0f, NULL);
+            WaitForKey((unsigned int)-1);
+        }
+#else
         RenderFrame(false, 0.0f, NULL);
         WaitForKey((unsigned int)-1);
+#endif
         g_textFormatter.SetText(
             "Pirates!! Ship Battle Simulator.\nSelect Difficulty...\n Argh!\n Aaargh!!\n Aaaaaaaaaargh!\n");
         g_difficulty = DIF_Apprentice;

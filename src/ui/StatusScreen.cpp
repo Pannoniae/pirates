@@ -13,6 +13,12 @@
 #include "render/SceneModel.h"
 #include "ui/FxWidgets.h"
 #include "ui/MessageBox.h"
+#ifdef PIRATES_MODERN
+#include "ui/PadLegend.h"
+#endif
+#ifdef PIRATES_MODERN
+#include "ui/PadLegend.h"
+#endif
 
 // Special items listed at once; with more, the page gets a scrollbar.
 static const int s_statusVisibleItems = 5;
@@ -54,6 +60,10 @@ void ShowStatusScreen()
     int first = 0;
 #ifdef PIRATES_MODERN
     DismissKeys dismiss;
+    // The pad's legend, over the page's (menu/PauseMenu.cpp): the scrolling only when the special items take more
+    // than the page.
+    PadLegendScope legend(scroller ? "<DPADUP> <DPADDOWN> Scroll   <B> Resume"
+                                   : "<B> Resume");
 #endif
     do {
         if (g_bQuitting) {

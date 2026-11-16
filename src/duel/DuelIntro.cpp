@@ -30,6 +30,10 @@
 #include "render/Water.h"
 #include "render/Widescreen.h"
 #include "ui/MessageBox.h"
+#ifdef PIRATES_MODERN
+#include "ui/PadLegend.h"
+#include "ui/PadSkip.h"
+#endif
 
 // The introductions' and endings' sequences of the fighters and the cameras (named after them).
 enum eDuelSceneAnim {
@@ -122,6 +126,11 @@ static const int s_duelDefeatScreenFlag = SCREEN_DRAW_BACKDROP;
 
 static __forceinline bool IsDuelSceneSkipped(int key)
 {
+#ifdef PIRATES_MODERN
+    if (IsPadSkipKey(key)) {
+        return true;
+    }
+#endif
     return key == s_duelSkipKeyEscape || key == s_duelSkipKeySpace || key == s_duelSkipKeyEnter || g_clickButton != 0 ||
            g_bQuitting;
 }
@@ -198,6 +207,9 @@ bool PlayDuelIntro(int anim, unsigned int parts, SceneModel* camera, SceneModel*
     g_pSkyDome->m_pEntity->Update(0.0f);
     SceneModelPtr letterbox = CreateLetterbox();
     PreloadDuelIntro(anim, parts, camera, fighters);
+#ifdef PIRATES_MODERN
+    PadLegendScope legend("<A> Skip");
+#endif
     if (intro != -1) {
         PlayDuelPhaseMusic(intro, 1, -1, -1);
         StartPreparedMusic();
@@ -476,6 +488,9 @@ void PlayDuelVictory(SceneModel* camera, SceneModel* stage, SceneModel* prop, Sc
     float splashZ;
     WaitForBackgroundLoads();
     PlayDuelPhaseMusic(-1, 3, first, ending);
+#ifdef PIRATES_MODERN
+    PadLegendScope legend("<A> Skip");
+#endif
     StartPreparedMusic();
 again:
     for (int anim = first; anim <= last; anim++) {
@@ -783,6 +798,9 @@ void PlayDuelDefeat(SceneModel* camera, SceneModel* stage, SceneModel* prop, Sce
     }
     g_pBackgroundStream->BackgroundLoadFinish();
     QueuePlaySound2D(S2D_Duel_CheerSoldiers, -1, -1, -1, NULL, -1.0f, -1);
+#ifdef PIRATES_MODERN
+    PadLegendScope legend("<A> Skip");
+#endif
     PlayDuelPhaseMusic(-1, 4, first, -1);
     StartPreparedMusic();
     for (int anim = first; anim <= last; anim++) {

@@ -565,7 +565,9 @@ int ShowMessageBox(int x, int y, const char* image, unsigned int disabledOptions
     SetCursor(previousCursor);
 #ifdef PIRATES_MODERN
     // The pad's legend (ui/PadLegend.h): a choice, or a message to go on from; a timed message closes itself.
-    PadLegendScope legend(optionCount > 0 ? (noEscape ? "<A> Select" : "<A> Select   <B> Back")
+    // The main menu (the box with the notice) has nowhere to go back to: its Escape only opens it again.
+    bool mainMenu = image != NULL && strcmp(image, "pauseMenuBG.dds") == 0 && !g_bNoCopyrightNotice;
+    PadLegendScope legend(optionCount > 0 ? (noEscape || mainMenu ? "<A> Select" : "<A> Select   <B> Back")
                           : timeoutMs == MESSAGE_BOX_NO_TIMEOUT ? "<A> Continue" : NULL);
 #endif
 
@@ -722,6 +724,22 @@ int ShowMessageBox(int x, int y, const char* image, unsigned int disabledOptions
                 }
             }
         }
+#ifdef PIRATES_MODERN
+        // The pad's A with no line selected (the mouse had moved off the box) selects one first rather than
+        // answering blind: the default line, else the first that can be chosen.
+        if (key == MI_Enter && highlighted == -1 && optionCount > 0 && IsLastInputGamepad()) {
+            int option = defaultOption >= 0 && defaultOption < optionCount && !(disabledOptions & 1 << defaultOption)
+                ? defaultOption : 0;
+            while (option < optionCount && (disabledOptions & 1 << option)) {
+                option++;
+            }
+            if (option < optionCount) {
+                highlighted = option;
+                PlayHighlightSound();
+                key = 0;
+            }
+        }
+#endif
         switch (key) {
         case MI_Enter:
         case MI_Space:

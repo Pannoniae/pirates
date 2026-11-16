@@ -29,6 +29,9 @@
 #include "render/Sky.h"
 #include "ui/FxWidgets.h"
 #include "ui/MessageBox.h"
+#ifdef PIRATES_MODERN
+#include "ui/PadLegend.h"
+#endif
 
 // The map's area on the screen, around the screen's middle and s_treasureMapRaise above it.
 static int s_treasureMapWidth = 400;
@@ -269,6 +272,12 @@ int GiveMapPiece(eMapQuestType questType, int xPosLo, int yPosLo, int mode, bool
     RefreshMapQuestFeatures();
 #ifdef PIRATES_MODERN
     DismissKeys dismiss;
+    // The map waits for Continue, except in the pause menu (its Treasure Maps page, whose legend stays) and for
+    // MAP_PIECE_START, which does not wait.
+    PadLegendScope* legend = NULL;
+    if (!g_pPauseMenu->m_open && mode != MAP_PIECE_START) {
+        legend = new PadLegendScope("<A> Continue");
+    }
 #endif
 
     for (;;) {
@@ -640,6 +649,10 @@ int GiveMapPiece(eMapQuestType questType, int xPosLo, int yPosLo, int mode, bool
                 if (dismiss.Accepts(input)) {
                     input = VK_ESCAPE;
                 }
+                // The pad's B leaves too (it goes back everywhere, docs/features/gamepad.md D35).
+                if (input == INPUT_KEY_GAMEPAD + GPAD_B) {
+                    input = VK_ESCAPE;
+                }
 #endif
                 if (input == INPUT_KEY_REGION + s_treasureMapButtonRegion || input == VK_ESCAPE
                     || input == s_inputPageChanged) {
@@ -648,6 +661,9 @@ int GiveMapPiece(eMapQuestType questType, int xPosLo, int yPosLo, int mode, bool
             }
             if (mode == MAP_PIECE_START || g_bQuitting) {
             done:
+#ifdef PIRATES_MODERN
+                delete legend;
+#endif
                 if (bLoadedFonts) {
                     FreeMenuFonts();
                 }
@@ -683,6 +699,10 @@ void ShowTreasureMapsPage(int quest)
     bool bPreviousEnabled = true;
     bool bNextEnabled = true;
     int input = -1;
+#ifdef PIRATES_MODERN
+    // The pad's legend, over the page's (menu/PauseMenu.cpp): the arrows only while there is another map that way.
+    PadLegendScope legend(NULL);
+#endif
     while (input != s_inputPageChanged && !g_bQuitting) {
         g_clickRegionCount = 0;
         bool bAny = false;
@@ -733,6 +753,12 @@ void ShowTreasureMapsPage(int quest)
             int y = g_hudHeight / 2 - 9;
             AddClickRegion(s_regionNext, x, y, x + 20, y + 20);
         }
+#ifdef PIRATES_MODERN
+        legend.Set(bPreviousEnabled && bNextEnabled ? "<DPADLEFT> <DPADRIGHT> Maps   <B> Resume"
+                   : bPreviousEnabled             ? "<DPADLEFT> Previous map   <B> Resume"
+                   : bNextEnabled                 ? "<DPADRIGHT> Next map   <B> Resume"
+                                                  : "<B> Resume");
+#endif
         input = GiveMapPiece((eMapQuestType)quest, g_playerXPosLo, g_playerYPosLo, MAP_PIECE_SHOW,
                              false);
         if (input == INPUT_KEY_VIRTUAL + VK_LEFT) {

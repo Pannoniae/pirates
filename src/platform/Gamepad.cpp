@@ -812,8 +812,8 @@ void RunGamepadDisconnectPause() {
     if (pauseMenuOpen) {
         SetPauseMenuWidgetsHidden(g_pPauseMenu, true);
     }
-    g_textFormatter.SetText("The controller has been disconnected.\n\nReconnect it to carry on with the controller, "
-                            "or carry on with the keyboard and mouse.\n");
+    g_textFormatter.SetText("The controller has been disconnected.\n\nReconnect it and press <A> to carry on with the "
+                            "controller, or press Enter to carry on with the keyboard and mouse.\n");
     WordWrap(48, 0);
     g_hudTextSize = 100;
     g_clickRegionCount = 0;

@@ -18,6 +18,10 @@
 #include "render/SceneLighting.h"
 #include "render/SceneModel.h"
 #include "render/Sky.h"
+#ifdef PIRATES_MODERN
+#include "ui/PadLegend.h"
+#include "ui/PadSkip.h"
+#endif
 
 bool PlayDanceCamera(int animation, SceneModel* player, SceneModel* daughter, SceneModel* ballroom,
                      Reflection* floorReflection)
@@ -63,6 +67,9 @@ bool PlayDanceCamera(int animation, SceneModel* player, SceneModel* daughter, Sc
             StartPreparedMusic();
             break;
     }
+#ifdef PIRATES_MODERN
+    PadLegendScope legend("<A> Skip");
+#endif
     int last = animation + 1;
     for (int i = animation; i < last; ++i) {
         int timeMs = 0;
@@ -71,7 +78,12 @@ bool PlayDanceCamera(int animation, SceneModel* player, SceneModel* daughter, Sc
         if (duration > 0) {
             do {
                 int key = GetRawInput(NULL);
+#ifdef PIRATES_MODERN
+                if (key == VK_ESCAPE || key == VK_SPACE || key == VK_RETURN || g_clickButton != 0 || g_bQuitting
+                    || IsPadSkipKey(key)) {
+#else
                 if (key == VK_ESCAPE || key == VK_SPACE || key == VK_RETURN || g_clickButton != 0 || g_bQuitting) {
+#endif
                     if (g_bMusicPlaying) {
                         ReleaseSound2D(&g_musicSound);
                         g_bMusicPlaying = false;

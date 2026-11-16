@@ -27,6 +27,8 @@
 #include "ui/FFont.h"
 #include "ui/MessageBox.h"
 #ifdef PIRATES_MODERN
+#include "ui/PadGlyphs.h"
+#include "ui/PadLegend.h"
 #include "ui/RegionFocus.h"
 #endif
 
@@ -235,10 +237,11 @@ void ShowHallOfChampions()
     }
 #ifdef PIRATES_MODERN
     DismissKeys dismiss;
-    // The headings and buttons by the arrows and the pad, from Exit: the focused one is named as the mouse's is, and
-    // Enter (A) clicks it (Clear Entries had no key).
-    RegionFocus focus;
-    focus.SetId(HALL_REGION_EXIT);
+    // The headings by the arrows and the pad: the focused one is named as the mouse's is. While the pad is the device
+    // in use the Exit and Clear Entries buttons give way to the legend (they sit where it is drawn): B leaves, Y
+    // clears (Clear Entries had no key).
+    RegionFocus focus(0, HALL_REGION_EXIT);
+    PadLegendScope legend(NULL);
 #endif
 
     for (;;) {
@@ -320,15 +323,27 @@ void ShowHallOfChampions()
                                 HUD_ALIGN_CENTRED, -1, 0);
                 }
             }
+#ifdef PIRATES_MODERN
+            if (!UsePadPrompts()) {
+#endif
             DrawInterfaceModelAt(s_hallButtonZ, g_hudWidth - 88, g_hudHeight - 25, clearButton, 0, 0, 0, 80,
                          clearAnimation, g_currentScaledInputLogTimeMs);
             AddClickRegion(HALL_REGION_CLEAR, g_hudWidth - 100, g_hudHeight - 36, g_hudWidth - 62,
                            g_hudHeight - 8);
+#ifdef PIRATES_MODERN
+            }
+#endif
         }
+#ifdef PIRATES_MODERN
+        if (!UsePadPrompts()) {
+#endif
         DrawInterfaceModelAt(s_hallButtonZ, g_hudWidth - 40, g_hudHeight - 28, exitButton, 0, 0, 0, 60, exitAnimation,
                      g_currentScaledInputLogTimeMs);
         AddClickRegion(HALL_REGION_EXIT, g_hudWidth - 56, g_hudHeight - 36, g_hudWidth - 18,
                        g_hudHeight - 8);
+#ifdef PIRATES_MODERN
+        }
+#endif
 
         // What the cursor is over, named in the highlight colour (the headings' two-line names on one line).
         exitAnimation = 0;
@@ -402,10 +417,17 @@ void ShowHallOfChampions()
             }
         }
 
+#ifdef PIRATES_MODERN
+        // The headings only name themselves.
+        legend.Set(names[0].text.Length() != 0 ? "<Y> Clear Entries   <B> Back" : "<B> Back");
+#endif
         RenderFrame(0, 0.0f, NULL);
         int input = GetInput("Menu");
 #ifdef PIRATES_MODERN
         input = focus.Filter(input);
+        if (input == INPUT_KEY_GAMEPAD + GPAD_Y && names[0].text.Length() != 0) {
+            input = INPUT_KEY_REGION + HALL_REGION_CLEAR;
+        }
         // Enter (the message boxes' keys) leaves too; the original takes only Escape and Exit.
         if (dismiss.Accepts(input)) {
             input = MI_Escape;
@@ -540,6 +562,10 @@ void ShowCredits()
     int lastStepMs = 0;
     waitCursor.Restore();
     FlushInput();
+#ifdef PIRATES_MODERN
+    // Any button ends the credits, as any key does.
+    PadLegendScope legend("<B> Back");
+#endif
     // Until a key or a click, or the picture after the last line has risen to the top.
     while (!g_bQuitting && GetRawInput(NULL) == 0 &&
            scrollY > g_hudHeight / 8 - picture->m_height / 2 - totalHeight) {

@@ -23,6 +23,9 @@
 #include "render/Sky.h"
 #include "render/Widescreen.h"
 #include "ui/PadGlyphs.h"
+#ifdef PIRATES_MODERN
+#include "ui/PadLegend.h"
+#endif
 
 static const unsigned int s_placementHighlightColour = 0xc0204080;
 // The troop placement menu's click regions.
@@ -374,6 +377,9 @@ chooseStarts:
         g_landUnits[0][0].type = LUT_Captain;
         g_landPlacingTroops = 1;
 
+#ifdef PIRATES_MODERN
+        PadLegendScope legend("<A> Select");
+#endif
         do {
 #ifdef PIRATES_MODERN
             // The pad has no pointer: while it is the device in use the first line is highlighted, so A takes a line

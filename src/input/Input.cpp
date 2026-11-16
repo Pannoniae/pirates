@@ -806,9 +806,13 @@ static int GetSailGamepadKey() {
         return '\t';
     }
 #ifdef PIRATES_MODERN
-    // Back (View) opens the map, as modern games have it (D36), in place of the Xbox's Black (RB).
+    // Back (View) opens the map, as modern games have it (D36), in place of the Xbox's Black (RB); RB the fleet
+    // page, beside LB's personal status (D39).
     if (WasPressed(pad.channels[GPAD_BACK])) {
         return INPUT_KEY_VIRTUAL + VK_F6;
+    }
+    if (WasPressed(pad.channels[GPAD_BLACK])) {
+        return INPUT_KEY_VIRTUAL + VK_F2;
     }
 #else
     if (WasPressed(pad.channels[GPAD_BLACK])) {
@@ -916,6 +920,12 @@ static int GetFightGamepadKey() {
     if (WasPressed(pad.channels[GPAD_Y])) {
         return ' ';
     }
+#ifdef PIRATES_MODERN
+    // RB the next target for the ranged attack, the keyboard's Tab: the pad had no way to change it (D39).
+    if (WasPressed(pad.channels[GPAD_BLACK])) {
+        return '\t';
+    }
+#endif
     if (TriggerChordPressed(pad)) {
         return 'w';
     }

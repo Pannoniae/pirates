@@ -42,6 +42,9 @@
 #include "sneak/SneakSupport.h"
 #include "ui/MessageBox.h"
 #include "ui/PadGlyphs.h"
+#ifdef PIRATES_MODERN
+#include "ui/PadLegend.h"
+#endif
 
 SceneModel* g_sneakTownModels[SNEAK_TOWN_MODEL_COUNT];
 SceneModel* g_sneakCourtyardModel;
@@ -685,6 +688,10 @@ int SneakAroundTown(int cityIndex, eNation nation, int variant, int bEscapingPri
         g_sneakLastNearestGuardDistance = 0;
         bool done = false;
         SetCursor(previousCursor);
+#ifdef PIRATES_MODERN
+        // The scene has no keypad to name the pad's buttons (sneak/SneakSupport.cpp reads the stick and triggers).
+        PadLegendScope legend("<LS> Move   <LT> <RT> Run   <START> Menu");
+#endif
 
         for (;;) {
             g_pSneakShadows->ClearFrameLists();

@@ -19,6 +19,11 @@
 #include "render/SceneLighting.h"
 #include "render/Sky.h"
 #include "render/Widescreen.h"
+#ifdef PIRATES_MODERN
+#include "platform/Gamepad.h"
+#include "ui/PadGlyphs.h"
+#include "ui/PadLegend.h"
+#endif
 
 // The English languages, from LANGUAGE_ENGLISH_US on, show the pedia's wind diagram as it is; the others have their
 // own.
@@ -149,6 +154,25 @@ void Pedia::AddNavigationButtons() {
         HidePauseMenuButton(g_pPauseMenu, PEDIA_BUTTON_RIGHT);
     }
 }
+
+#ifdef PIRATES_MODERN
+// The pad in use: the navigation buttons hide (B, X and Y do their jobs, the legend names them, and the legend bar is
+// where the right arrow sits); a real mouse move shows the ones with a click region again. Once a frame.
+void UpdatePediaNavigationForPad() {
+    static const int s_buttons[5] = {PEDIA_BUTTON_BACK, PEDIA_BUTTON_FORWARD, PEDIA_BUTTON_INDEX, PEDIA_BUTTON_LEFT,
+                                     PEDIA_BUTTON_RIGHT};
+    static const int s_regions[5] = {PEDIA_REGION_BACK, PEDIA_REGION_FORWARD, PEDIA_REGION_INDEX, PEDIA_REGION_LEFT,
+                                     PEDIA_REGION_RIGHT};
+    bool pad = UsePadPrompts();
+    for (int i = 0; i < 5; i++) {
+        if (pad) {
+            HidePauseMenuButton(g_pPauseMenu, s_buttons[i]);
+        } else if (HasClickRegion(s_regions[i])) {
+            ShowPauseMenuButton(g_pPauseMenu, s_buttons[i]);
+        }
+    }
+}
+#endif
 
 void RemoveNavigationButtons() {
     RemoveClickRegion(PEDIA_REGION_BACK);
@@ -368,8 +392,30 @@ void Pedia::Run() {
 
 void Pedia::RunIndex() {
     OpenIndex();
+#ifdef PIRATES_MODERN
+    // The pad's legend (ui/PadLegend.h, D37); B closes the Pedia (back to the game from the pause menu).
+    PadLegendScope legend(g_pPauseMenu->m_open
+                              ? "<A> Open   <X> <Y> Entries   <B> Resume"
+                              : "<A> Open   <X> <Y> Entries   <B> Back");
+#endif
     while (m_bIndexShown) {
         DrawIndex();
+#ifdef PIRATES_MODERN
+        UpdatePediaNavigationForPad();
+        // The pad: a title is selected from the start, the article B came back from when it is on the page, else
+        // the page's first.
+        if (m_selectedLink.value == -1 && m_linkCount > PEDIA_FIRST_LINK + m_letterCount && IsLastInputGamepad()) {
+            int link = PEDIA_FIRST_LINK + m_letterCount;
+            for (int i = link; i < m_linkCount; i++) {
+                if (m_padIndexTopic.Length() > 0 && _stricmp(m_links[i].text.m_chars, m_padIndexTopic.m_chars) == 0) {
+                    link = i;
+                    break;
+                }
+            }
+            m_selectedLink.Set(m_links[link].text, m_links[link].value);
+        }
+        m_padIndexTopic.Clear();
+#endif
         m_lastCursorX = g_cursorX;
         m_lastCursorY = g_cursorY;
         int input;

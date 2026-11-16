@@ -37,6 +37,7 @@
 #include "terrain/Terrain.h"
 #include "ui/FxWidgets.h"
 #ifdef PIRATES_MODERN
+#include "ui/PadGlyphs.h"
 #include "ui/PadLegend.h"
 #endif
 
@@ -205,7 +206,13 @@ void DrawSceneModelLayer(int layer, bool translucent) {
 
 void RenderFrame(bool keepHud, float flashDuration, const NiPoint3* lightCentre) {
     static CursorHider s_cursorHider(CursorHider::DEFERRED);
+#ifdef PIRATES_MODERN
+    // The pad in use hides the mouse's pointer too (a real mouse move brings it back, platform/Gamepad.h): a pointer
+    // resting over a screen read as a second selection.
+    if (((g_gameFlags & GF_Spyglass) && !g_pPauseMenu->m_open) || UsePadPrompts()) {
+#else
     if ((g_gameFlags & GF_Spyglass) && !g_pPauseMenu->m_open) {
+#endif
         if (s_cursorHider.m_hideCount == 0) {
             s_cursorHider.Hide();
         }

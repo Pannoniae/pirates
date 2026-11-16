@@ -34,6 +34,7 @@
 #include "ui/StatusScreen.h"
 #include "game/CityQueries.h"
 #ifdef PIRATES_MODERN
+#include "ui/PadGlyphs.h"
 #include "ui/PadLegend.h"
 #endif
 
@@ -72,23 +73,22 @@ static inline int TabX(int page)
 #ifdef PIRATES_MODERN
 // The pad's legend on a page (ui/PadLegend.h): what the page takes, then the tabs and the way out, which every page
 // shares.
-#define PAUSE_MENU_LEGEND_TABS "<LB> <RB> Pages   <B> Resume"
+#define PAUSE_MENU_LEGEND_TABS "<B> Resume"
 static const char* GetPauseMenuPageLegend(int page)
 {
+    // The status, log, treasure maps and map pages put their own over this one while they run (what they take
+    // depends on what they show: a scroll, another map, the city list).
     switch (page) {
-    case PMP_Status:
-    case PMP_Log:
-        return "<LS> Scroll   " PAUSE_MENU_LEGEND_TABS;
     case PMP_Fleet:
         return "<A> Orders   " PAUSE_MENU_LEGEND_TABS;
     case PMP_Player:
-        return "<A> Replay   " PAUSE_MENU_LEGEND_TABS;
-    case PMP_TreasureMaps:
-        return "<DPADLEFT> <DPADRIGHT> Maps   " PAUSE_MENU_LEGEND_TABS;
+        return "<A> Select   " PAUSE_MENU_LEGEND_TABS;
     case PMP_Map:
-        return "<X> Cities   <Y> Panel   <RS> Zoom   " PAUSE_MENU_LEGEND_TABS;
+        return "<LS> Scroll   <RS> Zoom   <X> Cities   <Y> Panel   " PAUSE_MENU_LEGEND_TABS;
     case PMP_Pedia:
         return "<A> Open   <X> <Y> Entries   " PAUSE_MENU_LEGEND_TABS;
+    case PMP_TopTen:
+        return "<DPAD> Columns   " PAUSE_MENU_LEGEND_TABS;
     case PMP_Options:
     case PMP_Files:
         return "<A> Select   " PAUSE_MENU_LEGEND_TABS;

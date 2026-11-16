@@ -50,6 +50,10 @@
 #include "sneak/SneakAroundTown.h"
 #include "town/Tavern.h"
 #include "ui/MessageBox.h"
+#ifdef PIRATES_MODERN
+#include "ui/PadLegend.h"
+#include "ui/PadSkip.h"
+#endif
 
 static const int MONTHS_PER_YEAR = 12;
 // A ship model is g_shipTypeModels[type % this].
@@ -305,6 +309,9 @@ void MaroonOnDesertIsland(int shipIndex)
         shipY = MAROON_SHIP_START_Y;
     }
 
+#ifdef PIRATES_MODERN
+    PadLegendScope legend("<A> Continue");
+#endif
     int key;
     do {
         QueuePlayMusicIfIdle(S2D_Generic_Marooned, false, 1.0f, false, -1, -1, -1, NULL, -1);
@@ -358,7 +365,12 @@ void MaroonOnDesertIsland(int shipIndex)
         RenderFrame(false, 0.0f, NULL);
         Sleep(5);
         key = GetRawInput(NULL);
+#ifdef PIRATES_MODERN
+    } while (key != VK_ESCAPE && key != VK_SPACE && key != VK_RETURN && g_clickButton == 0 && !g_bQuitting
+             && !IsPadSkipKey(key));
+#else
     } while (key != VK_ESCAPE && key != VK_SPACE && key != VK_RETURN && g_clickButton == 0 && !g_bQuitting);
+#endif
 
     if (shipIndex != -1) {
         g_ships[shipIndex].heading = savedHeading;
@@ -457,11 +469,19 @@ void PlayPrisonIntro()
     int timeMs = 0;
     int durationMs = (int)(s_spPrisonCamera->GetAnimationDuration(PRISON_ANIM_FIDGETS) * 1000.0f);
     int startMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
+#ifdef PIRATES_MODERN
+    PadLegendScope legend("<A> Skip");
+#endif
     if (durationMs > 0) {
         do {
             QueuePlayMusicIfIdle(S2D_Generic_Marooned, false, 1.0f, false, -1, -1, -1, NULL, -1);
             int key = GetRawInput(NULL);
+#ifdef PIRATES_MODERN
+            if (key == VK_ESCAPE || key == VK_SPACE || key == VK_RETURN || g_clickButton != 0 || g_bQuitting
+                || IsPadSkipKey(key)) {
+#else
             if (key == VK_ESCAPE || key == VK_SPACE || key == VK_RETURN || g_clickButton != 0 || g_bQuitting) {
+#endif
                 return;
             }
             s_spPrisonRoom->Draw(0, 0, 0, MakeEulerRotation(0.0f, 0.0f, 0.0f), 100, 0, timeMs);
@@ -877,6 +897,9 @@ void PlayFoundPersonAnimationAndUpdateState(int relative, int daughterCity, bool
     spDoor->m_shadowPoint = shadowPoint;
     spRelative->m_shadowPoint = shadowPoint;
     spPlayer->m_shadowPoint = shadowPoint;
+#ifdef PIRATES_MODERN
+    PadLegendScope legend("<A> Skip");
+#endif
     StartPreparedMusic();
     for (int animation = FOUND_ANIM_FIRST; animation < FOUND_ANIM_END; animation++) {
         int timeMs = 0;
@@ -885,7 +908,12 @@ void PlayFoundPersonAnimationAndUpdateState(int relative, int daughterCity, bool
         if (durationMs > 0) {
             do {
                 int key = GetRawInput(NULL);
+#ifdef PIRATES_MODERN
+                if (key == VK_ESCAPE || key == VK_SPACE || key == VK_RETURN || g_clickButton != 0 || g_bQuitting
+                    || IsPadSkipKey(key)) {
+#else
                 if (key == VK_ESCAPE || key == VK_SPACE || key == VK_RETURN || g_clickButton != 0 || g_bQuitting) {
+#endif
                     if (g_bMusicPlaying) {
                         ReleaseSound2D(&g_musicSound);
                         g_bMusicPlaying = false;
@@ -984,6 +1012,9 @@ void PlayTreasureDigScene()
     if (g_strBuffer[0] != '\0') {
         captionMs = SCENE_CAPTION_DELAY_MS - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
     }
+#ifdef PIRATES_MODERN
+    PadLegendScope legend("<A> Skip");
+#endif
     StartPreparedMusic();
     for (int animation = DIG_ANIM_FIRST; animation < DIG_ANIM_END; animation++) {
         int timeMs = 0;
@@ -992,7 +1023,12 @@ void PlayTreasureDigScene()
         if (durationMs > 0) {
             do {
                 int key = GetRawInput(NULL);
+#ifdef PIRATES_MODERN
+                if (key == VK_ESCAPE || key == VK_SPACE || key == VK_RETURN || g_clickButton != 0 || g_bQuitting
+                    || IsPadSkipKey(key)) {
+#else
                 if (key == VK_ESCAPE || key == VK_SPACE || key == VK_RETURN || g_clickButton != 0 || g_bQuitting) {
+#endif
                     if (g_bMusicPlaying) {
                         ReleaseSound2D(&g_musicSound);
                         g_bMusicPlaying = false;

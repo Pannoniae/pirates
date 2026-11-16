@@ -36,6 +36,10 @@
 #include "scene/CrewModels.h"
 #include "ui/FxWidgets.h"
 #include "ui/MessageBox.h"
+#ifdef PIRATES_MODERN
+#include "ui/PadGlyphs.h"
+#include "ui/PadLegend.h"
+#endif
 
 // The yard's models, made by Open and released by Close.
 enum {
@@ -396,6 +400,11 @@ void Shipwright::Run()
         }
     }
 #endif
+#ifdef PIRATES_MODERN
+    // The pad's legend (ui/PadLegend.h, D37): what A does to the ship shown, and the fleet's ships when there are
+    // more than one.
+    PadLegendScope legend(NULL);
+#endif
     for (;;) {
         if (g_bQuitting) {
             return;
@@ -588,6 +597,40 @@ void Shipwright::Run()
             }
         }
 
+#ifdef PIRATES_MODERN
+        if (UsePadPrompts()) {
+            // While the pad is the device in use the mouse's resting place does not choose (a real mouse move makes
+            // the mouse the device again), and an action the player can take is always selected, so A does what the
+            // legend says: the first one from the top when the screen opens or the one selected went (done, or the
+            // ship changed).
+            lastCursorX = g_cursorX;
+            lastCursorY = g_cursorY;
+            bool available = (m_selected == SA_Repair && canRepair) || (m_selected == SA_Sell && canSell) ||
+                             (m_selected == SA_Upgrade && canUpgrade);
+            if (!available) {
+                int action = canRepair ? SA_Repair : canSell ? SA_Sell : canUpgrade ? SA_Upgrade : SA_None;
+                Select(SA_None);
+                if (action != SA_None) {
+                    m_buttons[action]->m_animation->Play(FXB_Highlight, 1.0f, 0, 0.0f, 1.0f);
+                    m_selected = action;
+                }
+            }
+            char text[128];
+            text[0] = '\0';
+            if (m_selected == SA_Repair) {
+                strcat(text, "<A> Repair   ");
+            } else if (m_selected == SA_Sell) {
+                strcat(text, "<A> Sell   ");
+            } else if (m_selected == SA_Upgrade) {
+                strcat(text, "<A> Upgrade   ");
+            }
+            if (g_player.nShips > 1) {
+                strcat(text, "<DPADLEFT> <DPADRIGHT> Ships   ");
+            }
+            strcat(text, "<B> Back");
+            legend.Set(text);
+        }
+#endif
         if (lastCursorX != g_cursorX || lastCursorY != g_cursorY) {
             lastCursorX = g_cursorX;
             lastCursorY = g_cursorY;

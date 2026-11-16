@@ -20,6 +20,14 @@ private:
     int m_depth;
 };
 
+// No legend is drawn while one is alive: a snapshot of the screen (render/InterfaceTexture.cpp's "SNAP" pictures)
+// is the screen behind a message box, which draws its own legend.
+class PadLegendHidden {
+public:
+    PadLegendHidden();
+    ~PadLegendHidden();
+};
+
 // The innermost legend, unless the pad is not the device in use or the screen has none; RenderFrame's.
 void DrawPadLegend();
 // Whether a legend is up: screens that draw their own text where the bar goes move it.

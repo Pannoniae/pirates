@@ -1175,15 +1175,17 @@ static void DrawKeypadKeyLabel(unsigned int mode, int i, int x, int y, int key)
 // The pad's keypad, while the controller is the device in use (docs/features/gamepad.md D30): the faces without
 // digits (g_keypadFacesWasd) and, where each digit was, the pad's button for that key's job in input/Input.cpp's map
 // for the mode; of a pair, the second is pressed while the first is held. Jobs the pad has no button for keep their
-// picture and text without a glyph (the controls page has the pad's other buttons).
+// picture and text without a glyph (the line above the keypad names the pad's other buttons). The Pause keys have
+// none: Start opens the pause menu (D36), which the line names.
 static const signed char s_keypadNoPadButton = -1;
 static const signed char s_keypadPadButtons[][KEYPAD_KEY_COUNT][2] = {
-    // KPM_Sailing: pause, full sails, close view (a trigger with A), turn, attack, turn, -, reefed sails, the map
-    {{PADB_START, -1}, {PADB_DPADUP, -1}, {PADB_RT, PADB_A}, {PADB_LS, -1}, {PADB_X, -1}, {PADB_LS, -1}, {-1, -1},
-     {PADB_DPADDOWN, -1}, {PADB_RB, -1}},
-    // KPM_OnLand: pause, walk, spyglass, turn, back to the ship, turn, -, -, the map
-    {{PADB_START, -1}, {PADB_LS, -1}, {PADB_R3, -1}, {PADB_LS, -1}, {PADB_Y, -1}, {PADB_LS, -1}, {-1, -1}, {-1, -1},
-     {PADB_RB, -1}},
+    // KPM_Sailing: -, full sails, close view (a trigger with A), turn, attack, turn, the fleet (RB), reefed sails, the map
+    // (Back)
+    {{-1, -1}, {PADB_DPADUP, -1}, {PADB_RT, PADB_A}, {PADB_LS, -1}, {PADB_X, -1}, {PADB_LS, -1}, {PADB_RB, -1},
+     {PADB_DPADDOWN, -1}, {PADB_BACK, -1}},
+    // KPM_OnLand: -, walk, spyglass, turn, back to the ship, turn, -, -, the map (Back)
+    {{-1, -1}, {PADB_LS, -1}, {PADB_R3, -1}, {PADB_LS, -1}, {PADB_Y, -1}, {PADB_LS, -1}, {-1, -1}, {-1, -1},
+     {PADB_BACK, -1}},
     // KPM_ShipBattle: the shots are cycled (B and X), not chosen; Y swaps the sails either way
     {{-1, -1}, {PADB_Y, -1}, {PADB_RB, -1}, {PADB_LS, -1}, {PADB_A, -1}, {PADB_LS, -1}, {-1, -1}, {PADB_Y, -1},
      {-1, -1}},
@@ -1206,11 +1208,18 @@ static_assert(sizeof(s_keypadPadButtons) / sizeof(s_keypadPadButtons[0]) == KPM_
 static const int s_keypadPadGlyphSize = 120;
 static const int s_keypadPadPairGlyphSize = 100;
 static const int s_keypadPadPairStep = 85;
-// The line above the keypad, left of its minimise tab: the pad's buttons for what has no key, and the controls page
-// (input/Input.cpp: Back). Text size and its distance above the keys, in units.
+// The line above the keypad, left of its minimise tab: the pad's buttons in input/Input.cpp's map for the mode's
+// scene that have no key there, and Start's pause menu last (D37's order). Text size and its distance above the keys,
+// in units.
 static const char* const s_keypadPadHints[] = {
-    "<BACK> Controls", "<BACK> Controls", "<B> <X> Shot   <BACK> Controls", "<BACK> Controls", "<BACK> Controls",
-    "<LS> + <A> Move   <Y> Hold   <BACK> Controls", "<BACK> Controls", "<BACK> Controls",
+    "<A> Bombard   <Y> Flagship   <LB> Status   <R3> Spyglass   <LT> <RT> Zoom   <START> Menu",
+    "<LB> Status   <RB> Fleet   <LT> <RT> Zoom   <START> Menu",
+    "<B> <X> Shot   <START> Menu",
+    "<START> Menu",
+    "<START> Menu",
+    "<LS> + <A> Move   <Y> Hold   <RB> Next target   <START> Menu",
+    "<START> Menu",
+    "<START> Menu",
 };
 static_assert(sizeof(s_keypadPadHints) / sizeof(s_keypadPadHints[0]) == KPM_LandBattleTurn + 1,
               "a pad hint for every keypad mode");

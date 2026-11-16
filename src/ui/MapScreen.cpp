@@ -37,6 +37,7 @@
 #include "ui/LogScreen.h"
 #include "ui/MessageBox.h"
 #ifdef PIRATES_MODERN
+#include "ui/PadLegend.h"
 #include "ui/RegionFocus.h"
 #endif
 #include "ui/StatusScreen.h"
@@ -1214,6 +1215,9 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
     cityList.open = false;
     RegionFocus panelFocus(MAP_REGION_ZOOM_IN, MAP_REGION_CLOSE);
     bool panelActive = false;
+    // The pad's legend (ui/PadLegend.h, D37), over the pause menu's page legend: it follows the list, the panel and
+    // the close-up.
+    PadLegendScope legend(NULL);
 #endif
     view.zoom = zoom;
     view.originX = -1;
@@ -1829,6 +1833,19 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
             }
         }
 
+#ifdef PIRATES_MODERN
+        if (!g_pPauseMenu->m_open) {
+            legend.Set("<A> Continue");
+        } else if (focus != -1) {
+            legend.Set("<B> Back");
+        } else if (cityList.open) {
+            legend.Set("<DPAD> Choose   <A> Show   <B> Close");
+        } else if (panelActive) {
+            legend.Set("<A> Select   <B> Close");
+        } else {
+            legend.Set("<LS> Scroll   <RS> Zoom   <X> Cities   <Y> Panel   <B> Resume");
+        }
+#endif
         g_clickButton = 0;
         int input;
         if (g_pPauseMenu->m_open) {

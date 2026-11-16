@@ -552,6 +552,18 @@ void ShowCareerScreen()
         // What the cursor is over, named in the highlight colour.
 #ifdef PIRATES_MODERN
         int hover = focus.Hover();
+        // The pad's focus is marked as the map panel's is (ui/MapScreen.cpp): the menus' bar behind the region; the
+        // name alone (the mouse's hover) is small for a focus.
+        if (hover != -1 && focus.IsShown()) {
+            for (int i = 0; i < g_clickRegionCount; ++i) {
+                if (g_clickRegionIds[i] == hover) {
+                    DrawHudQuad(NULL, 0, 0, 0, 0, g_clickRegionX0[i] - 2, g_clickRegionY0[i] - 2,
+                                g_clickRegionX1[i] - g_clickRegionX0[i] + 4,
+                                g_clickRegionY1[i] - g_clickRegionY0[i] + 4, MENU_BAR_COLOUR, 0);
+                    break;
+                }
+            }
+        }
 #else
         int hover = HitTestClickRegions(g_cursorX, g_cursorY);
 #endif

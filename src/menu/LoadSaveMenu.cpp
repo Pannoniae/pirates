@@ -31,6 +31,8 @@
 #include "sailing/SailingLoop.h"
 #ifdef PIRATES_MODERN
 #include "ui/FxWidgets.h"
+#include "ui/PadGlyphs.h"
+#include "ui/PadLegend.h"
 #endif
 #include "ui/MessageBox.h"
 
@@ -195,6 +197,13 @@ bool RunFilesPage(bool standalone)
                            g_hudHeight / 4 + s_filesTop + line * s_filesLineSpacing + 24);
         }
         int hit = HitTestClickRegions(g_cursorX, g_cursorY);
+#ifdef PIRATES_MODERN
+        // While the pad is the device in use the mouse's resting place does not take the cursor from it.
+        if (UsePadPrompts()) {
+            lastCursorX = g_cursorX;
+            lastCursorY = g_cursorY;
+        }
+#endif
         if (lastCursorX != g_cursorX || lastCursorY != g_cursorY) {
             lastCursorX = g_cursorX;
             lastCursorY = g_cursorY;
@@ -422,6 +431,7 @@ bool RunLoadGamePage(bool standalone)
     }
     NiPointer<FxScrollbar> ironManScroller = AddIronManScrollbar();
     g_zoomLevel = 0;
+    PadLegendScope legend(NULL);
 #endif
     while (!g_bQuitting) {
         g_clickRegionCount = 0;
@@ -492,6 +502,13 @@ bool RunLoadGamePage(bool standalone)
         DrawSlotPageCancelAndMap(line + 1, LOAD_SLOT_COUNT, cursor == LOAD_SLOT_COUNT ? MENU_GOLD_COLOUR : 0xffffffff,
                                  xMark);
         int hit = HitTestClickRegions(g_cursorX, g_cursorY);
+#ifdef PIRATES_MODERN
+        // While the pad is the device in use the mouse's resting place does not take the cursor from it.
+        if (UsePadPrompts()) {
+            lastCursorX = g_cursorX;
+            lastCursorY = g_cursorY;
+        }
+#endif
         if (lastCursorX != g_cursorX || lastCursorY != g_cursorY) {
             lastCursorX = g_cursorX;
             lastCursorY = g_cursorY;
@@ -500,6 +517,11 @@ bool RunLoadGamePage(bool standalone)
             }
             cursor = hit;
         }
+#ifdef PIRATES_MODERN
+        legend.Set(cursor >= 0 && cursor < LOAD_SLOT_COUNT && slots[cursor].used
+                       ? "<A> Load   <Y> Delete   <B> Back"
+                       : "<A> Select   <B> Back");
+#endif
         int key = GetSlotPageInput(standalone);
         if (key == MI_Enter && cursor != -1) {
             key = cursor + INPUT_KEY_REGION;
@@ -613,6 +635,9 @@ bool RunSaveGamePage(bool standalone)
     SceneModelPtr xMark = new SceneModel("xMark.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
     SceneModelPtr townIcon = new SceneModel("townicon_0.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0,
                                             0);
+#ifdef PIRATES_MODERN
+    PadLegendScope legend(NULL);
+#endif
     for (;;) {
         g_clickRegionCount = 0;
         if (g_bQuitting) {
@@ -657,6 +682,13 @@ bool RunSaveGamePage(bool standalone)
         DrawSlotPageCancelAndMap(line + 1, SAVE_SLOT_COUNT, cursor == SAVE_SLOT_COUNT ? MENU_GOLD_COLOUR : 0xffffffff,
                                  xMark);
         int hit = HitTestClickRegions(g_cursorX, g_cursorY);
+#ifdef PIRATES_MODERN
+        // While the pad is the device in use the mouse's resting place does not take the cursor from it.
+        if (UsePadPrompts()) {
+            lastCursorX = g_cursorX;
+            lastCursorY = g_cursorY;
+        }
+#endif
         if (lastCursorX != g_cursorX || lastCursorY != g_cursorY) {
             lastCursorX = g_cursorX;
             lastCursorY = g_cursorY;
@@ -665,6 +697,11 @@ bool RunSaveGamePage(bool standalone)
             }
             cursor = hit;
         }
+#ifdef PIRATES_MODERN
+        legend.Set(cursor < 0 || cursor >= SAVE_SLOT_COUNT ? "<A> Select   <B> Back"
+                   : slots[cursor].used                    ? "<A> Save   <Y> Delete   <B> Back"
+                                                           : "<A> Save   <B> Back");
+#endif
         int key = GetSlotPageInput(standalone);
         if (key == MI_Enter && cursor != -1) {
             key = cursor + INPUT_KEY_REGION;
