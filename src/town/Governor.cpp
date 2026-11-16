@@ -681,8 +681,8 @@ nearestEnemy:
 #ifdef PIRATES_MODERN
     // The pledge of allegiance (CanPledgeAllegiance): asked once a visit, free; the player's dress follows it.
     if (IsFixEnabled(FIX_AllegiancePledge) && CanPledgeAllegiance(stats.nation)) {
-        g_textFormatter.SetText("Captain, no crown has a more loyal servant than the @NATIONALITY crown has in you. Will "
-                                "you swear your allegiance to our King?\n I would be honored.\n Perhaps another time.\n",
+        g_textFormatter.SetText("Captain, your deeds have not gone unnoticed at court. Would you swear your allegiance to "
+                                "the @NATIONALITY crown?\n I would be honored.\n Perhaps another time.\n",
                                 (int)stats.nation);
         WordWrap(48, 0);
         PlayTownSceneAnimation(GOVERNOR_ANIM_AT_PEACE);
