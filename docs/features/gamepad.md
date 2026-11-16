@@ -162,3 +162,28 @@ Made during the work (the user reviews these in the morning):
   size and less).
 - D34. **Headless runs can fake the family**: `pad xbox|playstation|nintendo` re-plugs the script's pad with an Xbox
   Series, DualSense or Switch Pro pad's USB ids, so SDL's type, and the glyphs and the page, follow.
+
+## State at the end of the night (2026-11-16)
+
+Branch `gamepad`: 2292714 (foundation, art), a0732c5 (navigation, glyphs, prompts, keypad, controls page, Start
+opens the menu). Builds x64 / Win32 with 0 errors; matching gate unchanged. Every screen driven with the simulated
+pad in headless runs (build/gamepad_nav_survey.md; screenshots in build/run64/pu_*.png, sv_*.png). Test package:
+release/Pirates64-gamepad-test.7z (the branch's release build, SDL3.dll and the pad art included).
+
+Not proven without a real pad: how the sticks, triggers and rumble feel; the map's city list and panel focus at real
+speed; the trade screen's whole-row moves at real trigger travel; the PlayStation/Switch glyphs on real pads (the
+virtual pad fakes their USB ids and SDL reports the right family).
+
+## Morning test (the user's Xbox controller)
+
+1. Main menu with the pad only: D-pad, A, B. New game sign-up (name by keyboard), then a town menu.
+2. Town: governor, tavern, merchant (LT/RT whole row, Y sell all), shipwright, check status; Start, the pause menu's
+   tabs with LT/RT/RB, B back.
+3. Sailing: left stick steers, triggers zoom, Back opens the controls page (look at the art and callouts), B closes;
+   X near a ship attacks; the keypad overlay shows pad buttons; touch the keyboard and it switches back.
+4. Map (RB at sea): X city list, A close-up, Y panel filters, sticks pan/zoom.
+5. A sea battle: steering, A fire, B/X shot type, rumble on hits; Start mid-battle opens the menu.
+6. Duel, dance, land battle, sneak: each scene's Back page matches what the buttons do.
+7. Fleet screen (two ships): A command list. Load/Save: Y delete.
+8. Pull the USB cable mid-game: the disconnect pause; plug back, A carries on.
+9. Options: Controller Off greys Vibration and the pad stops; On again.
