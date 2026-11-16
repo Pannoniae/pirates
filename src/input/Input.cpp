@@ -1489,6 +1489,10 @@ void GetBoundKeyLabel(int gameKey, const char* inputType, char* label, size_t la
     }
 }
 
+bool WasRawInputFromGamepad() {
+    return s_bLastInputGamepad;
+}
+
 bool DismissKeys::Accepts(int key) {
     if (!m_bArmed) {
         m_bArmed = true;

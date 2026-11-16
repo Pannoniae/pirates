@@ -163,10 +163,20 @@ private:
 // Pumps the window's messages and returns the next input, 0 for none. inputType selects the gamepad's key map (NULL:
 // the gamepad's channels only).
 int GetRawInput(const char* inputType);
+#ifdef PIRATES_MODERN
+// GetRawInput's last key came from a gamepad (its pad map).
+bool WasRawInputFromGamepad();
+#endif
 // GetRawInput, with the key passed through the user's key bindings for inputType.
 inline int GetInput(const char* inputType) {
     int key = GetRawInput(inputType);
+#ifdef PIRATES_MODERN
+    // Not a pad's key: its maps give the game's own keys already, and the bindings are the keyboard's (the WASD map
+    // binds 'a' to turning left, so the pad's attack, which is 'a', turned the ship instead).
+    if (inputType != NULL && g_boundKeyToGameKey != NULL && !WasRawInputFromGamepad()) {
+#else
     if (inputType != NULL && g_boundKeyToGameKey != NULL) {
+#endif
         char name[256];
         sprintf(name, "%s_%03X", inputType, key);
         g_boundKeyToGameKey->GetAt(name, key);
