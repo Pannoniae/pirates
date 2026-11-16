@@ -1208,8 +1208,8 @@ static_assert(sizeof(s_keypadPadButtons) / sizeof(s_keypadPadButtons[0]) == KPM_
 static const int s_keypadPadGlyphSize = 120;
 static const int s_keypadPadPairGlyphSize = 100;
 static const int s_keypadPadPairStep = 85;
-// The line above the keypad, left of its minimise tab: the pad's buttons in input/Input.cpp's map for the mode's
-// scene that have no key there, and Start's pause menu last (D37's order). Text size and its distance above the keys,
+// The line beside the keypad, along the bottom of the screen: the pad's buttons in input/Input.cpp's map for the
+// mode's scene that have no key there, and Start's pause menu last (D37's order). Text size and its gap to the keypad,
 // in units.
 static const char* const s_keypadPadHints[] = {
     "<A> Bombard   <Y> Flagship   <LB> Status   <R3> Spyglass   <LT> <RT> Zoom   <START> Menu",
@@ -1224,7 +1224,7 @@ static const char* const s_keypadPadHints[] = {
 static_assert(sizeof(s_keypadPadHints) / sizeof(s_keypadPadHints[0]) == KPM_LandBattleTurn + 1,
               "a pad hint for every keypad mode");
 static const int s_keypadPadHintSize = 50;
-static const int s_keypadPadHintRise = 15;
+static const int s_keypadPadHintGap = 8;
 static const unsigned int s_keypadPadHintColour = 0xffffffff;
 
 // Draws key i's pad buttons in place of its digit; key is the key's size, (x, y) its top left.
@@ -1387,9 +1387,13 @@ unsigned int DrawKeypad(unsigned int highlight, unsigned int expanded, unsigned 
     }
 #ifdef PIRATES_MODERN
     if (UsePadPrompts() && mode <= KPM_LandBattleTurn) {
+        // Along the bottom of the screen, ending at the keypad's left side, level with its bottom row (where the
+        // other screens' legend bar runs); above the keypad it hung in the middle of the view.
         g_hudTextSize = s_keypadPadHintSize;
-        DrawHudText(NULL, s_keypadPadHints[mode], left + key * 2 - 4, top - s_keypadPadHintRise, s_keypadPadHintSize,
-                    s_keypadPadHintColour, HUD_ALIGN_RIGHT, -1, 0);
+        int hintHeight = (int)GetHudTextHeight(NULL, NULL);
+        g_hudTextSize = s_keypadPadHintSize;
+        DrawHudText(NULL, s_keypadPadHints[mode], left - 16 - s_keypadPadHintGap, top - 16 + key * 3 - hintHeight,
+                    s_keypadPadHintSize, s_keypadPadHintColour, HUD_ALIGN_RIGHT, -1, 0);
     }
 #endif
     RemoveClickRegion(KEYPAD_REGION_MINIMIZED);

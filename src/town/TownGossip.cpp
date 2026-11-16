@@ -15,6 +15,7 @@
 #include "platform/Gamepad.h"
 #include "ui/PadGlyphs.h"
 #include "ui/PadLegend.h"
+#include "ui/RegionFocus.h"
 #endif
 #include "platform/MovieAndGamepad.h"
 #include "quest/Missions.h"
@@ -349,6 +350,20 @@ int HandleTavernMenuInput(int selected, int* pHovered)
     if (g_bQuitting) {
         return TC_Leave;
     }
+#ifdef PIRATES_MODERN
+    // The pad goes where it points (D44): the people stand about the room, so the d-pad and the stick go to the
+    // nearest one that way who will talk (each person is a click region); the keyboard's Left and Right keep the
+    // original's round.
+    if (IsLastInputGamepad() && selected >= 0 && selected < TAVERN_SLOT_COUNT
+        && (key == INPUT_KEY_VIRTUAL + VK_LEFT || key == INPUT_KEY_VIRTUAL + VK_RIGHT
+            || key == INPUT_KEY_VIRTUAL + VK_UP || key == INPUT_KEY_VIRTUAL + VK_DOWN)) {
+        int toward = FindRegionToward(selected, key, CanTalkToPersonInBar);
+        if (toward >= 0 && toward < TAVERN_SLOT_COUNT) {
+            *pHovered = toward;
+        }
+        return TC_None;
+    }
+#endif
     if (key == s_tavernKeyLeft) {
         if (selected < 0 || selected >= TAVERN_SLOT_COUNT) {
             selected = TAVERN_SLOT_COUNT - 1;
@@ -475,7 +490,7 @@ int ChooseTavernPerson(int command)
             for (int slot = 0; slot < TAVERN_SLOT_COUNT; ++slot) {
                 talkable += CanTalkToPersonInBar(slot);
             }
-            legend.Set(talkable > 1   ? "<DPADLEFT> <DPADRIGHT> Choose   <A> Talk   <B> Leave"
+            legend.Set(talkable > 1   ? "<DPAD> Choose   <A> Talk   <B> Leave"
                        : talkable > 0 ? "<A> Talk   <B> Leave"
                                       : "<B> Leave");
         }

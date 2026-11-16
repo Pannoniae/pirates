@@ -35,6 +35,8 @@
 #include "ui/PadGlyphs.h"
 #include "ui/PadLegend.h"
 #include "ui/PadSkip.h"
+#include "ui/RegionFocus.h"
+#include "platform/Gamepad.h"
 #endif
 
 static const int s_introScreenClear = SCREEN_DRAW_SKY | SCREEN_DRAW_WATER;
@@ -473,7 +475,7 @@ void PlayIntroTavern()
     scene.background = LoadInterfaceTexture("intro_s2.dds", 0, 0, &width, &height);
     int selected = 0;
 #ifdef PIRATES_MODERN
-    PadLegendScope legend("<DPADLEFT> <DPADRIGHT> Choose   <A> Select");
+    PadLegendScope legend("<DPAD> Choose   <A> Select");
     // The pad has no pointer: while it is the device in use the first table's captain is lit from the start.
     bool padLit = false;
 #endif
@@ -536,6 +538,20 @@ void PlayIntroTavern()
         if (g_clickButton != 0) {
             key = MI_Enter;
         }
+#ifdef PIRATES_MODERN
+        // The pad goes where it points (D44): the tables stand two at the back and two in front, so the d-pad and
+        // the stick go to the nearest captain that way (the tables are the click regions); the keyboard's Left and
+        // Right keep the original's round.
+        if (IsLastInputGamepad() && (key == INPUT_KEY_VIRTUAL + VK_LEFT || key == INPUT_KEY_VIRTUAL + VK_RIGHT
+                                     || key == INPUT_KEY_VIRTUAL + VK_UP || key == INPUT_KEY_VIRTUAL + VK_DOWN)) {
+            int toward = selected != -1 ? FindRegionToward(selected, key, NULL) : 0;
+            if (toward != -1 && toward != selected) {
+                QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
+                selected = toward;
+            }
+            key = 0;
+        }
+#endif
         if (key == MI_Enter) {
             if (selected != -1) {
                 int nation = tableNations[selected];

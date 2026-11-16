@@ -8,6 +8,12 @@
 // while it is shown: while the pad is the device in use, or after an arrow key moved it, until the mouse moves.
 // One object per showing of the screen; each frame, after the frame's regions are added, Hover() and then Filter()
 // with the frame's input.
+// The pad goes where it points (D44): the id of the click region nearest the one with fromId in the arrow key's
+// direction (INPUT_KEY_VIRTUAL + VK_LEFT, ...), among those allowed (NULL: any) takes; -1 for none that way or an
+// input that is not an arrow. For the screens that keep their own selection over things laid out in the picture
+// (the captains' tables, the tavern's people).
+int FindRegionToward(int fromId, int arrowKey, bool (*allowed)(int id));
+
 class RegionFocus {
 public:
     // Only the regions with ids in [firstId, endId) take the focus.
