@@ -1,5 +1,7 @@
 #include "ui/FleetStatusScreen.h"
 
+#include <string.h>
+
 #include "audio/AudioScripts.h"
 #include "audio/GameAudio.h"
 #include "core/TextFormat.h"
@@ -11,6 +13,9 @@
 #include "input/Input.h"
 #include "menu/NewGame.h"
 #include "menu/PauseMenu.h"
+#ifdef PIRATES_MODERN
+#include "platform/Gamepad.h"
+#endif
 #include "render/FAnimation.h"
 #include "render/FrameRender.h"
 #include "render/HudDraw.h"
@@ -46,6 +51,42 @@ static const int s_fleetRegionRename = 16;   // + ship
 static const int s_fleetRegionEnd = 24;
 static const int s_fleetKeyAbandon = '.';
 static const int s_fleetKeyRename = 'r';
+
+#ifdef PIRATES_MODERN
+// The Xbox's list of a ship's commands, for the pad (whose buttons have no letters): the region its choice clicks, or
+// 0 for none. Make Flagship and Abandon are greyed where the page has no such buttons (the flagship, a page for
+// viewing).
+static int ChooseFleetCommand(int ship, bool editable, int y)
+{
+    enum {
+        FLEET_COMMAND_FLAGSHIP = 0,
+        FLEET_COMMAND_RENAME = 1,
+        FLEET_COMMAND_ABANDON = 2,
+    };
+    g_textFormatter.SetText("@SHIPTYPE '", g_ships[ship].type);
+    strcat(g_strBuffer, g_playerShipNames[ship].text.m_chars);
+    strcat(g_strBuffer, "'\n Make Flagship\n Rename\n Abandon\n");
+    unsigned int disabled = 0;
+    if (ship == 0 || !editable) {
+        disabled = 1 << FLEET_COMMAND_FLAGSHIP | 1 << FLEET_COMMAND_ABANDON;
+    }
+    PlayMenuSound(MNS_Select);
+    PushScreenState(g_screenId & ~SCREEN_DRAW_WIDGETS);
+    g_clickRegionCount = 0;
+    int choice = ShowMessageBox(g_hudWidth / 2, y | 1, "snapall", disabled, MESSAGE_BOX_NO_TIMEOUT, NULL, NULL,
+                                disabled != 0 ? FLEET_COMMAND_RENAME : FLEET_COMMAND_FLAGSHIP, 0, 0);
+    PopScreenState();
+    switch (choice) {
+    case FLEET_COMMAND_FLAGSHIP:
+        return INPUT_KEY_REGION + s_fleetRegionFlagship + ship;
+    case FLEET_COMMAND_RENAME:
+        return INPUT_KEY_REGION + s_fleetRegionRename + ship;
+    case FLEET_COMMAND_ABANDON:
+        return INPUT_KEY_REGION + s_fleetRegionAbandon + ship;
+    }
+    return 0;
+}
+#endif
 
 void ShowFleetScreen(bool editable)
 {
@@ -281,6 +322,16 @@ void ShowFleetScreen(bool editable)
             input = INPUT_KEY_REGION + s_fleetRegionRename + selected;
             break;
         case MI_Enter:
+#ifdef PIRATES_MODERN
+            // The pad's A opens the ship's commands; the keyboard's Enter is still Make Flagship.
+            if (IsLastInputGamepad() && selected >= 0 && selected < shipCount) {
+                input = ChooseFleetCommand(selected, editable, shipTop + selected * s_fleetRowHeight - 8);
+                if (input == 0) {
+                    goto next;
+                }
+                break;
+            }
+#endif
             if (selected < 1 || !editable) {
                 goto next;
             }

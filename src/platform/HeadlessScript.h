@@ -56,10 +56,18 @@ bool RunHeadlessCommands();
 // DPAD_RIGHT), SDL_GamepadAxis values (SDL's ranges: y down, a trigger at rest -32768), and whether it is plugged in.
 #define HEADLESS_PAD_BUTTONS 15
 #define HEADLESS_PAD_AXES 6
+// The family the script's pad passes for (its USB vendor and product: an Xbox Series, a DualSense, a Switch Pro
+// pad); a change plugs it out and in again as the other.
+enum eHeadlessPadFamily {
+    HEADLESS_PAD_FAMILY_Xbox = 0,
+    HEADLESS_PAD_FAMILY_PlayStation = 1,
+    HEADLESS_PAD_FAMILY_Nintendo = 2,
+};
 struct HeadlessPadState {
     unsigned int buttons;
     short axes[HEADLESS_PAD_AXES];
     bool plugged;
+    int family;  // eHeadlessPadFamily
 };
 void GetHeadlessPad(HeadlessPadState* state);
 #endif

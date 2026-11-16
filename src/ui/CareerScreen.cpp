@@ -36,6 +36,9 @@
 #include "scene/WeddingAndLostCity.h"
 #include "ui/HallOfFame.h"
 #include "ui/MessageBox.h"
+#ifdef PIRATES_MODERN
+#include "ui/RegionFocus.h"
+#endif
 
 // The points of each achievement: the most there are (the page shows "(points/most)").
 static const int s_careerMostWealthPoints = 24;
@@ -281,6 +284,9 @@ void ShowCareerScreen()
     int lastHover = -1;
 #ifdef PIRATES_MODERN
     DismissKeys dismiss;
+    // The icons by the arrows and the pad: the one with the focus is named as the mouse's is, and Enter (A) replays
+    // its scene.
+    RegionFocus focus;
 #endif
     do {
         if (g_bQuitting) {
@@ -544,7 +550,11 @@ void ShowCareerScreen()
         }
 
         // What the cursor is over, named in the highlight colour.
+#ifdef PIRATES_MODERN
+        int hover = focus.Hover();
+#else
         int hover = HitTestClickRegions(g_cursorX, g_cursorY);
+#endif
         g_strBuffer[0] = '\0';
         if (hover != -1) {
             if (lastHover != hover) {
@@ -670,6 +680,7 @@ void ShowCareerScreen()
 
         int input = GetPauseMenuInput(g_pPauseMenu, false);
 #ifdef PIRATES_MODERN
+        input = focus.Filter(input);
         // Enter (the message boxes' keys) leaves too; the original takes only Escape and the tabs.
         if (dismiss.Accepts(input)) {
             input = MI_Escape;

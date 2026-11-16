@@ -40,6 +40,7 @@
 #include "terrain/LandscapeConfig.h"
 #include "ui/FxWidgets.h"
 #include "ui/MessageBox.h"
+#include "ui/PadGlyphs.h"
 
 // The rows are 26 units apart from a fifth of the screen down; the highlight bar is 24 high and 32 wider than the
 // widest label.
@@ -871,7 +872,13 @@ void ApplyOptionRows(int first, int last, NiPointer<FxWidget>* widgets)
                     PlayMenuSound(MNS_MouseOver);
                     g_textFormatter.SetText("The game will now attempt to switch resolution. You will have 10 seconds to "
                                       "confirm the new setting.");
+#ifdef PIRATES_MODERN
+                    // With the pad, its button for Escape (B).
+                    g_textFormatter.AppendText(ChoosePrompt("\n\nPress Escape to reject the change.\n",
+                                                            "\n\nPress <B> to reject the change.\n"));
+#else
                     g_textFormatter.AppendText("\n\nPress Escape to reject the change.\n");
+#endif
                     WordWrap(48, 0);
                     g_hudTextSize = 100;
                     SetPauseMenuWidgetsHidden(g_pPauseMenu, true);
@@ -980,6 +987,17 @@ void RunOptionsPage(bool filesEnabled)
             DrawPauseMenuBackdrop(g_pPauseMenu, false);
         }
 
+#ifdef PIRATES_MODERN
+        // The pad has no pointer: while it is the device in use the cursor starts on the list's first row it can take.
+        if (cursor == -1 && IsLastInputGamepad()) {
+            for (int row = first; row <= last; row++) {
+                if (IsOptionRowShown(row) && !IsOptionDisabled(row) && !IsOptionHeading(row)) {
+                    cursor = row;
+                    break;
+                }
+            }
+        }
+#endif
         int y = 0;
         for (int row = first; row <= last; row++) {
             if (!IsOptionRowShown(row)) {

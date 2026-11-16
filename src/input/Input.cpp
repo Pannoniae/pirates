@@ -33,6 +33,7 @@
 #include "cheats/Console.h"
 #include "platform/CrashHandler.h"
 #include "platform/Gamepad.h"
+#include "ui/ControlsPage.h"
 #endif
 #include "quest/TreasureMaps.h"
 #include "render/AdvancedLighting.h"
@@ -582,7 +583,13 @@ static int GetSailGamepadKey() {
         g_zoomLevel = ZOOM_LEVEL_MAX;
     }
     if (WasPressed(pad.channels[GPAD_START])) {
+#ifdef PIRATES_MODERN
+        // Start opens the pause menu, as Escape does in this scene (the Xbox's "Pause/Menu"); the original's 'P'
+        // only froze the scene, which left a pad no way into the menu.
+        return VK_ESCAPE;
+#else
         return 'P';
+#endif
     }
     bool trigger = pad.channels[GPAD_LEFT_TRIGGER].value != 0.0f || pad.channels[GPAD_RIGHT_TRIGGER].value != 0.0f;
     if (WasPressed(pad.channels[GPAD_A])) {
@@ -625,7 +632,13 @@ static int GetSailGamepadKey() {
 static int GetBattleGamepadKey() {
     const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
     if (WasPressed(pad.channels[GPAD_START])) {
+#ifdef PIRATES_MODERN
+        // Start opens the pause menu, as Escape does in this scene (the Xbox's "Pause/Menu"); the original's 'P'
+        // only froze the scene, which left a pad no way into the menu.
+        return VK_ESCAPE;
+#else
         return 'P';
+#endif
     }
     if (WasPressed(pad.channels[GPAD_A])) {
         return ' ';
@@ -655,7 +668,13 @@ static int GetBattleGamepadKey() {
 static int GetFightGamepadKey() {
     const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
     if (WasPressed(pad.channels[GPAD_START])) {
+#ifdef PIRATES_MODERN
+        // Start opens the pause menu, as Escape does in this scene (the Xbox's "Pause/Menu"); the original's 'P'
+        // only froze the scene, which left a pad no way into the menu.
+        return VK_ESCAPE;
+#else
         return 'P';
+#endif
     }
     if (WasPressed(pad.channels[GPAD_A])
         && (fabs(pad.channels[GPAD_LEFT_X].value) > 0.5f || fabs(pad.channels[GPAD_LEFT_Y].value) > 0.5f)) {
@@ -703,7 +722,13 @@ static int GetFightGamepadKey() {
 static int GetDuelGamepadKey() {
     const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
     if (WasPressed(pad.channels[GPAD_START])) {
+#ifdef PIRATES_MODERN
+        // Start opens the pause menu, as Escape does in this scene (the Xbox's "Pause/Menu"); the original's 'P'
+        // only froze the scene, which left a pad no way into the menu.
+        return VK_ESCAPE;
+#else
         return 'P';
+#endif
     }
     bool up = pad.channels[GPAD_DPAD_UP].value != 0.0f || pad.channels[GPAD_LEFT_Y].value > 0.0f;
     bool down = pad.channels[GPAD_DPAD_DOWN].value != 0.0f || pad.channels[GPAD_LEFT_Y].value < 0.0f;
@@ -743,7 +768,13 @@ static int GetSneakGamepadKey() {
         return 'z';
     }
     if (WasPressed(pad.channels[GPAD_START])) {
+#ifdef PIRATES_MODERN
+        // Start opens the pause menu, as Escape does in this scene (the Xbox's "Pause/Menu"); the original's 'P'
+        // only froze the scene, which left a pad no way into the menu.
+        return VK_ESCAPE;
+#else
         return 'P';
+#endif
     }
     if (TriggerChordPressed(pad)) {
         return 'w';
@@ -1035,6 +1066,11 @@ int GetRawInput(const char* inputType) {
         int gamepadKey = GetGamepadKey(inputType);
 #ifdef PIRATES_MODERN
         s_bLastInputGamepad = gamepadKey != 0;
+        // The pad's Back in a scene shows the scene's controls page (ui/ControlsPage.h), the scene standing still;
+        // the Xbox's controller help was on Back. The menus have no page and get the button as before.
+        if (gamepadKey == INPUT_KEY_GAMEPAD + GPAD_BACK && RunControlsPage(inputType)) {
+            return 0;
+        }
 #endif
         int typed = g_lastCharTyped;
         int pressed = g_lastVKeyPressed;

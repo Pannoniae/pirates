@@ -52,6 +52,7 @@
 #include "town/TownGossip.h"
 #include "ui/CareerScreen.h"
 #include "ui/MessageBox.h"
+#include "ui/PadGlyphs.h"
 
 // g_nearestTownDistance is in these units of the rough distance (med units).
 static const int s_sailingLandDistanceUnit = 20;
@@ -1170,6 +1171,82 @@ static void DrawKeypadKeyLabel(unsigned int mode, int i, int x, int y, int key)
     }
     DrawHudText(NULL, label, centreX, top, size, s_keypadLabelColour, HUD_ALIGN_CENTRED, -1, 0);
 }
+
+// The pad's keypad, while the controller is the device in use (docs/features/gamepad.md D30): the faces without
+// digits (g_keypadFacesWasd) and, where each digit was, the pad's button for that key's job in input/Input.cpp's map
+// for the mode; of a pair, the second is pressed while the first is held. Jobs the pad has no button for keep their
+// picture and text without a glyph (the controls page has the pad's other buttons).
+static const signed char s_keypadNoPadButton = -1;
+static const signed char s_keypadPadButtons[][KEYPAD_KEY_COUNT][2] = {
+    // KPM_Sailing: pause, full sails, close view (a trigger with A), turn, attack, turn, -, reefed sails, the map
+    {{PADB_START, -1}, {PADB_DPADUP, -1}, {PADB_RT, PADB_A}, {PADB_LS, -1}, {PADB_X, -1}, {PADB_LS, -1}, {-1, -1},
+     {PADB_DPADDOWN, -1}, {PADB_RB, -1}},
+    // KPM_OnLand: pause, walk, spyglass, turn, back to the ship, turn, -, -, the map
+    {{PADB_START, -1}, {PADB_LS, -1}, {PADB_R3, -1}, {PADB_LS, -1}, {PADB_Y, -1}, {PADB_LS, -1}, {-1, -1}, {-1, -1},
+     {PADB_RB, -1}},
+    // KPM_ShipBattle: the shots are cycled (B and X), not chosen; Y swaps the sails either way
+    {{-1, -1}, {PADB_Y, -1}, {PADB_RB, -1}, {PADB_LS, -1}, {PADB_A, -1}, {PADB_LS, -1}, {-1, -1}, {PADB_Y, -1},
+     {-1, -1}},
+    // KPM_Duel: A, B and X are the columns, up or down the rows
+    {{PADB_DPADUP, PADB_A}, {PADB_DPADUP, PADB_B}, {-1, -1}, {PADB_A, -1}, {PADB_B, -1}, {PADB_X, -1},
+     {PADB_DPADDOWN, PADB_A}, {PADB_DPADDOWN, PADB_B}, {-1, -1}},
+    // KPM_Dance: 7 and 3 both turn left (RT), 9 and 1 right (LT)
+    {{PADB_RT, -1}, {PADB_Y, -1}, {PADB_LT, -1}, {PADB_X, -1}, {-1, -1}, {PADB_B, -1}, {PADB_LT, -1}, {PADB_A, -1},
+     {PADB_RT, -1}},
+    // KPM_LandBattle: fire; a move is A with the left stick pointing (the hint above the keypad)
+    {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {PADB_X, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}},
+    // KPM_LandBattleS, KPM_LandBattleTurn: held Shift and Ctrl, which the pad has not
+    {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}},
+    {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}},
+};
+static_assert(sizeof(s_keypadPadButtons) / sizeof(s_keypadPadButtons[0]) == KPM_LandBattleTurn + 1,
+              "pad buttons for every keypad mode");
+// A glyph's size and a pair's (tenths of a unit, for a 40-unit key): the button (seven eighths of the picture) as
+// high as the digit it stands for; a pair smaller, overlapping by their halos.
+static const int s_keypadPadGlyphSize = 120;
+static const int s_keypadPadPairGlyphSize = 100;
+static const int s_keypadPadPairStep = 85;
+// The line above the keypad, left of its minimise tab: the pad's buttons for what has no key, and the controls page
+// (input/Input.cpp: Back). Text size and its distance above the keys, in units.
+static const char* const s_keypadPadHints[] = {
+    "<BACK> Controls", "<BACK> Controls", "<B> <X> Shot   <BACK> Controls", "<BACK> Controls", "<BACK> Controls",
+    "<LS> + <A> Move   <Y> Hold   <BACK> Controls", "<BACK> Controls", "<BACK> Controls",
+};
+static_assert(sizeof(s_keypadPadHints) / sizeof(s_keypadPadHints[0]) == KPM_LandBattleTurn + 1,
+              "a pad hint for every keypad mode");
+static const int s_keypadPadHintSize = 50;
+static const int s_keypadPadHintRise = 15;
+static const unsigned int s_keypadPadHintColour = 0xffffffff;
+
+// Draws key i's pad buttons in place of its digit; key is the key's size, (x, y) its top left.
+static void DrawKeypadPadGlyphs(unsigned int mode, int i, int x, int y, int key)
+{
+    if (mode > KPM_LandBattleTurn) {
+        return;
+    }
+    const signed char* buttons = s_keypadPadButtons[mode][i];
+    if (buttons[0] == s_keypadNoPadButton) {
+        return;
+    }
+    bool pair = buttons[1] != s_keypadNoPadButton;
+    float size = (pair ? s_keypadPadPairGlyphSize : s_keypadPadGlyphSize) * key / 400.0f;
+    float step = pair ? s_keypadPadPairStep * key / 400.0f : 0.0f;
+    float width = size + step;
+    // centred on the digit, kept s_keypadLabelInset inside the key
+    float left = x + s_keypadDigitCentre[i][0] * key / 400.0f - width * 0.5f;
+    float minLeft = (float)(x + s_keypadLabelInset * key / 40) - size / 16;
+    if (left < minLeft) {
+        left = minLeft;
+    }
+    float top = y + s_keypadDigitCentre[i][1] * key / 400.0f - size * 0.5f;
+    const NiColorA white(1.0f, 1.0f, 1.0f, 1.0f);
+    for (int b = 0; b < (pair ? 2 : 1); b++) {
+        NiTexture* glyph = GetPadGlyphTexture(buttons[b]);
+        if (glyph != NULL) {
+            DrawHudRect(glyph, left + b * step, top, size, size, 0.0f, 0.0f, 1.0f, 1.0f, white);
+        }
+    }
+}
 #endif
 
 unsigned int DrawKeypad(unsigned int highlight, unsigned int expanded, unsigned int mode)
@@ -1210,8 +1287,8 @@ unsigned int DrawKeypad(unsigned int highlight, unsigned int expanded, unsigned 
         int y = i / 3 * key + top;
 #ifdef PIRATES_MODERN
         // The WASD scheme draws the bound keys where the digits were, so its faces have none (the original face when
-        // the release's file is missing: the labels then lie over the digits).
-        if (i == 0 && g_controlScheme == CTRL_SCHEME_Wasd && mode <= KPM_LandBattleTurn &&
+        // the release's file is missing: the labels then lie over the digits); the pad's keypad its buttons.
+        if (i == 0 && (g_controlScheme == CTRL_SCHEME_Wasd || UsePadPrompts()) && mode <= KPM_LandBattleTurn &&
             g_keypadFacesWasd[mode].GetRoot() != NULL) {
             DrawHudModel(&g_keypadFacesWasd[mode], faceSize / 2 + left + 1, faceSize / 2 + top - 2, 62.5f, 0.0f);
         } else
@@ -1278,7 +1355,9 @@ unsigned int DrawKeypad(unsigned int highlight, unsigned int expanded, unsigned 
         g_hudTextSize = 50;
         DrawHudText(NULL, second.m_chars, half + x, y + 23, 50, -1, HUD_ALIGN_CENTRED, -1, 0);
 #ifdef PIRATES_MODERN
-        if (g_controlScheme == CTRL_SCHEME_Wasd) {
+        if (UsePadPrompts()) {
+            DrawKeypadPadGlyphs(mode, i, x, y, key);
+        } else if (g_controlScheme == CTRL_SCHEME_Wasd) {
             DrawKeypadKeyLabel(mode, i, x, y, key);
         }
 #endif
@@ -1297,6 +1376,13 @@ unsigned int DrawKeypad(unsigned int highlight, unsigned int expanded, unsigned 
         }
 #endif
     }
+#ifdef PIRATES_MODERN
+    if (UsePadPrompts() && mode <= KPM_LandBattleTurn) {
+        g_hudTextSize = s_keypadPadHintSize;
+        DrawHudText(NULL, s_keypadPadHints[mode], left + key * 2 - 4, top - s_keypadPadHintRise, s_keypadPadHintSize,
+                    s_keypadPadHintColour, HUD_ALIGN_RIGHT, -1, 0);
+    }
+#endif
     RemoveClickRegion(KEYPAD_REGION_MINIMIZED);
     AddKeypadRegion(KEYPAD_REGION_MINIMIZE, left + key * 2, top - 16, left + key * 2 + key, top - 16 + 14);
     AddKeypadRegion(KEYPAD_REGION_AREA, left - 16, top - 16, left - 16 + key * 4, top - 16 + key * 4);

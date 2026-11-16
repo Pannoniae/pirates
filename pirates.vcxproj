@@ -334,6 +334,7 @@
     <ClCompile Include="src\ui\FleetStatusScreen.cpp" />
     <ClCompile Include="src\ui\LogScreen.cpp" />
     <ClCompile Include="src\ui\MapScreen.cpp" />
+    <ClCompile Include="src\ui\RegionFocus.cpp" />
     <ClCompile Include="src\ui\FxWidgetBase.cpp" />
     <ClCompile Include="src\ui\FxCheckBox.cpp" />
     <ClCompile Include="src\ui\FxWidgets.cpp" />
@@ -342,6 +343,8 @@
     <ClCompile Include="src\ui\FxPane.cpp" />
     <ClCompile Include="src\ui\FxText.cpp" />
     <ClCompile Include="src\ui\FFont.cpp" />
+    <ClCompile Include="src\ui\PadGlyphs.cpp" />
+    <ClCompile Include="src\ui\ControlsPage.cpp" />
     <ClCompile Include="src\core\PathFinder.cpp" />
     <ClCompile Include="src\core\String.cpp" />
     <ClCompile Include="src\core\FileStream.cpp" />
@@ -607,6 +610,8 @@
     <ClInclude Include="src\town\TradeScreen.h" />
     <ClInclude Include="src\ui\CareerScreen.h" />
     <ClInclude Include="src\ui\FFont.h" />
+    <ClInclude Include="src\ui\PadGlyphs.h" />
+    <ClInclude Include="src\ui\ControlsPage.h" />
     <ClInclude Include="src\ui\FleetStatusScreen.h" />
     <ClInclude Include="src\ui\FxCheckBox.h" />
     <ClInclude Include="src\ui\FxDragAndDrop.h" />
@@ -618,6 +623,7 @@
     <ClInclude Include="src\ui\HallOfFame.h" />
     <ClInclude Include="src\ui\LogScreen.h" />
     <ClInclude Include="src\ui\MapScreen.h" />
+    <ClInclude Include="src\ui\RegionFocus.h" />
     <ClInclude Include="src\ui\MessageBox.h" />
     <ClInclude Include="src\ui\RetirementScreen.h" />
     <ClInclude Include="src\ui\StatusScreen.h" />

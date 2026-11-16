@@ -37,6 +37,7 @@
 #include "sailing/MapShots.h"
 #include "terrain/LandscapeConfig.h"
 #include "town/TownGossip.h"
+#include "ui/PadGlyphs.h"
 
 // Headings are binary angles: a full turn is 2^32, 0 is north, clockwise.
 // One degree as a binary angle, for whole degrees.
@@ -692,13 +693,25 @@ telescopeDone:
             if (nearest.type != ST_None && (nearest.flags & SF_InView) && !(nearest.flags & SF_Plundered)
                 && g_nearestShipDistance < s_shipFireRange && !(g_gameFlags & GF_InLandingParty)
                 && !(g_hintFlags & HF_CapturedShip)) {
+#ifdef PIRATES_MODERN
+                // With the pad, its button for the attack (input/Input.cpp's sailing map: X).
+                g_textFormatter.SetText(ChoosePrompt("Press keypad '5' to attack @NATIONALITY @SHIPTYPE",
+                                                     "Press <X> to attack @NATIONALITY @SHIPTYPE"),
+                                        (int)nearest.nation, (int)nearest.type);
+#else
                 g_textFormatter.SetText("Press keypad '5' to attack @NATIONALITY @SHIPTYPE", (int)nearest.nation,
                                   (int)nearest.type);
+#endif
                 g_hudTextSize = 75;
             }
         }
         if ((g_gameFlags & GF_InLandingParty) && g_digProgress == 0) {
+#ifdef PIRATES_MODERN
+            // With the pad, its button for it (input/Input.cpp's sailing map in a landing party: Y).
+            g_textFormatter.SetText(ChoosePrompt("Press 'r' to return to ship.", "Press <Y> to return to ship."));
+#else
             g_textFormatter.SetText("Press 'r' to return to ship.");
+#endif
             g_hudTextSize = 75;
             DrawHudText(NULL, g_strBuffer, g_hudWidth / 2, 8, 75, s_hintColour, HUD_ALIGN_CENTRED, -1, 0);
         }

@@ -13,12 +13,16 @@
 #include "game/ShipSpawn.h"
 #include "input/Input.h"
 #include "land/LandBattleDraw.h"
+#ifdef PIRATES_MODERN
+#include "platform/Gamepad.h"
+#endif
 #include "render/HudDraw.h"
 #include "render/HudPanel.h"
 #include "render/InterfaceTexture.h"
 #include "render/SceneModel.h"
 #include "render/Sky.h"
 #include "render/Widescreen.h"
+#include "ui/PadGlyphs.h"
 
 static const unsigned int s_placementHighlightColour = 0xc0204080;
 // The troop placement menu's click regions.
@@ -40,6 +44,12 @@ void DrawLandModifierKeys()
     if (!g_bKeypadExpanded) {
         return;
     }
+#ifdef PIRATES_MODERN
+    // With the pad, the keypad is its own (DrawKeypad), which has no Ctrl or Shift.
+    if (UsePadPrompts()) {
+        return;
+    }
+#endif
 #ifdef PIRATES_MODERN
     // HUD anchoring: the Ctrl / Shift keys sit on the keypad, so they move with it to the bottom right corner;
     // vanilla's are in the 640 x 480 layout.
@@ -365,6 +375,13 @@ chooseStarts:
         g_landPlacingTroops = 1;
 
         do {
+#ifdef PIRATES_MODERN
+            // The pad has no pointer: while it is the device in use the first line is highlighted, so A takes a line
+            // that is shown (with none, Enter did nothing).
+            if (highlighted == -1 && IsLastInputGamepad()) {
+                highlighted = PLACEMENT_CHANGE_START;
+            }
+#endif
             DrawDialogFrame(g_hudWidth / 2, g_hudHeight / 4 - 16, g_hudWidth / 4, g_hudHeight / 24);
             g_clickRegionCount = 0;
             if (highlighted != -1) {

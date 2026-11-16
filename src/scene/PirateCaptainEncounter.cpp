@@ -22,6 +22,9 @@
 #include "render/SceneModelSetup.h"
 #include "render/Sky.h"
 #include "render/Widescreen.h"
+#ifdef PIRATES_MODERN
+#include "ui/RegionFocus.h"
+#endif
 
 // The top-ten list's columns after the name.
 enum {
@@ -248,6 +251,8 @@ void ShowTopTenPirates()
     icons[TOP_TEN_ITEMS] = new SceneModel("top10_uniqueItems.dds", 0, g_spInterfaceRoot, 0, 0, 0, 0, HUD_WHITE, 0, 0, 0, 0);
 #ifdef PIRATES_MODERN
     DismissKeys dismiss;
+    // The columns' names by the arrows and the pad, as the mouse shows them; Enter (A) still leaves.
+    RegionFocus focus;
 #endif
     for (;;) {
         if (g_bQuitting) {
@@ -261,7 +266,11 @@ void ShowTopTenPirates()
             int top = g_hudHeight / 5 - 36;
             AddClickRegion(column, left, top, left + 48, top + g_hudHeight * 3 / 4);
         }
+#ifdef PIRATES_MODERN
+        int hovered = focus.Hover();
+#else
         int hovered = HitTestClickRegions(g_cursorX, g_cursorY);
+#endif
         if (hovered != -1) {
             switch (hovered) {
             case TOP_TEN_GOLD:
@@ -328,6 +337,9 @@ void ShowTopTenPirates()
 
         int key = GetPauseMenuInput(g_pPauseMenu, false);
 #ifdef PIRATES_MODERN
+        if (key != MI_Enter) {
+            key = focus.Filter(key);
+        }
         // Enter (the message boxes' keys) leaves too; the original takes Escape, Space and the tabs.
         if (dismiss.Accepts(key)) {
             key = TOP_TEN_KEY_ESCAPE;

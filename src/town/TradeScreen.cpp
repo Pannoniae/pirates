@@ -11,6 +11,9 @@
 #include "game/GameGlobals.h"
 #include "game/GameState.h"
 #include "input/Input.h"
+#ifdef PIRATES_MODERN
+#include "platform/Gamepad.h"
+#endif
 #include "render/FAnimation.h"
 #include "render/FrameRender.h"
 #include "render/HudDraw.h"
@@ -375,6 +378,12 @@ void TradeScreen::Run()
         if (g_bQuitting) {
             m_done = true;
         }
+#ifdef PIRATES_MODERN
+        // The pad has no pointer: while it is the device in use the highlight starts on the first good.
+        if (m_row == TR_None && IsLastInputGamepad()) {
+            m_row = GT_Food;
+        }
+#endif
         if (m_mode != TM_Merchant) {
             DrawPlunderScene();
         } else {
@@ -468,6 +477,31 @@ void TradeScreen::Run()
         if (key == '\r' || key == INPUT_KEY_VIRTUAL + VK_CLEAR) {
             key = m_row + INPUT_KEY_REGION;
         }
+#ifdef PIRATES_MODERN
+        // The Xbox's trade keys, which the pad's menu map still produces: Y sells all or takes all (the row of
+        // that), the left trigger (End) takes the whole row, the right one (Page Down) sells or drops it.
+        if (key == INPUT_KEY_GAMEPAD + GPAD_Y) {
+            key = INPUT_KEY_REGION + (m_mode == TM_Merchant ? TR_SellAll : TR_TakeAll);
+        } else if ((key == INPUT_KEY_VIRTUAL + VK_END || key == INPUT_KEY_VIRTUAL + VK_NEXT) && m_row >= GT_Food
+                   && m_row <= GT_Cannons) {
+            bool moved = false;
+            if (key == INPUT_KEY_VIRTUAL + VK_END) {
+                for (; CanBuy(m_row); moved = true) {
+                    Buy(false, m_row);
+                }
+            } else {
+                for (; CanSell(m_row); moved = true) {
+                    Sell(false, m_row);
+                }
+            }
+            if (moved) {
+                PlayMenuSound(MNS_CoinClickMany);
+            } else {
+                QueuePlayOrResume2D(&g_menuRefusedSound, S2D_Generic_IFError, -1, -1, -1, -1.0f, -1);
+            }
+            key = 0;
+        }
+#endif
         switch (key) {
         case VK_ESCAPE:
         case ' ':

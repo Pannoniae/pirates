@@ -51,6 +51,7 @@
 #include "terrain/LandscapeConfig.h"
 #include "ui/MapScreen.h"
 #include "ui/MessageBox.h"
+#include "ui/PadGlyphs.h"
 
 // The simulator's battle is fought off this city.
 static const int s_simulatorCity = C_PortRoyale;
@@ -253,13 +254,26 @@ int DoShipBattleCore(int forReal)
         DrawHudText(NULL, g_strBuffer, g_hudWidth / 2, g_hudHeight / 2, g_hudTextSize, -1,
                     HUD_ALIGN_CENTRED, -1, 0);
         int y = g_hudHeight / 2 + 32;
+#ifdef PIRATES_MODERN
+        // With the pad, its controls (input/Input.cpp's battle map).
+        g_textFormatter.SetText(ChoosePrompt("Use L/R arrows to steer ship.", "Use <LS> to steer ship."));
+#else
         g_textFormatter.SetText("Use L/R arrows to steer ship.");
+#endif
         DrawHudText(NULL, g_strBuffer, g_hudWidth / 2, y, g_hudTextSize, -1, HUD_ALIGN_CENTRED, -1, 0);
         y += 16;
+#ifdef PIRATES_MODERN
+        g_textFormatter.SetText(ChoosePrompt("Use U/D arrows for full/battle sails.", "Use <Y> for full/battle sails."));
+#else
         g_textFormatter.SetText("Use U/D arrows for full/battle sails.");
+#endif
         DrawHudText(NULL, g_strBuffer, g_hudWidth / 2, y, g_hudTextSize, -1, HUD_ALIGN_CENTRED, -1, 0);
         y += 16;
+#ifdef PIRATES_MODERN
+        g_textFormatter.SetText(ChoosePrompt("Press 'space' to fire cannon.", "Press <A> to fire cannon."));
+#else
         g_textFormatter.SetText("Press 'space' to fire cannon.");
+#endif
         DrawHudText(NULL, g_strBuffer, g_hudWidth / 2, y, g_hudTextSize, -1, HUD_ALIGN_CENTRED, -1, 0);
         y += 16;
         g_textFormatter.SetText("Wind is steady from the East.");

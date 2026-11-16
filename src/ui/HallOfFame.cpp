@@ -26,6 +26,9 @@
 #include "ui/CareerScreen.h"
 #include "ui/FFont.h"
 #include "ui/MessageBox.h"
+#ifdef PIRATES_MODERN
+#include "ui/RegionFocus.h"
+#endif
 
 static const char* const s_championsFile = "champ.ion";
 
@@ -232,6 +235,10 @@ void ShowHallOfChampions()
     }
 #ifdef PIRATES_MODERN
     DismissKeys dismiss;
+    // The headings and buttons by the arrows and the pad, from Exit: the focused one is named as the mouse's is, and
+    // Enter (A) clicks it (Clear Entries had no key).
+    RegionFocus focus;
+    focus.SetId(HALL_REGION_EXIT);
 #endif
 
     for (;;) {
@@ -326,7 +333,11 @@ void ShowHallOfChampions()
         // What the cursor is over, named in the highlight colour (the headings' two-line names on one line).
         exitAnimation = 0;
         clearAnimation = 0;
+#ifdef PIRATES_MODERN
+        int hover = focus.Hover();
+#else
         int hover = HitTestClickRegions(g_cursorX, g_cursorY);
+#endif
         if (hover != -1) {
             if (hover != lastHover) {
                 QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
@@ -394,6 +405,7 @@ void ShowHallOfChampions()
         RenderFrame(0, 0.0f, NULL);
         int input = GetInput("Menu");
 #ifdef PIRATES_MODERN
+        input = focus.Filter(input);
         // Enter (the message boxes' keys) leaves too; the original takes only Escape and Exit.
         if (dismiss.Accepts(input)) {
             input = MI_Escape;

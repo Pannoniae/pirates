@@ -11,6 +11,9 @@
 #include "game/GameGlobals.h"
 #include "game/GameState.h"
 #include "input/Input.h"
+#ifdef PIRATES_MODERN
+#include "platform/Gamepad.h"
+#endif
 #include "platform/MovieAndGamepad.h"
 #include "quest/Missions.h"
 #include "quest/VillainQuests.h"
@@ -475,6 +478,18 @@ int ChooseTavernPerson(int command)
         }
         DrawHudText(NULL, g_strBuffer, g_hudWidth / 8, y, s_tavernPromptSize, -1, HUD_ALIGN_LEFT, -1, 0);
         result = HandleTavernMenuInput(selected, &hovered);
+#ifdef PIRATES_MODERN
+        // The pad has no pointer: while it is the device in use the first person who will talk is highlighted, so
+        // A picks someone who is shown (with none, Enter picked "no one").
+        if (hovered == -1 && result == TC_None && IsLastInputGamepad()) {
+            for (int slot = 0; slot < TAVERN_SLOT_COUNT; ++slot) {
+                if (CanTalkToPersonInBar(slot)) {
+                    hovered = slot;
+                    break;
+                }
+            }
+        }
+#endif
         if (hovered >= 0 && hovered < TAVERN_SLOT_COUNT) {
             if (!CanTalkToPersonInBar(hovered)) {
                 hovered = -1;

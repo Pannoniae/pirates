@@ -5,6 +5,15 @@ Sid Meier's Pirates! rebuild: everything that differs from the original game (ne
 Features
 - Controllers work: Xbox, PlayStation, Switch Pro and other gamepads, plugged in before or during the game, with the Xbox version's button layout (its Black and White buttons are the shoulder buttons) and rumble in sea battles. `Gamepad` and `Vibration` in `Config.ini`'s `[Modern]` group, and Controller and Controller Vibration on the options page, turn them off. (game, feature)
 - Pulling out the controller you are playing with pauses the game with a message until you plug it back in or carry on with the keyboard and mouse. (game, feature)
+- The controller reaches every screen: the career page, the Top Ten and the Hall of Champions now have a highlight the d-pad (or the arrow keys) moves, and A on a career entry replays it. (game, feature)
+- World map with a controller: X opens the Xbox version's city list (the map follows the city, A shows it close up), Y moves over the map's buttons and filters, the d-pad scrolls and the right stick zooms. (game, feature)
+- Fleet page with a controller: A opens the ship's commands (Make Flagship, Rename, Abandon). Renaming is typed on the keyboard. (game, feature)
+- Saved games can be deleted on the Load and Save pages: Y on a controller, or the Delete key, after a confirmation. (game, feature)
+- Trading with a controller: LT buys or takes a whole row, RT sells or drops it, Y sells or takes everything, as on the Xbox. End and Page Down do the same on the keyboard. (game, feature)
+- With a controller, menus, choice boxes and the tavern start with something highlighted, so A always picks what you see. (game, feature)
+- Prompts show the controller's buttons: hints and messages that name a key show the button's picture instead, drawn for the pad you hold (Xbox, PlayStation or Switch), and go back to the keys as soon as you use the keyboard or mouse. (game, feature)
+- With a controller, the on-screen keypad shows the controller's button on each key it has one for, and the line above it the buttons that have no key there. (game, feature)
+- With a controller, Back (View, Create, Minus) opens a controls page for the scene you are in: your controller over the chart, with what each button does there. B closes it. (game, feature)
 
 == 0.3.1 (2026-11-16) ==
 

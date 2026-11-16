@@ -251,8 +251,13 @@ static bool SDLCALL HeadlessPadRumble(void*, Uint16 low, Uint16 high) {
     return true;
 }
 
-// The script's pad: a virtual SDL gamepad with the standard buttons and axes, in SDL's order.
-static void AttachHeadlessPad() {
+// The family the script's pad passes for while attached (eHeadlessPadFamily).
+static int s_headlessPadFamily;
+
+// The script's pad: a virtual SDL gamepad with the standard buttons and axes, in SDL's order, with the USB ids of a
+// pad of the family (SDL tells the family from them).
+static void AttachHeadlessPad(int family) {
+    static const Uint16 s_headlessPadIds[][2] = {{0x045e, 0x0b12}, {0x054c, 0x0ce6}, {0x057e, 0x2009}};
     SDL_VirtualJoystickDesc desc;
     SDL_INIT_INTERFACE(&desc);
     desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
@@ -261,6 +266,12 @@ static void AttachHeadlessPad() {
     desc.button_mask = (1u << HEADLESS_PAD_BUTTONS) - 1;
     desc.axis_mask = (1u << SDL_GAMEPAD_AXIS_COUNT) - 1;
     desc.name = "Headless test pad";
+    if (family < 0 || family > HEADLESS_PAD_FAMILY_Nintendo) {
+        family = HEADLESS_PAD_FAMILY_Xbox;
+    }
+    desc.vendor_id = s_headlessPadIds[family][0];
+    desc.product_id = s_headlessPadIds[family][1];
+    s_headlessPadFamily = family;
     desc.Rumble = HeadlessPadRumble;
     s_headlessPadId = SDL_AttachVirtualJoystick(&desc);
     if (s_headlessPadId == 0) {
@@ -273,8 +284,12 @@ static void AttachHeadlessPad() {
 static void SyncHeadlessPad() {
     HeadlessPadState state;
     GetHeadlessPad(&state);
+    if (s_headlessPadId != 0 && state.plugged && state.family != s_headlessPadFamily) {
+        SDL_DetachVirtualJoystick(s_headlessPadId);
+        s_headlessPadId = 0;
+    }
     if (state.plugged && s_headlessPadId == 0) {
-        AttachHeadlessPad();
+        AttachHeadlessPad(state.family);
     } else if (!state.plugged && s_headlessPadId != 0) {
         SDL_DetachVirtualJoystick(s_headlessPadId);
         s_headlessPadId = 0;
@@ -304,7 +319,9 @@ static void StartGamepadBackend() {
     }
     s_bSdlStarted = true;
     if (g_bHeadlessTest) {
-        AttachHeadlessPad();
+        HeadlessPadState state;
+        GetHeadlessPad(&state);
+        AttachHeadlessPad(state.family);
     }
     s_pendingInsertions |= OpenWaitingSdlGamepads();
 }

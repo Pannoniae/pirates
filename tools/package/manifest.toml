@@ -4,7 +4,8 @@
 # has the reasons).
 #
 # Each [[file]]: dest = path in the archive (and in the game folder), src = path relative to the repo root.
-#   src may end in "/*": every file of that directory, into dest (which then ends in "/").
+#   src may end in "/*" (or "/*.ext"): every file (with that extension) of that directory, into dest (which then
+#   ends in "/").
 #   {dxvk} is the version pinned in tools/package/dxvk.lock.toml (fetch with tools/package/fetch_dxvk.py).
 #   {config} is the build's output directory, build/msbuild/x64/Release.
 #   template = true: {DXVK_VERSION}, {FILE_LIST}, {DATE} and {COMMIT} are filled in.
@@ -99,6 +100,19 @@ what = "the WASD control scheme's keypad faces, without the number pad's digits"
 dest = "pirates64_assets/labels/"
 src = "dist/pirates64_assets/labels/*"
 what = "the WASD control scheme's keypad labels"
+
+# The gamepad's art (docs/features/gamepad.md D4-D6): the button glyphs of the three pad families and their
+# controllers for the controls page, with the callouts' anchors. Made as PNGs (build/gamepad_art/README.md) and
+# shipped as the TGAs the engine reads (tools/assets/pad_tga.py); loaded by path (ui/PadGlyphs.cpp, ui/ControlsPage.cpp).
+[[file]]
+dest = "pirates64_assets/pad/"
+src = "dist/pirates64_assets/pad/*.tga"
+what = "the gamepad's button glyphs and controller pictures"
+
+[[file]]
+dest = "pirates64_assets/pad/"
+src = "dist/pirates64_assets/pad/*.json"
+what = "the controller pictures' button positions"
 
 [[file]]
 dest = "pirates64_readme.txt"

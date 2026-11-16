@@ -51,6 +51,8 @@ int s_commandsQueued;
 volatile LONG s_padButtons;
 volatile LONG s_padAxes[HEADLESS_PAD_AXES] = {0, 0, 0, 0, SDL_JOYSTICK_AXIS_MIN, SDL_JOYSTICK_AXIS_MIN};
 volatile LONG s_bPadUnplugged;
+// The pad family it reports (`pad xbox`, `pad playstation`, `pad nintendo`), as its USB ids: HEADLESS_PAD_FAMILY_*.
+volatile LONG s_padFamily;
 
 // A `pad` action's button name: its SDL_GamepadButton, -1 for none.
 int HeadlessPadButton(const char* name) {
@@ -214,6 +216,18 @@ DWORD WINAPI HeadlessScriptThread(void*) {
         } else if (strcmp(action.verb, "pad") == 0) {
             if (_stricmp(action.arg, "unplug") == 0 || _stricmp(action.arg, "plug") == 0) {
                 InterlockedExchange(&s_bPadUnplugged, _stricmp(action.arg, "unplug") == 0 ? 1 : 0);
+                continue;
+            }
+            if (_stricmp(action.arg, "xbox") == 0) {
+                InterlockedExchange(&s_padFamily, HEADLESS_PAD_FAMILY_Xbox);
+                continue;
+            }
+            if (_stricmp(action.arg, "playstation") == 0) {
+                InterlockedExchange(&s_padFamily, HEADLESS_PAD_FAMILY_PlayStation);
+                continue;
+            }
+            if (_stricmp(action.arg, "nintendo") == 0) {
+                InterlockedExchange(&s_padFamily, HEADLESS_PAD_FAMILY_Nintendo);
                 continue;
             }
             int button = HeadlessPadButton(action.arg);
@@ -440,6 +454,7 @@ void GetHeadlessPad(HeadlessPadState* state) {
         state->axes[axis] = (short)s_padAxes[axis];
     }
     state->plugged = s_bPadUnplugged == 0;
+    state->family = (int)s_padFamily;
 }
 
 bool HeadlessKeyHeld(int virtualKey) {

@@ -35,6 +35,7 @@
 #include "render/ShaderChoice.h"
 #include "render/Sky.h"
 #include "render/Widescreen.h"
+#include "ui/PadGlyphs.h"
 
 // ---- World and screen
 
@@ -281,6 +282,12 @@ void DrawHudText(FFont* font, const char* text, int x, int y, int size, unsigned
         zbuffer->SetZBufferWrite(false);
     }
     static_cast<NiNode*>(g_spInterfaceRoot->GetAt(0))->AttachChild(root, true);
+#ifdef PIRATES_MODERN
+    // The pad buttons' glyphs in the text (ui/PadGlyphs.h), over it; a turned text has none.
+    if (angle == 0) {
+        DrawFontTextPadGlyphs(drawn, color);
+    }
+#endif
     g_hudTextSize = 100;
 }
 

@@ -36,6 +36,9 @@
 #include "ui/FxWidgets.h"
 #include "ui/LogScreen.h"
 #include "ui/MessageBox.h"
+#ifdef PIRATES_MODERN
+#include "ui/RegionFocus.h"
+#endif
 #include "ui/StatusScreen.h"
 
 // The map image: the world (MAP_WIDTH x MAP_HEIGHT lo) is drawn s_mapImageWidth x s_mapImageHeight pixels at
@@ -986,6 +989,192 @@ static int TrackMapDrag(MapDrag& drag, int input, int* originX, int* originY, in
     }
     return input;
 }
+
+// The Xbox's city list, for the pad (its X button; the Xbox's map has no pointer to hover a city with): the cities
+// the map shows, by name, ten lines at a time under a row of their initials. Up and down move a line, left and right
+// to the next initial; the map follows the line's city and draws it as hovered, and A shows the city close up as a
+// click on it does. Unlike the Xbox's (every city of the era), the list holds only the cities the map shows.
+static const int s_mapListLines = 10;
+static const int s_mapListX = 24;
+static const int s_mapListY = 44;
+static const int s_mapListWidth = 196;
+static const int s_mapListTitleSize = 100;
+static const int s_mapListLetterSize = 70;
+static const int s_mapListLetterSpacing = 12;
+static const int s_mapListLineSize = 75;
+static const int s_mapListLineHeight = 16;
+static const int s_mapListNameCapacity = 64;
+// The list's lines' click regions: MAP_REGION_END + the line shown.
+static const int s_mapListRegionFirst = MAP_REGION_END;
+struct MapCityList {
+    bool open;
+    int count;
+    int selected;  // the index in cities
+    int first;     // the first line shown
+    int cities[MAJOR_CITY_COUNT];
+    char names[MAJOR_CITY_COUNT][s_mapListNameCapacity];
+};
+
+static int CompareMapListNames(const void* a, const void* b)
+{
+    return _stricmp((const char*)a, (const char*)b);
+}
+
+// Fills the list from the cities the map shows; false when there are none.
+static bool BuildMapCityList(MapCityList& list)
+{
+    struct Entry {
+        char name[s_mapListNameCapacity];
+        int city;
+    };
+    Entry entries[MAJOR_CITY_COUNT];
+    int count = 0;
+    for (int city = 0; city < MAJOR_CITY_COUNT; ++city) {
+        const CityStats& stats = g_cityStats[city];
+        if ((int)stats.flags < 0
+            || ((stats.flags & (CF_DetailsKnown | CF_LocationKnown)) == 0 && (g_gameFlags & GF_DebugMode) == 0)) {
+            continue;
+        }
+        strncpy(entries[count].name, g_cityNames[city].text.m_chars, s_mapListNameCapacity - 1);
+        entries[count].name[s_mapListNameCapacity - 1] = '\0';
+        entries[count].city = city;
+        ++count;
+    }
+    qsort(entries, count, sizeof(Entry), CompareMapListNames);
+    list.count = count;
+    for (int i = 0; i < count; ++i) {
+        list.cities[i] = entries[i].city;
+        strcpy(list.names[i], entries[i].name);
+    }
+    if (list.selected >= count) {
+        list.selected = count - 1;
+    }
+    if (list.selected < 0) {
+        list.selected = 0;
+    }
+    return count != 0;
+}
+
+static __forceinline char GetMapListInitial(const MapCityList& list, int index)
+{
+    char c = list.names[index][0];
+    return c >= 'a' && c <= 'z' ? (char)(c - 'a' + 'A') : c;
+}
+
+// Moves the selection by a line, or to the first city of the next or previous initial; keeps it shown.
+static void MoveMapListSelection(MapCityList& list, int lines, int initials)
+{
+    int selected = list.selected;
+    if (initials > 0) {
+        char initial = GetMapListInitial(list, selected);
+        while (selected < list.count - 1 && GetMapListInitial(list, selected) == initial) {
+            ++selected;
+        }
+    } else if (initials < 0) {
+        char initial = GetMapListInitial(list, selected);
+        // To the first of this initial; from the first, to the first of the one before.
+        if (selected > 0 && GetMapListInitial(list, selected - 1) == initial) {
+            while (selected > 0 && GetMapListInitial(list, selected - 1) == initial) {
+                --selected;
+            }
+        } else if (selected > 0) {
+            --selected;
+            initial = GetMapListInitial(list, selected);
+            while (selected > 0 && GetMapListInitial(list, selected - 1) == initial) {
+                --selected;
+            }
+        }
+    }
+    selected += lines;
+    if (selected < 0) {
+        selected = 0;
+    } else if (selected > list.count - 1) {
+        selected = list.count - 1;
+    }
+    if (selected != list.selected) {
+        list.selected = selected;
+        QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
+    } else if (lines != 0 || initials != 0) {
+        QueuePlayOrResume2D(&g_menuRefusedSound, S2D_Generic_IFError, -1, -1, -1, -1.0f, -1);
+    }
+    if (list.selected < list.first) {
+        list.first = list.selected;
+    } else if (list.selected >= list.first + s_mapListLines) {
+        list.first = list.selected - s_mapListLines + 1;
+    }
+}
+
+// The list in the message boxes' look: a dialog frame, the title, the initials (the selected city's in gold), the
+// lines with the selected one on the menus' bar, "..." where there are more.
+static void DrawMapCityList(const MapCityList& list)
+{
+    int shown = list.count - list.first < s_mapListLines ? list.count - list.first : s_mapListLines;
+    int height = 58 + (s_mapListLines + 1) * s_mapListLineHeight;
+    DrawDialogFrame(s_mapListWidth, height, s_mapListX - 8, s_mapListY - 8);
+    g_textFormatter.SetText("Select City");
+    DrawHudText(NULL, g_strBuffer, s_mapListX, s_mapListY, s_mapListTitleSize, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
+    int x = s_mapListX;
+    char selectedInitial = GetMapListInitial(list, list.selected);
+    for (int i = 0; i < list.count; ++i) {
+        char initial = GetMapListInitial(list, i);
+        if (i > 0 && GetMapListInitial(list, i - 1) == initial) {
+            continue;
+        }
+        char letter[2] = {initial, '\0'};
+        DrawHudText(NULL, letter, x, s_mapListY + 22, s_mapListLetterSize,
+                    initial == selectedInitial ? MENU_GOLD_COLOUR : 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
+        x += s_mapListLetterSpacing;
+    }
+    int y = s_mapListY + 42;
+    if (list.first > 0) {
+        DrawHudText(NULL, "...", s_mapListX + 16, y - 10, s_mapListLineSize, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
+    }
+    int markerSize = s_mapListLineSize * 12 / 100;
+    for (int line = 0; line < shown; ++line, y += s_mapListLineHeight) {
+        int index = list.first + line;
+        bool selected = index == list.selected;
+        if (selected) {
+            DrawHudQuad(NULL, 0, 0, 0, 0, s_mapListX, y + 1, s_mapListWidth - 24, s_mapListLineHeight, MENU_BAR_COLOUR,
+                        MENU_BAR_FLAGS);
+        }
+        DrawSceneModelScaled(selected ? &g_menuBulletModel : &g_menuBulletDownModel, s_mapListX + 14, y + markerSize,
+                             (float)markerSize);
+        DrawHudText(NULL, list.names[index], s_mapListX + 24, y, s_mapListLineSize,
+                    selected ? MENU_GOLD_COLOUR : 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
+        AddClickRegion(s_mapListRegionFirst + line, s_mapListX, y, s_mapListX + s_mapListWidth - 24,
+                       y + s_mapListLineHeight);
+    }
+    if (list.first + shown < list.count) {
+        DrawHudText(NULL, "...", s_mapListX + 16, y - 4, s_mapListLineSize, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
+    }
+}
+
+// The map's origin that puts the city in the middle of the part of the screen right of the list.
+static void CentreMapOnCity(int city, int zoom, int* originX, int* originY)
+{
+    int screenX;
+    int screenY;
+    MapPositionToScreen(g_cityLocations[city].xPosMed, g_cityLocations[city].yPosMed, zoom, 0, 0, &screenX, &screenY);
+    int listRight = (s_mapListX + s_mapListWidth) * s_mapViewWidth / g_hudWidth;
+    *originX = screenX * s_mapViewWidth / (g_hudWidth * zoom) - (listRight + s_mapViewWidth) / (2 * zoom);
+    *originY = screenY * s_mapViewHeight / ((g_hudHeight - s_mapViewBottomBand) * zoom) - s_mapViewHeight / (2 * zoom);
+}
+
+// The filter check box a region of the map's panel is.
+static int GetMapFilterOfRegion(int region)
+{
+    switch (region) {
+    case MAP_REGION_EVENTS:
+        return MAP_FILTER_EVENTS;
+    case MAP_REGION_ROMANCE:
+        return MAP_FILTER_ROMANCE;
+    case MAP_REGION_SOLDIERS:
+        return MAP_FILTER_SOLDIERS;
+    case MAP_REGION_WEALTH:
+        return MAP_FILTER_WEALTH;
+    }
+    return -1;
+}
 #endif
 
 void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, bool inPauseMenu, int focusCity)
@@ -1017,6 +1206,14 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
     // The scroll keys' timing (s_mapKeyScrollMsPerStep): the time of the last frame and the part of a step owed.
     unsigned int keyScrollTimeMs = GetElapsedTimeMs();
     float keyScrollOwed = 0.0f;
+    // The pad's ways to what the mouse points at: X the city list, Y the panel's buttons (zoom, scroll and the
+    // filters), moved over by the arrows and pressed by A; B (or the same button) goes back to the map. The list is
+    // kept between showings, so it opens on the city chosen last.
+    static MapCityList s_mapCityList;
+    MapCityList& cityList = s_mapCityList;
+    cityList.open = false;
+    RegionFocus panelFocus(MAP_REGION_ZOOM_IN, MAP_REGION_CLOSE);
+    bool panelActive = false;
 #endif
     view.zoom = zoom;
     view.originX = -1;
@@ -1492,7 +1689,29 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
                 button->SetAppCulled(!inPauseMenu);
             }
         }
+#ifdef PIRATES_MODERN
+        int region;
+        if (cityList.open && inPauseMenu && focus == -1) {
+            DrawMapCityList(cityList);
+            region = MAP_REGION_CITY + cityList.cities[cityList.selected];
+        } else if (panelActive) {
+            region = panelFocus.Hover();
+            if (region != -1 && panelFocus.IsShown()) {
+                for (int i = 0; i < g_clickRegionCount; ++i) {
+                    if (g_clickRegionIds[i] == region) {
+                        DrawHudQuad(NULL, 0, 0, 0, 0, g_clickRegionX0[i] - 2, g_clickRegionY0[i] - 2,
+                                    g_clickRegionX1[i] - g_clickRegionX0[i] + 4,
+                                    g_clickRegionY1[i] - g_clickRegionY0[i] + 4, MENU_BAR_COLOUR, 0);
+                        break;
+                    }
+                }
+            }
+        } else {
+            region = HitTestClickRegions(g_cursorX, g_cursorY);
+        }
+#else
         int region = HitTestClickRegions(g_cursorX, g_cursorY);
+#endif
         if (mode == MAP_MODE_ONE_FRAME) {
             s_mapImageZoom = -1;
             FreeMapImages();
@@ -1635,6 +1854,78 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
         } else {
             drag.pressed = false;
         }
+        if (inPauseMenu && focus == -1) {
+            if (cityList.open) {
+                switch (input) {
+                case INPUT_KEY_VIRTUAL + VK_UP:
+                    MoveMapListSelection(cityList, -1, 0);
+                    input = 0;
+                    break;
+                case INPUT_KEY_VIRTUAL + VK_DOWN:
+                    MoveMapListSelection(cityList, 1, 0);
+                    input = 0;
+                    break;
+                case INPUT_KEY_VIRTUAL + VK_LEFT:
+                    MoveMapListSelection(cityList, 0, -1);
+                    input = 0;
+                    break;
+                case INPUT_KEY_VIRTUAL + VK_RIGHT:
+                    MoveMapListSelection(cityList, 0, 1);
+                    input = 0;
+                    break;
+                case MI_Enter:
+                    input = INPUT_KEY_REGION + MAP_REGION_CITY + cityList.cities[cityList.selected];
+                    break;
+                case MI_Escape:
+                case INPUT_KEY_GAMEPAD + GPAD_X:
+                    PlayMenuSound(MNS_Back);
+                    cityList.open = false;
+                    input = 0;
+                    break;
+                default:
+                    if (input >= INPUT_KEY_REGION + s_mapListRegionFirst
+                        && input < INPUT_KEY_REGION + s_mapListRegionFirst + s_mapListLines
+                        && cityList.first + input - (INPUT_KEY_REGION + s_mapListRegionFirst) < cityList.count) {
+                        cityList.selected = cityList.first + input - (INPUT_KEY_REGION + s_mapListRegionFirst);
+                        input = INPUT_KEY_REGION + MAP_REGION_CITY + cityList.cities[cityList.selected];
+                    }
+                    break;
+                }
+                if (cityList.open) {
+                    CentreMapOnCity(cityList.cities[cityList.selected], zoom, &originX, &originY);
+                }
+            } else if (panelActive) {
+                // A click on a filter checks it itself (its widget); Enter on one does it here.
+                bool enter = input == MI_Enter;
+                input = panelFocus.Filter(input);
+                int filter = enter && input >= INPUT_KEY_REGION ? GetMapFilterOfRegion(input - INPUT_KEY_REGION) : -1;
+                if (filter != -1) {
+                    filters[filter]->SetChecked(filters[filter]->m_checked == 0);
+                    PlayMenuSound(MNS_CheckBoxClick);
+                    input = 0;
+                } else if (input == MI_Escape || input == INPUT_KEY_GAMEPAD + GPAD_Y) {
+                    PlayMenuSound(MNS_Back);
+                    panelActive = false;
+                    input = 0;
+                }
+            } else if (input == INPUT_KEY_GAMEPAD + GPAD_X) {
+                if (BuildMapCityList(cityList)) {
+                    PlayMenuSound(MNS_Select);
+                    cityList.open = true;
+                    MoveMapListSelection(cityList, 0, 0);
+                } else {
+                    PlayMenuSound(MNS_Error);
+                }
+                input = 0;
+            } else if (input == INPUT_KEY_GAMEPAD + GPAD_Y) {
+                PlayMenuSound(MNS_Select);
+                panelActive = true;
+                if (panelFocus.GetId() == -1) {
+                    panelFocus.SetId(MAP_REGION_EVENTS);
+                }
+                input = 0;
+            }
+        }
 #endif
         if (input >= INPUT_KEY_REGION + MAP_REGION_CITY
             && input < INPUT_KEY_REGION + MAP_REGION_CITY + MAJOR_CITY_COUNT) {
@@ -1747,6 +2038,19 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
             // letters, which do not repeat as arrows, not at all). The edges keep still while the map is dragged.
             float heldX = GetInputAxis(INPUT_AXIS_X, "Map");
             float heldY = GetInputAxis(INPUT_AXIS_Y, "Map");
+            // The pad's d-pad scrolls as the left stick (GetInputAxis's fallback) does; the arrows' and sticks' moves
+            // are the city list's or the panel's while one is open.
+            const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
+            if (pad.channels[GPAD_DPAD_LEFT].value != 0.0f || pad.channels[GPAD_DPAD_RIGHT].value != 0.0f) {
+                heldX = pad.channels[GPAD_DPAD_LEFT].value != 0.0f ? -1.0f : 1.0f;
+            }
+            if (pad.channels[GPAD_DPAD_UP].value != 0.0f || pad.channels[GPAD_DPAD_DOWN].value != 0.0f) {
+                heldY = pad.channels[GPAD_DPAD_UP].value != 0.0f ? 1.0f : -1.0f;
+            }
+            if (cityList.open || panelActive) {
+                heldX = 0.0f;
+                heldY = 0.0f;
+            }
             bool edges = !drag.dragging;
             // A held key moves by time, not by frame: a key's step every s_mapKeyScrollMsPerStep, whatever the frame
             // rate (the page draws as fast as it can, so a step a frame made a tap jump).

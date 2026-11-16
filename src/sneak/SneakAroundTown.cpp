@@ -41,6 +41,7 @@
 #include "sneak/SneakDraw.h"
 #include "sneak/SneakSupport.h"
 #include "ui/MessageBox.h"
+#include "ui/PadGlyphs.h"
 
 SceneModel* g_sneakTownModels[SNEAK_TOWN_MODEL_COUNT];
 SceneModel* g_sneakCourtyardModel;
@@ -453,7 +454,12 @@ static __forceinline void ShowSneakHint()
         break;
     case 4:
         if (!(g_sneakHints & SH_RUN)) {
+#ifdef PIRATES_MODERN
+            // With the pad, the triggers (sneak/SneakSupport.cpp).
+            hint = ChoosePrompt("Hold down shift key to run.", "Hold down <LT> or <RT> to run.");
+#else
             hint = "Hold down shift key to run.";
+#endif
         }
         break;
     }

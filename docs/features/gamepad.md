@@ -44,7 +44,7 @@ Made during the work (the user reviews these in the morning):
   have to show the pad's own label for each position.
 - D9. **Black is the right shoulder button, White the left** (RB/R1/R and LB/L1/L): the Xbox S pad's two extra buttons
   sat right of the face buttons with Black outermost, and this is how Xbox emulators (xemu) map them. So at sea RB
-  opens the map (F6) and LB the sails (F3); in a sea battle RB/LB are 'v'/'x'; in sneaking 'F'/'z'.
+  opens the map (F6) and LB the personal status page (F3); in a sea battle RB/LB are 'v'/'x'; in sneaking 'F'/'z'.
 - D10. **Dead zones: the Xbox's inner 0.375 per axis kept, a 5% outer zone added, triggers from 30/255**: the pad maps
   take any non-zero stick value as a press (menus, the duel), so the large inner zone stays; the outer zone lets a
   stick whose gate stops short still reach full travel, which the helm needs for its hardest turn ((int)(x * 2)); the
@@ -80,3 +80,85 @@ Made during the work (the user reviews these in the morning):
 - D18. **Headless runs drive an SDL virtual gamepad**, the only pad a /headlesstest run reads (the machine's own are
   ignored, so runs repeat), so the real path (hot-plug events, SDL's mapping, the port, the channels) is what the
   `pad` / `stick` / `trigger` actions test. The run writes what the pads do as 'headless: pad ...' lines.
+- D19. **A focus over the click regions for the pages only the mouse could use** (ui/RegionFocus: the career page,
+  Top Ten, the Hall of Champions, the world map's panel): the d-pad and left stick (the arrows) move it to the nearest
+  region that way, Enter (A) clicks the region it is on, and the page draws it as it draws the mouse's hover (its gold
+  names, the map's hints). Shown while the pad is the device in use, or after an arrow until the mouse moves, so a
+  keyboard player gets it too. Not a cursor: nothing moves over the screen, the focus jumps between the page's own
+  targets. On Top Ten (names only) A still leaves; on the Hall it starts on Exit.
+- D20. **Career page: A replays the focused entry's scene**, B leaves (the keyboard's Enter leaves while no focus is
+  shown, as before).
+- D21. **World map, X: the Xbox's city list** (its map had no pointer either): a dialog frame with the initials and ten
+  lines, the selected one on the menus' bar. Differences from the Xbox, each because of the PC map: only the cities
+  the map shows (the Xbox listed every city of the era, which would name towns the PC map hides); up and down run
+  through the whole list (the Xbox stayed in one initial), left and right jump initials; the map centres the city
+  right of the list and draws it hovered (the Xbox did not move the map). A shows the city close up as a click does,
+  B there comes back to the list (as the Xbox), B or X closes it. The lines can be clicked.
+- D22. **World map, Y: the panel's buttons** (zoom, the four scroll arrows, the four filters; the Xbox's map had no
+  filters): the d-pad moves over them, the focused one gets the menus' blue bar behind it and its hint as hovered, A
+  presses it (a filter toggles), B or Y goes back to the map. The d-pad now scrolls the map as the left stick does (it
+  did nothing: the page reads held arrows and the d-pad sent presses); the right stick zooms (the Xbox's: up out).
+- D23. **Fleet: A opens the Xbox's ship commands** (Make Flagship, Rename, Abandon; Make Flagship and Abandon greyed
+  for the flagship and on a page for viewing); its Info is left out, as the PC's rows show the ship's details. The
+  keyboard's Enter is still Make Flagship. Rename opens the PC's name entry, typed on the keyboard (the name-entry
+  rule; the Xbox's on-screen keyboard is out of scope).
+- D24. **Load and Save: Y deletes the selected save** (the Xbox's Y), the keyboard's Delete too; the PC had no way to
+  delete a save in the game. It asks the Xbox's 'Are you sure you want to delete this game?' with No highlighted
+  first, as a deletion cannot be undone. Both pages, from the pause menu and the main menu.
+- D25. **Trade: the Xbox's keys** (106b40): LT takes the whole row, RT sells or drops it, Y sells all (merchant) or
+  takes all (plunder). The pad's menu map already sent End and Page Down for the triggers, which the PC page ignored;
+  the keyboard's End and Page Down now do the same. A whole row plays the coins' sound, a refused one the error sound.
+- D26. **A selection from the start while the pad is in use**: the trade screen on its first good, the options, Files,
+  Load and Save lists on their first line, the tavern on the first person who will talk, the land battle's Troop
+  Placement on its first line, a message box with choices on its default line, else its first enabled one.
+  The PC starts with none (the mouse points), so a pad's A did nothing or, in a box, answered "none" (the
+  landing-party question sailed away). A box that times out keeps none: it takes its highlighted line when the time
+  runs out (the resolution test would keep the new mode).
+- D27. **Start opens the pause menu** in the scenes where Escape does (sailing, ship battle, duel, land battle,
+  sneak), as the Xbox labelled it ("Pause/Menu") and as pads expect; the pad map's original 'P' only froze the scene,
+  which left a pad no way into the menu (the menu pauses the game itself). The dance keeps Start as its pause (its
+  Escape is a pause too). Decided overnight by the lead after both workers flagged it; replaces "Start stays 'P'".
+- D28. **Buttons in texts: the Xbox build's own tags** (its strings read "<A> SELL ALL"): `<A> <B> <X> <Y> <LB> <RB>
+  <LT> <RT> <LS> <RS> <L3> <R3> <DPAD> <DPADUP> <DPADDOWN> <DPADLEFT> <DPADRIGHT> <BACK> <START>`, the Xbox pad's
+  names by position (D8), in the game's markup beside `<COLOR:...>` (ui/PadGlyphs.h). Not control characters as the
+  Xbox's \x0e..\x11: those are the PC fonts' own A/B/X/Y spheres (Xbox colours on every pad), and there are 19
+  buttons. MeasureText, WrapText and BuildFontText give a tag a glyph's room (1.05 line heights; the picture is 1.2,
+  centred on the font's sphere, its halo over the spaces either side); DrawHudText draws the active family's picture
+  over the text each frame in the text's alpha (a black shadow pass draws it black), so a family change shows at once
+  without the text being rebuilt. A tag may follow another tag (the original reads one tag per character). No
+  underscores in the names: the word wrap turns '_' into spaces. The widgets' texts (FxText) draw no glyphs; no
+  prompt there names a key.
+- D29. **Prompts follow the device in use** (UsePadPrompts: the controller on and used last), chosen when the text is
+  made: a HUD line every frame, so it switches live; a message box when it opens. Pad versions: "Press <Y> to return
+  to ship.", "Press <X> to attack ..." (not drawn: the next line overwrites the buffer, in the original too), the
+  sneak hint "Hold down <LT> or <RT> to run.", the sneak demo's intro, the ship battle simulator's three lines, the
+  resolution test's "Press <B> to reject the change.". Kept: the name entry (keyboard by rule), the Apprentice keypad
+  advice (only after a mouse click), the Xbox's reconnect screen (never shown, D13). The land battle's Ctrl and Shift
+  keys are hidden with the pad: it has neither.
+- D30. **The pad's keypad is the same keypad with the pad's buttons**: same place, the WASD faces (no digits), the
+  KEYHELP texts and the click regions as they are, and on each key where its digit was the button for that job in
+  the scene's pad map (a pair for a chord: RT+A to change view, up+A to chop). A job the pad has no button for keeps
+  its picture and text without a glyph (sailing's Fleet Status; the battle's three shots, which B and X cycle). A line
+  above the keypad names what has no key there (the battle's "<B> <X> Shot", the land battle's "<LS> + <A> Move  <Y>
+  Hold") and "<BACK> Controls".
+- D31. **The controls page is on Back in every scene, closed by B** (or Back, A, Escape, Enter, a click): the Xbox's
+  controller help was on Back, and no PC pad map used it. Pages: sailing, on land, ship battles, dueling, dancing,
+  land battles, sneaking (the Xbox's six, plus the landing party). Opened from the input read (GetRawInput), so each
+  scene has it with no change to its loop; the scene stands still meanwhile. The menus have no page and keep Back.
+  Not offered to keyboard players (no pause menu or options entry): it shows the controller, and the keyboard's
+  controls are on the keypad; the first pad button makes the keypad's line name Back.
+- D32. **The controls page's layout**: the game's own chart (pauseMenuBG.dds, not our PNG copy, which does not ship)
+  on the 4:3 interface, black beside it; the family's controller centred; a callout for each button the scene's map
+  uses, from a diamond on its anchor to a label that leads with the button's glyph, a cream line over a dark one
+  (readable on parchment and sea). Labels in a column either side, each as near its anchor's height as fits; buttons
+  in the picture's middle (Back, Start; Minus, Plus) are labelled above it, so their lines do not cross the face
+  buttons. The labels come from input/Input.cpp's maps and what each scene does with the keys, worded after the
+  Xbox's CONTROLLER_* lists (ui/ControlsPage.cpp; to be kept in step with the maps). The Xbox's callout bug (two
+  names that never matched its ini, so its right stick and d-pad callouts never drew) cannot recur: one table names
+  the buttons and the anchor files use the glyphs' names. LB is labelled for what it does here, the Personal Status
+  page (F3), not the sails D9 says.
+- D33. **The art ships as TGA** (tools/assets/pad_tga.py from the PNGs, which stay the masters and do not ship): the
+  engine has no PNG reader linked. The glyphs load with mipmaps and draw trilinear (they are shown at a fifth of their
+  size and less).
+- D34. **Headless runs can fake the family**: `pad xbox|playstation|nintendo` re-plugs the script's pad with an Xbox
+  Series, DualSense or Switch Pro pad's USB ids, so SDL's type, and the glyphs and the page, follow.

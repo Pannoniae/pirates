@@ -15,6 +15,7 @@
 #include "core/MathUtil.h"
 #include "game/GameGlobals.h"
 #include "render/Renderer.h"
+#include "ui/PadGlyphs.h"
 
 // The font image's colour keys (32-bit, alpha 0). Glyphs are separated by columns, and their rows by rows, of
 // FONT_SEPARATOR; a FONT_BASELINE_MARKER pixel in a glyph's column marks its baseline, and a magenta pixel whose
@@ -340,6 +341,9 @@ void BuildFontText(FFont* font, NiPoint3 position, const char* text, int flags, 
     }
     if (!append) {
         out->m_lineTop = top + 0.5f;
+#ifdef PIRATES_MODERN
+        out->m_padGlyphCount = 0;
+#endif
     }
     if (out->m_trailingSpaces > 0) {
 #ifdef PIRATES_BUGFIX
@@ -359,6 +363,17 @@ void BuildFontText(FFont* font, NiPoint3 position, const char* text, int flags, 
                 break;
             }
         }
+#ifdef PIRATES_MODERN
+        // A pad button's tag (ui/PadGlyphs.h), also right after another tag: its glyph's room, drawn by DrawHudText.
+        unsigned int padTagLength;
+        int padButton = ParsePadButtonTag(text + i, &padTagLength);
+        if (padButton >= 0) {
+            out->m_trailingSpaces = 0;
+            x = out->AddPadGlyph(padButton, x);
+            i += padTagLength - 1;
+            continue;
+        }
+#endif
         char c = text[i];
         FontGlyph* glyph = font->GetGlyph(c);
         if (c != ' ' && c != '\n' && glyph == NULL && font->GetGlyph(c) == NULL) {
@@ -410,6 +425,15 @@ float MeasureText(FFont* font, const char* text, bool firstLineOnly) {
                 break;
             }
         }
+#ifdef PIRATES_MODERN
+        // A pad button's glyph (ui/PadGlyphs.h).
+        unsigned int padTagLength;
+        if (ParsePadButtonTag(text + i, &padTagLength) >= 0) {
+            width += GetPadGlyphAdvance(font);
+            i += padTagLength - 1;
+            continue;
+        }
+#endif
         char c = text[i];
         if (c == '\n') {
             if (firstLineOnly) {
@@ -469,11 +493,22 @@ float WrapText(FFont* font, float width, const char* text, char* out) {
             lines += 1.0f;
             continue;
         }
-        FontGlyph* glyph = font->GetGlyph(text[i]);
-        if (text[i] != ' ' && text[i] != '\n' && glyph == NULL && font->GetGlyph(text[i]) == NULL) {
-            glyph = font->GetGlyph('?');
+#ifdef PIRATES_MODERN
+        // A pad button's glyph (ui/PadGlyphs.h): its room, then i on the tag's '>', which no line breaks at.
+        unsigned int padTagLength;
+        if (ParsePadButtonTag(text + i, &padTagLength) >= 0) {
+            lineWidth += GetPadGlyphAdvance(font);
+            i += padTagLength - 1;
+            lineLength += padTagLength - 1;
+        } else
+#endif
+        {
+            FontGlyph* glyph = font->GetGlyph(text[i]);
+            if (text[i] != ' ' && text[i] != '\n' && glyph == NULL && font->GetGlyph(text[i]) == NULL) {
+                glyph = font->GetGlyph('?');
+            }
+            lineWidth = glyph->width + font->m_spacing - glyph->overhang + lineWidth;
         }
-        lineWidth = glyph->width + font->m_spacing - glyph->overhang + lineWidth;
         if (width < lineWidth) {
             while (text[i] != ' ') {
                 i--;
@@ -660,6 +695,14 @@ unsigned int FFont::CountGlyphs(const char* text) {
                 return count;
             }
         }
+#ifdef PIRATES_MODERN
+        // A pad button's glyph is not a quad of the text's (ui/PadGlyphs.h).
+        unsigned int padTagLength;
+        if (ParsePadButtonTag(text + i, &padTagLength) >= 0) {
+            i += padTagLength - 1;
+            continue;
+        }
+#endif
         if (text[i] != ' ' && text[i] != '\n') {
             count++;
         }
@@ -677,6 +720,14 @@ String FFont::VisibleCharacters(const char* text) {
                 break;
             }
         }
+#ifdef PIRATES_MODERN
+        // A pad button's glyph is not a character (ui/PadGlyphs.h).
+        unsigned int padTagLength;
+        if (ParsePadButtonTag(text + i, &padTagLength) >= 0) {
+            i += padTagLength - 1;
+            continue;
+        }
+#endif
         char c = text[i];
         if (c != ' ' && c != '\n') {
             int end = visible.Length();
@@ -748,7 +799,30 @@ FFontText::FFontText(FFont* font, int flags, NiColorA colour) {
     m_lineTop = 0.0f;
     m_spRoot = NULL;
     m_spData = NULL;
+#ifdef PIRATES_MODERN
+    m_padGlyphCount = 0;
+#endif
 }
+
+#ifdef PIRATES_MODERN
+float FFontText::AddPadGlyph(int button, float x) {
+    float advance = GetPadGlyphAdvance(m_font);
+    if (m_padGlyphCount < MAX_PAD_GLYPHS) {
+        // Centred on the cell of the font's own A button picture (else of an A), which fills the line.
+        FontGlyph* reference = m_font->GetGlyph('\x0e');
+        if (reference == NULL) {
+            reference = m_font->GetGlyph('A');
+        }
+        float cellTop = reference != NULL ? m_lineTop - reference->baseline : m_lineTop;
+        float size = GetPadGlyphSize(m_font);
+        PadGlyph& glyph = m_padGlyphs[m_padGlyphCount++];
+        glyph.left = x + (advance - m_font->m_spacing - size) * 0.5f;
+        glyph.top = cellTop - m_font->m_lineHeight * 0.5f + size * 0.5f;
+        glyph.button = button;
+    }
+    return x + advance;
+}
+#endif
 
 FFontText::~FFontText() {
     m_spData = NULL;

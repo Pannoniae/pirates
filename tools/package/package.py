@@ -113,9 +113,10 @@ def collect(manifest, subst, with_pdb):
             continue
         src = f['src'].format(**subst)
         dest = f['dest']
-        if src.endswith('/*'):
-            d = ROOT / src[:-2]
-            files = sorted(p for p in d.iterdir() if p.is_file()) if d.is_dir() else []
+        head, _, pattern = src.rpartition('/')
+        if pattern.startswith('*'):
+            d = ROOT / head
+            files = sorted(p for p in d.glob(pattern) if p.is_file()) if d.is_dir() else []
             if not files:
                 (notes if f.get('optional') else missing).append((dest, src))
             for p in files:

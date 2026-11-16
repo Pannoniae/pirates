@@ -18,6 +18,9 @@
 #include "game/SaveGame.h"
 #include "input/Input.h"
 #include "menu/PauseMenu.h"
+#ifdef PIRATES_MODERN
+#include "platform/Gamepad.h"
+#endif
 #include "platform/WinMain.h"
 #include "quest/VillainQuests.h"
 #include "render/FrameRender.h"
@@ -158,6 +161,12 @@ bool RunFilesPage(bool standalone)
             return true;
         }
         g_clickRegionCount = 0;
+#ifdef PIRATES_MODERN
+        // The pad has no pointer: while it is the device in use the cursor starts on Load Game.
+        if (cursor == -1 && IsLastInputGamepad()) {
+            cursor = FILES_LINE_LOAD;
+        }
+#endif
         DrawPauseMenuBackdrop(g_pPauseMenu, false);
         for (int line = 0; line < s_filesLineCount; line++) {
             unsigned int colour = 0xffffffff;
@@ -355,6 +364,31 @@ static __forceinline int GetSlotPageInput(bool standalone)
     return GetPauseMenuInput(g_pPauseMenu, false);
 }
 
+#ifdef PIRATES_MODERN
+// The slot pages' delete key, which the Xbox's pages had on Y and the PC's never had: the pad's Y, the keyboard's
+// Delete.
+static __forceinline bool IsDeleteSaveKey(int key)
+{
+    return key == INPUT_KEY_GAMEPAD + GPAD_Y || key == INPUT_KEY_VIRTUAL + VK_DELETE;
+}
+
+// Asks (the Xbox's question, No first) and deletes the slot's save; true when it went.
+static bool AskAndDeleteSave(const SaveSlotInfo& slot)
+{
+    PlayMenuSound(MNS_Select2);
+    g_textFormatter.SetText("Are you sure you want to delete this game?\n Yes \n No\n");
+    WordWrap(48, 0);
+    g_clickRegionCount = 0;
+    if (ShowMessageBox(g_hudWidth / 4, g_hudHeight / 4 | 1, "pauseMenuBG.dds", 0, MESSAGE_BOX_NO_TIMEOUT, NULL, NULL,
+                       1, 0, 0) != 0) {
+        return false;
+    }
+    String path;
+    path = GetSaveFilePath(slot.saveName.m_chars);
+    return DeleteFileA(path.m_chars) != 0;
+}
+#endif
+
 bool RunLoadGamePage(bool standalone)
 {
     SaveSlotInfo slots[LOAD_SLOT_COUNT];
@@ -407,6 +441,13 @@ bool RunLoadGamePage(bool standalone)
             } else {
                 ironManScroller->SetStep(s_ironManFirst);
             }
+        }
+#endif
+#ifdef PIRATES_MODERN
+        // The pad has no pointer: while it is the device in use the cursor starts on the first save.
+        if (cursor == -1 && IsLastInputGamepad()) {
+            cursor = 0;
+            step = 1;
         }
 #endif
         DrawSlotPageFrame(standalone, "Load");
@@ -464,6 +505,23 @@ bool RunLoadGamePage(bool standalone)
             key = cursor + INPUT_KEY_REGION;
         }
 #ifdef PIRATES_MODERN
+        if (IsDeleteSaveKey(key) && cursor >= 0 && cursor < LOAD_SLOT_COUNT && slots[cursor].used) {
+            if (AskAndDeleteSave(slots[cursor])) {
+                PlayMenuSound(MNS_ButtonClick);
+                if (cursor >= LOAD_SLOT_IRON_MAN) {
+                    int first = s_ironManFirst;
+                    ScanIronManSaves();
+                    if (ironManScroller != NULL) {
+                        ironManScroller->SetStepCount(GetIronManFirstMax());
+                    }
+                    ScrollIronManSaves(slots, first, ironManScroller);
+                }
+                for (int i = 0; i < LOAD_SLOT_IRON_MAN; i++) {
+                    slots[i] = ReadSaveSlot(i);
+                }
+            }
+            continue;
+        }
         // The arrow keys past the first or last Iron-man line scroll the lines while there are more.
         if (key == INPUT_KEY_VIRTUAL + VK_UP && cursor == LOAD_SLOT_IRON_MAN && s_ironManFirst > 0) {
             QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
@@ -560,6 +618,12 @@ bool RunSaveGamePage(bool standalone)
         if (g_bQuitting) {
             break;
         }
+#ifdef PIRATES_MODERN
+        // The pad has no pointer: while it is the device in use the cursor starts on the first slot.
+        if (cursor == -1 && IsLastInputGamepad()) {
+            cursor = 0;
+        }
+#endif
         DrawSlotPageFrame(standalone, "Save");
         if (cursor != -1 && cursor >= 0 && cursor <= SAVE_SLOT_COUNT) {
             int line = cursor == SAVE_SLOT_COUNT ? SAVE_SLOT_COUNT + 1 : cursor;
@@ -605,6 +669,15 @@ bool RunSaveGamePage(bool standalone)
         if (key == MI_Enter && cursor != -1) {
             key = cursor + INPUT_KEY_REGION;
         }
+#ifdef PIRATES_MODERN
+        if (IsDeleteSaveKey(key) && cursor >= 0 && cursor < SAVE_SLOT_COUNT && slots[cursor].used) {
+            if (AskAndDeleteSave(slots[cursor])) {
+                PlayMenuSound(MNS_ButtonClick);
+                slots[cursor] = ReadSaveSlot(cursor);
+            }
+            continue;
+        }
+#endif
         if (key == INPUT_KEY_VIRTUAL + VK_UP) {
             QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
             if (--cursor < 0) {

@@ -138,6 +138,20 @@ public:
     NiTriShapeDynamicDataPtr m_spData;
     float m_lineTop;                // the line being built
     int m_trailingSpaces;           // spaces at the end so far: an appended text starts after them
+#ifdef PIRATES_MODERN
+    // The pad buttons' glyphs in the text (ui/PadGlyphs.h), drawn by DrawHudText: each one's top left in the
+    // text's space, in the font's texture pixels as the quads.
+    struct PadGlyph {
+        float left;
+        float top;
+        int button;
+    };
+    enum { MAX_PAD_GLYPHS = 8 };
+    // Leaves the room of the button's glyph at x in the line being built; the x after it.
+    float AddPadGlyph(int button, float x);
+    PadGlyph m_padGlyphs[MAX_PAD_GLYPHS];
+    unsigned int m_padGlyphCount;
+#endif
 };
 
 // Makes the .fnt files of the game's fonts from their .tga images (InitEngine, under g_bCreateFNT).

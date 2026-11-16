@@ -12,6 +12,9 @@
 #include "game/ShipSpawn.h"
 #include "input/Input.h"
 #include "menu/PauseMenu.h"
+#ifdef PIRATES_MODERN
+#include "platform/Gamepad.h"
+#endif
 #include "platform/WinMain.h"
 #include "render/FrameRender.h"
 #include "render/HudDraw.h"
@@ -564,6 +567,23 @@ int ShowMessageBox(int x, int y, const char* image, unsigned int disabledOptions
         if (playMusic) {
             QueuePlayMusicIfIdle(S2D_Generic_Plunder, false, 1.0f, false, -1, -1, -1, NULL, -1);
         }
+#ifdef PIRATES_MODERN
+        // The pad points at no line: while it is the device in use, a box of choices with none highlighted
+        // highlights its default one (the mouse's first frame took it away) or else its first enabled one, so A
+        // takes a line that is shown, not none. Not a box that times out, which takes its highlighted line then.
+        if (highlighted == -1 && optionCount > 0 && timeoutMs == MESSAGE_BOX_NO_TIMEOUT && IsLastInputGamepad()) {
+            if (defaultOption >= 0 && defaultOption < optionCount && !(disabledOptions & 1 << defaultOption)) {
+                highlighted = defaultOption;
+            } else {
+                for (int option = 0; option < optionCount; option++) {
+                    if (!(disabledOptions & 1 << option)) {
+                        highlighted = option;
+                        break;
+                    }
+                }
+            }
+        }
+#endif
         if (spPicture != NULL) {
             if (_strnicmp(image + strlen(image) - 3, "dds", 3) == 0) {
                 // A 4:3 picture in a square texture.
