@@ -1,6 +1,6 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
-== Unreleased ==
+== 0.4.0 (2026-11-17) ==
 
 Features
 - Controllers work: Xbox, PlayStation, Switch Pro and other gamepads, plugged in before or during the game, with rumble in sea battles. `Gamepad` and `Vibration` in `Config.ini`'s `[Modern]` group turn them off; Controller Vibration is also on the options page. (game, feature)
@@ -14,6 +14,9 @@ Features
 - With a controller: the career page, the Top Ten and the Hall of Champions have a highlight to move; on the world map X opens a city list and Y the map's buttons and filters; the fleet page's A opens a ship's orders; the Pedia's X and Y go to the previous and next entry. (game, feature)
 - Trading with a controller: LT buys or takes a whole row, RT sells or drops it, Y sells or takes everything. End and Page Down do the same on the keyboard. (game, feature)
 - Saved games can be deleted on the Load and Save pages: Y on a controller, or the Delete key, after a confirmation. (game, feature)
+- On the captains' tables and in the tavern, the controller's highlight goes where you point. (game, feature)
+- Duels with a controller: a button and a direction count as one move whichever you press first, within 70 ms. `DuelChordTime` in `Config.ini`'s `[Modern]` group sets the window in ms, up to 250; `0` reads them like vanilla's keypad, direction first. (game, feature)
+- The sticks' dead zone can be set with `GamepadDeadZone` in `Config.ini`'s `[Modern]` group, for worn or drifting sticks: a fraction of the stick's travel, 0.375 by default, up to 0.9. (game, feature)
 
 == 0.3.1 (2026-11-16) ==
 

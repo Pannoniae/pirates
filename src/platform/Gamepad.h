@@ -19,6 +19,17 @@ bool SetGamepadRumble(int port, float left, float right);
 // Config.ini's [Modern] Gamepad (0: no pad is read, the original's) and Vibration.
 extern bool g_bGamepadEnabled;
 extern bool g_bGamepadVibration;
+// Config.ini's [Modern] GamepadDeadZone: the thumbs' inner dead zone, a fraction of their travel (the original's
+// 0.375), from 0 up to GAMEPAD_DEAD_ZONE_MAX.
+const float GAMEPAD_DEAD_ZONE_MAX = 0.9f;
+float GetGamepadDeadZone();
+void SetGamepadDeadZone(float deadZone);
+// Config.ini's [Modern] DuelChordTime: in a duel, how long a pad button waits for a direction, and how long a direction
+// let go still counts with a button (input/Input.cpp's GetDuelGamepadKey), in ms up to DUEL_CHORD_MS_MAX; 0 is the
+// original's (the direction held at the button's press only).
+const int DUEL_CHORD_MS_DEFAULT = 70;
+const int DUEL_CHORD_MS_MAX = 250;
+extern int g_duelChordMs;
 // Starts or stops reading the pads at once (the options page's row); the pads that are in come as insertions at the
 // next poll, and stopping lets go of whatever they held.
 void SetGamepadsEnabled(bool enabled);

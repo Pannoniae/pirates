@@ -228,6 +228,29 @@ everywhere, and it feels native to the game, not an afterthought** (bindings may
 
 Known, for the user's verdict: the Top Ten table's last row runs under the legend and the LB glyph; the pause menu's
 Challenge list ("Exit Challenge Settings") and the Load list's Cancel (the original's layout) run under the tab bar.
+(Fixed by D47.)
+
+## v2 follow-ups (2026-11-17, released in 0.4.0)
+
+- D44. **Spatial navigation on the captains' tables and in the tavern** (FindRegionToward): the pad goes to the
+  nearest click region in the direction pushed, not the next in the list's order.
+- D45. **The pad's keys bypass the keyboard's bindings.** The pad maps give the game's own keys; with the WASD scheme
+  the pad's X (attack, 'a') had turned the ship left and the right stick's click (spyglass, 's') reefed the sails.
+- D46. **The duel's chord window** (input/Input.cpp's GetDuelGamepadKey): a button and a direction make the chord in
+  either order. A button with no direction held waits up to `DuelChordTime` ms (default 70) for one; a direction let
+  go within that time still counts. The original took the direction held at the button's press only, so A a frame
+  early was a thrust for a chop. `DuelChordTime = 0` is the original's reading.
+- D47. **Nothing under the legend or the tab bar** (the bottom strip): options lists too long for the room start
+  higher and close up (OptionsMenu.cpp's GetOptionListLayout, static per list because the widgets are placed once);
+  Top Ten's rows close up while the legend shows; the Load page's Cancel follows the last line shown, and its slot
+  lines close up in the pause menu when Cancel would reach the tabs.
+- D48. **Tuning in Config.ini** (`[Modern]`, no options rows): `GamepadDeadZone` (the thumbs' inner dead zone as a
+  fraction of their travel, the original's 0.375, 0 to 0.9) and `DuelChordTime` (D46, 0 to 250 ms). The menu
+  navigation's hysteresis and repeat, the trigger threshold and the rumble length stay constants: feel, not hardware.
+- Fixed on the way (branch-only, no changelog line): the intro movies crashed with a pad in (the legend's glyphs over
+  a movie frame had no render properties); the game never ended after closing the window with a pad open (SDL's event
+  poll pumps the main thread's messages and dropped the WM_QUIT; GameApp::Run now ends once quitting with an empty
+  queue).
 
 ## State at the end of the night (2026-11-16)
 

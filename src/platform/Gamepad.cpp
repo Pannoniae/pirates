@@ -123,6 +123,15 @@ static bool s_bGamepadReconnectScreenEnabled;
 #ifdef PIRATES_MODERN
 bool g_bGamepadEnabled = true;
 bool g_bGamepadVibration = true;
+int g_duelChordMs = DUEL_CHORD_MS_DEFAULT;
+
+float GetGamepadDeadZone() {
+    return s_gamepadThumbDeadZone;
+}
+
+void SetGamepadDeadZone(float deadZone) {
+    s_gamepadThumbDeadZone = deadZone < 0.0f ? 0.0f : deadZone > GAMEPAD_DEAD_ZONE_MAX ? GAMEPAD_DEAD_ZONE_MAX : deadZone;
+}
 
 // The pads through SDL3. A port's SDL_Gamepad is opened when the pad comes in and closed when it goes; the port's
 // device handle (OpenGamepadDevice) follows it at the next poll, as the Xbox's did on its notifications.

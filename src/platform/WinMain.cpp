@@ -239,6 +239,10 @@ static const char* const CONFIG_SHIP_HAIL_TIME = "ShipHailTime";
 // g_bGamepadVibration.
 static const char* const CONFIG_GAMEPAD = "Gamepad";
 static const char* const CONFIG_VIBRATION = "Vibration";
+// The thumbs' dead zone and the duel's chord time, in [Modern]: platform/Gamepad.h's GetGamepadDeadZone (a fraction of
+// the travel) and g_duelChordMs.
+static const char* const CONFIG_GAMEPAD_DEAD_ZONE = "GamepadDeadZone";
+static const char* const CONFIG_DUEL_CHORD_TIME = "DuelChordTime";
 
 // The release is unpacked into the game's folder, beside the original's exe. Our Config.ini lives there too (the
 // original keeps its own in My Games, so the two never collide); an unwritable game folder falls back to
@@ -756,6 +760,17 @@ static void LoadModernOptions(IniFile* ini, const String& path) {
     } else {
         missing = true;
     }
+    float deadZone;
+    if (ini->GetFloat(CONFIG_GAMEPAD_DEAD_ZONE, &deadZone)) {
+        SetGamepadDeadZone(deadZone);
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_DUEL_CHORD_TIME, &value)) {
+        g_duelChordMs = value < 0 ? 0 : value > DUEL_CHORD_MS_MAX ? DUEL_CHORD_MS_MAX : value;
+    } else {
+        missing = true;
+    }
     if (missing) {
         WriteModernOptions(ini);
         ini->Save(path.m_chars, false);
@@ -780,6 +795,8 @@ static void WriteModernOptions(IniFile* ini) {
     WriteConfigInt(ini, CONFIG_SHIP_HAIL_TIME, g_shipHailPercent);
     WriteConfigBool(ini, CONFIG_GAMEPAD, g_bGamepadEnabled);
     WriteConfigBool(ini, CONFIG_VIBRATION, g_bGamepadVibration);
+    WriteConfigFloat(ini, CONFIG_GAMEPAD_DEAD_ZONE, GetGamepadDeadZone());
+    WriteConfigInt(ini, CONFIG_DUEL_CHORD_TIME, g_duelChordMs);
 }
 
 // Reads the [Cheats] group; a file without it gets it written back, as LoadFixOptions does.
