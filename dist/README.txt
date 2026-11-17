@@ -40,6 +40,13 @@ Settings and saves
   Config.ini). Their keys are in KeyMap_WASD.ini in the Pirates! folder. To change them, copy that file into
   the My Games folder above and edit the copy: the game reads the My Games copy when there is one. The number
   pad and the arrow keys keep working with WASD on. On the pause menu's map page, W A S D scroll and E / Q zoom.
+- Controllers (Xbox, PlayStation, Switch Pro and most others) work without setup, plugged in before or during
+  the game. Options, "Controller Layout" shows what each button does in every scene, and a bar along the bottom
+  of the screen shows it while you play with the controller. In the [Modern] group of Config.ini: Gamepad = 0
+  ignores controllers, Vibration = 0 turns rumble off (also on the options page), GamepadDeadZone (0.375, from
+  0 to 0.9) is how far a stick must move before it counts (raise it for a drifting stick), and DuelChordTime
+  (70, in milliseconds, up to 250; 0 for none) is how far apart a button and a direction may be pressed in a
+  duel and still make one move.
 - Fixes that change how the game plays are on; each can be turned off in Options, "Gameplay Fixes...", or in
   the [Fixes] group of Config.ini (pirates64_changelog.txt says what each one does).
 - The mouse is kept inside the game window in full screen. Options, Video Settings, "Confine Mouse to Window"
