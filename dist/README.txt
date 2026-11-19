@@ -47,6 +47,9 @@ Settings and saves
   0 to 0.9) is how far a stick must move before it counts (raise it for a drifting stick), and DuelChordTime
   (70, in milliseconds, up to 250; 0 for none) is how far apart a button and a direction may be pressed in a
   duel and still make one move.
+- The dance judges your steps on the beat you hear. If it still feels early or late on your speakers or
+  headphones, set DanceAudioOffset in the [Modern] group of Config.ini to how much later you hear the music, in
+  milliseconds (0 by default, -100 to 500; Bluetooth headphones want around 150 to 250).
 - Fixes that change how the game plays are on; each can be turned off in Options, "Gameplay Fixes...", or in
   the [Fixes] group of Config.ini (pirates64_changelog.txt says what each one does).
 - The mouse is kept inside the game window in full screen. Options, Video Settings, "Confine Mouse to Window"

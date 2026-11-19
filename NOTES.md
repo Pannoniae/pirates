@@ -4228,3 +4228,31 @@ The user: ship "clean" keypad faces and draw the bound keys where the digits wer
   name matching, the town-menu refusal of teleport / spawn and the console's drawing (screenshot) were checked. The
   script never left the start town's menu, so teleport, spawn and storm at sea ran only in an earlier run whose
   at-sea test was still the loop flag (no crash). Sea battle, duel, dance and land-battle cheats were not run.
+
+## 2026-11-19: the dance (a transcription bug, the music clock, three gameplay fixes); the pad's triggers and presses
+
+- **Transcription bug, fixed:** in `Dance` the bar's beat-1 / beat-2 bookkeeping (flourish taken up, the heart, the
+  streak, the player's key cleared) ran every frame of the beat; the original runs it only on the frame the beat
+  advances (gog 15860: `musicMs < nextBeatMs` jumps to 0x173ce past it). So a flourish gave a heart per frame (about
+  50 at the dance's 100 fps) and the key was cleared every frame of beat 2, which in 3/4 is the last beat: no press
+  ahead of the downbeat survived. The gate scored the function the same before and after (0.373, 3597/3803): it
+  compares instructions, callees and constants, not which block a jump skips. Three reviews of the rest of `Dance`,
+  `PlayDanceCamera`, `LoadDanceCues`, the beat clock and the pad map against the asm found nothing else.
+- Data: every step animation is 2.000 s (3/4) or 2.700 s (4/4) (Player_Character*.kf text keys), so `timeMs` is the
+  bar on that length. The 12 tracks' cue spacing is 356 to 536 ms. Flourish windows in music ms: after the downbeat
+  146-161 (Apprentice, 3/4) down to 63-90 (Swashbuckler); before it 73-80 down to 11-15. The music position is
+  read by the audio thread every ~31 ms and is the mixed position: 6.6 mixes ~95 ms ahead, ours 6 x 11.6 ms.
+- Modern: the dance reads `GetReportedPositionNowMs` (audio/AudioSystem.h), the last position plus the time since
+  it was read, held after 50 ms. Gameplay fixes: `FIX_DanceHeardBeat` (judge at `AIL_digital_latency` +
+  `[Modern] DanceAudioOffset` later), `FIX_DanceLateFlourish` (the late window wants `nextStep`, not the ending
+  step: only a repeated step could flourish there), `FIX_DanceSymmetricFlourish` (the late window as wide as the
+  early one).
+- **Open, original bug:** with `AudioSystem = 0` the dance loads no cues, `beatMs == nextBeatMs == -1`, and the
+  per-dancer `timeMs` divides by zero (Dance.cpp, the `nextBeatMs - beatMs` divisor): a crash at the dance's first
+  frame for anyone with sound off. Found by a headless smoke run (the render oracle's config turns audio off).
+- Pad (modern): the triggers hold until below 15/255 after passing 30 (a half-pulled trigger was a press per
+  flicker: a second turn in the dance, which spoiled the flourish). `GetGamepadKey` gives out each press of a poll
+  once before polling again (input/Input.cpp `TakeGamepadKey`): the original's re-poll on the second read moved
+  `g_gamepadPrevTimeMs` past the poll's other presses, so of two buttons pressed together one was lost.
+- The dance's turn labels on the Controls page are right: the .kfm names event 3 `rotate_to_the_left` (RT, numpad 3 /
+  7) and 4 `rotate_to_the_right` (LT, numpad 1 / 9); Firaxis's gamepad.ini says "Turn Left / Rotate Right" for LT.

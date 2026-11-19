@@ -1,5 +1,21 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== 0.4.1 (2026-11-19) ==
+
+Features
+- `DanceAudioOffset` in `Config.ini`'s `[Modern]` group: if the dance still feels early or late on your speakers or headphones, set how much later you hear the music, in ms (0 by default, -100 to 500; Bluetooth headphones want around 150 to 250). (game, feature)
+
+Fixes (always on)
+- Fixed the dance handing out a pile of hearts for every flourish and throwing away steps pressed just before the downbeat. One heart per flourish again, and early presses count. (game)
+- The dance's beat now runs smoothly instead of in jumps of about 30 ms, so the flourish timing is the same every bar. (game)
+- Controller triggers no longer flicker between pressed and released when held halfway, which gave double turns in the dance. (game, feature)
+- Two controller buttons pressed at the same moment now both count. (game, feature)
+
+Gameplay fixes (on by default; each has a Config.ini key to turn it off)
+- Dance: steps and flourishes are now judged on the beat you hear. Vanilla judged them about a tenth of a second ahead of the music. (game, gameplay fix: `DanceHeardBeat`)
+- Dance: pressing the next step just before the downbeat now earns a flourish. Vanilla only gave it for repeating the step you were finishing. (game, gameplay fix: `DanceLateFlourish`)
+- Dance: the flourish window is as wide before the downbeat as after it. Vanilla's before-the-beat side was tiny, down to a hundredth of a second on Swashbuckler. (game, gameplay fix: `DanceSymmetricFlourish`)
+
 == 0.4.0 (2026-11-17) ==
 
 Features

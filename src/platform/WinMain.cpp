@@ -13,6 +13,7 @@
 #include "core/Remarks.h"
 #include "core/String.h"
 #include "core/TextFormat.h"
+#include "dance/Dance.h"
 #include "game/Challenge.h"
 #include "game/CityEconomy.h"
 #include "input/Input.h"
@@ -162,6 +163,9 @@ static constexpr FixOption s_fixOptions[] = {
     {FIX_DivideLootMorale, "DivideLootMorale", "Morale when offered a division"},
     {FIX_RutterDetail, "RutterDetail", "Dutch rutter: some settlements"},
     {FIX_AllegiancePledge, "AllegiancePledge", "Pledge allegiance at a tie"},
+    {FIX_DanceHeardBeat, "DanceHeardBeat", "Dance: judged on heard beat"},
+    {FIX_DanceLateFlourish, "DanceLateFlourish", "Dance: next step before beat"},
+    {FIX_DanceSymmetricFlourish, "DanceSymmetricFlourish", "Dance: even flourish window"},
 };
 static_assert(sizeof(s_fixOptions) / sizeof(s_fixOptions[0]) == FIX_COUNT, "an entry for every gameplay fix");
 static constexpr bool AreFixOptionsInOrder() {
@@ -243,6 +247,9 @@ static const char* const CONFIG_VIBRATION = "Vibration";
 // the travel) and g_duelChordMs.
 static const char* const CONFIG_GAMEPAD_DEAD_ZONE = "GamepadDeadZone";
 static const char* const CONFIG_DUEL_CHORD_TIME = "DuelChordTime";
+// The dance's audio offset, in [Modern]: dance/Dance.h's g_danceAudioOffsetMs (ms the sound takes past Miles's own
+// latency, for FIX_DanceHeardBeat).
+static const char* const CONFIG_DANCE_AUDIO_OFFSET = "DanceAudioOffset";
 
 // The release is unpacked into the game's folder, beside the original's exe. Our Config.ini lives there too (the
 // original keeps its own in My Games, so the two never collide); an unwritable game folder falls back to
@@ -771,6 +778,13 @@ static void LoadModernOptions(IniFile* ini, const String& path) {
     } else {
         missing = true;
     }
+    if (ini->GetInt(CONFIG_DANCE_AUDIO_OFFSET, &value)) {
+        g_danceAudioOffsetMs = value < DANCE_AUDIO_OFFSET_MIN   ? DANCE_AUDIO_OFFSET_MIN
+                               : value > DANCE_AUDIO_OFFSET_MAX ? DANCE_AUDIO_OFFSET_MAX
+                                                                : value;
+    } else {
+        missing = true;
+    }
     if (missing) {
         WriteModernOptions(ini);
         ini->Save(path.m_chars, false);
@@ -797,6 +811,7 @@ static void WriteModernOptions(IniFile* ini) {
     WriteConfigBool(ini, CONFIG_VIBRATION, g_bGamepadVibration);
     WriteConfigFloat(ini, CONFIG_GAMEPAD_DEAD_ZONE, GetGamepadDeadZone());
     WriteConfigInt(ini, CONFIG_DUEL_CHORD_TIME, g_duelChordMs);
+    WriteConfigInt(ini, CONFIG_DANCE_AUDIO_OFFSET, g_danceAudioOffsetMs);
 }
 
 // Reads the [Cheats] group; a file without it gets it written back, as LoadFixOptions does.

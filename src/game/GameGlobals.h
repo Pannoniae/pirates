@@ -739,6 +739,9 @@ enum eGameplayFix {
     FIX_DivideLootMorale,      // the plunder division sets the crew's morale when agreed to, not when merely offered
     FIX_RutterDetail,          // the Dutch rutter names some hidden settlements (every other), as its Pedia entry says
     FIX_AllegiancePledge,      // a governor offers his crown's allegiance to a player whose ranks and favour tie at the top
+    FIX_DanceHeardBeat,        // the dance judges the steps by the music as it is heard, not as far as it is mixed
+    FIX_DanceLateFlourish,     // the dance's flourish just before the downbeat takes the coming step, not the one ending
+    FIX_DanceSymmetricFlourish,  // the dance's flourish window is as wide before the downbeat as after it
     FIX_COUNT
 };
 extern bool g_fixEnabled[FIX_COUNT];

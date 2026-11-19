@@ -11,6 +11,25 @@
 #include "core/MathUtil.h"
 #include "game/GameGlobals.h"
 
+#ifdef PIRATES_MODERN
+#include <atomic>
+
+// The last position Sound2D::Update wrote to m_startPosition (high half) and when, on ReportedPositionClockMs (low
+// half): one word, so GetReportedPositionNowMs on the game's thread never reads one update's position with another's
+// time.
+static std::atomic<unsigned long long> s_reportedPosition;
+
+static unsigned int ReportedPositionClockMs() {
+    static LARGE_INTEGER s_frequency;
+    if (s_frequency.QuadPart == 0) {
+        QueryPerformanceFrequency(&s_frequency);
+    }
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    return (unsigned int)(now.QuadPart * 1000 / s_frequency.QuadPart);
+}
+#endif
+
 bool MusicPlayer::StopAll() {
     if (IsLive(&m_current)) {
         if (m_current.sound != NULL) {
@@ -443,10 +462,33 @@ void Sound2D::Update(float elapsed) {
             AIL_sample_ms_position(g_audioSystem.m_driver->GetSample(m_sample), NULL, &m_params.position);
         }
         g_audioSystem.m_startPosition = m_params.position;
+#ifdef PIRATES_MODERN
+        s_reportedPosition.store(((unsigned long long)(unsigned int)m_params.position << 32) | ReportedPositionClockMs(),
+                                 std::memory_order_release);
+#endif
     }
     UpdateDelay();
     UpdateVolume();
 }
+
+#ifdef PIRATES_MODERN
+int GetReportedPositionNowMs() {
+    unsigned long long reported = s_reportedPosition.load(std::memory_order_acquire);
+    int position = (int)(unsigned int)(reported >> 32);
+    if (position < 0 || position != g_audioSystem.m_startPosition) {
+        return g_audioSystem.m_startPosition;
+    }
+    unsigned int sinceMs = ReportedPositionClockMs() - (unsigned int)reported;
+    return position + (int)(sinceMs < (unsigned int)REPORTED_POSITION_HOLD_MS ? sinceMs : REPORTED_POSITION_HOLD_MS);
+}
+
+int GetDigitalOutputLatencyMs() {
+    if (g_audioSystem.m_driver == NULL || g_audioSystem.m_driver->m_digitalDriver == NULL) {
+        return 0;
+    }
+    return AIL_digital_latency(g_audioSystem.m_driver->m_digitalDriver);
+}
+#endif
 
 bool Sound2D::SetParams(const void* params) {
     if (m_hasParams) {

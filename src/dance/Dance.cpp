@@ -163,6 +163,10 @@ static const int HEART_Y = 44;
 static const int SPECTATOR_X = -1750;
 static const int SPECTATOR_Y = 1750;
 
+#ifdef PIRATES_MODERN
+int g_danceAudioOffsetMs;
+#endif
+
 int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
 {
     HCURSOR waitCursor = g_hWaitCursor;
@@ -457,6 +461,12 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
     int reactionMs = 0;
     int beat = 0;
     int beatLength;
+#ifdef PIRATES_MODERN
+    // Gameplay fix (FIX_DanceHeardBeat): the original judges by the position Miles has mixed, which is ahead of what
+    // is heard by the mixing latency (about 95 ms in 6.6) and the output's own; the steps and their windows sat that
+    // early against the music.
+    int heardOffsetMs = IsFixEnabled(FIX_DanceHeardBeat) ? GetDigitalOutputLatencyMs() + g_danceAudioOffsetMs : 0;
+#endif
     SetCursor(prevCursor);
 
     do {
@@ -500,9 +510,18 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
         }
 
         // The beats: the music's cues while they last, then on at the last beat's length.
+#ifdef PIRATES_MODERN
+        // Between the audio thread's reads the music's position runs on with the clock (they came about 31 ms apart);
+        // and with FIX_DanceHeardBeat it is where the music is heard, not how far Miles has mixed it.
+        int musicMs = GetReportedPositionNowMs() - g_musicStartMs - heardOffsetMs;
+#else
         int musicMs = g_audioSystem.m_startPosition - g_musicStartMs;
+#endif
         if (danceState & DANCE_PAST_LAST_CUE) {
             musicMs = lagMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f) - startMs;
+#ifdef PIRATES_MODERN
+            musicMs -= heardOffsetMs;
+#endif
         }
         if (musicMs >= g_audioManager.GetCueTimeMs(0)) {
             danceState |= DANCE_MUSIC_STARTED;
@@ -666,45 +685,47 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
                     }
                 }
             }
-        }
-        if (beat % s_danceBeatsPerBar == 1) {
-            if (s_bDanceFlourishPending) {
-                s_dancers[0].flags |= DF_FLOURISH;
-                s_dancers[1].flags |= DF_FLOURISH;
+            // Once per beat, on the frame it starts: the flourish is taken up on the bar's second beat, and on its
+            // third the daughter shows it (a heart) and the player's key is cleared for the next step.
+            if (beat % s_danceBeatsPerBar == 1) {
+                if (s_bDanceFlourishPending) {
+                    s_dancers[0].flags |= DF_FLOURISH;
+                    s_dancers[1].flags |= DF_FLOURISH;
+                }
+                s_bDanceFlourishPending = 0;
             }
-            s_bDanceFlourishPending = 0;
-        }
-        if (beat % s_danceBeatsPerBar == 2) {
-            if (s_dancers[1].flags & DF_FLOURISH) {
-                s_dancers[1].flags |= DF_FLOURISH_SHOWN;
-                if (s_dancers[1].step != STEP_NONE) {
-                    hearts++;
-                    streak++;
-                    if (reaction == -1 && streak > streakGoal) {
-                        reaction = DAUGHTER_ANIM_DELIGHTED;
-                        reactionMs = 0;
-                        switch (rand() % 3) {
-                            case 0:
-                                QueuePlaySound2D(S2D_Dance_FemalePos1, -1, -1, -1, NULL, -1.0f, beauty);
-                                break;
-                            case 1:
-                                QueuePlaySound2D(S2D_Dance_FemalePos1 + 1, -1, -1, -1, NULL, -1.0f, beauty);
-                                break;
-                            case 2:
-                                QueuePlaySound2D(S2D_Dance_FemalePos1 + 2, -1, -1, -1, NULL, -1.0f, beauty);
-                                break;
+            if (beat % s_danceBeatsPerBar == 2) {
+                if (s_dancers[1].flags & DF_FLOURISH) {
+                    s_dancers[1].flags |= DF_FLOURISH_SHOWN;
+                    if (s_dancers[1].step != STEP_NONE) {
+                        hearts++;
+                        streak++;
+                        if (reaction == -1 && streak > streakGoal) {
+                            reaction = DAUGHTER_ANIM_DELIGHTED;
+                            reactionMs = 0;
+                            switch (rand() % 3) {
+                                case 0:
+                                    QueuePlaySound2D(S2D_Dance_FemalePos1, -1, -1, -1, NULL, -1.0f, beauty);
+                                    break;
+                                case 1:
+                                    QueuePlaySound2D(S2D_Dance_FemalePos1 + 1, -1, -1, -1, NULL, -1.0f, beauty);
+                                    break;
+                                case 2:
+                                    QueuePlaySound2D(S2D_Dance_FemalePos1 + 2, -1, -1, -1, NULL, -1.0f, beauty);
+                                    break;
+                            }
+                            streakGoal++;
+                            streak = 0;
                         }
-                        streakGoal++;
-                        streak = 0;
+                    }
+                } else {
+                    s_dancers[1].flags &= ~DF_FLOURISH_SHOWN;
+                    if (s_dancers[1].step != STEP_NONE) {
+                        hearts = 0;
                     }
                 }
-            } else {
-                s_dancers[1].flags &= ~DF_FLOURISH_SHOWN;
-                if (s_dancers[1].step != STEP_NONE) {
-                    hearts = 0;
-                }
+                s_dancers[0].pressed = STEP_NONE;
             }
-            s_dancers[0].pressed = STEP_NONE;
         }
 
         int stepMs;
@@ -1171,10 +1192,19 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
             if (key > 0) {
                 // The right key early or late in the step is a flourish.
 #ifdef PIRATES_MODERN
+                // Gameplay fix (FIX_DanceLateFlourish): just before the downbeat the original still wants the step
+                // that is ending, so the coming step pressed a little early never flourished (only a repeated one
+                // did); the fix wants the coming step there, the one the daughter has cued.
+                // Gameplay fix (FIX_DanceSymmetricFlourish): the window before the downbeat is as wide as the one after
+                // it; the original's was 100 animation ms narrower (11 to 15 ms of music at Swashbuckler, less than one
+                // of the original music clock's steps).
+                int lateWindow = (IsFixEnabled(FIX_DanceSymmetricFlourish) ? 10 - g_difficulty : 5 - g_difficulty) * 20;
+                bool late = s_dancers[0].timeMs > stepMs - lateWindow;
+                int flourishStep =
+                    late && IsFixEnabled(FIX_DanceLateFlourish) ? s_dancers[0].nextStep : s_dancers[0].step;
                 // Cheat (cheats/CheatCommands.h): every right key is on the beat.
-                if ((g_bCheatDancePerfect || s_dancers[0].timeMs < (10 - g_difficulty) * 20 ||
-                     s_dancers[0].timeMs > stepMs - (5 - g_difficulty) * 20) &&
-                    presses < 2 && s_dancers[0].pressed == s_dancers[0].step) {
+                if ((g_bCheatDancePerfect || s_dancers[0].timeMs < (10 - g_difficulty) * 20 || late) &&
+                    presses < 2 && s_dancers[0].pressed == flourishStep) {
                     s_bDanceFlourishPending = 1;
                 }
 #else

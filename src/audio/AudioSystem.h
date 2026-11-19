@@ -370,6 +370,16 @@ public:
 };
 #pragma pack(pop)
 
+#ifdef PIRATES_MODERN
+// m_startPosition between the audio thread's updates (one every AUDIO_THREAD_PERIOD_MS, about 31 ms with Windows'
+// timer): the last position read plus the time since it was read, at most REPORTED_POSITION_HOLD_MS on (a paused or
+// stalled sound holds there). m_startPosition itself when it has changed since (a reset to -1 or -2).
+const int REPORTED_POSITION_HOLD_MS = 50;
+int GetReportedPositionNowMs();
+// How far ahead of the output the digital driver mixes (AIL_digital_latency), in ms; 0 without a driver.
+int GetDigitalOutputLatencyMs();
+#endif
+
 extern AudioSystem g_audioSystem;
 
 // The game reaches the system through a reference: its virtual calls on it are dispatched through the vtable.

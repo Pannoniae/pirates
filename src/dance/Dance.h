@@ -10,4 +10,12 @@
 // menu was cancelled; below DANCE_PASS_SCORE the dance failed.
 int Dance(int beauty, BOOL bNotTrainer, int cityIndex);
 
+#ifdef PIRATES_MODERN
+// Config.ini's [Modern] DanceAudioOffset: with FIX_DanceHeardBeat, how much later than Miles's own mixing latency the
+// music is heard (the Windows audio path, a TV, Bluetooth headphones), in ms; the dance judges that much later.
+const int DANCE_AUDIO_OFFSET_MIN = -100;
+const int DANCE_AUDIO_OFFSET_MAX = 500;
+extern int g_danceAudioOffsetMs;
+#endif
+
 #endif
