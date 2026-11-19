@@ -363,6 +363,16 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
         }
     }
     g_audioManager.LoadDanceCues(track, variant);
+#ifdef PIRATES_BUGFIX
+    // Without sound (Config.ini's AudioSystem = 0, or no device) no music is loaded and so no cue: the original then
+    // divided by the length of a beat between two missing cues (both -1) on the dance's first frame. Here the beats
+    // come at a steady tempo from the game's clock instead, about the shipped tracks' (their median beat).
+    bool bSilentDance = g_audioManager.GetCueTimeMs(1) == -1;
+    if (bSilentDance) {
+        g_audioManager.m_cues.MakeSteady(s_danceBeatsPerBar == 4 ? 210 : 180,
+                                         s_danceBeatsPerBar == 4 ? 430 : 500);
+    }
+#endif
     int beatMs = g_audioManager.GetCueTimeMs(0);
     int nextBeatMs = g_audioManager.GetCueTimeMs(1);
     g_audioManager.StartMusicTrack(true, track, 100, &g_danceMusicSound, variant);
@@ -517,9 +527,18 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
 #else
         int musicMs = g_audioSystem.m_startPosition - g_musicStartMs;
 #endif
+#ifdef PIRATES_BUGFIX
+        // Without sound the steady beats run on the game's clock from the dance's start.
+        if (bSilentDance) {
+            musicMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f) - startMs;
+        }
+#endif
         if (danceState & DANCE_PAST_LAST_CUE) {
             musicMs = lagMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f) - startMs;
 #ifdef PIRATES_MODERN
+#ifdef PIRATES_BUGFIX
+            if (!bSilentDance)
+#endif
             musicMs -= heardOffsetMs;
 #endif
         }
@@ -1237,6 +1256,12 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
                 Sleep(1);
             }
             double timeout = timeGetTime() + 3000.0;
+#ifdef PIRATES_BUGFIX
+            // No music is coming without sound: the steady beats start at once.
+            if (bSilentDance) {
+                timeout = 0.0;
+            }
+#endif
             do {
                 startMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
             } while (timeGetTime() <= timeout && g_audioSystem.m_startPosition <= g_musicStartMs);

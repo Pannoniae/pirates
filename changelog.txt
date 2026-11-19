@@ -6,6 +6,7 @@ Features
 - `DanceAudioOffset` in `Config.ini`'s `[Modern]` group: if the dance still feels early or late on your speakers or headphones, set how much later you hear the music, in ms (0 by default, -100 to 500; Bluetooth headphones want around 150 to 250). (game, feature)
 
 Fixes (always on)
+- Fixed the game crashing at the start of a dance with the sound turned off (`AudioSystem = 0` in `Config.ini`). Without music the dance now keeps a steady beat. (game)
 - Fixed the dance handing out a pile of hearts for every flourish and throwing away steps pressed just before the downbeat. One heart per flourish again, and early presses count. (game)
 - The dance's beat now runs smoothly instead of in jumps of about 30 ms, so the flourish timing is the same every bar. (game)
 - Controller triggers no longer flicker between pressed and released when held halfway, which gave double turns in the dance. (game, feature)

@@ -4247,9 +4247,15 @@ The user: ship "clean" keypad faces and draw the bound keys where the digits wer
   `[Modern] DanceAudioOffset` later), `FIX_DanceLateFlourish` (the late window wants `nextStep`, not the ending
   step: only a repeated step could flourish there), `FIX_DanceSymmetricFlourish` (the late window as wide as the
   early one).
-- **Open, original bug:** with `AudioSystem = 0` the dance loads no cues, `beatMs == nextBeatMs == -1`, and the
-  per-dancer `timeMs` divides by zero (Dance.cpp, the `nextBeatMs - beatMs` divisor): a crash at the dance's first
-  frame for anyone with sound off. Found by a headless smoke run (the render oracle's config turns audio off).
+- **Original bug, fixed under PIRATES_BUGFIX:** with `AudioSystem = 0` the dance loads no cues (LoadDanceCues
+  returns at the script bound: no 2D scripts without sound), `beatMs == nextBeatMs == -1`, and the per-dancer
+  `timeMs` divides by zero (Dance.cpp, the `nextBeatMs - beatMs` divisor). Found by a headless smoke run (the render
+  oracle's config turns audio off); **the original crashes the same way**: `capture.py original dance --frames 2000`
+  (AudioSystem 0) ends 237 frames in with c0000094 at 41748e, inside the per-dancer timing block. With nothing to
+  match, the fix (user, 2026-11-19: "either fix it like the original if you can, or if not, fallback to the
+  steady-beat fix") gives a dance with no cues steady cues on the game's clock (`CueList::MakeSteady`: 180 x 500 ms
+  in 3/4, 210 x 430 ms in 4/4, about the shipped tracks' median beat and length) and skips the 3 s wait for music.
+  Headless with sound off: the dance runs and returns to "Another dance?"; with sound on, unchanged.
 - Pad (modern): the triggers hold until below 15/255 after passing 30 (a half-pulled trigger was a press per
   flicker: a second turn in the dance, which spoiled the flourish). `GetGamepadKey` gives out each press of a poll
   once before polling again (input/Input.cpp `TakeGamepadKey`): the original's re-poll on the second read moved

@@ -68,6 +68,17 @@ struct CueList {
 
     int LoadCueFile(const char* path);
     int LoadWaveCues(char* path);
+#ifdef PIRATES_BUGFIX
+    // count cues spaced intervalMs apart from 0, in place of any loaded.
+    void MakeSteady(unsigned int cueCount, int intervalMs) {
+        Free();
+        points = new CuePoint[cueCount]();
+        for (unsigned int i = 0; i < cueCount; i++) {
+            points[i].position = i * intervalMs;
+        }
+        count = cueCount;
+    }
+#endif
     void Free() {
         if (points != NULL) {
             delete[] points;
