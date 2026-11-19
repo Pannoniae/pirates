@@ -247,6 +247,10 @@ Challenge list ("Exit Challenge Settings") and the Load list's Cancel (the origi
 - D48. **Tuning in Config.ini** (`[Modern]`, no options rows): `GamepadDeadZone` (the thumbs' inner dead zone as a
   fraction of their travel, the original's 0.375, 0 to 0.9) and `DuelChordTime` (D46, 0 to 250 ms). The menu
   navigation's hysteresis and repeat, the trigger threshold and the rumble length stay constants: feel, not hardware.
+- D49 (0.4.1). **Start resumes a paused scene.** A scene paused by its Pause key (the keyboard's, or the keypad's
+  Pause clicked) could not be resumed from the pad: the pad has no Pause key, and the pause menu gives the scene back
+  as paused as it found it. Start in a paused scene now sends the scene's 'P' (input/Input.cpp's GetPadStartKey);
+  running, it opens the menu as before.
 - Fixed on the way (branch-only, no changelog line): the intro movies crashed with a pad in (the legend's glyphs over
   a movie frame had no render properties); the game never ended after closing the window with a pad open (SDL's event
   poll pumps the main thread's messages and dropped the WM_QUIT; GameApp::Run now ends once quitting with an empty

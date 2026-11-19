@@ -22,6 +22,9 @@ Gameplay fixes (on by default; each has a Config.ini key to turn it off)
 Features
 - Steam now shows you playing Sid Meier's Pirates!, with the play time counted and the overlay working, however you start pirates64. Needs the game in your Steam account. `SteamPresence = 0` in `Config.ini`'s `[Modern]` group turns it off. (game, feature)
 
+Fixes (always on)
+- Fixed the controller having no way to resume a game paused with the Pause key. Start now resumes it, and opens the menu as before when the game is running. (game)
+
 == 0.4.0 (2026-11-17) ==
 
 Features

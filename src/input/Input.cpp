@@ -746,6 +746,15 @@ static int GetMapGamepadKey() {
     return FirstPressedChannel(pad);
 }
 
+#ifdef PIRATES_MODERN
+// A scene's Start: the pause menu, or, while the scene is paused by its Pause key (the keyboard's, or the keypad's
+// Pause clicked), its pause key, which resumes it. The pad has no Pause key of its own, and the menu gives back the
+// scene as paused as it found it, so a paused scene could not be resumed from the pad.
+static int GetPadStartKey() {
+    return (g_gameFlags & GF_Paused) ? 'P' : VK_ESCAPE;
+}
+#endif
+
 static int GetDanceGamepadKey() {
     const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
     if (WasPressed(pad.channels[GPAD_A])) {
@@ -763,7 +772,7 @@ static int GetDanceGamepadKey() {
     if (WasPressed(pad.channels[GPAD_START])) {
 #ifdef PIRATES_MODERN
         // Start opens the pause menu in every scene (D27, D36): the dance's Escape does that too.
-        return VK_ESCAPE;
+        return GetPadStartKey();
 #else
         return 'P';
 #endif
@@ -816,7 +825,7 @@ static int GetSailGamepadKey() {
 #ifdef PIRATES_MODERN
         // Start opens the pause menu, as Escape does in this scene (the Xbox's "Pause/Menu"); the original's 'P'
         // only froze the scene, which left a pad no way into the menu.
-        return VK_ESCAPE;
+        return GetPadStartKey();
 #else
         return 'P';
 #endif
@@ -876,7 +885,7 @@ static int GetBattleGamepadKey() {
 #ifdef PIRATES_MODERN
         // Start opens the pause menu, as Escape does in this scene (the Xbox's "Pause/Menu"); the original's 'P'
         // only froze the scene, which left a pad no way into the menu.
-        return VK_ESCAPE;
+        return GetPadStartKey();
 #else
         return 'P';
 #endif
@@ -912,7 +921,7 @@ static int GetFightGamepadKey() {
 #ifdef PIRATES_MODERN
         // Start opens the pause menu, as Escape does in this scene (the Xbox's "Pause/Menu"); the original's 'P'
         // only froze the scene, which left a pad no way into the menu.
-        return VK_ESCAPE;
+        return GetPadStartKey();
 #else
         return 'P';
 #endif
@@ -972,7 +981,7 @@ static int GetDuelGamepadKey() {
 #ifdef PIRATES_MODERN
         // Start opens the pause menu, as Escape does in this scene (the Xbox's "Pause/Menu"); the original's 'P'
         // only froze the scene, which left a pad no way into the menu.
-        return VK_ESCAPE;
+        return GetPadStartKey();
 #else
         return 'P';
 #endif
@@ -1083,7 +1092,7 @@ static int GetSneakGamepadKey() {
 #ifdef PIRATES_MODERN
         // Start opens the pause menu, as Escape does in this scene (the Xbox's "Pause/Menu"); the original's 'P'
         // only froze the scene, which left a pad no way into the menu.
-        return VK_ESCAPE;
+        return GetPadStartKey();
 #else
         return 'P';
 #endif
