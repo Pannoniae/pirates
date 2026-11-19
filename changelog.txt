@@ -17,6 +17,11 @@ Gameplay fixes (on by default; each has a Config.ini key to turn it off)
 - Dance: pressing the next step just before the downbeat now earns a flourish. Vanilla only gave it for repeating the step you were finishing. (game, gameplay fix: `DanceLateFlourish`)
 - Dance: the flourish window is as wide before the downbeat as after it. Vanilla's before-the-beat side was tiny, down to a hundredth of a second on Swashbuckler. (game, gameplay fix: `DanceSymmetricFlourish`)
 
+== 0.4.1 (2026-11-19) ==
+
+Features
+- Steam now shows you playing Sid Meier's Pirates!, with the play time counted and the overlay working, however you start pirates64. Needs the game in your Steam account. `SteamPresence = 0` in `Config.ini`'s `[Modern]` group turns it off. (game, feature)
+
 == 0.4.0 (2026-11-17) ==
 
 Features

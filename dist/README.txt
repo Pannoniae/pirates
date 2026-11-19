@@ -22,10 +22,11 @@ the archive again: the game cannot start without that file.
 
 Steam
 -----
-To play through Steam (the overlay, screenshots with F12, friends seeing you in game, Steam Input for your
-controller): in the Steam library choose "Add a Game" > "Add a Non-Steam Game...", browse to pirates64.exe in your
-Pirates! folder and add it. Start it from that library entry. Steam counts its play time separately from the
-original Pirates!.
+With Steam running, pirates64.exe shows on Steam as Sid Meier's Pirates! however you start it: your friends see you
+playing it, the play time counts toward it, and the overlay (Shift+Tab) and F12 screenshots work. This needs the game
+in your Steam account; a GOG or disc copy simply runs without it. SteamPresence = 0 in the [Modern] group of
+Config.ini turns it off. To start the game from your Steam library, choose "Add a Game" > "Add a Non-Steam Game...",
+browse to pirates64.exe in your Pirates! folder and add it; it still shows as Sid Meier's Pirates!.
 
 Settings and saves
 ------------------

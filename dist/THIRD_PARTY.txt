@@ -16,6 +16,7 @@ The game uses the same middleware as the original. Each belongs to its owner.
     Miles Sound System 9.3, RAD Game Tools      mss64.dll, mss64midi.dll, miles9\
     Bink Video, RAD Game Tools                  binkw64.dll
     Gamebryo, Emergent Game Technologies        linked into pirates64.exe
+    Steamworks API 1.65, Valve                  steam_api64.dll
 
 Sid Meier's Pirates!
 --------------------

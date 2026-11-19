@@ -80,6 +80,13 @@ dest = "SDL3.dll"
 src = "third_party/SDL3/lib/x64/SDL3.dll"
 what = "SDL 3.4.20, x64: the gamepads"
 
+# Steam's friends list and play time (platform/SteamPresence.cpp): loaded at run time, not imported, so the game runs
+# without it. Steamworks SDK 1.65's redistributable, checked in at third_party/steamworks.
+[[file]]
+dest = "steam_api64.dll"
+src = "third_party/steamworks/steam_api64.dll"
+what = "Steamworks API 1.65, x64: Steam shows Sid Meier's Pirates! played"
+
 [[file]]
 dest = "KeyMap_WASD.ini"
 src = "dist/KeyMap_WASD.ini"

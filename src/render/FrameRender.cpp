@@ -17,6 +17,9 @@
 #include "platform/HeadlessScript.h"
 #include "platform/CrashHandler.h"
 #include "platform/MovieAndGamepad.h"
+#ifdef PIRATES_MODERN
+#include "platform/SteamPresence.h"
+#endif
 #include "platform/WinMain.h"
 #include "render/AdvancedLighting.h"
 #include "render/FShadowManager.h"
@@ -207,6 +210,7 @@ void DrawSceneModelLayer(int layer, bool translucent) {
 void RenderFrame(bool keepHud, float flashDuration, const NiPoint3* lightCentre) {
     static CursorHider s_cursorHider(CursorHider::DEFERRED);
 #ifdef PIRATES_MODERN
+    RunSteamCallbacks();
     // The pad in use hides the mouse's pointer too (a real mouse move brings it back, platform/Gamepad.h): a pointer
     // resting over a screen read as a second selection.
     if (((g_gameFlags & GF_Spyglass) && !g_pPauseMenu->m_open) || UsePadPrompts()) {

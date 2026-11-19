@@ -23,6 +23,7 @@
 #include "platform/Gamepad.h"
 #include "platform/HeadlessScript.h"
 #include "platform/MovieAndGamepad.h"
+#include "platform/SteamPresence.h"
 #include "quest/TreasureMaps.h"
 #include "render/AdvancedLighting.h"
 #include "render/FShadowManager.h"
@@ -247,6 +248,8 @@ static const char* const CONFIG_VIBRATION = "Vibration";
 // the travel) and g_duelChordMs.
 static const char* const CONFIG_GAMEPAD_DEAD_ZONE = "GamepadDeadZone";
 static const char* const CONFIG_DUEL_CHORD_TIME = "DuelChordTime";
+// Steam told the game is Sid Meier's Pirates!, in [Modern]: platform/SteamPresence.h's g_bSteamPresence.
+static const char* const CONFIG_STEAM_PRESENCE = "SteamPresence";
 // The dance's audio offset, in [Modern]: dance/Dance.h's g_danceAudioOffsetMs (ms the sound takes past Miles's own
 // latency, for FIX_DanceHeardBeat).
 static const char* const CONFIG_DANCE_AUDIO_OFFSET = "DanceAudioOffset";
@@ -778,6 +781,11 @@ static void LoadModernOptions(IniFile* ini, const String& path) {
     } else {
         missing = true;
     }
+    if (ini->GetInt(CONFIG_STEAM_PRESENCE, &value)) {
+        g_bSteamPresence = value != 0;
+    } else {
+        missing = true;
+    }
     if (ini->GetInt(CONFIG_DANCE_AUDIO_OFFSET, &value)) {
         g_danceAudioOffsetMs = value < DANCE_AUDIO_OFFSET_MIN   ? DANCE_AUDIO_OFFSET_MIN
                                : value > DANCE_AUDIO_OFFSET_MAX ? DANCE_AUDIO_OFFSET_MAX
@@ -811,6 +819,7 @@ static void WriteModernOptions(IniFile* ini) {
     WriteConfigBool(ini, CONFIG_VIBRATION, g_bGamepadVibration);
     WriteConfigFloat(ini, CONFIG_GAMEPAD_DEAD_ZONE, GetGamepadDeadZone());
     WriteConfigInt(ini, CONFIG_DUEL_CHORD_TIME, g_duelChordMs);
+    WriteConfigBool(ini, CONFIG_STEAM_PRESENCE, g_bSteamPresence);
     WriteConfigInt(ini, CONFIG_DANCE_AUDIO_OFFSET, g_danceAudioOffsetMs);
 }
 
@@ -1117,6 +1126,7 @@ void ShutdownEngine() {
     ShutdownAssetIndexes();
 #ifdef PIRATES_MODERN
     CloseGamepads();
+    StopSteamPresence();
 #endif
     DestroyRenderer();
 }
@@ -1450,6 +1460,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
     g_versionText = g_app.m_version.text;
     g_bUpdate = strstr(lpCmdLine, "/UPDATE") != NULL;
 #ifdef PIRATES_MODERN
+    StartSteamPresence();
     // Borderless is a popup window (g_bFullscreen) over a windowed device: only exclusive mode makes a full-screen one.
     if (!InitEngine(g_app.m_hWnd, g_windowWidth, g_windowHeight, g_windowMode == WMODE_Exclusive, true)) {
 #else

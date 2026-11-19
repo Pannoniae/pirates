@@ -367,6 +367,7 @@
     <ClCompile Include="src\core\StringTable.cpp" />
     <ClCompile Include="src\core\BackgroundLoader.cpp" />
     <ClCompile Include="src\platform\Gamepad.cpp" />
+    <ClCompile Include="src\platform\SteamPresence.cpp" />
     <ClCompile Include="src\platform\Application.cpp" />
     <ClCompile Include="src\game\ShipSpawn.cpp" />
     <ClCompile Include="src\game\NameTables.cpp" />
@@ -653,6 +654,8 @@
       <PiratesRuntime Include="$(PiratesMiles9)runtime\$(PiratesMilesArch)\*.dll" />
       <PiratesRuntime Include="$(PiratesBink)runtime\$(PiratesArch)\*.dll" />
       <PiratesRuntime Include="$(PiratesSdl3)lib\$(PiratesArch)\SDL3.dll" />
+      <!-- Loaded at run time by platform/SteamPresence.cpp (x64 only: no steam_api.dll is checked in). -->
+      <PiratesRuntime Condition="'$(Platform)'=='x64'" Include="$(ProjectDir)third_party\steamworks\steam_api64.dll" />
     </ItemGroup>
     <Copy SourceFiles="@(PiratesRuntime)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
     <!-- Miles 9.3's codecs and filters (the MP3 decoder): AudioDriver::Init points Miles at miles9\ (the game folder's
