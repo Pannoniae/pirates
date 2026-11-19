@@ -1585,6 +1585,17 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
                 // The last log events and the villains' whereabouts, one text to a row of the screen.
                 char rowTaken[s_mapEventRows];
                 memset(rowTaken, 0, sizeof(rowTaken));
+#ifdef PIRATES_MODERN
+                // The rows are the chart's, not the screen's: they scroll with it (the scroll's whole HUD units, as
+                // MapPositionToScreen takes them off), so a note stays on its row while the map scrolls. The
+                // original's rows were the screen's, and the notes jumped a row at a time as the map scrolled up or
+                // down. Row arithmetic below is on y + rowPhase; the notes are drawn rowPhase higher.
+                const int rowPhase = (int)floor((double)originY * (g_hudHeight - s_mapViewBottomBand) * zoom
+                                                / s_mapViewHeight)
+                                     % s_mapEventRowHeight;
+#else
+                const int rowPhase = 0;
+#endif
                 for (int age = s_mapEventCount; age > 0; --age) {
                     const LogEntry& entry = g_eventLog[(g_logEventCount + EVENT_LOG_CAPACITY - age) % EVENT_LOG_CAPACITY];
                     if (entry.xPosHi != 0 && entry.type != LE_PlayerVisitedCity && (entry.type & s_mapPlayerEventBit) != 0
@@ -1594,7 +1605,7 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
                         // The older, the paler.
                         int fade = age * 5;
                         ShowLogScreen(0, "", -1, 0x80, -age, 0xff000000 | fade << 16 | fade << 8 | fade);
-                        y = y / s_mapEventRowHeight * s_mapEventRowHeight;
+                        y = (y + rowPhase) / s_mapEventRowHeight * s_mapEventRowHeight;
 #ifdef PIRATES_BUGFIX
                         if (y >= s_mapEventRowsHeight) {
                             continue;
@@ -1608,8 +1619,8 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
                         ) {
                             y += s_mapEventRowHeight;
                         }
-                        DrawHudText(NULL, g_strBuffer, x, y + 4, s_mapEventSize, 0xff000000, HUD_ALIGN_CENTRED, -1,
-                                    0);
+                        DrawHudText(NULL, g_strBuffer, x, y + 4 - rowPhase, s_mapEventSize, 0xff000000,
+                                    HUD_ALIGN_CENTRED, -1, 0);
                         rowTaken[y / s_mapEventRowHeight] = 1;
                     }
                 }
@@ -1661,6 +1672,7 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
                     } else {
                         continue;
                     }
+                    y += rowPhase;
 #ifdef PIRATES_BUGFIX
                     if (y >= s_mapEventRowsHeight) {
                         continue;
@@ -1674,10 +1686,11 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
                         y += s_mapEventRowHeight;
                     }
                     g_hudTextSize = s_mapEventSize;
-                    DrawHudText(NULL, g_strBuffer, x + 1, y + 1, s_mapEventSize, 0xff000000, HUD_ALIGN_CENTRED, -1,
-                                0);
+                    DrawHudText(NULL, g_strBuffer, x + 1, y + 1 - rowPhase, s_mapEventSize, 0xff000000,
+                                HUD_ALIGN_CENTRED, -1, 0);
                     g_hudTextSize = s_mapEventSize;
-                    DrawHudText(NULL, g_strBuffer, x, y, s_mapEventSize, s_mapVillainColour, HUD_ALIGN_CENTRED, -1, 0);
+                    DrawHudText(NULL, g_strBuffer, x, y - rowPhase, s_mapEventSize, s_mapVillainColour,
+                                HUD_ALIGN_CENTRED, -1, 0);
                     rowTaken[y / s_mapEventRowHeight] = 1;
                 }
             }
