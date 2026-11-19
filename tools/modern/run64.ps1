@@ -17,7 +17,7 @@
 # script did not start is running: it waits for it (-WaitSeconds), then gives up.
 param([int]$Seconds = 60, [string]$Exe = 'pirates64.exe', [string]$GameArgs = '', [string[]]$Commands = @(),
       [string]$BuildDir = '', [int]$WaitSeconds = 600, [string]$CommandsFile = '', [switch]$NoCopy,
-      [switch]$Movies)
+      [switch]$Movies, [string]$Size = '640x480')
 # -CommandsFile: cdb commands from a file, one per line (for callers that cannot pass an array).
 if ($CommandsFile -ne '') { $Commands += @(Get-Content $CommandsFile) }
 $ErrorActionPreference = 'Stop'
@@ -41,8 +41,9 @@ $cdb = 'D:\Windows Kits\10\Debuggers\x64\cdb.exe'
 $log = Join-Path $run 'cdb.log'
 $script = Join-Path $run 'cdb.txt'
 
-$config = @('[User Settings]', 'FullScreen=0', 'WindowMode=0', 'ClipCursor=0', 'WindowWidth=640', 'WindowHeight=480',
+$config = @('[User Settings]', 'FullScreen=0', 'WindowMode=0', 'ClipCursor=0', ('WindowWidth=' + $Size.Split('x')[0]), ('WindowHeight=' + $Size.Split('x')[1]),
             'SkipIntro=1', 'SkipMovie=1', 'Remarks=1')
+# -Size WxH: the window's client size (640x480 by default).
 # -Movies: the intro and the movies play (they are skipped otherwise, for speed).
 if ($Movies) { $config = $config | Where-Object { $_ -notmatch '^Skip(Intro|Movie)=' } }
 $userDir = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ('My Games\' + (Split-Path $run -Leaf))

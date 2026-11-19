@@ -1,5 +1,13 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== Unreleased ==
+
+Features
+- The keypad's Pause key shows the controller's Start button, which resumes a paused game. (game, feature)
+
+Fixes (always on)
+- Fixed the quest icons at the top left answering for their neighbour on wide screens while a controller was connected, so the leftmost one could not be clicked. (game)
+
 == 0.4.2 (2026-11-19) ==
 
 Features

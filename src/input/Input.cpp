@@ -842,6 +842,23 @@ static int GetDanceGamepadKey() {
 // Also moves the cursor with the right stick and zooms with the triggers.
 static int GetSailGamepadKey() {
     const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
+#ifdef PIRATES_MODERN
+    // Only a moving stick moves the cursor, and it runs over the whole HUD, which on a wide screen reaches past the 4:3
+    // box (HUD anchoring). The original clamped it to the box on every read: with a pad connected, a mouse over the
+    // HUD's edges was pinned to the box's edge, so the quest icon left of it answered for the next one.
+    float stickX = pad.channels[GPAD_RIGHT_X].value;
+    float stickY = pad.channels[GPAD_RIGHT_Y].value;
+    if (stickX != 0.0f || stickY != 0.0f) {
+        g_cursorX += (int)(stickX * 7.0f);
+        g_cursorY += (int)(stickY * -7.0f);
+        int left = GetHudAnchorShiftX(HUD_ANCHOR_LEFT);
+        int right = (int)g_interfaceWidth + GetHudAnchorShiftX(HUD_ANCHOR_RIGHT);
+        int top = GetHudAnchorShiftY(HUD_ANCHOR_TOP);
+        int bottom = (int)g_interfaceHeight + GetHudAnchorShiftY(HUD_ANCHOR_BOTTOM);
+        g_cursorX = g_cursorX < left ? left : g_cursorX > right ? right : g_cursorX;
+        g_cursorY = g_cursorY < top ? top : g_cursorY > bottom ? bottom : g_cursorY;
+    }
+#else
     g_cursorX += (int)(pad.channels[GPAD_RIGHT_X].value * 7.0f);
     g_cursorY += (int)(pad.channels[GPAD_RIGHT_Y].value * -7.0f);
     if (g_cursorX < 0) {
@@ -856,6 +873,7 @@ static int GetSailGamepadKey() {
     if (g_cursorY > g_interfaceHeight) {
         g_cursorY = g_interfaceHeight;
     }
+#endif
     if (pad.channels[GPAD_LEFT_TRIGGER].value != 0.0f && --g_zoomLevel < ZOOM_LEVEL_MIN_GAMEPAD) {
         g_zoomLevel = ZOOM_LEVEL_MIN_GAMEPAD;
     }
