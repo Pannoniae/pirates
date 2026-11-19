@@ -169,6 +169,14 @@ bool WasRawInputFromGamepad();
 // The scenes' pause is 'P', which KeyMap.ini binds as Shift+P (a capital is the key with Shift) and sailing takes
 // unbound, so the plain P key paused nothing: in a scene's input a plain 'p' is 'P'. Other keys as they are.
 int WithPlainPauseKey(const char* inputType, int key);
+// While one is alive (a town visit: town/TownMenu.cpp's VisitTown, the sneak's governor and tavern), the pad's Start
+// on any of the town's screens (the town menu, the governor, the tavern, trade, the shipwright) opens the pause menu
+// on its Options page, as Start does in the scenes. The screens read their keys through the "Menu" map, which gives
+// Start out as itself and which none of them takes.
+struct PadTownMenuScope {
+    PadTownMenuScope();
+    ~PadTownMenuScope();
+};
 #endif
 // GetRawInput, with the key passed through the user's key bindings for inputType.
 inline int GetInput(const char* inputType) {

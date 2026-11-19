@@ -247,10 +247,14 @@ Challenge list ("Exit Challenge Settings") and the Load list's Cancel (the origi
 - D48. **Tuning in Config.ini** (`[Modern]`, no options rows): `GamepadDeadZone` (the thumbs' inner dead zone as a
   fraction of their travel, the original's 0.375, 0 to 0.9) and `DuelChordTime` (D46, 0 to 250 ms). The menu
   navigation's hysteresis and repeat, the trigger threshold and the rumble length stay constants: feel, not hardware.
-- D49 (after 0.4.1). **Start resumes a paused scene.** A scene paused by its Pause key (the keyboard's, or the keypad's
+- D49 (0.4.2). **Start resumes a paused scene.** A scene paused by its Pause key (the keyboard's, or the keypad's
   Pause clicked) could not be resumed from the pad: the pad has no Pause key, and the pause menu gives the scene back
   as paused as it found it. Start in a paused scene now sends the scene's 'P' (input/Input.cpp's GetPadStartKey);
   running, it opens the menu as before.
+- D50 (0.4.2). **Start opens the pause menu in towns** (input/Input.cpp's PadTownMenuScope, alive through VisitTown
+  and the sneak's governor and tavern): on any town screen, Start opens the menu on its Options page, Files off,
+  run inside the screen's input read as the disconnect pause is; the screen's g_pInterface is kept across it (Open
+  replaces it and Close deletes the menu's). Before, a pad reached the menu in town only through Check Status.
 - Fixed on the way (branch-only, no changelog line): the intro movies crashed with a pad in (the legend's glyphs over
   a movie frame had no render properties); the game never ended after closing the window with a pad open (SDL's event
   poll pumps the main thread's messages and dropped the WM_QUIT; GameApp::Run now ends once quitting with an empty

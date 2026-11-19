@@ -44,6 +44,7 @@
 #include "render/Widescreen.h"
 #include "ui/FxWidgets.h"
 #include "ui/MessageBox.h"
+#include "menu/PauseMenu.h"
 
 short g_clickRegionY1[CLICK_REGION_MAX];
 short g_clickRegionX1[CLICK_REGION_MAX];
@@ -583,8 +584,35 @@ static int ReadMenuButton(const GamepadInput& pad) {
 // The "Menu" map (D35): A Enter, B Escape, the arrows from the d-pad and the left stick, the right stick the
 // original's Home / Page Up, every other button itself: LB / RB the pause menu's tabs (PauseMenu::HandleKey), LT /
 // RT the trade screen's whole row, Start the way out of the pause menu, X and Y the screens' own actions.
+static int s_padTownMenuDepth;
+
+PadTownMenuScope::PadTownMenuScope() {
+    s_padTownMenuDepth++;
+}
+
+PadTownMenuScope::~PadTownMenuScope() {
+    s_padTownMenuDepth--;
+}
+
+// Start on a town screen (PadTownMenuScope): the pause menu, run here, inside the screen's read, as the disconnect
+// pause is. Opening it replaces the screen's interface (its click regions and widgets) and closing it deletes the
+// menu's own, so the screen's is put back afterwards. No Files page: the town's screens cannot be loaded over.
+static bool RunTownPauseMenuFromPad(const GamepadInput& pad) {
+    if (s_padTownMenuDepth == 0 || g_pPauseMenu == NULL || g_pPauseMenu->m_open ||
+        !WasPressed(pad.channels[GPAD_START])) {
+        return false;
+    }
+    FInterface* screenInterface = g_pInterface;
+    g_pPauseMenu->Run(PMP_Options, false, true, false);
+    g_pInterface = screenInterface;
+    return true;
+}
+
 static int GetModernMenuGamepadKey() {
     const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
+    if (RunTownPauseMenuFromPad(pad)) {
+        return 0;
+    }
     int arrow = ReadNavArrow(pad);
     int rightStick = ReadNavRightStick(pad);
     if (WasPressed(pad.channels[GPAD_A])) {

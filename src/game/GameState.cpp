@@ -678,6 +678,9 @@ int ApproachTown(int cityIndex) {
     }
     PushTownScreenState();
     StartTownSounds(false);
+#ifdef PIRATES_MODERN
+    PadTownMenuScope padTownMenu;
+#endif
     switch (g_sneakDestination) {
         case SD_GovernorsMansion:
             if (stats.nation < NAT_Indian || stats.nation > NAT_Jesuit) {

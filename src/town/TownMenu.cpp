@@ -651,6 +651,9 @@ int ShowTownCard(int timeout, int disabledOptions, int cityIndex)
 
 bool VisitTown(int cityIndex)
 {
+#ifdef PIRATES_MODERN
+    PadTownMenuScope padTownMenu;
+#endif
     PushTownScreenState();
     CityStats& stats = g_cityStats[cityIndex];
     City& town = g_cities[cityIndex];

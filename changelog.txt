@@ -1,11 +1,13 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
-== Unreleased ==
+== 0.4.2 (2026-11-19) ==
 
 Features
 - Steam now shows you playing Sid Meier's Pirates!, with the play time counted and the overlay working, however you start pirates64. Needs the game in your Steam account. `SteamPresence = 0` in `Config.ini`'s `[Modern]` group turns it off. (game, feature)
+- Start on a controller now opens the menu in towns too: on the town menu, at the governor's, in the tavern, at the merchant and at the shipwright. (game, feature)
 
 Fixes (always on)
+- Fixed the game crashing when its window was closed while trading with a merchant. (game)
 - Fixed the controller having no way to resume a game paused with the Pause key. Start now resumes it, and opens the menu as before when the game is running. (game)
 - The P key now pauses and resumes at sea, in battles, duels, the dance and on land. Vanilla wanted Shift+P, and at sea only took the Pause key or numpad 7, which still work. (game)
 

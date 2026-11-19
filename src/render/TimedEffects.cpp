@@ -5,6 +5,7 @@
 
 #include "audio/AudioManager.h"
 #include "audio/GameAudio.h"
+#include "game/GameGlobals.h"
 #include "game/GameState.h"
 #include "game/ShipSpawn.h"
 #include "render/EngineExtras.h"
@@ -433,8 +434,9 @@ bool g_bSceneFades = true;
 unsigned int g_sceneFadeCaptures;
 
 bool CanStartSceneFade() {
-    // Never over the original's own fades: one running, one the next frame starts, or a leader scene's.
-    return g_bSceneFades && g_pScreenFlash != NULL && g_pScreenFlash->capture == NULL && g_pendingScreenFlash <= 0.0f &&
+    // Never over the original's own fades: one running, one the next frame starts, or a leader scene's. Nor once the
+    // window is closing: a screen left by the quit is torn down under the capture's draw (a crash, leaving the merchant).
+    return g_bSceneFades && !g_bQuitting && g_pScreenFlash != NULL && g_pScreenFlash->capture == NULL && g_pendingScreenFlash <= 0.0f &&
            g_leaderSceneFlash == 0.0f;
 }
 
