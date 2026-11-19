@@ -155,6 +155,12 @@ static const float s_gamepadThumbOuterZone = 0.95f;
 // The triggers read 0 up to XInput's threshold (XINPUT_GAMEPAD_TRIGGER_THRESHOLD, of 255): the maps take any value
 // above 0 as held, and a trigger at rest is not always at 0.
 static const int s_gamepadTriggerThreshold = 30;
+// A trigger held reads as held until it is back below this (of 255): one pulled to about the threshold would
+// otherwise flicker between held and let go, and each flicker is a press (a second turn in the dance, which spoils
+// its flourish).
+static const int s_gamepadTriggerReleaseThreshold = 15;
+// Each port's triggers, held at the last read (GPA_LeftTrigger, GPA_RightTrigger).
+static bool s_gamepadTriggerHeld[GAMEPAD_PORT_COUNT][2];
 // A rumble lasts this long unless it is sent again: the ramps (UpdateGamepadRumble) send it every frame, so the
 // motors stop by themselves when the game stops driving them.
 static const Uint32 s_gamepadRumbleMs = 250;
@@ -851,13 +857,15 @@ static SHORT SdlAxisToThumb(int value) {
 }
 
 // SDL's trigger (0..32767) as an Xbox analog button (0..255), 0 up to the threshold and the rest spread over the
-// whole range.
-static BYTE SdlTriggerToAnalog(int value) {
+// whole range; once held, it reads at least 1 until it falls to the release threshold.
+static BYTE SdlTriggerToAnalog(int value, bool& held) {
     int analog = value * 255 / 32767;
-    if (analog <= s_gamepadTriggerThreshold) {
+    held = analog > (held ? s_gamepadTriggerReleaseThreshold : s_gamepadTriggerThreshold);
+    if (!held) {
         return 0;
     }
-    return (BYTE)((analog - s_gamepadTriggerThreshold) * 255 / (255 - s_gamepadTriggerThreshold));
+    int scaled = (analog - s_gamepadTriggerThreshold) * 255 / (255 - s_gamepadTriggerThreshold);
+    return (BYTE)(scaled < 1 ? 1 : scaled);
 }
 
 // The pad in the port as the Xbox's record; at rest while the window is in the background.
@@ -868,6 +876,8 @@ static bool ReadGamepadState(int port, GamepadState* state) {
     }
     memset(state, 0, sizeof(*state));
     if (!g_app.m_bActive) {
+        s_gamepadTriggerHeld[port][0] = false;
+        s_gamepadTriggerHeld[port][1] = false;
         return true;
     }
     Gamepad& gamepad = state->gamepad;
@@ -875,10 +885,10 @@ static bool ReadGamepadState(int port, GamepadState* state) {
     gamepad.thumbs[GPT_LeftY] = SdlAxisToThumb(-SDL_GetGamepadAxis(sdlGamepad, SDL_GAMEPAD_AXIS_LEFTY));
     gamepad.thumbs[GPT_RightX] = SdlAxisToThumb(SDL_GetGamepadAxis(sdlGamepad, SDL_GAMEPAD_AXIS_RIGHTX));
     gamepad.thumbs[GPT_RightY] = SdlAxisToThumb(-SDL_GetGamepadAxis(sdlGamepad, SDL_GAMEPAD_AXIS_RIGHTY));
-    gamepad.analogButtons[GPA_LeftTrigger] =
-        SdlTriggerToAnalog(SDL_GetGamepadAxis(sdlGamepad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER));
-    gamepad.analogButtons[GPA_RightTrigger] =
-        SdlTriggerToAnalog(SDL_GetGamepadAxis(sdlGamepad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
+    gamepad.analogButtons[GPA_LeftTrigger] = SdlTriggerToAnalog(
+        SDL_GetGamepadAxis(sdlGamepad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER), s_gamepadTriggerHeld[port][0]);
+    gamepad.analogButtons[GPA_RightTrigger] = SdlTriggerToAnalog(
+        SDL_GetGamepadAxis(sdlGamepad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), s_gamepadTriggerHeld[port][1]);
     static const struct {
         SDL_GamepadButton button;
         int analog;

@@ -184,9 +184,24 @@ inline int GetInput(const char* inputType) {
     return key;
 }
 
+#ifdef PIRATES_MODERN
+// GetGamepadKey gives out each press of a poll once (input/Input.cpp): a press it has given out does not count again
+// until the next poll, and the press a map read last is noted, to be marked given out when the map makes a key of it.
+bool IsGamepadPressTaken(const GamepadChannel& channel);
+void NoteGamepadPress(const GamepadChannel& channel);
+#endif
+
 // The gamepad channel went down since the previous read (g_gamepadPrevTimeMs).
 inline bool WasPressed(const GamepadChannel& channel) {
+#ifdef PIRATES_MODERN
+    if ((unsigned int)channel.pressTimeMs <= g_gamepadPrevTimeMs || IsGamepadPressTaken(channel)) {
+        return false;
+    }
+    NoteGamepadPress(channel);
+    return true;
+#else
     return (unsigned int)channel.pressTimeMs > g_gamepadPrevTimeMs;
+#endif
 }
 
 // Throws away the input that is waiting.

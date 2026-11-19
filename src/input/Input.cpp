@@ -80,6 +80,39 @@ static bool s_bForceEscape;
 // Per gamepad, the input log timer tick of its last read.
 static int s_gamepadReadTick[GAMEPAD_LAST_PORT + 1];
 
+#ifdef PIRATES_MODERN
+// The presses of the pad's last poll that GetGamepadKey has made keys of. The original polled again on every read
+// after the first in a tick, which moved g_gamepadPrevTimeMs past the poll's other presses: of two buttons pressed
+// together (or within a poll), one was lost. Now a read gives out the poll's next press, and polls again only when
+// none is left.
+static const GamepadChannel* s_gamepadTaken[GAMEPAD_CHANNEL_COUNT];
+static int s_gamepadTakenCount;
+// The map is reading (the taken presses are skipped), and the press it read last.
+static bool s_bGamepadTaking;
+static const GamepadChannel* s_pGamepadLastPress;
+// The poll's presses are spent: a key came without a press under it (a timed or held one), so another read of the
+// same poll could give it again.
+static bool s_bGamepadPollSpent;
+
+bool IsGamepadPressTaken(const GamepadChannel& channel) {
+    if (!s_bGamepadTaking) {
+        return false;
+    }
+    for (int i = 0; i < s_gamepadTakenCount; i++) {
+        if (s_gamepadTaken[i] == &channel) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void NoteGamepadPress(const GamepadChannel& channel) {
+    if (s_bGamepadTaking) {
+        s_pGamepadLastPress = &channel;
+    }
+}
+#endif
+
 // The last KEY_HISTORY_LENGTH gamepad keys, shown by the Menu remarks at detail level.
 const int KEY_HISTORY_LENGTH = 20;
 static unsigned char s_keyHistory[KEY_HISTORY_LENGTH];
@@ -1061,14 +1094,53 @@ static int GetSneakGamepadKey() {
     return FirstPressedChannel(pad);
 }
 
+static int MapGamepadKey(const char* inputType);
+
+#ifdef PIRATES_MODERN
+// The map's key, the press under it marked given out (s_gamepadTaken).
+static int TakeGamepadKey(const char* inputType) {
+    s_bGamepadTaking = true;
+    s_pGamepadLastPress = NULL;
+    int key = MapGamepadKey(inputType);
+    s_bGamepadTaking = false;
+    if (key != 0) {
+        if (s_pGamepadLastPress != NULL && s_gamepadTakenCount < GAMEPAD_CHANNEL_COUNT) {
+            s_gamepadTaken[s_gamepadTakenCount++] = s_pGamepadLastPress;
+        } else {
+            s_bGamepadPollSpent = true;
+        }
+    }
+    return key;
+}
+#endif
+
 static int GetGamepadKey(const char* inputType) {
     // A second read in the same tick polls the pads again.
     int port = g_activeGamepadPort;
+#ifdef PIRATES_MODERN
+    // ... once the last poll's presses have all been given out.
+    if (s_gamepadReadTick[port] == g_inputLogTimerCounter && !s_bGamepadPollSpent) {
+        int key = TakeGamepadKey(inputType);
+        if (key != 0) {
+            return key;
+        }
+    }
+#endif
     if (s_gamepadReadTick[port] == g_inputLogTimerCounter) {
         UpdateGamepads(false);
         g_activeGamepadPort = port;
     }
     s_gamepadReadTick[port] = g_inputLogTimerCounter;
+#ifdef PIRATES_MODERN
+    s_gamepadTakenCount = 0;
+    s_bGamepadPollSpent = false;
+    return TakeGamepadKey(inputType);
+#else
+    return MapGamepadKey(inputType);
+#endif
+}
+
+static int MapGamepadKey(const char* inputType) {
     if (inputType != NULL) {
         if (_stricmp(inputType, "Shell") == 0) {
             return GetShellGamepadKey();
