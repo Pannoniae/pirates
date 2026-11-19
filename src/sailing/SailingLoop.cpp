@@ -1176,15 +1176,15 @@ static void DrawKeypadKeyLabel(unsigned int mode, int i, int x, int y, int key)
 // digits (g_keypadFacesWasd) and, where each digit was, the pad's button for that key's job in input/Input.cpp's map
 // for the mode; of a pair, the second is pressed while the first is held. Jobs the pad has no button for keep their
 // picture and text without a glyph (the line above the keypad names the pad's other buttons). The Pause keys show
-// Start: it opens the pause menu (D36), and resumes a scene paused by the key (D49).
+// d-pad left, the pad's pause (D52); Start opens the pause menu (D36), which the line names.
 static const signed char s_keypadNoPadButton = -1;
 static const signed char s_keypadPadButtons[][KEYPAD_KEY_COUNT][2] = {
-    // KPM_Sailing: pause (Start), full sails, close view (a trigger with A), turn, attack, turn, the fleet (RB), reefed
+    // KPM_Sailing: pause (d-pad left), full sails, close view (a trigger with A), turn, attack, turn, the fleet (RB), reefed
     // sails, the map (Back)
-    {{PADB_START, -1}, {PADB_DPADUP, -1}, {PADB_RT, PADB_A}, {PADB_LS, -1}, {PADB_X, -1}, {PADB_LS, -1}, {PADB_RB, -1},
+    {{PADB_DPADLEFT, -1}, {PADB_DPADUP, -1}, {PADB_RT, PADB_A}, {PADB_LS, -1}, {PADB_X, -1}, {PADB_LS, -1}, {PADB_RB, -1},
      {PADB_DPADDOWN, -1}, {PADB_BACK, -1}},
-    // KPM_OnLand: pause (Start), walk, spyglass, turn, back to the ship, turn, -, -, the map (Back)
-    {{PADB_START, -1}, {PADB_LS, -1}, {PADB_R3, -1}, {PADB_LS, -1}, {PADB_Y, -1}, {PADB_LS, -1}, {-1, -1}, {-1, -1},
+    // KPM_OnLand: pause (d-pad left), walk, spyglass, turn, back to the ship, turn, -, -, the map (Back)
+    {{PADB_DPADLEFT, -1}, {PADB_LS, -1}, {PADB_R3, -1}, {PADB_LS, -1}, {PADB_Y, -1}, {PADB_LS, -1}, {-1, -1}, {-1, -1},
      {PADB_BACK, -1}},
     // KPM_ShipBattle: the shots are cycled (B and X), not chosen; Y swaps the sails either way
     {{-1, -1}, {PADB_Y, -1}, {PADB_RB, -1}, {PADB_LS, -1}, {PADB_A, -1}, {PADB_LS, -1}, {-1, -1}, {PADB_Y, -1},

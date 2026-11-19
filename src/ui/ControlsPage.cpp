@@ -34,7 +34,7 @@ struct ControlsScene {
 static const ControlsScene s_controlsScenes[CONTROLS_SCENE_COUNT] = {
     {"Sailing",
      {{PADB_LS, "Steer ship"},
-      {PADB_DPAD, "Up: full sails\nDown: reefed sails"},
+      {PADB_DPAD, "Up: full sails\nDown: reefed sails\nLeft: pause"},
       {PADB_A, "Bombard nearest city\n<RT> + <A>: change view"},
       {PADB_X, "Attack nearby ship"},
       {PADB_Y, "Cycle flagship"},
@@ -49,6 +49,7 @@ static const ControlsScene s_controlsScenes[CONTROLS_SCENE_COUNT] = {
       {-1, NULL}}},
     {"On Land",
      {{PADB_LS, "Walk and turn"},
+      {PADB_DPAD, "Left: pause"},
       {PADB_A, "Stop walking"},
       {PADB_Y, "Return to ship"},
       {PADB_BACK, "Map"},

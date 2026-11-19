@@ -954,6 +954,12 @@ static int GetSailGamepadKey() {
     if (WasPressed(pad.channels[GPAD_DPAD_DOWN])) {
         return INPUT_KEY_VIRTUAL + VK_DOWN;
     }
+#ifdef PIRATES_MODERN
+    // The pad's pause (D52): the keypad's Pause key. Start is the menu, as in every scene.
+    if (WasPressed(pad.channels[GPAD_DPAD_LEFT])) {
+        return 'P';
+    }
+#endif
     if (WasPressed(pad.channels[GPAD_RIGHT_THUMB])) {
         return 's';
     }

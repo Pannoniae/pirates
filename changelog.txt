@@ -3,7 +3,7 @@ Sid Meier's Pirates! rebuild: everything that differs from the original game (ne
 == Unreleased ==
 
 Features
-- The keypad's Pause key shows the controller's Start button, which resumes a paused game. (game, feature)
+- Controllers have a pause button at sea and on land: d-pad left, shown on the keypad's Pause key. (game, feature)
 - Cheat console: `hunt raymondo` sends out Baron Raymondo and starts his hunt. (game, feature)
 
 Fixes (always on)

@@ -259,7 +259,11 @@ Challenge list ("Exit Challenge Settings") and the Load list's Cancel (the origi
   `557e0`) was built (ac5aae7) and reverted: two things on one tab under one title, each row opening somewhere
   different (another tab, a full-screen summary), and a list nobody needs with the HUD's icons as the overview. The
   user's verdict, agreed: the Treasure Maps tab already shows one quest at a time; it becomes "Quests" and cycles the
-  villains' summaries after the maps (D52).- Fixed on the way (branch-only, no changelog line): the intro movies crashed with a pad in (the legend's glyphs over
+  villains' summaries after the maps (D53).- D52 (after 0.4.2). **The pad's pause: d-pad left** at sea and on land (the keypad's Pause key, which shows its
+  glyph; the Controller Layout page's d-pad entry). Start stays the menu in every scene (the alternative, Start as
+  pause everywhere as the original PC pad map had it and Back as the menu, was weighed and not taken: Start would
+  mean a different thing than the convention, and only the sea needs a bare pause). Start still resumes a paused
+  scene (D49).- Fixed on the way (branch-only, no changelog line): the intro movies crashed with a pad in (the legend's glyphs over
   a movie frame had no render properties); the game never ended after closing the window with a pad open (SDL's event
   poll pumps the main thread's messages and dropped the WM_QUIT; GameApp::Run now ends once quitting with an empty
   queue).
