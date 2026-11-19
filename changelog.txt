@@ -7,6 +7,7 @@ Features
 
 Fixes (always on)
 - Fixed the quest icons at the top left answering for their neighbour on wide screens while a controller was connected, so the leftmost one could not be clicked. (game)
+- Fixed the controller's trigger zoom at sea jumping in bursts. It now zooms at a steady pace. (game)
 
 == 0.4.2 (2026-11-19) ==
 
