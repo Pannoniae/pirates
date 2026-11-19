@@ -1,6 +1,6 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
-== Unreleased ==
+== 0.4.3 (2026-11-19) ==
 
 Features
 - Controllers have a pause button at sea and on land: d-pad left, shown on the keypad's Pause key. (game, feature)
