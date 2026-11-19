@@ -4,6 +4,8 @@ Sid Meier's Pirates! rebuild: everything that differs from the original game (ne
 
 Features
 - The keypad's Pause key shows the controller's Start button, which resumes a paused game. (game, feature)
+- The Captain's Log has a Quests view, as on the Xbox: every quest you are following with its icon, opened with X (or the Quests label at the top right). Pick one to see its map or the villain's whereabouts. On a controller, B at sea or on land opens it straight away. (game, feature)
+- Cheat console: `hunt raymondo` sends out Baron Raymondo and starts his hunt. (game, feature)
 
 Fixes (always on)
 - Fixed the quest icons at the top left answering for their neighbour on wide screens while a controller was connected, so the leftmost one could not be clicked. (game)

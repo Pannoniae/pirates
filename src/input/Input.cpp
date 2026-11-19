@@ -919,7 +919,12 @@ static int GetSailGamepadKey() {
         return trigger ? 'v' : ' ';
     }
     if (WasPressed(pad.channels[GPAD_B])) {
+#ifdef PIRATES_MODERN
+        // B the Quests list (the log page's view, D51); the original's 'p' did nothing at sea.
+        return trigger ? INPUT_KEY_VIRTUAL + VK_F6 : INPUT_KEY_GAMEPAD + GPAD_B;
+#else
         return trigger ? INPUT_KEY_VIRTUAL + VK_F6 : 'p';
+#endif
     }
     if (WasPressed(pad.channels[GPAD_X])) {
         return trigger ? 'x' : 'a';

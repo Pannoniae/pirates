@@ -20,6 +20,7 @@
 #include "game/ShipSpawn.h"
 #include "quest/DeliveryMissions.h"
 #include "quest/MapFeatures.h"
+#include "quest/Missions.h"
 #include "quest/TreasureMaps.h"
 
 bool g_bCheatsEnabled = true;
@@ -1147,6 +1148,25 @@ static bool CmdMap(int, char** argv, CheatOutput& out) {
     return true;
 }
 
+// Starts Baron Raymondo's hunt as the game does (his ship sent out, the quest on the HUD and the log's Quests view).
+// Mendoza and Montalban come with their story (a kidnapping, the last relative) and are not started here.
+static bool CmdHunt(int, char** argv, CheatOutput& out) {
+    int villain = MatchName(CNL_Villain, argv[1], "villain (Raymondo)", out);
+    if (villain < 0 || !RequireNoScene(out)) {
+        return false;
+    }
+    if (villain != V_Raymondo - V_Mendoza) {
+        out.Print("Only Raymondo's hunt can be started here.");
+        return false;
+    }
+    if (CreateRaymondoQuest() < 0) {
+        out.Print("Raymondo's hunt cannot start (every relative is found).");
+        return false;
+    }
+    out.Print("Raymondo is at sea.");
+    return true;
+}
+
 static bool CmdDance(int, char** argv, CheatOutput& out) {
     int mode = MatchName(CNL_DanceMode, argv[1], "dance cheat (auto or perfect)", out);
     bool* flag = mode == 0 ? &g_bCheatDanceAuto : &g_bCheatDancePerfect;
@@ -1222,6 +1242,7 @@ static const CheatCommand s_cheatCommands[] = {
     {"enemy", "sails|crew|hull <n>", "the enemy's damage or crew in a sea battle", CmdEnemy, 2, {CNL_EnemyPart}},
     {"immortal", "on|off", "the landing party's troops lose no men", CmdImmortal, 1, {CNL_OnOff}},
     {"map", "treasure|relatives|lostcity|hideout full", "a whole quest map", CmdMap, 2, {CNL_MapQuest, CNL_Full}},
+    {"hunt", "raymondo", "starts Baron Raymondo's hunt", CmdHunt, 1, {CNL_Villain}},
     {"dance", "auto|perfect on|off", "the dance steps itself, or every step is on the beat", CmdDance, 2,
      {CNL_DanceMode, CNL_OnOff}},
     {"duel", "win", "wins the duel", CmdDuel, 1, {CNL_DuelAction}},

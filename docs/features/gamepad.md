@@ -255,7 +255,16 @@ Challenge list ("Exit Challenge Settings") and the Load list's Cancel (the origi
   and the sneak's governor and tavern): on any town screen, Start opens the menu on its Options page, Files off,
   run inside the screen's input read as the disconnect pause is; the screen's g_pInterface is kept across it (Open
   replaces it and Close deletes the menu's). Before, a pad reached the menu in town only through Check Status.
-- Fixed on the way (branch-only, no changelog line): the intro movies crashed with a pad in (the legend's glyphs over
+- D51 (after 0.4.2). **The Quests view** (ui/LogScreen.cpp's RunLogQuestsView): the Xbox's log page had a second view,
+  "<X> QUESTS" (default.xbe `557e0`, list built by `55480`), a list of the tracked quests whose A opens the quest; the
+  PC had them only as the sea HUD's icons, which a pad could not click, and its right-stick cursor was a PC addition
+  (the Xbox's right stick zoomed). Ported to the PC's log page: X or the top-right label switches views; rows are the
+  HUD panel's icons and tooltip names in its order (map quests, then villains; the Xbox's "The Path to Revenge!" has
+  no PC counterpart); A or a click opens a map quest on the Treasure Maps page (as the tab bar's small map buttons do)
+  or a villain's summary (ShowVillainQuestSummary, run over the menu with its tab widgets culled). **B at sea and on
+  land** (the original's 'p', which did nothing) opens the pause menu on this view; the sea and land legend lines
+  and the Controller Layout page say "<B> Quests" (the right stick's "Move pointer" went: the pointer is hidden while
+  the pad is used, and the stick no longer moves it unless pushed). No new art.- Fixed on the way (branch-only, no changelog line): the intro movies crashed with a pad in (the legend's glyphs over
   a movie frame had no render properties); the game never ended after closing the window with a pad open (SDL's event
   poll pumps the main thread's messages and dropped the WM_QUIT; GameApp::Run now ends once quitting with an empty
   queue).
