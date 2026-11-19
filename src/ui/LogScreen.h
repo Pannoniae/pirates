@@ -9,10 +9,4 @@
 // (no stack argument past x is read in either body).
 void ShowLogScreen(int backdrop, const char* image, int showTypes, int unhideTypes, int x, unsigned int colour);
 
-#ifdef PIRATES_MODERN
-// Set before the pause menu opens on its log page: the page starts on its Quests view (B at sea, D51). Cleared by the
-// page.
-extern bool g_bLogOpensOnQuests;
-#endif
-
 #endif

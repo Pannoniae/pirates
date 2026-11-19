@@ -18,7 +18,6 @@
 #include "render/Widescreen.h"
 #include "ui/FxWidgets.h"
 #ifdef PIRATES_MODERN
-#include "quest/VillainQuests.h"
 #include "ui/PadLegend.h"
 #endif
 
@@ -78,225 +77,6 @@ static const int s_logIconPleased = 1;
 static const unsigned int s_logTextColour = 0xffffffff;
 static const unsigned int s_logShadowColour = 0xff000000;
 static const int s_logTooltipSize = 60;
-
-#ifdef PIRATES_MODERN
-// ---- The Quests view (docs/features/gamepad.md D51): the Xbox's second view of the log page, which its X switched
-// to ("<X> QUESTS"). Every quest the HUD's "Quests:" panel has an icon for, with the icon and the panel's name for
-// it, in the panel's order; A (or a click) opens its map on the Treasure Maps page or its villain's summary. The PC
-// had the quests only as the sea's HUD icons, which a pad cannot click.
-
-bool g_bLogOpensOnQuests;
-
-struct LogQuestRow {
-    bool isMap;  // a map quest (eMapQuestType), else a villain quest (g_villainQuests' index)
-    int index;
-    int icon;   // eQuestIcon
-    int scale;  // the icon's, as the HUD draws it
-    String name;
-};
-
-enum {
-    LOG_QUEST_ROW_CAPACITY = MQ_MontalbansHideout + 1 + VILLAIN_QUEST_COUNT,
-    LOG_QUESTS_BACK_TO_LOG = 0,
-    LOG_QUESTS_LEAVE = 1,
-};
-
-// The click region that switches between the two views, past the log's own (the relations and the entries' icons).
-static const int s_logViewSwitchRegion = s_logFirstIconRegion + LOG_SCREEN_ICONS;
-static const int s_logQuestRowsShown = 9;
-static const int s_logQuestRowHeight = 34;
-static const int s_logQuestIconOffset = 14;  // the icon's centre right of the column and below the row's top
-static const int s_logQuestTextOffset = 34;  // the name right of the column
-
-// The rows, as sailing/OverworldHud.cpp's OverworldHudDraw picks the panel's icons and their tooltips.
-static int GetLogQuestRows(LogQuestRow* rows) {
-    int count = 0;
-    for (int quest = 0; quest <= MQ_MontalbansHideout; quest++) {
-        if (g_mapQuests[quest].xPosLo == 0 || (g_mapQuests[quest].flags & MQF_Found)) {
-            continue;
-        }
-        LogQuestRow& row = rows[count++];
-        row.isMap = true;
-        row.index = quest;
-        switch (quest) {
-        case MQ_BuriedTreasure:
-            g_textFormatter.SetText("@TOP10's Treasure", g_topPirateNames[g_mapQuests[MQ_BuriedTreasure].topPirate]);
-            row.icon = QI_TreasureMap;
-            row.scale = 65;
-            break;
-        case MQ_LostRelative:
-            g_textFormatter.SetText("Lost @RELATIVE", (int)g_player.nRelativesFound);
-            row.icon = QI_FirstRelative + g_player.nRelativesFound;
-            row.scale = 60;
-            break;
-        case MQ_LostCity:
-            g_textFormatter.SetText("Lost City");
-            row.icon = QI_LostCity;
-            row.scale = 45;
-            break;
-        default:
-            g_textFormatter.SetText("Marquis Montalban's Hideout");
-            row.icon = QI_MontalbansHideout;
-            row.scale = 45;
-            break;
-        }
-        row.name = g_strBuffer;
-    }
-    for (int i = 0; i < VILLAIN_QUEST_COUNT; i++) {
-        const VillainQuest& quest = g_villainQuests[i];
-        if (quest.type == VQ_None) {
-            continue;
-        }
-        LogQuestRow& row = rows[count++];
-        row.isMap = false;
-        row.index = i;
-        row.scale = 65;
-        int villain = quest.villain;
-        if (villain >= V_Mendoza) {
-            row.icon = QI_FirstEvilSpaniard + villain - V_Mendoza;
-            g_textFormatter.SetText("@EVILNAME", g_evilNames[villain - V_Mendoza]);
-        } else if (villain >= V_Chatterly) {
-            row.icon = QI_FirstCriminal + g_missions[quest.missionIndex].reward / 1000;
-            g_textFormatter.SetText("Mr. @CHAR. @NPCNAME", (char)(quest.missionIndex % 26 + 'A'),
-                                    g_criminalNames[villain - V_Chatterly]);
-        } else {
-            row.icon = QI_FirstTopPirate + villain;
-            g_textFormatter.SetText("@TOP10", g_topPirateNames[villain]);
-        }
-        row.name = g_strBuffer;
-    }
-    return count;
-}
-
-// The label at the top right that switches to the other view, gold under the cursor; a click region for it.
-static void DrawLogViewSwitch(const char* label, bool hovered) {
-    g_textFormatter.SetText(label);
-    g_hudTextSize = 75;
-    int width = (int)MeasureTextScaled(g_fonts[MENU_FONT_HEADING], g_strBuffer);
-    int right = g_hudWidth - 16;
-    int top = g_hudHeight / 12 - 20;
-    DrawHudText(g_fonts[MENU_FONT_HEADING], g_strBuffer, right, top, g_hudTextSize,
-                hovered ? MENU_GOLD_COLOUR : s_logTextColour, HUD_ALIGN_RIGHT, -1, 0);
-    AddClickRegion(s_logViewSwitchRegion, right - width, top, right, top + 24);
-}
-
-// The Quests view, until it switches back to the log (LOG_QUESTS_BACK_TO_LOG) or the page is left: another tab,
-// Escape or a map quest opened on the Treasure Maps page (LOG_QUESTS_LEAVE).
-static int RunLogQuestsView() {
-    LogQuestRow rows[LOG_QUEST_ROW_CAPACITY];
-    int count = GetLogQuestRows(rows);
-    int selected = 0;
-    int first = 0;
-    int hover = -1;
-    int lastCursorX = g_cursorX;
-    int lastCursorY = g_cursorY;
-    PadLegendScope legend(count != 0 ? "<DPADUP> <DPADDOWN> Select   <A> Open   <X> Captain's Log   <B> Resume"
-                                     : "<X> Captain's Log   <B> Resume");
-    for (;;) {
-        if (g_bQuitting) {
-            return LOG_QUESTS_LEAVE;
-        }
-        g_clickRegionCount = 0;
-        if (selected < first) {
-            first = selected;
-        } else if (selected >= first + s_logQuestRowsShown) {
-            first = selected - s_logQuestRowsShown + 1;
-        }
-        DrawPauseMenuBackdrop(g_pPauseMenu, false);
-        int left = g_hudWidth / 4 - 24;
-        int top = g_hudHeight / 8 + 28;
-        for (int row = first; row < count && row < first + s_logQuestRowsShown; row++) {
-            int y = top + (row - first) * s_logQuestRowHeight;
-            DrawHudModel(&g_questIcons[rows[row].icon], left + s_logQuestIconOffset, y + s_logQuestIconOffset,
-                         (float)rows[row].scale, 0.0f);
-            DrawHudText(NULL, rows[row].name.m_chars, left + s_logQuestTextOffset, y + 2, s_logTextSize,
-                        row == selected ? MENU_GOLD_COLOUR : s_logTextColour, HUD_ALIGN_LEFT, -1, 0);
-            AddClickRegion(row - first, left - 4, y, g_hudWidth * 7 / 8, y + s_logQuestRowHeight - 2);
-        }
-        if (count == 0) {
-            g_textFormatter.SetText("There are no current quests.");
-            DrawHudText(NULL, g_strBuffer, left, top + 2, s_logTextSize, s_logTextColour, HUD_ALIGN_LEFT, -1, 0);
-        } else {
-            // More rows than shown: "..." above or below the list.
-            if (first > 0) {
-                DrawHudText(NULL, "...", left + s_logQuestTextOffset, top - 22, s_logTextSize, s_logTextColour,
-                            HUD_ALIGN_LEFT, -1, 0);
-            }
-            if (first + s_logQuestRowsShown < count) {
-                DrawHudText(NULL, "...", left + s_logQuestTextOffset,
-                            top + s_logQuestRowsShown * s_logQuestRowHeight - 6, s_logTextSize, s_logTextColour,
-                            HUD_ALIGN_LEFT, -1, 0);
-            }
-        }
-
-        int textureWidth = DESIGN_WIDTH;
-        int textureHeight = DESIGN_HEIGHT;
-        NiTexture* texture = LoadInterfaceTexture("PediaAlpha2.dds", 0, 0, &textureWidth, &textureHeight);
-        DrawHudQuad(texture, 0, 0, textureWidth, textureHeight, 0, 0, g_hudWidth, g_hudHeight, 0xffffffff, 0);
-        PillarboxFrame();
-        g_textFormatter.SetText("@PAUSEMENU", PMP_Log);
-        g_hudTextSize = 100;
-        DrawHudText(g_fonts[MENU_FONT_TITLE], g_strBuffer, g_hudWidth / 2, 12, g_hudTextSize, s_logTextColour,
-                    HUD_ALIGN_CENTRED, -1, 0);
-        g_textFormatter.SetText("Quests");
-        g_hudTextSize = 75;
-        DrawHudText(g_fonts[MENU_FONT_HEADING], g_strBuffer, 16, g_hudHeight / 12 - 20, g_hudTextSize,
-                    s_logTextColour, HUD_ALIGN_LEFT, -1, 0);
-        DrawLogViewSwitch("Captain's Log", hover == s_logViewSwitchRegion);
-
-        // The mouse selects only when it moves (a resting pointer selects nothing while the pad is used, D42).
-        if (lastCursorX != g_cursorX || lastCursorY != g_cursorY) {
-            lastCursorX = g_cursorX;
-            lastCursorY = g_cursorY;
-            int hit = HitTestClickRegions(g_cursorX, g_cursorY);
-            if (hit != hover && hit != -1) {
-                QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
-            }
-            hover = hit;
-            if (hit >= 0 && hit < s_logQuestRowsShown) {
-                selected = first + hit;
-            }
-        }
-
-        int input = GetPauseMenuInput(g_pPauseMenu, false);
-        int open = -1;
-        if (input == MI_PageChanged || input == MI_Escape) {
-            return LOG_QUESTS_LEAVE;
-        } else if (input == INPUT_KEY_GAMEPAD + GPAD_X || input == INPUT_KEY_REGION + s_logViewSwitchRegion) {
-            QueuePlaySound2D(S2D_Generic_IFSelect, -1, -1, -1, NULL, -1.0f, -1);
-            return LOG_QUESTS_BACK_TO_LOG;
-        } else if (input == INPUT_KEY_VIRTUAL + VK_UP && selected > 0) {
-            selected--;
-            QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
-        } else if (input == INPUT_KEY_VIRTUAL + VK_DOWN && selected < count - 1) {
-            selected++;
-            QueuePlayOrResume2D(&g_menuHighlightSound, S2D_Generic_IFMouseOver, -1, -1, -1, -1.0f, -1);
-        } else if (input == '\r' && count != 0) {
-            open = selected;
-        } else if (input >= INPUT_KEY_REGION && input < INPUT_KEY_REGION + s_logQuestRowsShown &&
-                   first + input - INPUT_KEY_REGION < count) {
-            open = selected = first + input - INPUT_KEY_REGION;
-        }
-        if (open >= 0) {
-            QueuePlaySound2D(S2D_Generic_IFSelect, -1, -1, -1, NULL, -1.0f, -1);
-            if (rows[open].isMap) {
-                g_pPauseMenu->m_treasureMap = rows[open].index;
-                g_pPauseMenu->SetPage(PMP_TreasureMaps);
-                return LOG_QUESTS_LEAVE;
-            }
-            // The summary is a screen of its own, without the tab bar: the tabs' widgets (and the legend's LB / RB
-            // over them, ui/PadLegend.cpp) go while it is up.
-            NiNode* tabs = g_pPauseMenu->m_widgets->m_root;
-            tabs->SetAppCulled(true);
-            ShowVillainQuestSummary(rows[open].index);
-            tabs->SetAppCulled(false);
-            FlushInput();
-            lastCursorX = g_cursorX;
-            lastCursorY = g_cursorY;
-        }
-    }
-}
-#endif
 
 void ShowLogScreen(int backdrop, const char* image, int showTypes, int unhideTypes, int x, unsigned int colour)
 {
@@ -387,36 +167,13 @@ void ShowLogScreen(int backdrop, const char* image, int showTypes, int unhideTyp
     DismissKeys dismiss;
     // The pad's legend, over the page's (menu/PauseMenu.cpp): the scrolling only when the log takes more than the
     // page.
-    PadLegendScope legend(scroller != NULL ? "<DPADUP> <DPADDOWN> Scroll   <X> Quests   <B> Resume"
-                                           : "<X> Quests   <B> Resume");
-    // The Quests view first when the pause menu was opened for it (B at sea).
-    bool showQuests = g_bLogOpensOnQuests;
-    g_bLogOpensOnQuests = false;
+    PadLegendScope legend(scroller != NULL ? "<DPADUP> <DPADDOWN> Scroll   <B> Resume"
+                                           : "<B> Resume");
 #endif
     do {
         if (g_bQuitting) {
             done = true;
         }
-#ifdef PIRATES_MODERN
-        if (showQuests) {
-            showQuests = false;
-            // The log's scrollbar is a widget of the pause menu's, drawn whatever the page draws.
-            if (scroller != NULL) {
-                scroller->SetAppCulled(true);
-            }
-            int result = RunLogQuestsView();
-            if (scroller != NULL) {
-                scroller->SetAppCulled(false);
-            }
-            if (result == LOG_QUESTS_LEAVE) {
-                break;
-            }
-            lastCursorX = -1;
-            lastCursorY = -1;
-            hover = -1;
-            continue;
-        }
-#endif
         g_clickRegionCount = 0;
         if (scroller != NULL) {
             bool moved = s_logScrolledByKey;
@@ -551,9 +308,6 @@ void ShowLogScreen(int backdrop, const char* image, int showTypes, int unhideTyp
         g_hudTextSize = 75;
         DrawHudText(g_fonts[MENU_FONT_HEADING], g_strBuffer, 16, g_hudHeight / 12 - 20, g_hudTextSize, s_logTextColour,
                     1, -1, 0);
-#ifdef PIRATES_MODERN
-        DrawLogViewSwitch("Quests", hover == s_logViewSwitchRegion);
-#endif
 
         if (lastCursorX != g_cursorX || lastCursorY != g_cursorY) {
             lastCursorX = g_cursorX;
@@ -564,11 +318,7 @@ void ShowLogScreen(int backdrop, const char* image, int showTypes, int unhideTyp
             }
             hover = hit;
         }
-#ifdef PIRATES_MODERN
-        if (hit != -1 && hover != s_logViewSwitchRegion) {
-#else
         if (hit != -1) {
-#endif
             if (hover >= 0 && hover <= LOG_SCREEN_RELATIONS - 1) {
                 g_textFormatter.SetText("@NATIONALITY and @NATIONALITY\n", relations[hover].nation1,
                                   relations[hover].nation2);
@@ -619,11 +369,6 @@ void ShowLogScreen(int backdrop, const char* image, int showTypes, int unhideTyp
             }
         } else if (input == MI_PageChanged || input == MI_Escape) {
             break;
-#ifdef PIRATES_MODERN
-        } else if (input == INPUT_KEY_GAMEPAD + GPAD_X || input == INPUT_KEY_REGION + s_logViewSwitchRegion) {
-            QueuePlaySound2D(S2D_Generic_IFSelect, -1, -1, -1, NULL, -1.0f, -1);
-            showQuests = true;
-#endif
         } else if (input == INPUT_KEY_VIRTUAL + VK_DOWN && scroller != NULL) {
             s_logScroll += s_logScrollStep;
             s_logScrolledByKey = true;
