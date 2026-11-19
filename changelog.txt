@@ -1,5 +1,11 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== Unreleased ==
+
+Fixes (always on)
+- Fixed zooming out at sea taking up to a second to start after zooming all the way in, with the controller's triggers or the keyboard's + and -. (game)
+- The controller's trigger zoom at sea is smooth again: one step every frame. (game)
+
 == 0.4.3 (2026-11-19) ==
 
 Features

@@ -42,6 +42,7 @@
 #include "render/Renderer.h"
 #include "render/ScreenShot.h"
 #include "render/Widescreen.h"
+#include "sailing/SailingRender.h"
 #include "ui/FxWidgets.h"
 #include "ui/MessageBox.h"
 #include "menu/PauseMenu.h"
@@ -875,27 +876,21 @@ static int GetSailGamepadKey() {
     }
 #endif
 #ifdef PIRATES_MODERN
-    // The triggers zoom a level per frame's time (FRAME_MS), the first at once. The original stepped a level per read,
-    // and GetRawInput reads once per window message, so the zoom jumped when messages came in bursts.
-    static bool s_bZooming;
-    static unsigned int s_zoomStepMs;
+    // The triggers zoom a level a drawn frame (the sea's frames are paced, FRAME_MS), as the original meant to: it
+    // stepped a level per read, and GetRawInput reads once per window message, so the zoom jumped with bursts of
+    // messages. Not past where the camera stops (CanStepSeaZoom): the levels beyond changed nothing on screen, and
+    // zooming back took as long to come through them (up to a second, with the pad's deeper range).
+    static int s_zoomFrame = -1;
     int zoomStep = (pad.channels[GPAD_RIGHT_TRIGGER].value != 0.0f ? 1 : 0)
                    - (pad.channels[GPAD_LEFT_TRIGGER].value != 0.0f ? 1 : 0);
-    if (zoomStep != 0) {
-        unsigned int nowMs = GetElapsedTimeMs();
-        // A long gap between reads (another screen read the pad meanwhile) does not catch up.
-        if (!s_bZooming || nowMs - s_zoomStepMs > 8 * (unsigned int)FRAME_MS) {
-            s_bZooming = true;
-            s_zoomStepMs = nowMs - FRAME_MS;
-        }
-        for (; nowMs - s_zoomStepMs >= (unsigned int)FRAME_MS; s_zoomStepMs += FRAME_MS) {
+    if (zoomStep != 0 && g_sailingRenderFrame != s_zoomFrame) {
+        s_zoomFrame = g_sailingRenderFrame;
+        if (CanStepSeaZoom(zoomStep)) {
             g_zoomLevel += zoomStep;
+            g_zoomLevel = g_zoomLevel < ZOOM_LEVEL_MIN_GAMEPAD ? ZOOM_LEVEL_MIN_GAMEPAD
+                          : g_zoomLevel > ZOOM_LEVEL_MAX     ? ZOOM_LEVEL_MAX
+                                                              : g_zoomLevel;
         }
-        g_zoomLevel = g_zoomLevel < ZOOM_LEVEL_MIN_GAMEPAD ? ZOOM_LEVEL_MIN_GAMEPAD
-                      : g_zoomLevel > ZOOM_LEVEL_MAX     ? ZOOM_LEVEL_MAX
-                                                          : g_zoomLevel;
-    } else {
-        s_bZooming = false;
     }
 #else
     if (pad.channels[GPAD_LEFT_TRIGGER].value != 0.0f && --g_zoomLevel < ZOOM_LEVEL_MIN_GAMEPAD) {

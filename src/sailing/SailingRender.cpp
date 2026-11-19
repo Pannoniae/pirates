@@ -104,12 +104,38 @@ static const int s_seaTelescopeFar = 35000;
 static const int s_seaTelescopeFar1 = 45000;
 static const int s_seaTelescopeFar2 = 55000;
 
+#ifdef PIRATES_MODERN
+int g_sailingRenderFrame;
+
+// The overhead view's camera distance at a zoom level, before SailingRender clamps it.
+static const int s_overheadCameraNearest = 500;
+static const int s_overheadCameraFarthest = 5000;
+
+static int GetOverheadCameraDistance(int zoomLevel)
+{
+    int cameraDistance = g_cameraZoom * 3 / 2 * g_mapViewScale / 2 + zoomLevel * 500;
+    return ((cameraDistance - 2500) / 3 + 2500) * g_mapViewScale / 4;
+}
+
+bool CanStepSeaZoom(int step)
+{
+    if (g_gameFlags & GF_CloseView) {
+        return true;
+    }
+    int distance = GetOverheadCameraDistance(g_zoomLevel);
+    return step < 0 ? distance > s_overheadCameraNearest : distance < s_overheadCameraFarthest;
+}
+#endif
+
 // The overworld's frame (the sailing screen and the landing party ashore): the camera, the flagship's model, the ships'
 // labels and hails and their captains' warning shots, the wind, the telescope view, the weather, the map cells, and
 // the sea and town music. x, y: where the camera looks (medium units); placeCamera, when set, places the camera
 // instead; updateSounds: the flagship's sounds follow its model.
 void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
 {
+#ifdef PIRATES_MODERN
+    g_sailingRenderFrame++;
+#endif
     if (!(g_gameFlags & GF_CloseView)) {
         int heading = g_ships[0].heading;
         x += SafeGetAxisAlignedDistance(heading, 500);

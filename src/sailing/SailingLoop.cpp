@@ -699,12 +699,24 @@ void PlayCareer(int quickStart)
             break;
         case '+':
         case '=':
+#ifdef PIRATES_MODERN
+            // Not past where the camera stops (sailing/SailingRender.h's CanStepSeaZoom): the levels beyond showed
+            // nothing and had to be zoomed back through.
+            if (!CanStepSeaZoom(-1)) {
+                break;
+            }
+#endif
             g_zoomLevel--;
             if (g_zoomLevel < s_sailingZoomIn) {
                 g_zoomLevel = s_sailingZoomIn;
             }
             break;
         case '-':
+#ifdef PIRATES_MODERN
+            if (!CanStepSeaZoom(1)) {
+                break;
+            }
+#endif
             g_zoomLevel++;
             if (g_zoomLevel > s_sailingZoomOut) {
                 g_zoomLevel = s_sailingZoomOut;
