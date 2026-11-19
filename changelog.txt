@@ -7,6 +7,7 @@ Features
 
 Fixes (always on)
 - Fixed the controller having no way to resume a game paused with the Pause key. Start now resumes it, and opens the menu as before when the game is running. (game)
+- The P key now pauses and resumes at sea, in battles, duels, the dance and on land. Vanilla wanted Shift+P, and at sea only took the Pause key or numpad 7, which still work. (game)
 
 == 0.4.1 (2026-11-19) ==
 

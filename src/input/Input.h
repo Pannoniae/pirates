@@ -166,6 +166,9 @@ int GetRawInput(const char* inputType);
 #ifdef PIRATES_MODERN
 // GetRawInput's last key came from a gamepad (its pad map).
 bool WasRawInputFromGamepad();
+// The scenes' pause is 'P', which KeyMap.ini binds as Shift+P (a capital is the key with Shift) and sailing takes
+// unbound, so the plain P key paused nothing: in a scene's input a plain 'p' is 'P'. Other keys as they are.
+int WithPlainPauseKey(const char* inputType, int key);
 #endif
 // GetRawInput, with the key passed through the user's key bindings for inputType.
 inline int GetInput(const char* inputType) {
@@ -180,6 +183,9 @@ inline int GetInput(const char* inputType) {
         char name[256];
         sprintf(name, "%s_%03X", inputType, key);
         g_boundKeyToGameKey->GetAt(name, key);
+#ifdef PIRATES_MODERN
+        key = WithPlainPauseKey(inputType, key);
+#endif
     }
     return key;
 }

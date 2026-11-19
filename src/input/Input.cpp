@@ -747,6 +747,19 @@ static int GetMapGamepadKey() {
 }
 
 #ifdef PIRATES_MODERN
+int WithPlainPauseKey(const char* inputType, int key) {
+    if (key != 'p') {
+        return key;
+    }
+    static const char* const s_pauseScenes[] = {"Sail", "Battle", "Dance", "Duel", "Fight", "Sneak"};
+    for (const char* scene : s_pauseScenes) {
+        if (strcmp(inputType, scene) == 0) {
+            return 'P';
+        }
+    }
+    return key;
+}
+
 // A scene's Start: the pause menu, or, while the scene is paused by its Pause key (the keyboard's, or the keypad's
 // Pause clicked), its pause key, which resumes it. The pad has no Pause key of its own, and the menu gives back the
 // scene as paused as it found it, so a paused scene could not be resumed from the pad.
