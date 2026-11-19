@@ -32,6 +32,12 @@ int ScaleToRange(int value, int origin, int range, int size, int offset);
 // The screen with everything known about the quest's villain: name, home port, dueling skill, where last seen
 // (with the map), ship and upgrades. Returns when it is left.
 void ShowVillainQuestSummary(int questIndex);
+#ifdef PIRATES_MODERN
+// The same as a page of the pause menu's Quests tab (quest/TreasureMaps.h's ShowTreasureMapsPage): over the menu's
+// tabs, without its own exit; previous / next say the tab's arrows are on. Returns the key that leaves it: Left or
+// Right (another quest), Escape, or MI_PageChanged.
+int ShowVillainQuestPage(int questIndex, bool previous, bool next);
+#endif
 // The parchment announcing a top pirate's defeat, until a key is pressed.
 void ShowDefeatedTopPirateAnimation(int topPirate);
 

@@ -33,5 +33,12 @@ int GiveMapPiece(eMapQuestType questType, int xPosLo, int yPosLo, int mode, bool
 // The pause menu's treasure maps page, from the map of that quest (the next one that is on when it is not): the
 // Left / Right arrows go through the maps that are on.
 void ShowTreasureMapsPage(int quest);
+#ifdef PIRATES_MODERN
+// The page is the Quests tab (docs/features/gamepad.md D53): after the maps, a page per villain quest. quest is an
+// entry: a map quest (eMapQuestType), or GetQuestEntryForVillainQuest's. The menu's m_treasureMap remembers the last.
+int GetQuestEntryForVillainQuest(int questIndex);
+// A map or villain quest is on (the Quests tab has a page to show).
+bool HasAnyQuest();
+#endif
 
 #endif

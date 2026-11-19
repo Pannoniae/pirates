@@ -21,6 +21,9 @@
 #include "input/Input.h"
 #include "menu/PauseMenu.h"
 #include "quest/MapFeatures.h"
+#ifdef PIRATES_MODERN
+#include "quest/VillainQuests.h"
+#endif
 #include "render/FrameRender.h"
 #include "render/HudDraw.h"
 #include "render/InterfaceTexture.h"
@@ -679,6 +682,134 @@ int GiveMapPiece(eMapQuestType questType, int xPosLo, int yPosLo, int mode, bool
     }
 }
 
+#ifdef PIRATES_MODERN
+// The Quests tab (docs/features/gamepad.md D53): the map quests, then the villain quests (the HUD panel's order),
+// one page each, the arrows flipping through them. An entry below the map quests' count is a map (eMapQuestType),
+// the rest the villain quests (g_villainQuests' index after the maps). The page shown is remembered in the menu's
+// m_treasureMap for the next time the tab opens.
+static const int s_questEntryCount = s_treasureMapQuestCount + VILLAIN_QUEST_COUNT;
+
+static bool IsQuestEntryShown(int entry)
+{
+    if (entry < s_treasureMapQuestCount) {
+        return g_mapQuests[entry].xPosLo != 0 && g_mapQuests[entry].flags >= 0;
+    }
+    return g_villainQuests[entry - s_treasureMapQuestCount].type != VQ_None;
+}
+
+bool HasAnyQuest()
+{
+    for (int entry = 0; entry < s_questEntryCount; ++entry) {
+        if (IsQuestEntryShown(entry)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int GetQuestEntryForVillainQuest(int questIndex)
+{
+    return s_treasureMapQuestCount + questIndex;
+}
+
+void ShowTreasureMapsPage(int quest)
+{
+    if (!g_pPauseMenu->m_open || g_pPauseMenu->m_buttons[s_buttonPrevious] != NULL) {
+        return;
+    }
+    LoadTreasureMapArt();
+    if (quest < 0 || quest >= s_questEntryCount) {
+        quest = 0;
+    }
+    bool found = false;
+    for (int i = 0; i < s_questEntryCount && !found; ++i) {
+        int entry = (quest + i) % s_questEntryCount;
+        if (IsQuestEntryShown(entry)) {
+            quest = entry;
+            found = true;
+        }
+    }
+    // No quest at all: the original's empty map.
+    if (!found && quest >= s_treasureMapQuestCount) {
+        quest = 0;
+    }
+    PauseMenuButton* previous = AddPauseMenuButton(g_pPauseMenu, s_buttonPrevious, "Left", "button_leftArrow.kfm",
+                                            g_hudWidth / 15, g_hudHeight / 2, -10);
+    PauseMenuButton* next = AddPauseMenuButton(g_pPauseMenu, s_buttonNext, "Right", "button_rightArrow.kfm",
+                                        g_hudWidth - g_hudWidth / 15, g_hudHeight / 2, -10);
+    bool bPreviousEnabled = true;
+    bool bNextEnabled = true;
+    int input = -1;
+    // The pad's legend, over the page's (menu/PauseMenu.cpp): the arrows only while there is another quest that way.
+    PadLegendScope legend(NULL);
+    while (input != s_inputPageChanged && !g_bQuitting) {
+        g_clickRegionCount = 0;
+        bool bAny = false;
+        for (int before = quest - 1; before >= 0 && !bAny; --before) {
+            bAny = IsQuestEntryShown(before);
+        }
+        if (bAny != bPreviousEnabled) {
+            bPreviousEnabled = bAny;
+            previous->m_animation->Play(bAny ? FXB_Normal : FXB_Disabled, 1.0f, 0, 0, 1.0f);
+            previous->m_enabled = bAny;
+            if (!bAny && g_pPauseMenu->m_hoveredButton == s_buttonPrevious) {
+                g_pPauseMenu->m_hoveredButton = -1;
+            }
+        }
+        if (bAny) {
+            int x = g_hudWidth / 15 - 11;
+            int y = g_hudHeight / 2 - 9;
+            AddClickRegion(s_regionPrevious, x, y, x + 20, y + 20);
+        }
+        bAny = false;
+        for (int after = quest + 1; after < s_questEntryCount && !bAny; ++after) {
+            bAny = IsQuestEntryShown(after);
+        }
+        if (bAny != bNextEnabled) {
+            bNextEnabled = bAny;
+            next->m_animation->Play(bAny ? FXB_Normal : FXB_Disabled, 1.0f, 0, 0, 1.0f);
+            next->m_enabled = bAny;
+            if (!bAny && g_pPauseMenu->m_hoveredButton == s_buttonNext) {
+                g_pPauseMenu->m_hoveredButton = -1;
+            }
+        }
+        if (bAny) {
+            int x = g_hudWidth - g_hudWidth / 15 - 9;
+            int y = g_hudHeight / 2 - 9;
+            AddClickRegion(s_regionNext, x, y, x + 20, y + 20);
+        }
+        legend.Set(bPreviousEnabled && bNextEnabled ? "<DPADLEFT> <DPADRIGHT> Quests   <B> Resume"
+                   : bPreviousEnabled             ? "<DPADLEFT> Previous quest   <B> Resume"
+                   : bNextEnabled                 ? "<DPADRIGHT> Next quest   <B> Resume"
+                                                  : "<B> Resume");
+        g_pPauseMenu->m_treasureMap = quest;
+        if (quest < s_treasureMapQuestCount) {
+            input = GiveMapPiece((eMapQuestType)quest, g_playerXPosLo, g_playerYPosLo, MAP_PIECE_SHOW, false);
+        } else {
+            // A villain's page: drawn without the map art (the summary's own models), which stays loaded.
+            input = ShowVillainQuestPage(quest - s_treasureMapQuestCount, bPreviousEnabled, bNextEnabled);
+        }
+        if (input == INPUT_KEY_VIRTUAL + VK_LEFT) {
+            if (bPreviousEnabled) {
+                do {
+                    quest = (quest + s_questEntryCount - 1) % s_questEntryCount;
+                } while (!IsQuestEntryShown(quest));
+            }
+        } else if (input == INPUT_KEY_VIRTUAL + VK_RIGHT) {
+            if (bNextEnabled) {
+                do {
+                    quest = (quest + 1) % s_questEntryCount;
+                } while (!IsQuestEntryShown(quest));
+            }
+        } else if (input == VK_ESCAPE) {
+            break;
+        }
+    }
+    RemovePauseMenuButton(g_pPauseMenu, s_buttonPrevious);
+    RemovePauseMenuButton(g_pPauseMenu, s_buttonNext);
+    ReleaseTreasureMapArt();
+}
+#else
 void ShowTreasureMapsPage(int quest)
 {
     if (!g_pPauseMenu->m_open || g_pPauseMenu->m_buttons[s_buttonPrevious] != NULL) {
@@ -781,3 +912,4 @@ void ShowTreasureMapsPage(int quest)
     RemovePauseMenuButton(g_pPauseMenu, s_buttonNext);
     ReleaseTreasureMapArt();
 }
+#endif

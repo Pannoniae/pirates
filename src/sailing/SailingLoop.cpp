@@ -599,6 +599,19 @@ void PlayCareer(int quickStart)
             key = INPUT_KEY_VIRTUAL + VK_NEXT;
             goto keyRead;
         }
+#ifdef PIRATES_MODERN
+        // A quest icon opens the Quests tab on its quest (D53), where the others are a flip away; the original showed
+        // the map or the villain's summary as a screen of its own.
+        if (g_hudHoverId >= HUD_HOVER_QUEST && g_hudHoverId < HUD_HOVER_END) {
+            int zoom = g_zoomLevel;
+            g_pPauseMenu->m_treasureMap = g_hudHoverId < HUD_HOVER_VILLAIN
+                                              ? g_hudHoverId - HUD_HOVER_QUEST
+                                              : GetQuestEntryForVillainQuest(g_hudHoverId - HUD_HOVER_VILLAIN);
+            g_pPauseMenu->Run(PMP_TreasureMaps, true, true, true);
+            g_zoomLevel = zoom;
+            g_framesToSkip = 1;
+        }
+#else
         if (g_hudHoverId >= HUD_HOVER_QUEST && g_hudHoverId < HUD_HOVER_VILLAIN) {
             GiveMapPiece((eMapQuestType)(g_hudHoverId - HUD_HOVER_QUEST), g_playerXPosLo, g_playerYPosLo, 0, false);
             g_framesToSkip = 1;
@@ -607,6 +620,7 @@ void PlayCareer(int quickStart)
             ShowVillainQuestSummary(g_hudHoverId - HUD_HOVER_VILLAIN);
             g_framesToSkip = 1;
         }
+#endif
     rightClick:
         if (g_clickButton == CB_Right) {
             g_gameFlags ^= GF_Spyglass;
@@ -635,6 +649,19 @@ void PlayCareer(int quickStart)
                 g_zoomLevel = zoom;
             }
             break;
+#ifdef PIRATES_MODERN
+        case INPUT_KEY_GAMEPAD + GPAD_B:
+            // The pad's B: the Quests tab on the quest looked at last (D53), or a notice when there is none.
+            if (HasAnyQuest()) {
+                int zoom = g_zoomLevel;
+                g_pPauseMenu->Run(PMP_TreasureMaps, true, true, true);
+                g_zoomLevel = zoom;
+            } else {
+                g_textFormatter.SetText("No current quests.");
+                ShowTransientPopupMessage();
+            }
+            break;
+#endif
         case ' ':
             if (g_gameFlags & GF_Paused) {
                 break;
@@ -1212,8 +1239,8 @@ static const int s_keypadPadPairStep = 85;
 // mode's scene that have no key there, and Start's pause menu last (D37's order). Text size and its gap to the keypad,
 // in units.
 static const char* const s_keypadPadHints[] = {
-    "<A> Bombard   <Y> Flagship   <LB> Status   <R3> Spyglass   <LT> <RT> Zoom   <START> Menu",
-    "<LB> Status   <RB> Fleet   <LT> <RT> Zoom   <START> Menu",
+    "<A> Bombard   <Y> Flagship   <B> Quests   <LB> Status   <R3> Spyglass   <LT> <RT> Zoom   <START> Menu",
+    "<B> Quests   <LB> Status   <RB> Fleet   <LT> <RT> Zoom   <START> Menu",
     "<B> <X> Shot   <START> Menu",
     "<START> Menu",
     "<START> Menu",

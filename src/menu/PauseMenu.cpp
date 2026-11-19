@@ -509,8 +509,20 @@ void PauseMenu::Run(int page, bool filesEnabled, bool playerEnabled, bool pauseA
     g_framesToSkip = 1;
 }
 
-void DrawPauseMenuBackdrop(PauseMenu* menu, bool noTitle)
+#ifdef PIRATES_MODERN
+// A page's name, in g_strBuffer: the game's own (@PAUSEMENU), but the treasure maps page is the Quests tab, which
+// shows the villain quests after the maps (D53).
+static void SetPauseMenuPageName(int page)
 {
+    if (page == PMP_TreasureMaps) {
+        g_textFormatter.SetText("Quests");
+    } else {
+        g_textFormatter.SetText("@PAUSEMENU", page);
+    }
+}
+#endif
+
+void DrawPauseMenuBackdrop(PauseMenu* menu, bool noTitle){
     if (menu->m_spBackdrop != NULL) {
 #if defined(PIRATES_MODERN) && WIDESCREEN_WIDE_MAP
         // Widescreen: the 4:3 backdrop centred with black bars; vanilla's fills a 4:3 screen. On the map page, whose
@@ -536,7 +548,11 @@ void DrawPauseMenuBackdrop(PauseMenu* menu, bool noTitle)
 #endif
 #endif
         g_screenId |= SCREEN_DRAW_BACKDROP;
+#ifdef PIRATES_MODERN
+        SetPauseMenuPageName(menu->m_shownPage);
+#else
         g_textFormatter.SetText("@PAUSEMENU", menu->m_shownPage);
+#endif
         if (!noTitle) {
             g_hudTextSize = 100;
             DrawHudText(g_fonts[MENU_FONT_TITLE], g_strBuffer, g_hudWidth / 2, g_infoRowY[0] - 48, 100, 0xffffffff,
@@ -552,7 +568,11 @@ void DrawPauseMenuBackdrop(PauseMenu* menu, bool noTitle)
             int savedVariant = g_hudModelCount;
             String text;
             g_hudModelCount = 100;
+#ifdef PIRATES_MODERN
+            SetPauseMenuPageName(id);
+#else
             g_textFormatter.SetText("@PAUSEMENU", id);
+#endif
             int labelX = (int)(x * 0.625f);
             text = g_strBuffer;
             g_hudTextSize = s_tabLabelSize;

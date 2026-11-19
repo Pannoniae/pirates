@@ -263,7 +263,16 @@ Challenge list ("Exit Challenge Settings") and the Load list's Cancel (the origi
   glyph; the Controller Layout page's d-pad entry). Start stays the menu in every scene (the alternative, Start as
   pause everywhere as the original PC pad map had it and Back as the menu, was weighed and not taken: Start would
   mean a different thing than the convention, and only the sea needs a bare pause). Start still resumes a paused
-  scene (D49).- Fixed on the way (branch-only, no changelog line): the intro movies crashed with a pad in (the legend's glyphs over
+  scene (D49).- D53 (after 0.4.2). **The Quests tab**: the pause menu's Treasure Maps tab (named "Quests", PauseMenu.cpp's
+  SetPauseMenuPageName) shows the map quests, then a page per villain quest, in the HUD panel's order; the tab's
+  arrows and d-pad left / right flip through all of them (quest/TreasureMaps.cpp's modern ShowTreasureMapsPage). A
+  villain's page is the summary screen in a page mode (quest/VillainQuests.cpp's ShowVillainQuestPage): its
+  background (which holds the chart) stands in as the menu's backdrop, the tab bar over it, no sword, the text column
+  moved right of the left arrow and the ship with its upgrades moved under the chart, clear of the tab bar (mocked
+  up and agreed first). The page shown is remembered (m_treasureMap) for the next opening. **B at sea and on land**
+  opens it, or says "No current quests." when there are none; **a HUD quest icon click** opens it on that quest
+  (the original opened the map or the summary as a screen of its own; taverns and governors still open the summary
+  that way). Legends and the Controller Layout page say "<B> Quests"; the right stick's "Move pointer" went.- Fixed on the way (branch-only, no changelog line): the intro movies crashed with a pad in (the legend's glyphs over
   a movie frame had no render properties); the game never ended after closing the window with a pad open (SDL's event
   poll pumps the main thread's messages and dropped the WM_QUIT; GameApp::Run now ends once quitting with an empty
   queue).

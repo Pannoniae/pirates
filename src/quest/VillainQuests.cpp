@@ -30,6 +30,9 @@
 #include "ui/FxWidgets.h"
 #ifdef PIRATES_MODERN
 #include "ui/PadLegend.h"
+#ifdef PIRATES_MODERN
+#include "menu/PauseMenu.h"
+#endif
 #endif
 
 // A hint is drawn at random among those not given yet; after this many draws of given ones there is none.
@@ -74,7 +77,25 @@ enum eVillainSummaryRegion {
     VSR_City = 1,
     VSR_Exit = 2,
     VSR_Text = 3,
+#ifdef PIRATES_MODERN
+    // As a page of the pause menu's Quests tab: its previous and next arrows (the tab's buttons).
+    VSR_PagePrevious = 4,
+    VSR_PageNext = 5,
+#endif
 };
+
+#ifdef PIRATES_MODERN
+// As a page of the Quests tab (docs/features/gamepad.md D53): the text column moves right, clear of the tab's left
+// arrow, and the ship with its upgrades goes under the chart, clear of the tab bar (screen units).
+static const int s_villainPageTextShift = 30;
+static const int s_villainPageShipTextY = 284;
+static const int s_villainPageShipX = s_villainMapLeft + 40;
+static const int s_villainPageShipY = 380;
+static const int s_villainPageUpgradeX = s_villainMapLeft + 140;
+static const int s_villainPageUpgradeY = 314;
+static const int s_villainPageLabelSize = 67;  // the arrows' Previous / Next, as the map pages draw them
+static const int s_villainPageLabelBelow = 16;
+#endif
 
 // The defeated top pirate's parchment.
 static const int s_defeatedPirateWrap = 38;
@@ -470,7 +491,26 @@ int ScaleToRange(int value, int origin, int range, int size, int offset)
     return RoundHalfTowardZero((double)(value - origin) / range * size) + offset;
 }
 
+#ifdef PIRATES_MODERN
+// The summary on its own (page false), or as a page of the Quests tab (page true: drawn over the pause menu's tabs
+// with the summary's background as the menu's backdrop, no sword, the tab's arrows; returns the key that leaves it,
+// left or right for the next quest, Escape, or MI_PageChanged). previous / next: the tab's arrows are enabled.
+static int RunVillainQuestSummary(int questIndex, bool page, bool previous, bool next);
+
 void ShowVillainQuestSummary(int questIndex)
+{
+    RunVillainQuestSummary(questIndex, false, false, false);
+}
+
+int ShowVillainQuestPage(int questIndex, bool previous, bool next)
+{
+    return RunVillainQuestSummary(questIndex, true, previous, next);
+}
+
+static int RunVillainQuestSummary(int questIndex, bool page, bool previous, bool next)
+#else
+void ShowVillainQuestSummary(int questIndex)
+#endif
 {
     VillainQuest& quest = g_villainQuests[questIndex];
     int shipIndex = quest.targetShip;
@@ -492,7 +532,12 @@ void ShowVillainQuestSummary(int questIndex)
     spExit = new SceneModel("button_continueExit.kfm", 0, g_spInterfaceRoot, 0, 0, 0, 0, 0xffffffff, 0, 0, 0, 0);
     g_screenStack[g_screenDepth] = g_screenId;
     ++g_screenDepth;
+#ifdef PIRATES_MODERN
+    // As a page the menu's screen stays (its tabs are drawn with it); the summary's is added.
+    g_screenId = page ? g_screenId | s_villainSummaryScreenId : s_villainSummaryScreenId;
+#else
     g_screenId = s_villainSummaryScreenId;
+#endif
     if (shipIndex > 0 && g_ships[shipIndex].type != ST_None) {
         const Ship& villainShip = g_ships[shipIndex];
         spShip = g_shipTypeModels[villainShip.type % 9].Clone(0);
@@ -552,23 +597,56 @@ void ShowVillainQuestSummary(int questIndex)
     }
 #ifdef PIRATES_MODERN
     DismissKeys dismiss;
-    PadLegendScope legend("<A> Continue");
+    // As a page, the tab's legend (quest/TreasureMaps.cpp) is the one shown.
+    PadLegendScope* legend = page ? NULL : new PadLegendScope("<A> Continue");
+    int result = 0;
+    // As a page, the summary's background is the pause menu's backdrop while it is shown: the menu draws it under
+    // its tabs, as it draws its own under the other pages.
+    NiTexturePtr menuBackdrop;
+    if (page) {
+        int width = DESIGN_WIDTH;
+        int height = DESIGN_HEIGHT;
+        menuBackdrop = g_pPauseMenu->m_spBackdrop;
+        g_pPauseMenu->m_spBackdrop = LoadInterfaceTexture("pirateInfoBG.dds", 0, 0, &width, &height);
+    }
+    const int textX = page ? 30 + s_villainPageTextShift : 30;
+    const int shipTextX = page ? s_villainMapLeft : 30;
+    const int shipTextY = page ? s_villainPageShipTextY : g_hudHeight * 7 / 8 - 120;
+    const int shipX = page ? s_villainPageShipX : 75;
+    const int shipY = page ? s_villainPageShipY : g_hudHeight * 7 / 8;
+    const int upgradeX = page ? s_villainPageUpgradeX : g_hudWidth / 4;
+    const int upgradeY = page ? s_villainPageUpgradeY : g_hudHeight * 7 / 8 - 90;
+#else
+    const int textX = 30;
+    const int shipTextX = 30;
+    const int shipTextY = g_hudHeight * 7 / 8 - 120;
+    const int shipX = 75;
+    const int shipY = g_hudHeight * 7 / 8;
+    const int upgradeX = g_hudWidth / 4;
+    const int upgradeY = g_hudHeight * 7 / 8 - 90;
 #endif
     do {
         g_clickRegionCount = 0;
-        int backgroundWidth = DESIGN_WIDTH;
-        int backgroundHeight = DESIGN_HEIGHT;
-        NiTexture* background = LoadInterfaceTexture("pirateInfoBG.dds", 0, 0, &backgroundWidth, &backgroundHeight);
-        DrawHudQuad(background, 0, 0, backgroundWidth, backgroundHeight, 0, 0, g_hudWidth, g_hudHeight,
-                 0xffffffff, s_villainSummaryBackgroundFlags);
 #ifdef PIRATES_MODERN
-        // Widescreen: the 4:3 background centred with black bars; vanilla's fills a 4:3 screen.
-        PillarboxFrame();
+        if (page) {
+            DrawPauseMenuBackdrop(g_pPauseMenu, true);
+        } else
 #endif
+        {
+            int backgroundWidth = DESIGN_WIDTH;
+            int backgroundHeight = DESIGN_HEIGHT;
+            NiTexture* background = LoadInterfaceTexture("pirateInfoBG.dds", 0, 0, &backgroundWidth, &backgroundHeight);
+            DrawHudQuad(background, 0, 0, backgroundWidth, backgroundHeight, 0, 0, g_hudWidth, g_hudHeight,
+                     0xffffffff, s_villainSummaryBackgroundFlags);
+#ifdef PIRATES_MODERN
+            // Widescreen: the 4:3 background centred with black bars; vanilla's fills a 4:3 screen.
+            PillarboxFrame();
+#endif
+        }
         g_screenId |= s_villainSummaryScreenDrawn;
         DrawInterfaceModelAt(-200, g_hudWidth / 8 - 10, g_hudHeight / 2 - 64, spVillain, s_villainSummaryAngle10, 0,
                      0, 280, 0, g_currentScaledInputLogTimeMs);
-        int textLeft = g_hudWidth / 8 - 20;
+        int textLeft = g_hudWidth / 8 - 20 + textX - 30;
         int textTop = g_hudHeight / 2 - g_hudHeight / 3 - 48;
         AddClickRegion(VSR_Text, textLeft, textTop, g_hudWidth / 4 - 32 + textLeft,
                        textTop + g_hudHeight / 3);
@@ -581,7 +659,7 @@ void ShowVillainQuestSummary(int questIndex)
         } else {
             g_textFormatter.SetText("@TOP10", g_topPirateNames[villain]);
         }
-        DrawHudText(NULL, g_strBuffer, 30, g_hudHeight / 2 - 40, s_villainSummaryTextSize, 0xffffffff,
+        DrawHudText(NULL, g_strBuffer, textX, g_hudHeight / 2 - 40, s_villainSummaryTextSize, 0xffffffff,
                     HUD_ALIGN_LEFT, -1, 0);
         g_strBuffer[0] = '\0';
         SummarizeVillainQuest(questIndex);
@@ -615,7 +693,7 @@ void ShowVillainQuestSummary(int questIndex)
             mapCity = quest.destinationCity;
         }
         WordWrap(s_villainSummaryDetailsWrap, 0);
-        DrawHudText(NULL, g_strBuffer, 30, g_hudHeight / 2 - 8, s_villainSummaryDetailsSize, 0xffffffff,
+        DrawHudText(NULL, g_strBuffer, textX, g_hudHeight / 2 - 8, s_villainSummaryDetailsSize, 0xffffffff,
                     HUD_ALIGN_LEFT, -1, 0);
         if (shipIndex > 0) {
             const Ship& villainShip = g_ships[shipIndex];
@@ -625,20 +703,19 @@ void ShowVillainQuestSummary(int questIndex)
                 int angle;
                 int yOffset;
                 GetShipHudModelPose(&xOffset, &size, &angle, &yOffset, (eShipType)villainShip.type);
-                DrawInterfaceModelAt(-30, 75, g_hudHeight * 7 / 8 + yOffset, spShip, angle - s_villainSummaryAngle30,
+                DrawInterfaceModelAt(-30, shipX, shipY + yOffset, spShip, angle - s_villainSummaryAngle30,
                              -s_villainSummaryAngle10, 0, size, -1, 0)
                     ->SetAnimationTime(0, g_currentScaledInputLogTimeMs);
                 g_textFormatter.SetText("Sails on the @SHIPTYPE: '@SHIPNAME'", villainShip.type, g_sTmpShipName);
-                DrawHudText(NULL, g_strBuffer, 30, g_hudHeight * 7 / 8 - 120, s_villainSummaryTextSize,
+                DrawHudText(NULL, g_strBuffer, shipTextX, shipTextY, s_villainSummaryTextSize,
                             0xffffffff, HUD_ALIGN_LEFT, -1, 0);
                 if (quest.flags & VQF_ShipUpgradeKnown) {
                     int row = 0;
                     for (int upgrade = 0; upgrade < s_villainUpgradeCount; ++upgrade) {
                         if (villainShip.upgrades & (1 << upgrade)) {
-                            DrawSceneModelScaled(&g_upgradeIconModels[upgrade], g_hudWidth / 4,
-                                                 g_hudHeight * 7 / 8 - 90 + row, 60.0f);
+                            DrawSceneModelScaled(&g_upgradeIconModels[upgrade], upgradeX, upgradeY + row, 60.0f);
                             g_textFormatter.SetText("@UPGRADE", upgrade);
-                            DrawHudText(NULL, g_strBuffer, g_hudWidth / 4 + 20, g_hudHeight * 7 / 8 - 88 + row,
+                            DrawHudText(NULL, g_strBuffer, upgradeX + 20, upgradeY + 2 + row,
                                         s_villainSummaryUpgradeSize, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
                             row += s_villainSummaryUpgradeSpacing;
                         }
@@ -668,11 +745,36 @@ void ShowVillainQuestSummary(int questIndex)
                                 s_villainMapDrawHeight, s_villainMapTop);
         DrawSceneModelScaled(spTownIcon, youX - 7, youY - 7, 40.0f);
         AddClickRegion(VSR_You, youX - 9, youY - 9, youX + 9, youY + 9);
-        DrawInterfaceModelAt(-10, g_hudWidth - 21, g_hudHeight - 21, spExit, 0, 0, 0, 60, exitAnimation,
-                     g_currentScaledInputLogTimeMs);
-        int exitLeft = g_hudWidth - 43;
-        int exitTop = g_hudHeight - 35;
-        AddClickRegion(VSR_Exit, exitLeft, exitTop, exitLeft + 38, exitTop + 28);
+#ifdef PIRATES_MODERN
+        if (page) {
+            // The tab's arrows (its buttons, quest/TreasureMaps.cpp), with the map pages' regions and labels.
+            int arrowY = g_hudHeight / 2 - 9;
+            if (previous) {
+                int arrowX = g_hudWidth / 15 - 11;
+                AddClickRegion(VSR_PagePrevious, arrowX, arrowY, arrowX + 20, arrowY + 20);
+            }
+            if (next) {
+                int arrowX = g_hudWidth - g_hudWidth / 15 - 9;
+                AddClickRegion(VSR_PageNext, arrowX, arrowY, arrowX + 20, arrowY + 20);
+            }
+            if (g_pPauseMenu->m_hoveredButton == PAUSE_MENU_PAGE_BUTTONS) {
+                g_textFormatter.SetText("Previous");
+                DrawHudText(NULL, g_strBuffer, g_hudWidth / 15, g_hudHeight / 2 + s_villainPageLabelBelow,
+                            g_hudTextSize = s_villainPageLabelSize, 0xffffffff, HUD_ALIGN_CENTRED, -1, 0);
+            } else if (g_pPauseMenu->m_hoveredButton == PAUSE_MENU_PAGE_BUTTONS + 1) {
+                g_textFormatter.SetText("Next");
+                DrawHudText(NULL, g_strBuffer, g_hudWidth - g_hudWidth / 15, g_hudHeight / 2 + s_villainPageLabelBelow,
+                            g_hudTextSize = s_villainPageLabelSize, 0xffffffff, HUD_ALIGN_CENTRED, -1, 0);
+            }
+        } else
+#endif
+        {
+            DrawInterfaceModelAt(-10, g_hudWidth - 21, g_hudHeight - 21, spExit, 0, 0, 0, 60, exitAnimation,
+                         g_currentScaledInputLogTimeMs);
+            int exitLeft = g_hudWidth - 43;
+            int exitTop = g_hudHeight - 35;
+            AddClickRegion(VSR_Exit, exitLeft, exitTop, exitLeft + 38, exitTop + 28);
+        }
         if (g_cursorX != -1 || g_cursorY != -1) {
             int region = HitTestClickRegions(g_cursorX, g_cursorY);
             if (hovered != region) {
@@ -704,6 +806,27 @@ void ShowVillainQuestSummary(int questIndex)
                             0xffffffff, HUD_ALIGN_CENTRED, -1, 0);
                 break;
         }
+#ifdef PIRATES_MODERN
+        if (page) {
+            // The menu's input: left / right the other quests (the arrows' regions too), Escape, Enter (as on the
+            // map pages) and the tabs leave.
+            int key = GetPauseMenuInput(g_pPauseMenu, false);
+            if (dismiss.Accepts(key)) {
+                key = VK_ESCAPE;
+            }
+            if (key == INPUT_KEY_REGION + VSR_PagePrevious) {
+                key = INPUT_KEY_VIRTUAL + VK_LEFT;
+            } else if (key == INPUT_KEY_REGION + VSR_PageNext) {
+                key = INPUT_KEY_VIRTUAL + VK_RIGHT;
+            }
+            if (key == INPUT_KEY_VIRTUAL + VK_LEFT || key == INPUT_KEY_VIRTUAL + VK_RIGHT || key == VK_ESCAPE ||
+                key == MI_PageChanged) {
+                result = key;
+                done = true;
+            }
+            continue;
+        }
+#endif
         RenderFrame(false, 0.0f, NULL);
         Sleep(s_villainSummaryFrameSleepMs);
         int key = GetRawInput(NULL);
@@ -734,7 +857,18 @@ void ShowVillainQuestSummary(int questIndex)
     g_screenId = g_screenStack[g_screenDepth];
     PopWorldLights();
     g_bUpdateEffects = 1;
+#ifdef PIRATES_MODERN
+    if (page) {
+        g_pPauseMenu->m_spBackdrop = menuBackdrop;
+        // The menu's page change (a tab clicked) is kept for its page loop: no flush.
+        return result;
+    }
+    delete legend;
     FlushInput();
+    return result;
+#else
+    FlushInput();
+#endif
 }
 
 // The parchment with the portrait and the text, over the snapshot of the screen.

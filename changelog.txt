@@ -4,6 +4,7 @@ Sid Meier's Pirates! rebuild: everything that differs from the original game (ne
 
 Features
 - Controllers have a pause button at sea and on land: d-pad left, shown on the keypad's Pause key. (game, feature)
+- The pause menu's Treasure Maps tab is now Quests: after your maps it has a page for each villain you are hunting, with where he was last seen, and the arrows flip through them all. It opens on the quest you looked at last. Clicking a quest icon at sea opens it on that quest; on a controller, B does. (game, feature)
 - Cheat console: `hunt raymondo` sends out Baron Raymondo and starts his hunt. (game, feature)
 
 Fixes (always on)
