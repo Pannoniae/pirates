@@ -88,11 +88,16 @@ enum eVillainSummaryRegion {
 // As a page of the Quests tab (docs/features/gamepad.md D53): the text column moves right, clear of the tab's left
 // arrow, and the ship with its upgrades goes under the chart, clear of the tab bar (screen units).
 static const int s_villainPageTextShift = 30;
-static const int s_villainPageShipTextY = 284;
-static const int s_villainPageShipX = s_villainMapLeft + 40;
-static const int s_villainPageShipY = 380;
-static const int s_villainPageUpgradeX = s_villainMapLeft + 140;
-static const int s_villainPageUpgradeY = 314;
+// The caption under the chart's frame, the ship under the text column, its upgrades in two columns of four under the
+// caption (above the tab bar and the legend).
+static const int s_villainPageShipTextX = s_villainMapLeft - 14;
+static const int s_villainPageShipTextY = 298;
+static const int s_villainPageShipX = 110;
+static const int s_villainPageShipY = 360;
+static const int s_villainPageUpgradeX = s_villainMapLeft + 8;
+static const int s_villainPageUpgradeY = 330;
+static const int s_villainPageUpgradeRows = 4;
+static const int s_villainPageUpgradeColumn = 150;
 static const int s_villainPageLabelSize = 67;  // the arrows' Previous / Next, as the map pages draw them
 static const int s_villainPageLabelBelow = 16;
 #endif
@@ -610,7 +615,7 @@ void ShowVillainQuestSummary(int questIndex)
         g_pPauseMenu->m_spBackdrop = LoadInterfaceTexture("pirateInfoBG.dds", 0, 0, &width, &height);
     }
     const int textX = page ? 30 + s_villainPageTextShift : 30;
-    const int shipTextX = page ? s_villainMapLeft : 30;
+    const int shipTextX = page ? s_villainPageShipTextX : 30;
     const int shipTextY = page ? s_villainPageShipTextY : g_hudHeight * 7 / 8 - 120;
     const int shipX = page ? s_villainPageShipX : 75;
     const int shipY = page ? s_villainPageShipY : g_hudHeight * 7 / 8;
@@ -711,12 +716,29 @@ void ShowVillainQuestSummary(int questIndex)
                             0xffffffff, HUD_ALIGN_LEFT, -1, 0);
                 if (quest.flags & VQF_ShipUpgradeKnown) {
                     int row = 0;
+#ifdef PIRATES_MODERN
+                    int column = 0;  // as a page, a second column after s_villainPageUpgradeRows
+                    int shown = 0;
+#endif
                     for (int upgrade = 0; upgrade < s_villainUpgradeCount; ++upgrade) {
                         if (villainShip.upgrades & (1 << upgrade)) {
+#ifdef PIRATES_MODERN
+                            if (page) {
+                                row = shown % s_villainPageUpgradeRows * s_villainSummaryUpgradeSpacing;
+                                column = shown / s_villainPageUpgradeRows * s_villainPageUpgradeColumn;
+                            }
+                            shown++;
+                            DrawSceneModelScaled(&g_upgradeIconModels[upgrade], upgradeX + column, upgradeY + row,
+                                                 60.0f);
+                            g_textFormatter.SetText("@UPGRADE", upgrade);
+                            DrawHudText(NULL, g_strBuffer, upgradeX + column + 20, upgradeY + 2 + row,
+                                        s_villainSummaryUpgradeSize, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
+#else
                             DrawSceneModelScaled(&g_upgradeIconModels[upgrade], upgradeX, upgradeY + row, 60.0f);
                             g_textFormatter.SetText("@UPGRADE", upgrade);
                             DrawHudText(NULL, g_strBuffer, upgradeX + 20, upgradeY + 2 + row,
                                         s_villainSummaryUpgradeSize, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
+#endif
                             row += s_villainSummaryUpgradeSpacing;
                         }
                     }

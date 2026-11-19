@@ -88,6 +88,9 @@ static const unsigned int s_treasureMapInk = 0xff3b250e;
 static const int s_treasureMapTitleY = 12;
 static const int s_treasureMapNoMapRaise = 48;
 static const int s_treasureMapHintBelow = 14;
+#ifdef PIRATES_MODERN
+static const int s_treasureMapLabelAbove = 14;  // a label moved above its feature: its gap to the feature's centre
+#endif
 
 static const int s_treasureMapPieceDraws = 5;  // / (g_difficulty + 1) pieces per call with mode 1
 static const int s_treasureMapCameraDistance = 1000;
@@ -527,7 +530,18 @@ int GiveMapPiece(eMapQuestType questType, int xPosLo, int yPosLo, int mode, bool
                         } else if (pass == 1 && g_strBuffer[0] != '\0') {
                             g_hudTextSize =
                                 feature < MFE_IncaTemple ? s_treasureMapLabelSize : s_treasureMapSceneryLabelSize;
-                            DrawHudText(g_fonts[2], g_strBuffer, screenX, screenY + 8 + x % 3 * 4,
+                            int labelY = screenY + 8 + x % 3 * 4;
+#ifdef PIRATES_MODERN
+                            // A label under a feature in the map's bottom row ran into the search hint below the
+                            // map: such a label goes above its feature instead.
+                            if (!(quest.flags & MQF_HideSearchHint)) {
+                                int labelHeight = (int)GetHudTextHeight(g_fonts[2], g_strBuffer);
+                                if (labelY + labelHeight > g_hudHeight - g_hudHeight / 4 + s_treasureMapHintBelow) {
+                                    labelY = screenY - s_treasureMapLabelAbove - labelHeight;
+                                }
+                            }
+#endif
+                            DrawHudText(g_fonts[2], g_strBuffer, screenX, labelY,
                                         g_hudTextSize, s_treasureMapInk, HUD_ALIGN_CENTRED, -1, 0);
                         }
                     }

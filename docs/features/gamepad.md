@@ -268,8 +268,10 @@ Challenge list ("Exit Challenge Settings") and the Load list's Cancel (the origi
   arrows and d-pad left / right flip through all of them (quest/TreasureMaps.cpp's modern ShowTreasureMapsPage). A
   villain's page is the summary screen in a page mode (quest/VillainQuests.cpp's ShowVillainQuestPage): its
   background (which holds the chart) stands in as the menu's backdrop, the tab bar over it, no sword, the text column
-  moved right of the left arrow and the ship with its upgrades moved under the chart, clear of the tab bar (mocked
-  up and agreed first). The page shown is remembered (m_treasureMap) for the next opening. **B at sea and on land**
+  moved right of the left arrow; the ship's caption under the chart's frame, the ship under the text column and its
+  upgrades in two columns of four under the caption, clear of the tab bar and the legend (the first layout, the whole
+  block under the chart, ran into the frame and the tabs with a known ship: the user's test). Feature labels in a map's
+  bottom row go above their feature, clear of the search hint (the original's layout put them on it). The page shown is remembered (m_treasureMap) for the next opening. **B at sea and on land**
   opens it, or says "No current quests." when there are none; **a HUD quest icon click** opens it on that quest
   (the original opened the map or the summary as a screen of its own; taverns and governors still open the summary
   that way). Legends and the Controller Layout page say "<B> Quests"; the right stick's "Move pointer" went.- Fixed on the way (branch-only, no changelog line): the intro movies crashed with a pad in (the legend's glyphs over

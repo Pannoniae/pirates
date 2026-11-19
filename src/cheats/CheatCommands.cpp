@@ -1163,7 +1163,14 @@ static bool CmdHunt(int, char** argv, CheatOutput& out) {
         out.Print("Raymondo's hunt cannot start (every relative is found).");
         return false;
     }
-    out.Print("Raymondo is at sea.");
+    // Everything about him known, as the taverns' rumours would tell it in time.
+    for (int quest = 0; quest < VILLAIN_QUEST_COUNT; quest++) {
+        if (g_villainQuests[quest].type == VQ_HuntRaymondo) {
+            g_villainQuests[quest].flags |=
+                VQF_ShipNameKnown | VQF_ShipUpgradeKnown | VQF_BaseCityKnown | VQF_SpecialMoveKnown;
+        }
+    }
+    out.Print("Raymondo is at sea, his ship and its upgrades known.");
     return true;
 }
 
@@ -1242,7 +1249,7 @@ static const CheatCommand s_cheatCommands[] = {
     {"enemy", "sails|crew|hull <n>", "the enemy's damage or crew in a sea battle", CmdEnemy, 2, {CNL_EnemyPart}},
     {"immortal", "on|off", "the landing party's troops lose no men", CmdImmortal, 1, {CNL_OnOff}},
     {"map", "treasure|relatives|lostcity|hideout full", "a whole quest map", CmdMap, 2, {CNL_MapQuest, CNL_Full}},
-    {"hunt", "raymondo", "starts Baron Raymondo's hunt", CmdHunt, 1, {CNL_Villain}},
+    {"hunt", "raymondo", "starts Baron Raymondo's hunt, all about him known", CmdHunt, 1, {CNL_Villain}},
     {"dance", "auto|perfect on|off", "the dance steps itself, or every step is on the beat", CmdDance, 2,
      {CNL_DanceMode, CNL_OnOff}},
     {"duel", "win", "wins the duel", CmdDuel, 1, {CNL_DuelAction}},
