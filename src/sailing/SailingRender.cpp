@@ -103,6 +103,9 @@ static const int s_shoreTelescopeFar2 = 8000;
 static const int s_seaTelescopeFar = 35000;
 static const int s_seaTelescopeFar1 = 45000;
 static const int s_seaTelescopeFar2 = 55000;
+#ifdef PIRATES_BUGFIX
+static const int s_overheadNearPlaneMin = 200;  // the overhead view's nearest near plane
+#endif
 
 #ifdef PIRATES_MODERN
 int g_sailingRenderFrame;
@@ -197,7 +200,18 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
             distance = 500;
             cameraDistance = distance;
         }
+#ifdef PIRATES_BUGFIX
+        // The near plane follows the zoom level in, and past level -12 (the keyboard's nearest is -13, the pad's -18)
+        // it reached 0 and went behind the camera: the depth buffer lost its precision and the sea flickered in
+        // colours. It stops at s_overheadNearPlaneMin, well short of the camera's nearest distance.
+        int nearPlane = g_zoomLevel * 80 + 1000;
+        if (nearPlane < s_overheadNearPlaneMin) {
+            nearPlane = s_overheadNearPlaneMin;
+        }
+        SetCameraNearFar(g_spCamera, (float)nearPlane, (float)(g_zoomLevel * 80 + 75000));
+#else
         SetCameraNearFar(g_spCamera, (float)(g_zoomLevel * 80 + 1000), (float)(g_zoomLevel * 80 + 75000));
+#endif
         PlaceCamera(g_cameraTargetX, g_cameraTargetY - distance * 128 / 40, distance * 80 / 40, 0, ANGLE_DEGREES(30), 0,
                      ANGLE_DEGREES(50));
         g_worldTextHeading = 0;
