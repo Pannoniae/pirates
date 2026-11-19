@@ -122,8 +122,10 @@ bool CanStepSeaZoom(int step)
     if (g_gameFlags & GF_CloseView) {
         return true;
     }
-    int distance = GetOverheadCameraDistance(g_zoomLevel);
-    return step < 0 ? distance > s_overheadCameraNearest : distance < s_overheadCameraFarthest;
+    // The step is taken when the camera can reach the next level's distance: it eases towards it (a tenth of the gap
+    // a frame) and stops there, rather than running into its clamp at speed.
+    int distance = GetOverheadCameraDistance(g_zoomLevel + step);
+    return step < 0 ? distance >= s_overheadCameraNearest : distance <= s_overheadCameraFarthest;
 }
 #endif
 

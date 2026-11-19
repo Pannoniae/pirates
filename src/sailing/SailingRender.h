@@ -19,8 +19,8 @@ extern int g_shipHailPercent;
 // SailingRender's calls, paused or not: the pad's zoom takes a level a frame (input/Input.cpp).
 extern int g_sailingRenderFrame;
 // The overhead view's camera stops at its nearest and farthest distance while the zoom level goes on; a step of the
-// level (-1 in, +1 out) changes the view only while the camera is short of that end. The chase view takes every
-// level.
+// level (-1 in, +1 out) is taken only when the camera can reach that level's distance, so it eases to a stop at either
+// end. The chase view takes every level.
 bool CanStepSeaZoom(int step);
 #endif
 
