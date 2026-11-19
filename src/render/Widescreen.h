@@ -112,6 +112,10 @@ private:
 // itself takes off the cursor.
 extern int g_hudDrawShiftX;
 extern int g_hudDrawShiftY;
+// A fraction of a HUD unit the HUD primitives add as well (DrawHudText, DrawHudQuad, DrawHudModel): the map's items
+// follow its chart's exact scroll with it (ui/MapScreen.cpp); 0 elsewhere.
+extern float g_hudDrawSubX;
+extern float g_hudDrawSubY;
 
 // The aspect cap of the scene seen through the camera at this depth of the camera stack (0: none). PushCamera clears
 // it, PushModelCamera sets SET_SCENE_ASPECT_CAP.

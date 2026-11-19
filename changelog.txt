@@ -1,5 +1,10 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== Unreleased ==
+
+Fixes (always on)
+- Fixed the world map's town names, icons and notes wobbling against the map while it scrolls. (game)
+
 == 0.4.4 (2026-11-19) ==
 
 Fixes (always on)

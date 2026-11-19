@@ -978,8 +978,8 @@ SceneModel* DrawHudModel(SceneModel* model, int x, int y, float scale, float rot
                 model->m_pRoot->SetScale(fabsf(scale * 0.01f));
 #ifdef PIRATES_MODERN
                 // HUD anchoring: moved with its group (HudAnchorScope); vanilla has no anchoring.
-                model->m_pRoot->SetTranslate(x + g_hudDrawShiftX - g_interfaceWidth / 2, -depth,
-                                             -(y + g_hudDrawShiftY - g_interfaceHeight / 2));
+                model->m_pRoot->SetTranslate(x + g_hudDrawShiftX + g_hudDrawSubX - g_interfaceWidth / 2, -depth,
+                                             -(y + g_hudDrawShiftY + g_hudDrawSubY - g_interfaceHeight / 2));
 #else
                 model->m_pRoot->SetTranslate(x - g_interfaceWidth / 2, -depth, -(y - g_interfaceHeight / 2));
 #endif

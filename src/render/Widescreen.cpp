@@ -121,6 +121,8 @@ LPARAM MapMouseLParam(LPARAM lParam) {
 bool g_bHudAnchor = true;
 int g_hudDrawShiftX;
 int g_hudDrawShiftY;
+float g_hudDrawSubX;
+float g_hudDrawSubY;
 
 // The HUD anchor box's width in back-buffer pixels: the screen's, at most 16:9 of its height and at most the current
 // scene's cap, never narrower than the interface rectangle.

@@ -1,5 +1,6 @@
 #include "ui/MapScreen.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -211,13 +212,60 @@ void GetCityDescription(int cityIndex)
     strcat(g_strBuffer, "\n");
 }
 
+#ifdef PIRATES_MODERN
+// While alive, the HUD primitives take the map scroll's fraction of a HUD unit (MapPositionToScreen): the items drawn
+// meanwhile move with the chart exactly.
+struct MapItemSubShift {
+    MapItemSubShift(int zoom, int originX, int originY)
+    {
+        double scrollX = (double)originX * g_hudWidth * zoom / s_mapViewWidth;
+        double scrollY = (double)originY * (g_hudHeight - s_mapViewBottomBand) * zoom / s_mapViewHeight;
+        g_hudDrawSubX = -(float)(scrollX - floor(scrollX));
+        g_hudDrawSubY = -(float)(scrollY - floor(scrollY));
+    }
+    ~MapItemSubShift()
+    {
+        g_hudDrawSubX = 0.0f;
+        g_hudDrawSubY = 0.0f;
+    }
+};
+
+// The other way round, for what an overlay draws in a fixed place (a route's title box) among the map's items.
+struct NoMapItemSubShift {
+    NoMapItemSubShift() : m_savedX(g_hudDrawSubX), m_savedY(g_hudDrawSubY)
+    {
+        g_hudDrawSubX = 0.0f;
+        g_hudDrawSubY = 0.0f;
+    }
+    ~NoMapItemSubShift()
+    {
+        g_hudDrawSubX = m_savedX;
+        g_hudDrawSubY = m_savedY;
+    }
+    float m_savedX;
+    float m_savedY;
+};
+#endif
+
 bool MapPositionToScreen(int xPosMed, int yPosMed, int zoom, int originX, int originY, int* x, int* y)
 {
     int mapX = ScaleToRange(xPosMed, 0, MAP_WIDTH * MED_PER_LO, s_mapImageWidth, s_mapImageLeft);
     int mapY = ScaleToRange(MAP_HEIGHT * MED_PER_LO - yPosMed, 0, MAP_HEIGHT * MED_PER_LO, s_mapImageHeight,
                             s_mapImageTop);
+#ifdef PIRATES_MODERN
+    // The chart scrolls by exactly zoom bitmap pixels an origin step (DrawMapImage), a fraction of a HUD unit's worth
+    // the original's whole units could not follow: each item was truncated anew every frame, so the labels wobbled
+    // against the chart while it scrolled. Each item keeps its own rounding (constant while scrolling) less the
+    // scroll's whole units; the scroll's fraction is the HUD's sub-unit shift while the items are drawn
+    // (MapItemSubShift).
+    double scaleX = (double)g_hudWidth * zoom / s_mapViewWidth;
+    double scaleY = (double)(g_hudHeight - s_mapViewBottomBand) * zoom / s_mapViewHeight;
+    *x = (int)floor(mapX * scaleX + 0.5) - (int)floor(originX * scaleX);
+    *y = (int)floor(mapY * scaleY + 0.5) - (int)floor(originY * scaleY);
+#else
     *x = (mapX - originX) * g_hudWidth * zoom / s_mapViewWidth;
     *y = (mapY - originY) * (g_hudHeight - s_mapViewBottomBand) * zoom / s_mapViewHeight;
+#endif
     return -(g_hudWidth / 2) <= *x && *x <= g_hudWidth * 3 / 2 && -(g_hudHeight / 2) <= *y
         && *y <= g_hudHeight * 3 / 2;
 }
@@ -267,6 +315,9 @@ int DrawShipRouteOverlay(const MapView* view)
             g_pCurrentFont = g_pDefaultFont;
             int width = (int)(g_interfaceWidth * MeasureText(g_pDefaultFont, s_mapRouteTitle, false) / g_windowWidth
                               * size * 0.01f);
+#endif
+#ifdef PIRATES_MODERN
+            NoMapItemSubShift fixedTitle;  // the title box stays put while the chart scrolls
 #endif
             int left = g_hudWidth / 2 - width / 2 - 16;
             if (width + 32 > s_routeTitleHeight) {
@@ -386,6 +437,9 @@ int DrawCityRouteOverlay(const MapView* view)
         g_pCurrentFont = g_pDefaultFont;
         int width = (int)(g_interfaceWidth * MeasureText(g_pDefaultFont, s_mapRouteTitle, false) / g_windowWidth
                           * size * 0.01f);
+#endif
+#ifdef PIRATES_MODERN
+        NoMapItemSubShift fixedTitle;  // the title box stays put while the chart scrolls
 #endif
         int left = g_hudWidth / 2 - width / 2 - 16;
         if (width + 32 > s_cityRouteTitleHeight) {
@@ -1358,6 +1412,10 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
             AddClickRegion(MAP_REGION_WEALTH, left + 56, top + 58, left + 75, top + 74);
         }
 
+#ifdef PIRATES_MODERN
+        {
+            MapItemSubShift itemSub(zoom, originX, originY);
+#endif
         for (int pass = MAP_PASS_ICONS; pass < MAP_PASS_COUNT; ++pass) {
             for (int city = 0; city < CITY_COUNT; ++city) {
                 const CityStats& stats = g_cityStats[city];
@@ -1637,6 +1695,9 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
             }
         }
 
+#ifdef PIRATES_MODERN
+        }
+#endif
 #if defined(PIRATES_MODERN) && WIDESCREEN_WIDE_MAP
         // Widescreen: the torn edge along the bottom is stretched across the whole screen with the map; vanilla's
         // spans the 640 layout. The panel and the compass stay where the zoom and scroll buttons are.
@@ -1726,6 +1787,9 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
             view.originX = originX;
             view.originY = originY;
             ClampMapOrigin(zoom, &originX, &originY);
+#ifdef PIRATES_MODERN
+            MapItemSubShift overlaySub(view.zoom, view.originX, view.originY);
+#endif
             if (overlay(&view) != 0) {
                 continue;
             }
