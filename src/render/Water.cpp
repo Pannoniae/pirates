@@ -258,7 +258,17 @@ void Water::MirrorReflectedScene(bool mirror) {
                 continue;
             }
             NiMatrix3 rotate = spObject->GetRotate();
+#ifdef PIRATES_BUGFIX
+            // The whole height row: a model's height in the world comes from all three of its axes once it heels or
+            // pitches (a ship at sea), and the original scaled only the vertical axis's share, so a rocking ship's
+            // mirror image was sheared rather than mirrored, and swept across the reflection as it rocked (the deep
+            // sea's tint flickering at the nearest zooms, where the flagship fills the view).
+            for (int column = 0; column < 3; column++) {
+                rotate.SetEntry(2, column, rotate.GetEntry(2, column) * scale);
+            }
+#else
             rotate.SetEntry(2, 2, rotate.GetEntry(2, 2) * scale);
+#endif
             spObject->SetRotate(rotate);
             UpdateDownwardPassVisible(spObject, 0.0f, false);
         }
