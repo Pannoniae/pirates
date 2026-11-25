@@ -1,5 +1,13 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== 0.4.6 (2026-11-25) ==
+
+Fixes (always on)
+- Fixed towns, forts and clouds vanishing from the sea's reflection after a land battle at the highest Water Detail, until the options were touched or the game restarted. (game)
+
+Gameplay fixes (on by default; each has a Config.ini key to turn it off)
+- Towns you sacked and handed to a new governor can be attacked again. Vanilla gave them no attack option at all, by sea or on foot, until you next divided the plunder. (game, gameplay fix: `AppointedTownAttack`)
+
 == 0.4.5 (2026-11-20) ==
 
 Fixes (always on)
