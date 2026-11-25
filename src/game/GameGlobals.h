@@ -742,6 +742,7 @@ enum eGameplayFix {
     FIX_DanceHeardBeat,        // the dance judges the steps by the music as it is heard, not as far as it is mixed
     FIX_DanceLateFlourish,     // the dance's flourish just before the downbeat takes the coming step, not the one ending
     FIX_DanceSymmetricFlourish,  // the dance's flourish window is as wide before the downbeat as after it
+    FIX_AppointedTownAttack,   // a town the player gave a governor can be attacked before the plunder is next divided
     FIX_COUNT
 };
 extern bool g_fixEnabled[FIX_COUNT];

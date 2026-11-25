@@ -657,7 +657,14 @@ bool VisitTown(int cityIndex)
     PushTownScreenState();
     CityStats& stats = g_cityStats[cityIndex];
     City& town = g_cities[cityIndex];
-    if (cityIndex < MAJOR_CITY_COUNT && !(stats.flags & CF_PlayerInstalledGovernor)) {
+#ifdef PIRATES_MODERN
+    // Gameplay fix (FIX_AppointedTownAttack): a town the player gave a governor is approached like any other. The
+    // original skipped the approach for it (and so the attack, by sea or on foot) until the plunder was next divided.
+    bool appointed = (stats.flags & CF_PlayerInstalledGovernor) && !IsFixEnabled(FIX_AppointedTownAttack);
+#else
+    bool appointed = (stats.flags & CF_PlayerInstalledGovernor) != 0;
+#endif
+    if (cityIndex < MAJOR_CITY_COUNT && !appointed) {
         // A town that hates the player (or any town, to a landing party) has to be approached first.
         int favor = g_player.favorWithNations[stats.nation] + town.playerFavor;
         if (favor < g_difficulty - s_townHostileFavorMargin ||
