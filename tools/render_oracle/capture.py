@@ -116,6 +116,12 @@ VIEWS = {
     # Leave the town (any choice past the options leaves) and sail on: the count starts when the card is answered.
     'open_sea': dict(action=6, mode='quickstart', town=6, gate_town=True, gate=(0, None), frames=300,
                      about='quick start, the town card answered "sail away", 300 frames later'),
+    # open_sea with the storm put on the flagship's course at the first frame after the gate (seed 1: the ship sails
+    # west at about 32 med a frame along y 135500 and reaches it at about frame 200). `pokes`: (global, size, value)
+    # written at that frame (element 0 of an array).
+    'storm': dict(action=6, mode='quickstart', town=6, gate_town=True, gate=(0, None), frames=400,
+                  pokes=[('g_stormXMed', 4, 296000), ('g_stormYMed', 4, 135500)],
+                  about='open_sea with the storm put on the flagship\'s course at the gate, 400 frames'),
     'pedia': dict(action=9, mode='pedia', gate=(0xc9930, 'Pedia::Run'), frames=100,
                   about='the Pirate-pedia (main menu action 9), its first page'),
     # A new career through the real menus (action 0; ours: the menu script's Enter, no /mode).
@@ -529,6 +535,9 @@ def capture_original(view, seed, frames, timeout, answer_boxes=False):
         st['frames'] += 1
         if st['frames'] == 1:
             gate_dump(d)   # the state at the first RenderFrame after the gate (ours: the same point)
+            for name, size, value in v.get('pokes', ()):
+                d.write(BASE + state_rva(name), value.to_bytes(size, 'little'))
+                r.note('poked %s = %d' % (name, value))
         # The player's ship (g_ships[0]): xPosHi, yPosHi, heading, speed, as the game holds them.
         x, y, hd, sp = struct.unpack('<iiii', d.read(VA_SHIPS + 0xc, 16))
         st.setdefault('ship', []).append((st['frames'], x, y, hd, sp))
@@ -973,8 +982,10 @@ def cdb_script(view, seed, frames, side='ours'):
     pe = pefile.PE(os.path.join(OURS_DIR, 'pirates64.exe'), fast_load=True)
     sec = [s for s in pe.sections if s.Name.rstrip(b'\0') == b'.data'][0]
     gate_bin = os.path.join(TRACES, view, side + '_gate.bin').replace('\\', '/')
-    flash = ('.if (@$t4 == 1) { .writemem \\"%s\\" pirates64+0x%x L?0x%x }; '
-             % (gate_bin, sec.VirtualAddress, sec.Misc_VirtualSize)) + flash
+    pokes = ''.join('%s pirates64!%s 0x%x; .echo poked %s; ' % ({4: 'ed', 1: 'eb'}[size], name, value, name)
+                    for name, size, value in v.get('pokes', ()))
+    flash = ('.if (@$t4 == 1) { .writemem \\"%s\\" pirates64+0x%x L?0x%x; %s}; '
+             % (gate_bin, sec.VirtualAddress, sec.Misc_VirtualSize, pokes)) + flash
     lines.append('bp pirates64!RenderFrame "' + tick + '.if (@$t3) { r $t4 = @$t4 + 1; ' + flash +
                  '.if (@$t4 >= 0n%d) { .echo exiting; r rcx = 0; r rip = kernel32!ExitProcess } }; gc"' % frames)
     lines += ['g', 'kpn 40', 'q']
