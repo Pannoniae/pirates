@@ -30,6 +30,7 @@
 #include "render/FrameRender.h"
 #include "render/HudDraw.h"
 #include "render/SceneModel.h"
+#include "render/Water.h"
 #include "render/Widescreen.h"
 #include "sailing/SailingLoop.h"
 #include "ui/FxWidgets.h"
@@ -484,6 +485,11 @@ DuelOutcome RunLandBattle(int city)
         }
     }
     EndLandBattle();
+#ifdef PIRATES_BUGFIX
+    // DrawLandBattle lowers the sea from detail 3 to 2 for the battle and nothing put it back: the town menu restores
+    // the sea's current detail, so the towns and clouds stayed out of the reflection until the options were touched.
+    g_pWater->SetDetail(g_waterDetail);
+#endif
 
     int men = 0;
     for (int i = 0; i < LAND_UNITS_PER_SIDE; i++) {
