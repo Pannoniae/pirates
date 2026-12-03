@@ -1,9 +1,11 @@
 # Sid Meier's Pirates! (2004), rebuilt
 
-Note from Pan: apologies for the deluge of slop here, this was a "hands-off" (or in other words, quite vibecoded) project. I've always loved playing Pirates! but the lack of widescreen and clunky controls always drove me mad.
-Not to speak about the part where I alt-tab and the game crashes randomly, making it a game of twisted Russian Roulette of whether my last battle would get lost and get to reload at the latest arrival ;)
-
-The good news is that Claude doesn't get tired staring at Assembly, so here we fucking go!
+> Note from Pan: apologies for the deluge of slop here, this was a "hands-off" (or in other words, quite vibecoded)
+> project. I've always loved playing Pirates! but the lack of widescreen and clunky controls always drove me mad.
+> Not to speak about the part where I alt-tab and the game crashes randomly, making it a game of twisted Russian
+> Roulette of whether my last battle would get lost and get to reload at the latest arrival ;)
+>
+> The good news is that Claude doesn't get tired staring at Assembly, so here we fucking go!
 
 The 2004 Firaxis remake of Sid Meier's Pirates!, decompiled function by function into C++ and rebuilt as a native
 64-bit Windows game. The reconstruction plays the same as the original; on top of it come the things the original
