@@ -2,8 +2,8 @@
 
 The game was linked against Gamebryo 1.1.2, which exists only as x86 VC7.1 libraries. The modern
 build needs an engine the installed compiler can build for x64, and the nearest source is 1.2.2
-(artifacts/extracted/gamebryo_1.2_source, not in git). The source stays where it is; what this
-project adds is a patch, third_party/gamebryo-1.2.2/port.patch, kept in git.
+(third_party/gamebryo-1.2.2/source, checked in as it came). The source stays as it is; what this
+project adds is a patch beside it, third_party/gamebryo-1.2.2/port.patch.
 
     python tools/gamebryo/port.py prepare [--force]   copy the libraries the game links to build/gamebryo/src
                                                       and apply the patch
@@ -24,7 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), 'pirlib'))
 import paths
 
-PRISTINE = os.path.join(paths.ARTIFACTS, 'extracted', 'gamebryo_1.2_source')
+PRISTINE = os.path.join(paths.ROOT, 'third_party', 'gamebryo-1.2.2', 'source')
 WORK = os.path.join(paths.BUILD, 'gamebryo', 'src')
 PATCH = os.path.join(paths.ROOT, 'third_party', 'gamebryo-1.2.2', 'port.patch')
 # library -> (directory under the source root, project configuration)

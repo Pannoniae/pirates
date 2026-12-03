@@ -43,10 +43,32 @@ def msbuild():
     sys.exit('MSBuild not found (vswhere)')
 
 
+def engine(platform):
+    """The modern build's Gamebryo 1.2.2 (tools/gamebryo/port.py), made once per architecture when it is missing:
+    the patched working copy, the libraries, and the props file pirates.vcxproj imports."""
+    sys.path.insert(0, str(ROOT / 'tools' / 'gamebryo'))
+    import port
+    arch = 'x64' if platform == 'x64' else 'x86'
+    gb = ROOT / 'build' / 'gamebryo'
+    steps = []
+    if not (gb / 'src').is_dir():
+        steps.append(['prepare'])
+    if not all((gb / arch / (lib + '.lib')).exists() for lib in port.LIBS):
+        steps.append(['build'] + (['--x86'] if arch == 'x86' else []))
+    if not (gb / 'gamebryo.props').exists():
+        steps.append(['props'])
+    for s in steps:
+        print('engine: port.py ' + ' '.join(s))
+        if subprocess.run([sys.executable, str(ROOT / 'tools' / 'gamebryo' / 'port.py')] + s, cwd=ROOT).returncode:
+            sys.exit('engine: port.py %s failed' % s[0])
+
+
 def build(configuration, platform, matching=False, compile_only=False, verbose=False):
     props = ['Configuration=' + configuration, 'Platform=' + platform]
     if matching:
         props.append('PiratesMatching=true')
+    else:
+        engine(platform)
     cmd = [msbuild(), str(ROOT / 'pirates.vcxproj'), '/nologo', '/m', '/v:' + ('n' if verbose else 'm'),
            '/p:' + ';'.join(props)]
     if compile_only:

@@ -95,9 +95,10 @@
   <!-- Modern: a different set of libraries, because the original's exist only for x86 and VC7.1.
          engine  Gamebryo 1.2.2 built from source with the installed compiler (tools/gamebryo/port.py: prepare,
                  build, props; build\gamebryo\gamebryo.props says where the headers and libraries are)
-         D3DX    Microsoft's redistributable d3dx9_43 (artifacts\extracted\dxsdk_d3dx), headers and import libraries
-         Miles   9.3 (artifacts\extracted\miles-9.3)
-         Bink    the med2 project's binkw64 / binkw32 with their header (artifacts\extracted\bink-med2)
+         D3DX    Microsoft's redistributable d3dx9_43 (third_party\d3dx9), headers and import libraries
+         Miles   9.3 (third_party\miles-9.3)
+         Bink    the med2 project's binkw64 / binkw32 with their header (third_party\bink)
+       All checked in, with the engine's source (third_party\gamebryo-1.2.2\source): a clone builds on its own.
        The installed SDK comes first, so its d3d9.h and windows.h win. -->
   <Import Project="$(ProjectDir)build\gamebryo\gamebryo.props" Condition="'$(PiratesMatching)'!='true' And Exists('$(ProjectDir)build\gamebryo\gamebryo.props')" />
   <PropertyGroup Condition="'$(PiratesMatching)'!='true'">
@@ -107,15 +108,15 @@
     <PiratesMilesArch Condition="'$(Platform)'!='x64'">win32</PiratesMilesArch>
     <PiratesMilesLib Condition="'$(Platform)'=='x64'">mss64.lib</PiratesMilesLib>
     <PiratesMilesLib Condition="'$(Platform)'!='x64'">mss32.lib</PiratesMilesLib>
-    <PiratesD3dx>$(ProjectDir)artifacts\extracted\dxsdk_d3dx\build\native\</PiratesD3dx>
-    <PiratesMiles9>$(ProjectDir)artifacts\extracted\miles-9.3\</PiratesMiles9>
-    <PiratesBink>$(ProjectDir)artifacts\extracted\bink-med2\</PiratesBink>
+    <PiratesD3dx>$(ProjectDir)third_party\d3dx9\build\native\</PiratesD3dx>
+    <PiratesMiles9>$(ProjectDir)third_party\miles-9.3\</PiratesMiles9>
+    <PiratesBink>$(ProjectDir)third_party\bink\</PiratesBink>
     <PiratesBinkLib Condition="'$(Platform)'=='x64'">binkw64.lib</PiratesBinkLib>
     <PiratesBinkLib Condition="'$(Platform)'!='x64'">binkw32.lib</PiratesBinkLib>
     <!-- x64: Direct3D 9 is imported from d3d9x64.dll (DXVK's x64 d3d9.dll, renamed, so the 32-bit original in the same
          folder keeps loading the system d3d9): an import library made from third_party\d3d9x64\d3d9x64.def by the
          PiratesD3d9x64Lib target, in place of the SDK's d3d9.lib. Win32 keeps d3d9.lib. -->
-    <PiratesDxvk>$(ProjectDir)artifacts\dxvk\</PiratesDxvk>
+    <PiratesDxvk>$(ProjectDir)third_party\dxvk\</PiratesDxvk>
     <PiratesD3d9Lib Condition="'$(Platform)'=='x64'">$(IntDir)d3d9x64.lib</PiratesD3d9Lib>
     <PiratesD3d9Lib Condition="'$(Platform)'!='x64'">d3d9.lib</PiratesD3d9Lib>
     <!-- SDL3 (checked in at third_party\SDL3, the release's VC development package without the PDBs, the test
@@ -665,7 +666,7 @@
     </ItemGroup>
     <Copy SourceFiles="@(PiratesMilesPlugins)" DestinationFolder="$(OutDir)miles9" SkipUnchangedFiles="true" />
     <!-- x64: DXVK's d3d9.dll as d3d9x64.dll, the exe's static Direct3D 9 import (python tools/package/fetch_dxvk.py
-         puts the pinned version at artifacts\dxvk\d3d9x64.dll). Without it the exe does not start. -->
+         puts the pinned version at third_party\dxvk\d3d9x64.dll). Without it the exe does not start. -->
     <Copy Condition="'$(Platform)'=='x64' And Exists('$(PiratesDxvk)d3d9x64.dll')" SourceFiles="$(PiratesDxvk)d3d9x64.dll"
           DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
     <!-- The game's data beside the exe (WinMain wants Assets\Pak0.FPK there): junctions to a copy of the install's
@@ -679,7 +680,7 @@
     <Exec Condition="!Exists('$(OutDir)custom') And Exists('$(PiratesAssetsDir)custom')"
           Command="mklink /J &quot;$(OutDir)custom&quot; &quot;$(PiratesAssetsDir)custom&quot;" />
     <Warning Condition="'$(Platform)'=='x64' And !Exists('$(PiratesDxvk)d3d9x64.dll')"
-             Text="artifacts\dxvk\d3d9x64.dll is missing (python tools/package/fetch_dxvk.py): pirates64.exe imports it and will not start without it." />
+             Text="third_party\dxvk\d3d9x64.dll is missing (python tools/package/fetch_dxvk.py): pirates64.exe imports it and will not start without it." />
   </Target>
 
   <!-- x64 modern: the d3d9x64.dll import library (see PiratesD3d9Lib). lib.exe is on the PATH the C++ targets set. -->

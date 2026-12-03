@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fetch DXVK's x64 d3d9.dll and its licence into artifacts/dxvk/<version>/, and the DLL as artifacts/dxvk/d3d9x64.dll.
+"""Fetch DXVK's x64 d3d9.dll and its licence into third_party/dxvk/<version>/, and the DLL as third_party/dxvk/d3d9x64.dll.
 
     python tools/package/fetch_dxvk.py              # the version pinned in tools/package/dxvk.lock.toml
     python tools/package/fetch_dxvk.py --latest     # the project's latest GitHub release; rewrites the lock
@@ -8,7 +8,7 @@ The release tarball's sha256 is checked against GitHub's asset digest (and again
 records the version, the tarball's and the DLL's sha256. package.py refuses a d3d9.dll whose hash is not the lock's.
 Only x64/d3d9.dll is taken from the tarball; nothing in it is run. The modern x64 build imports Direct3D 9 from
 d3d9x64.dll (third_party/d3d9x64/d3d9x64.def), so the 32-bit original in the same folder keeps the system d3d9;
-pirates.vcxproj copies artifacts/dxvk/d3d9x64.dll next to the exe, package.py ships it under that name.
+pirates.vcxproj copies third_party/dxvk/d3d9x64.dll next to the exe, package.py ships it under that name.
 """
 import argparse
 import hashlib
@@ -58,10 +58,10 @@ def main():
         sys.exit(f'no {LOCK.name}: run with --latest once')
     tag, version, url, digest = release(None if a.latest else lock['tag'])
 
-    out = ROOT / 'artifacts' / 'dxvk' / version
+    out = ROOT / 'third_party' / 'dxvk' / version
     dll_path = out / 'x64' / 'd3d9.dll'
     lic_path = out / 'LICENSE'
-    renamed = ROOT / 'artifacts' / 'dxvk' / 'd3d9x64.dll'
+    renamed = ROOT / 'third_party' / 'dxvk' / 'd3d9x64.dll'
     if not a.latest and dll_path.exists() and lic_path.exists() and sha256(dll_path.read_bytes()) == lock['d3d9_sha256']:
         renamed.write_bytes(dll_path.read_bytes())
         print(f'DXVK {version}: already in {out.relative_to(ROOT)}; {renamed.relative_to(ROOT)} refreshed')

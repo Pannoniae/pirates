@@ -4,9 +4,21 @@ __pycache__/
 # Acquired inputs (SDKs, toolchains, archives)
 /artifacts/
 
-# The game's pack archives: over GitHub's 100 MB file limit, and anyone's own install has them.
-# tools/fpk/unfpk.py reads them from here.
-/Assets/*.FPK
+# The game itself: the retail install the tooling reads (the retail05 exe, Assets/ with the pack archives that
+# tools/fpk/unfpk.py reads, unpacked/ that it writes). Anyone's own install has it; it is not ours to publish.
+/Assets/
+/unpacked/
+/custom/
+/Support/
+/miles/
+/Pirates!.exe
+/ChallengePack.exe
+/Mss32.dll
+/binkw32.dll
+/msvcp71.dll
+/msvcr71.dll
+/readme.htm
+/*.url
 
 # Build output and everything regenerable (the Ghidra project lives in build/ghidra)
 /build/

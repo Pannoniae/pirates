@@ -29,7 +29,7 @@ pdb = true
 # DXVK's x64 d3d9.dll under the name the exe imports (third_party/d3d9x64/d3d9x64.def): a d3d9.dll in the game
 # folder would be loaded by the 32-bit original and stop it. No other name: nothing in DXVK is keyed on its file name.
 dest = "d3d9x64.dll"
-src = "artifacts/dxvk/{dxvk}/x64/d3d9.dll"
+src = "third_party/dxvk/{dxvk}/x64/d3d9.dll"
 what = "DXVK {dxvk}, x64: Direct3D 9 on Vulkan (instant alt-tab)"
 
 # dxvk.conf: DXVK reads it from the current directory (the game folder; $DXVK_CONFIG_FILE overrides). Options, if
@@ -42,36 +42,36 @@ optional = true
 
 [[file]]
 dest = "D3DX9_43.dll"
-src = "artifacts/extracted/dxsdk_d3dx/build/native/release/bin/x64/D3DX9_43.dll"
+src = "third_party/d3dx9/build/native/release/bin/x64/D3DX9_43.dll"
 what = "Microsoft D3DX 9 (June 2010), x64"
 
 # Loaded by name by D3DX (not imported) to compile HLSL: the game's .fx effects. Not part of Windows.
 [[file]]
 dest = "D3DCompiler_43.dll"
-src = "artifacts/extracted/dxsdk_d3dx/build/native/release/bin/x64/D3DCompiler_43.dll"
+src = "third_party/d3dx9/build/native/release/bin/x64/D3DCompiler_43.dll"
 what = "Microsoft HLSL compiler (June 2010), x64, used by D3DX"
 
 [[file]]
 dest = "mss64.dll"
-src = "artifacts/extracted/miles-9.3/runtime/win64/mss64.dll"
+src = "third_party/miles-9.3/runtime/win64/mss64.dll"
 what = "Miles Sound System 9.3, x64"
 
 # Nothing imports it and the game makes no MIDI call; shipped so the Miles 9.3 runtime is complete (user: "all").
 [[file]]
 dest = "mss64midi.dll"
-src = "artifacts/extracted/miles-9.3/runtime/win64/mss64midi.dll"
+src = "third_party/miles-9.3/runtime/win64/mss64midi.dll"
 what = "Miles Sound System 9.3 MIDI, x64"
 
 # Miles 9.3's codecs and filters. Not miles\: the game folder's Miles\ is the original's (6.6 plugins in Miles\win32),
 # and Windows names are case-insensitive. AudioDriver::Init sets the redist directory to miles9.
 [[file]]
 dest = "miles9/"
-src = "artifacts/extracted/miles-9.3/runtime/win64/miles/*"
+src = "third_party/miles-9.3/runtime/win64/miles/*"
 what = "Miles 9.3 plugins, x64"
 
 [[file]]
 dest = "binkw64.dll"
-src = "artifacts/extracted/bink-med2/runtime/x64/binkw64.dll"
+src = "third_party/bink/runtime/x64/binkw64.dll"
 what = "Bink Video, x64"
 
 # The gamepad layer (platform/Gamepad.cpp): SDL3's gamepad API, checked in at third_party/SDL3 (docs/features/gamepad.md).
@@ -140,7 +140,7 @@ template = true
 
 [[file]]
 dest = "pirates64_license_dxvk.txt"
-src = "artifacts/dxvk/{dxvk}/LICENSE"
+src = "third_party/dxvk/{dxvk}/LICENSE"
 what = "DXVK's licence (zlib)"
 
 [[file]]
