@@ -25,7 +25,7 @@ gets wrong on a modern PC, each one kept identifiable as a change:
 
 ## Playing it
 
-Download `Pirates64.7z` from [Releases](https://github.com/Pannoniae/pirates/releases) and unpack it into your
+Download `Pirates64.7z` from [Releases](https://github.com/Pannoniae/pirates64/releases) and unpack it into your
 Pirates! folder (the one with `Pirates!.exe` and `Assets`), then run `pirates64.exe`. The original exe beside it
 keeps working, your saves load in both, and nothing of the game's own files is replaced.
 
