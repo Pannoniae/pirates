@@ -1,44 +1,97 @@
-# Pirates! reconstruction
+# Sid Meier's Pirates! (2004), rebuilt
 
-Reconstructing `Pirates!.exe` (the GOG exe: 3,323,288 bytes, PE32 x86, v1.0.2.0 build
-30927, compiled 2007-02-16) as C++ source that behaves the same as the original. No PDB exists; byte-exactness is not the
-bar. Repo shape and tooling are lifted from the ck2 project. `NOTES.md` is the lab
-notebook; this file is just the map.
+Note from Pan: apologies for the deluge of slop here, this was a "hands-off" (or in other words, quite vibecoded) project. I've always loved playing Pirates! but the lack of widescreen and clunky controls always drove me mad.
+Not to speak about the part where I alt-tab and the game crashes randomly, making it a game of twisted Russian Roulette of whether my last battle would get lost and get to reload at the latest arrival ;)
 
-## Layout
+The good news is that Claude doesn't get tired staring at Assembly, so here we fucking go!
+
+The 2004 Firaxis remake of Sid Meier's Pirates!, decompiled function by function into C++ and rebuilt as a native
+64-bit Windows game. The reconstruction plays the same as the original; on top of it come the things the original
+gets wrong on a modern PC, each one kept identifiable as a change:
+
+- **Widescreen at any aspect ratio**, ultrawide included, with the mouse landing where you click, and modern
+  resolutions in the options (the original offers 4:3 only).
+- **Instant alt-tab**: Direct3D 9 runs on Vulkan through [DXVK](https://github.com/doitsujin/dxvk).
+- **WASD controls** as an alternative to the number pad, and **controllers** (Xbox, PlayStation, Switch Pro and most
+  others) with on-screen button prompts.
+- **Fixes for the original's bugs.** Fixes that change how the game plays are on by default and can each be turned
+  off in Options, "Gameplay Fixes...".
+- **Challenge settings**, off by default: Adam Milazzo's Challenge Pack, rebuilt in the game's code.
+- Anisotropic filtering, multi-monitor, a resizable window, Steam presence, crash and freeze reports.
+
+`changelog.txt` lists every difference from the original, newest first.
+
+## Playing it
+
+Download `Pirates64.7z` from [Releases](https://github.com/Pannoniae/pirates/releases) and unpack it into your
+Pirates! folder (the one with `Pirates!.exe` and `Assets`), then run `pirates64.exe`. The original exe beside it
+keeps working, your saves load in both, and nothing of the game's own files is replaced.
+
+You need:
+
+- **The game.** The GOG, Steam or retail CD version. Its data (`Assets/`) is not in this repository.
+- **A graphics card and driver with Vulkan 1.4**, for DXVK. There is no fallback to Windows' Direct3D 9.
+
+The `README.txt` in the archive covers settings, controls, saves and what to send when it crashes.
+
+## Building it
+
+Needs Visual Studio 2022 or newer with the C++ desktop workload, Python 3.11 or newer, and Git on the `PATH`.
+Everything else is in the repository: the engine's source, the libraries and their DLLs.
+
+    python build.py --dev               # Release x64 -> build/msbuild/x64/Release/pirates64.exe
+    python build.py --dev --debug       # Debug
+    python build.py --dev -p Win32      # 32-bit
+    python build.py -b                  # build Release x64 and pack release/Pirates64.7z (needs 7-Zip)
+
+The first build also builds the engine (Gamebryo 1.2.2, from `third_party/gamebryo-1.2.2/source` with our
+`port.patch`), which takes a few minutes; later builds reuse it.
+
+To run or debug what you built, the game needs its data beside the exe. Copy `pirates.user.props.example` to
+`pirates.user.props` and set `PiratesAssetsDir` to a folder holding a **copy** of your install's `Assets` and `custom`
+(the build links them in; the game writes its settings beside them, so not your real install), and `PiratesGameDir`
+for the debugger's working directory.
+
+## How it was made
+
+The target is the GOG `Pirates!.exe` (v1.0.2.0, compiled 2007-02-16, MSVC 7.1 with link-time code generation, no
+PDB). Its code is half statically linked libraries, Gamebryo 1.1.2 and D3DX, matched byte for byte and named; the
+other half, the game's own 2,895 functions, is the reconstruction.
+
+Each function in `src/` is tied to its original by a row in `checks/claims/`. The gate (`tools/gate/`) compiles each
+source file with the game's own compiler, Visual C++ .NET 2003, and compares every function with the original,
+instruction by instruction. `python tools/gate/progress.py` gives the current count. The gate is a way to find
+mistakes, not the goal: the goal is that the game behaves the same.
+
+The game shipped against a modified Gamebryo 1.1.2, which exists only as 32-bit libraries. The 64-bit build uses
+Gamebryo 1.2.2 built from source instead, with Firaxis's changes ported into it (`docs/engine_changes.md`).
 
 | path | what |
 |---|---|
-| `LEDGER.md` | current state, scannable |
-| `NOTES.md` | everything measured, and why |
-| `config.toml` | every machine-specific path, in one place |
-| `tools/pirlib/` | the library: paths, PE reader, Rich header |
-| `tools/ghidra/` | headless Ghidra via PyGhidra: build the project, open it, export facts |
-| `tools/idb/` | export Adam Milazzo's IDA annotations through idalib |
-| `tools/libmatch/` | find a static library's objects in the image byte for byte, and name them |
-| `tools/toolchain/` | raw CD image -> ISO, for unpacking the VS .NET 2003 discs; the cl 13.10 environment; the response-file shim |
-| `tools/map/` | the function and data map between the two compiles, and the IDA export re-addressed through it |
-| `tools/types/` | library types from a cl 13.10 PDB, IDA's types / globals / prototypes into Ghidra, and the generated C++ headers |
-| `tools/gate/` | the per-function gate: compile one file with the original compiler, compare with the original |
-| `tests/pilot/` | the first functions taken through the gate; `tests/toolchain/` the toolchain smoke test |
-| `artifacts/` | acquired inputs, not in git: `dl/` archives, `extracted/`, `toolchain/vs2003`, `prior/` (other people's Pirates! projects) |
-| `src/` | the reconstructed source (nothing yet, only a build placeholder) |
-| `pirates.sln`, `pirates.vcxproj`, `build.py` | the build: `python build.py --matching` (original toolchain, x86) or `python build.py` (modern, x64). `CLAUDE.md`, "Build / run / test" |
-| `build/` | regenerable. `build/<target>/` holds one image's Ghidra project, facts and library matches (`gog` is the target, `retail05` the 2005 compile); `assets/`, `idb/`, scratch |
-| repo root | the retail install, read-only input; its `Pirates!.exe` is the `retail05` image. The target is `artifacts/target/gog/Pirates!.exe`. Both are pinned by hash in `config.toml` |
+| `src/` | the game, by subsystem (`STYLE.md` says how it is written) |
+| `checks/` | which original function each source function is, and the known exceptions |
+| `tools/` | the analysis (scripted Ghidra, the function map between compiles, the library matcher), the gate, the asset tools, the packager |
+| `third_party/` | Gamebryo 1.2.2 (source), D3DX 9, Miles 9.3, Bink, SDL3, DXVK, Steamworks |
+| `docs/` | the feature designs (`docs/features/`), the engine changes, what earlier Pirates! projects established (`docs/prior/`) |
+| `results/` | the gate's verdicts |
+| `NOTES.md`, `LEDGER.md` | the lab notebook, and the state of things |
 
-## Getting started
-
-    python tools/pirlib/paths.py          # resolve paths and verify the pinned target
-    python tools/pirlib/rich.py "Pirates!.exe"   # the toolchain census
-    python tools/ghidra/mkproject.py      # import + auto-analyse (once)
-    python tools/ghidra/export_facts.py   # flat TSV facts -> build/<target>/ghidra/facts
-
-Every tool works on the default target (`gog`); `PIRATES_TARGET=retail05` selects the other.
+The analysis tooling and the matching build (the gate's compiler and the original libraries) read inputs that are
+not in the repository: the game's exe, the VS .NET 2003 discs, the 2003 Platform SDK, the DirectX Summer 2004 SDK
+and the Gamebryo 1.1.2 SDK, all under `artifacts/` (paths in `config.toml`). You only need them to work on the
+reconstruction itself, not to build or play the game.
 
 ## Thanks
 
-To Adam Milazzo (adammil.net). His annotated IDA database of the game is where this reconstruction started, and
-many names in `src/` are his. The Challenge settings (Iron-man careers, slower aging, tenacious top pirates, the
-reformed crew happiness, the minor-nation relations, disguises and artifacts with a use, realistic cannonball speed)
-are his Sid Meier's Pirates! Challenge Pack, rebuilt in the game's code: the ideas and the design are his.
+To **Adam Milazzo** ([adammil.net](http://www.adammil.net)). His annotated IDA database of the game
+(`pirates.idb`) is where this reconstruction started, and many of the names in `src/` are his. The Challenge
+settings (Iron-man careers, slower aging, top pirates who never surrender, a crew that wants paying, the minor-nation
+relations, useful disguises and artifacts, realistic cannonball speed) are his Challenge Pack: the ideas and the
+design are his.
+
+To the other Pirates! projects whose findings are collected in `docs/prior/`: nicolas-found42's
+sid-meiers-pirates, pemfofficial's PEMF, DENYHAX's sidmeierspirates-pvp and twitchplayskh's Pirates-Unbound.
+
+Sid Meier's Pirates! belongs to Firaxis Games and 2K. This is a fan project, not affiliated with them. The
+middleware belongs to its makers: Gamebryo (Gamebase), Miles and Bink (RAD Game Tools), D3DX (Microsoft), DXVK and
+SDL (zlib licence), Steamworks (Valve).

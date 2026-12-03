@@ -32,7 +32,7 @@ Features, on top of the faithful reconstruction and kept identifiable as changes
 
 **The workflow is copied from the ck2 project at `D:\vault\ck2`** (repo shape, `LEDGER.md` / `NOTES.md` discipline, pinned target, headless scripted Ghidra). ck2 works from a full private PDB and Pirates! has none, so its PDB-driven gates (line gate, type extractor, contribution delink) do not exist here; `NOTES.md` lists what carries over. **Read `LEDGER.md` first, and grep `NOTES.md` before concluding anything is new.**
 
-The project is still early: tooling, two Ghidra projects and the build system exist (see "Build / run / test"); there is no reconstructed source. `STYLE.md` has the rules for writing it. What is not decided is listed in `LEDGER.md` under Open: **don't invent answers to those.**
+The modern build plays the whole game from the reconstructed source in `src/` and is released; the repository is public (2026-12-03), with the modern build's libraries checked in under `third_party/` so a clone builds on its own. `STYLE.md` has the rules for writing the source. What is not decided is listed in `LEDGER.md` under Open: **don't invent answers to those.**
 
 ## Commands
 

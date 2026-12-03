@@ -14,8 +14,9 @@ Product: **C++ source that behaves the same as the original** (not byte-exact). 
 Target is the GOG exe. Its `.text` is half Gamebryo 1.1.2 and Summer 2004 D3DX, byte for
 byte; the game's own code is one 1.2 MB band of 2,894 functions. The 2005 compile maps onto
 it almost one to one, so Adam Milazzo's names, types and comments are on the target. The
-original toolchain builds through `pirates.vcxproj`. One pilot function has been written
-and compiles to the original's instructions. Nothing is reconstructed in `src/` yet.
+original toolchain builds through `pirates.vcxproj`. The modern x64 build plays the whole game from `src/`, and is
+released (`changelog.txt`). Gate, 2026-12-03 (`python tools/gate/progress.py`): 2,502 of the 2,895 functions claimed,
+1,895 done (65.5% of the functions, 41.4% of the bytes), 347 open.
 
 ## The work queue, measured (target `gog`)
 
