@@ -592,10 +592,29 @@ void ShowCredits()
             DrawHudModel(picture, (int)(picture->m_width * 0.25f + g_hudWidth / 4),
                       (int)(picture->m_height * 0.25f + y), 50.0f, 0.0f);
         }
+#ifdef PIRATES_MODERN
+        // A unit every 16 ms (the shortest wait the test lets through), the time past it kept for the next. The
+        // original stepped at most once a frame and dropped what was past the 15 ms, so the speed went with the frame
+        // rate: a unit a frame at 60 Hz, every third frame (48 a second) at 144, 30 a second at 30 fps. A frame of
+        // more than 100 ms late (the first, a hitch) takes one step and starts the count again.
+        unsigned int creditsNowMs = GetElapsedTimeMs();
+        if ((int)(creditsNowMs - lastStepMs) > s_creditsScrollStepMs) {
+            if (creditsNowMs - (unsigned int)lastStepMs > 100u + s_creditsScrollStepMs) {
+                --scrollY;
+                lastStepMs = (int)creditsNowMs;
+            } else {
+                while ((int)(creditsNowMs - lastStepMs) > s_creditsScrollStepMs) {
+                    --scrollY;
+                    lastStepMs += s_creditsScrollStepMs + 1;
+                }
+            }
+        }
+#else
         if ((int)(GetElapsedTimeMs() - lastStepMs) > s_creditsScrollStepMs) {
             --scrollY;
             lastStepMs = GetElapsedTimeMs();
         }
+#endif
         if (frame != NULL) {
             DrawHudModel(frame, (int)(frame->m_width * 0.5f), (int)(frame->m_height * 0.5f), 100.0f, 0.0f);
         }
