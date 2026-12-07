@@ -15,6 +15,9 @@
 #include "cheats/CheatCommands.h"
 #include "core/Angles.h"
 #include "core/AssetIndex.h"
+#ifdef PIRATES_MODERN
+#include "core/FrameTime.h"
+#endif
 #include "core/TextFormat.h"
 #include "dance/DanceSupport.h"
 #include "game/GameGlobals.h"
@@ -165,6 +168,16 @@ static const int SPECTATOR_Y = 1750;
 
 #ifdef PIRATES_MODERN
 int g_danceAudioOffsetMs;
+
+// The dance's logic on the frame's time (render/FramePacing.h). The camera, the zoom and the keypad's blink were
+// stepped once a frame, at most a frame each 10 ms (the loop's wait): their nominal tick, so they move as the original
+// did at its cap, and so as our build did before.
+static const double DANCE_NOMINAL_TICK_MS = 10.0;
+// The daughter's reaction (her head_happy / head_sad, 1.3 s as authored) was advanced 25 ms a frame: in real time at
+// 40 frames a second, 2.5 times too fast at the loop's cap. Now in real time at any rate. It is also the window in
+// which a delighted daughter forgives a missed step (difficulty 1 and up): 1.3 s, from 0.52 s at 100 frames a second
+// and 0.87 s at 60.
+static const double REACTION_MS_PER_FRAME_MS = 1.0;
 #endif
 
 int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
@@ -462,6 +475,21 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
     int cameraHeading = 0;
     int cameraHeadingRate = 0;
     int zoom = DANCE_ZOOM_START;
+#ifdef PIRATES_MODERN
+    // The camera's place, rates and zoom kept whole between frames, so that short frames lose nothing to truncation;
+    // the ints above are what is drawn from them. The keypad's blink and the spectators' and reaction's clocks keep
+    // their fractions too.
+    double cameraXExact = 0.0;
+    double cameraXRateExact = 0.0;
+    double cameraYExact = 0.0;
+    double cameraYRateExact = 0.0;
+    double cameraHeadingCarry = 0.0;
+    double cameraHeadingRateExact = 0.0;
+    double zoomExact = DANCE_ZOOM_START;
+    double blinkTicks = 0.0;
+    double spectatorCarryMs = 0.0;
+    double reactionExactMs = 0.0;
+#endif
     int pattern = rand1(patternLimit);
     int patternStep = 1;
     int cueBeat = -3;
@@ -482,6 +510,11 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
     do {
         frameStartMs = GetElapsedTimeMs();
         int frameTimeMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
+#ifdef PIRATES_MODERN
+        // The last frame's length (0 while paused), in the nominal ticks and in ms.
+        double frameTicks = FrameTicks(DANCE_NOMINAL_TICK_MS);
+        double frameMs = g_elapsedScaledInputLogTimeSecs * 1000.0;
+#endif
         if (cameraHeading < -ANGLE_EIGHTH_TURN || cameraHeading > ANGLE_EIGHTH_TURN) {
             if (s_bDanceHideCulled) {
                 NiAVObject* hide = ballroom->GetRoot()->GetObjectByName("dance_hide_01");
@@ -722,6 +755,9 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
                         if (reaction == -1 && streak > streakGoal) {
                             reaction = DAUGHTER_ANIM_DELIGHTED;
                             reactionMs = 0;
+#ifdef PIRATES_MODERN
+                            reactionExactMs = 0.0;
+#endif
                             switch (rand() % 3) {
                                 case 0:
                                     QueuePlaySound2D(S2D_Dance_FemalePos1, -1, -1, -1, NULL, -1.0f, beauty);
@@ -805,6 +841,9 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
                         }
                         reaction = DAUGHTER_ANIM_DISPLEASED;
                         reactionMs = 0;
+#ifdef PIRATES_MODERN
+                        reactionExactMs = 0.0;
+#endif
                         score -= score / share;
                     }
                     dancer.flags |= DF_JUDGED;
@@ -960,7 +999,12 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
                 }
                 placed->BlendAnimation(reaction, reactionMs, weight);
                 if (!(g_gameFlags & GF_Paused)) {
+#ifdef PIRATES_MODERN
+                    reactionExactMs += frameMs * REACTION_MS_PER_FRAME_MS;
+                    reactionMs = (int)reactionExactMs;
+#else
                     reactionMs += 25;
+#endif
                 }
                 if (reactionMs >= placed->GetAnimationKeyTimeMs(reaction, NULL)) {
                     reaction = -1;
@@ -978,7 +1022,15 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
                          spectatorMs < length ? spectatorMs : length * 2 - spectatorMs, 1000);
             DrawModelAt(butler, SPECTATOR_X, SPECTATOR_Y, 0, -ANGLE_EIGHTH_TURN, 0, 0, SPECTATOR_ANIM_DISAPPROVE,
                          spectatorMs, 1000);
+#ifdef PIRATES_MODERN
+            // With the fraction of each frame kept (the int dropped up to 4 % of the time at 240 frames a second).
+            spectatorCarryMs += frameMs;
+            int wholeMs = (int)spectatorCarryMs;
+            spectatorCarryMs -= wholeMs;
+            spectatorMs += wholeMs;
+#else
             spectatorMs += (int)(g_elapsedScaledInputLogTimeSecs * 1000.0f);
+#endif
             if (spectatorMs >= length * 2) {
                 spectatorMs = 0;
             }
@@ -993,6 +1045,33 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
         if (!(g_gameFlags & GF_Paused)) {
             int maxRate = 60000 / zoom;
             int acceleration = 8000 / zoom;
+#ifdef PIRATES_MODERN
+            cameraXRateExact = StepTurnRateFrame(cameraXExact,
+                                                 (s_dancers[0].endX + cueX * 2 + s_dancers[1].endX) / 4,
+                                                 cameraXRateExact, acceleration, maxRate, 0, frameTicks);
+            cameraXExact += cameraXRateExact * frameTicks;
+            cameraX = (int)cameraXExact;
+            cameraYRateExact = StepTurnRateFrame(cameraYExact,
+                                                 (s_dancers[0].endY + cueY * 2 + s_dancers[1].endY) / 4,
+                                                 cameraYRateExact, acceleration, maxRate, 0, frameTicks);
+            cameraYExact += cameraYRateExact * frameTicks;
+            cameraY = (int)cameraYExact;
+            int targetHeading = s_dancers[0].endFacing << 29;
+            // The turn left as the original's int difference wraps it (the shorter way round), then whole heading
+            // units with the fraction carried.
+            int headingLeft = (int)((unsigned int)targetHeading - (unsigned int)cameraHeading);
+            cameraHeadingRateExact = StepTurnRateFrame(0.0, headingLeft, cameraHeadingRateExact,
+                                                       CAMERA_TURN_ACCELERATION, CAMERA_TURN_MAX_RATE, 0,
+                                                       frameTicks);
+            double headingMove = cameraHeadingRateExact * frameTicks + cameraHeadingCarry;
+            int wholeMove = (int)headingMove;
+            cameraHeadingCarry = headingMove - wholeMove;
+            cameraHeading = (int)((unsigned int)cameraHeading + (unsigned int)wholeMove);
+            if (!(danceState & DANCE_MUSIC_STARTED)) {
+                cameraHeading = targetHeading;
+                cameraHeadingCarry = 0.0;
+            }
+#else
             cameraXRate = StepTurnRate(cameraX, (s_dancers[0].endX + cueX * 2 + s_dancers[1].endX) / 4, cameraXRate,
                                        acceleration, maxRate, 0);
             cameraX += cameraXRate;
@@ -1006,6 +1085,7 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
             if (!(danceState & DANCE_MUSIC_STARTED)) {
                 cameraHeading = targetHeading;
             }
+#endif
         }
         OrbitCamera(cameraX, cameraY, CAMERA_HEIGHT, cameraHeading + (zoom - 7000) * CAMERA_SWING_PER_ZOOM,
                     CAMERA_PITCH + (DANCE_ZOOM_START - zoom) * CAMERA_PITCH_PER_ZOOM, zoom / 2, 0, CAMERA_FOV);
@@ -1018,18 +1098,29 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
             } else if (farthest > 4000) {
                 farthest = 4000;
             }
-            if (zoom > farthest) {
-                zoom -= 5;
-            }
             int nearest = (1198 - closeness) * 5;
             if (nearest < 2150) {
                 nearest = 2150;
             } else if (nearest > 4000) {
                 nearest = 4000;
             }
+#ifdef PIRATES_MODERN
+            // 5 in a nominal tick, 10 out (500 and 1000 a second).
+            if (zoomExact > farthest) {
+                zoomExact -= 5.0 * frameTicks;
+            }
+            if (zoomExact < nearest) {
+                zoomExact += 10.0 * frameTicks;
+            }
+            zoom = (int)zoomExact;
+#else
+            if (zoom > farthest) {
+                zoom -= 5;
+            }
             if (zoom < nearest) {
                 zoom += 10;
             }
+#endif
         }
 
         // The keypad, with the cued step highlighted on the easy levels, on a first dance and while struggling.
@@ -1048,12 +1139,24 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
             !(g_player.gameFlags & PGF_PlayerHasDancedBefore)) {
             char keypadSteps[9] = {-1, STEP_FORWARD, -1, STEP_LEFT, -1, STEP_RIGHT, STEP_TURN_RIGHT, STEP_BACK,
                                    STEP_TURN_LEFT};
+#ifdef PIRATES_MODERN
+            // The blink turned over every frame: now every nominal tick, so it flickers as fast at any frame rate.
+            blinkTicks += frameTicks;
+            int blinkTurns = (int)blinkTicks;
+            blinkTicks -= blinkTurns;
+#endif
             for (int key = 0; key < 9; key++) {
                 if (s_dancers[0].nextStep != STEP_NONE && s_dancers[0].nextStep == keypadSteps[key]) {
                     highlight |= 1 << (key + 16);
                 }
                 if (cueBeat != 2 && s_dancers[0].nextStep == keypadSteps[key]) {
+#ifdef PIRATES_MODERN
+                    if (blinkTurns & 1) {
+                        danceState ^= DANCE_KEYPAD_BLINK;
+                    }
+#else
                     danceState ^= DANCE_KEYPAD_BLINK;
+#endif
                     if (nearBeat && (danceState & DANCE_KEYPAD_BLINK)) {
                         highlight &= ~(1 << (key + 16));
                     }
@@ -1240,8 +1343,12 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
             g_textFormatter.SetText("@NUM @NUM", beat, s_dancers[0].timeMs);
             DrawHudText(NULL, g_strBuffer, 4, 4, g_hudTextSize, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
         }
+        // A frame each 10 ms at most; the modern build paces frames with vertical sync and the frame-rate limit
+        // (render/FramePacing.h).
+#ifndef PIRATES_MODERN
         while ((int)GetElapsedTimeMs() - frameStartMs < 10) {
         }
+#endif
         if (g_gameFlags & GF_Paused) {
             DrawPausedText(0xff000000);
         }

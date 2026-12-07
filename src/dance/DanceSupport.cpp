@@ -125,7 +125,11 @@ bool PlayDanceCamera(int animation, SceneModel* player, SceneModel* daughter, Sc
                 }
                 DrawLetterbox(spLetterbox);
                 RenderFrame(false, 0.0f, NULL);
+                // The camera runs on the clock; the modern build paces frames with vertical sync and the frame-rate
+                // limit (render/FramePacing.h), and Sleep(5) could take up to the system timer's 15.6 ms.
+#ifndef PIRATES_MODERN
                 Sleep(5);
+#endif
                 timeMs = -start - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
             } while (timeMs < duration);
         }
