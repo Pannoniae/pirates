@@ -251,11 +251,18 @@ static double s_effectAgeCarry[BATTLE_EFFECT_COUNT];
 
 // A cannonball on the frame's time: its progress (CannonBall.progress, fractional: the ball's is its floor) and the
 // fractions of its moves. progress is taken again from the ball's when they part: a new shot, or a hit, which sets it.
+// The chain and grape shot's tumble and the grape's shadow are rolled once a nominal tick (the original rolled them
+// each drawn frame, at its ~32 a second) and held between: rolledProgress is the ball's progress they were rolled at.
 struct BallClock {
     double progress;
     double carryX;
     double carryY;
+    int rolledProgress;
+    int spinX;
+    int spinY;
+    int shadowSize;
 };
+static const int s_ballNotRolled = INT_MIN;
 static BallClock s_ballClocks[BATTLE_SIDES * BATTLE_SIDE_SLOTS * CANNONBALLS_PER_SHIP];
 
 // The fast shot (g_battleShotSpeed above 1). How far the ball reaches around its path when tested against a hull
@@ -1338,6 +1345,7 @@ int DoShipBattleCore(int forReal)
                             clock.progress = ball.progress;
                             clock.carryX = 0.0;
                             clock.carryY = 0.0;
+                            clock.rolledProgress = s_ballNotRolled;
                         }
 #endif
                         g_sidesFiring |= 1 << side;
@@ -1435,10 +1443,33 @@ int DoShipBattleCore(int forReal)
                             }
 #endif
                             int sizeDivisor = (g_gameFlags & GF_CloseView | 0x80) >> 6;
+#ifdef PIRATES_MODERN
+                            // Once a nominal tick, on the frame the ball's progress ticks over; held on the frames
+                            // between (rolled every drawn frame, the shot tumbled and the shadow flickered faster the
+                            // higher the frame rate).
+                            if (!paused && clock.rolledProgress != ball.progress) {
+                                clock.rolledProgress = ball.progress;
+                                if (ball.shotType == SHT_Chain) {
+                                    clock.spinY = rand() % 72 * ANGLE_DEGREES(5);
+                                    clock.spinX = rand() % 72 * ANGLE_DEGREES(5);
+                                } else {
+                                    clock.spinY = 0;
+                                    clock.spinX = rand() % 72 * ball.shotType * ANGLE_DEGREES(5);
+                                }
+                                if (ball.shotType != SHT_Round) {
+                                    clock.shadowSize = rand() % 15 + 4;
+                                }
+                            }
+#endif
                             if (ball.shotType == SHT_Chain) {
                                 ball.altitude *= 2;
+#ifdef PIRATES_MODERN
+                                int spinY = paused ? 0 : clock.spinY;
+                                int spinX = paused ? 0 : clock.spinX;
+#else
                                 int spinY = paused ? 0 : rand() % 72 * ANGLE_DEGREES(5);
                                 int spinX = (g_gameFlags & GF_Paused) ? 0 : rand() % 72 * ANGLE_DEGREES(5);
+#endif
 #ifdef PIRATES_MODERN
                                 DrawModelAtF(ballModel, SceneXF(ball.xPos), SceneYF(ball.yPos),
                                              (ball.altitude / 100 + waterZ) * 10 / 4, spinX, spinY, 0, -1, 0,
@@ -1449,7 +1480,11 @@ int DoShipBattleCore(int forReal)
                                              (ball.shotType != SHT_Round ? 10000 : 6000) / 4 / sizeDivisor);
 #endif
                             } else {
+#ifdef PIRATES_MODERN
+                                int spinX = paused ? 0 : clock.spinX;
+#else
                                 int spinX = paused ? 0 : rand() % 72 * ball.shotType * ANGLE_DEGREES(5);
+#endif
 #ifdef PIRATES_MODERN
                                 DrawModelAtF(ballModel, SceneXF(ball.xPos), SceneYF(ball.yPos),
                                              (ball.altitude / 100 + waterZ) * 10 / 4, spinX, 0, 0, -1, 0,
@@ -1477,7 +1512,11 @@ int DoShipBattleCore(int forReal)
                             } else if (g_gameFlags & GF_Paused) {
                                 shadowSize = 4;
                             } else {
+#ifdef PIRATES_MODERN
+                                shadowSize = clock.shadowSize;
+#else
                                 shadowSize = rand() % 15 + 4;
+#endif
                             }
 #ifdef PIRATES_MODERN
                             DrawModelAtF(&g_cannonBallShadowModel, SceneXF(ball.xPos), SceneYF(ball.yPos),
