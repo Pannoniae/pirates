@@ -199,6 +199,28 @@ static __forceinline void FlickerSneakTorch(int x, int y)
     g_sneakCrowd[x][y] = (char)flicker;
 }
 
+#ifdef PIRATES_MODERN
+// A block's torch step, rolled once an update of the original's (the first frame of the update that g_sneakFrame
+// stands at) and held on the frames after it in the same update; s_sneakTorchFrame is g_sneakFrame + 1 at the roll.
+static signed char s_sneakTorchStep[SNEAK_MAP_SIZE][SNEAK_MAP_SIZE];
+static int s_sneakTorchFrame[SNEAK_MAP_SIZE][SNEAK_MAP_SIZE];
+
+static __forceinline void FlickerSneakTorchHeld(int x, int y)
+{
+    if (s_sneakTorchFrame[x][y] != g_sneakFrame + 1) {
+        s_sneakTorchFrame[x][y] = g_sneakFrame + 1;
+        s_sneakTorchStep[x][y] = (signed char)(rand() % 3 - 1);
+    }
+    int flicker = s_sneakTorchStep[x][y] + g_sneakCrowd[x][y];
+    if (flicker < -s_sneakFlickerLimit) {
+        flicker = -s_sneakFlickerLimit;
+    } else if (flicker > s_sneakFlickerLimit) {
+        flicker = s_sneakFlickerLimit;
+    }
+    g_sneakCrowd[x][y] = (char)flicker;
+}
+#endif
+
 // The block's quarter turn, the same for the four blocks of each 12-cell square.
 static __forceinline int SneakBlockTurn(int x, int y)
 {
@@ -410,12 +432,16 @@ static __forceinline void DrawSneakBlock(int x, int y, int posX, int posY, int x
     // g_sneakFrame counts the original's updates (sneak/SneakAroundTown.cpp), so the torches flicker for the same
     // share of the time; not while paused, where the frame count stands still and the steps would add up at the frame
     // rate (the update that clears them does not run).
+    // The step is rolled once in that update and held: rolled every drawn frame, the torches flickered faster the
+    // higher the frame rate.
     if (!g_sneakVariant && !(g_sneakFrame & s_sneakFlickerFrames) && !(g_gameFlags & GF_Paused)) {
+        FlickerSneakTorchHeld(x, y);
+    }
 #else
     if (!g_sneakVariant && !(g_sneakFrame & s_sneakFlickerFrames)) {
-#endif
         FlickerSneakTorch(x, y);
     }
+#endif
     if ((x + y) % s_sneakFlickerPeriod != 0) {
         s_sneakHouseTime = 0;
     } else {
