@@ -108,17 +108,35 @@ bool PlayDanceCamera(int animation, SceneModel* player, SceneModel* daughter, Sc
                 GetSupportedShaderVersions(&vertexShader, &pixelShader);
                 if (pixelShader > 10) {
                     floorReflection->m_spScene->AttachChild(g_spActorRoot, true);
+#ifdef PIRATES_MODERN
+                    // The transforms only, not the controllers (as scene/TownInterior.cpp's study): set to
+                    // time 0, the dancers showed it on frames sharing a millisecond with the last (none at 10 ms).
+                    floorReflection->m_spScene->Update(0.0f, false);
+#else
                     floorReflection->m_spScene->Update(0.0f, true);
+#endif
                     floorReflection->m_spScene->AttachChild(g_spSetRoot, true);
+#ifdef PIRATES_MODERN
+                    floorReflection->m_spScene->Update(0.0f, false);
+#else
                     floorReflection->m_spScene->Update(0.0f, true);
+#endif
                     NiAVObject* floorShader = g_spSetRoot->GetObjectByName("f_br_floor_shader");
                     floorShader->SetAppCulled(true);
                     floorReflection->Render(ballroom->GetRoot());
                     floorShader->SetAppCulled(false);
                     floorReflection->m_spScene->DetachChild(g_spActorRoot);
+#ifdef PIRATES_MODERN
+                    floorReflection->m_spScene->Update(0.0f, false);
+#else
                     floorReflection->m_spScene->Update(0.0f, true);
+#endif
                     floorReflection->m_spScene->DetachChild(g_spSetRoot);
+#ifdef PIRATES_MODERN
+                    floorReflection->m_spScene->Update(0.0f, false);
+#else
                     floorReflection->m_spScene->Update(0.0f, true);
+#endif
                     g_spSceneRoot->AttachChild(g_spActorRoot, true);
                     g_spSceneRoot->AttachChild(g_spSetRoot, true);
                     g_spSceneRoot->UpdateEffects();

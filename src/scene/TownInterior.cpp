@@ -147,17 +147,37 @@ void DrawStudyFloorReflection()
     if (pixelShaderVersion > STUDY_REFLECTION_MIN_PIXEL_SHADER) {
         g_spSceneRoot->UpdateEffects();
         g_studyFloorReflection.m_spScene->AttachChild(g_spActorRoot, true);
+#ifdef PIRATES_MODERN
+        // The moves between roots only need the transforms: Update(0.0f, true) also set the controllers to time 0,
+        // and the set and the people are put back at their times only on a frame whose time differs from the last
+        // (SceneModel::Draw). At the original's 30 ms frames every one did; uncapped, two frames often share a
+        // millisecond, and those showed the study (its window light on the curtains) at time 0: a bright-dark flicker.
+        g_studyFloorReflection.m_spScene->Update(0.0f, false);
+#else
         g_studyFloorReflection.m_spScene->Update(0.0f, true);
+#endif
         g_studyFloorReflection.m_spScene->AttachChild(g_spSetRoot, true);
+#ifdef PIRATES_MODERN
+        g_studyFloorReflection.m_spScene->Update(0.0f, false);
+#else
         g_studyFloorReflection.m_spScene->Update(0.0f, true);
+#endif
         NiAVObject* reflectingFloor = g_townSceneModel1->GetRoot()->GetObjectByName("f_st_floor_shader");
         reflectingFloor->SetAppCulled(true);
         g_studyFloorReflection.Render(g_townSceneModel1->GetRoot());
         reflectingFloor->SetAppCulled(false);
         g_studyFloorReflection.m_spScene->DetachChild(g_spActorRoot);
+#ifdef PIRATES_MODERN
+        g_studyFloorReflection.m_spScene->Update(0.0f, false);
+#else
         g_studyFloorReflection.m_spScene->Update(0.0f, true);
+#endif
         g_studyFloorReflection.m_spScene->DetachChild(g_spSetRoot);
+#ifdef PIRATES_MODERN
+        g_studyFloorReflection.m_spScene->Update(0.0f, false);
+#else
         g_studyFloorReflection.m_spScene->Update(0.0f, true);
+#endif
         g_spSceneRoot->AttachChild(g_spActorRoot, true);
         g_spSceneRoot->AttachChild(g_spSetRoot, true);
         g_spSceneRoot->UpdateEffects();
