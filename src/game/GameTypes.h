@@ -991,12 +991,20 @@ struct BattleShip
     enum eNation nation;
     enum eBattleShipFlags flags;
     enum eShipUpgrades upgrades;
+#ifdef PIRATES_MODERN
+    double sailTrimTimeMs;  // time into the hull's animation 0 (the sails' trim), exact
+#else
     int sailTrimTimeMs;     // time into the hull's animation 0 (the sails' trim)
+#endif
     int wakeX[90];          // the wake history: WAKE_LENGTH samples, newest first
     int wakeY[90];
     int wakeHeading[90];
 };
+// The original's layout; the modern build's trim time is a double (whole ms held the sails' pose above 1000 frames a
+// second; a battle is never saved).
+#ifndef PIRATES_MODERN
 typedef char _check_size_BattleShip[sizeof(BattleShip) == 1192 ? 1 : -1];
+#endif
 
 struct GamepadChannel
 {

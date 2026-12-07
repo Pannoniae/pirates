@@ -30,6 +30,10 @@ int GetSailTrimTime(int shipIndex, int shipType, int windFromHeading, int headin
 // The same over a frame of `ticks` of the caller's ~31 ms tick (fractional; 0 while paused): the share of the way the
 // original's ticks would have eased it, every frame, so that the sails move smoothly at any frame rate.
 int GetSailTrimTimeOverFrame(int shipIndex, int shipType, int windFromHeading, int heading, int timeMs, double ticks);
+// The same in exact ms (the sea battle's trim; whole ms held the sails' pose above 1000 frames a second, the whole-ms
+// one above rounds the frame's share at random to keep the pace).
+double GetSailTrimTimeOverFrame(int shipIndex, int shipType, int windFromHeading, int heading, double timeMs,
+                                double ticks);
 #endif
 
 #endif

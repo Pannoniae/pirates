@@ -215,6 +215,37 @@ int GetSailTrimTimeOverFrame(int shipIndex, int shipType, int windFromHeading, i
     }
     return ((time % lengthMs) + lengthMs) % lengthMs;
 }
+
+double GetSailTrimTimeOverFrame(int shipIndex, int shipType, int windFromHeading, int heading, double timeMs,
+                                double ticks)
+{
+    if ((g_gameFlags & GF_Paused) || ticks <= 0.0) {
+        return timeMs;
+    }
+    SceneModelAnimation* trim = g_shipTypeModels[shipType % SHIP_KINDS].GetAnimation(SHA_SailTrim);
+    int lengthMs = (int)((trim != NULL ? trim->m_duration : 0.0f) * 1000.0f);
+    if (lengthMs == 0) {
+        return timeMs;
+    }
+    int angle = (unsigned int)(windFromHeading - heading - ANGLE_HALF_TURN) >> 16;
+    double offset = fmod(((unsigned short)angle * lengthMs >> 16) - timeMs + lengthMs, lengthMs);
+    if (offset > lengthMs / 2) {
+        offset -= lengthMs;
+    }
+    double time = offset * EaseOverFrame(1.0 / 16, ticks) + timeMs;
+    if (abs(angle) > (int)s_trimLuffFrom && angle < (int)s_trimLuffTo) {
+        time = (rand() % 3000 - timeMs + 6000) * EaseOverFrame(1.0 / 8, ticks) + timeMs;
+        if (shipIndex == 0) {
+            g_bSailsLuffing = true;
+        }
+    } else if (shipIndex == 0) {
+        g_bSailsLuffing = false;
+    }
+    if (g_gameFlags & GF_InLandingParty) {
+        g_bSailsLuffing = false;
+    }
+    return fmod(fmod(time, lengthMs) + lengthMs, lengthMs);
+}
 #endif
 
 void CheckShipsOnReef(int xLo, int yLo, int fleetRange, int otherRange, bool steerAway)
