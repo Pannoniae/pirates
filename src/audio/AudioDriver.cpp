@@ -315,6 +315,9 @@ int AudioDriver::Open(int type, const void* file, U32 size, bool isMp3) {
             return -1;
         }
         m_streams[index].free = false;
+#ifdef PIRATES_MODERN
+        m_streams[index].endReported = false;
+#endif
         break;
     case AVT_Stream3D:
         if (index == -1) {
@@ -326,6 +329,9 @@ int AudioDriver::Open(int type, const void* file, U32 size, bool isMp3) {
             return -1;
         }
         m_streams3D[index].free = false;
+#ifdef PIRATES_MODERN
+        m_streams3D[index].endReported = false;
+#endif
         break;
     }
     return index;
@@ -454,11 +460,20 @@ bool AudioDriver::Play(int type, int index) {
         return true;
     case AVT_Stream:
         AIL_start_stream(m_streams[index].handle);
+#ifdef PIRATES_MODERN
+        // The end is polled (Update); 9.x would call this callback for a preloaded stream only, and twice is wrong.
+        m_streams[index].endReported = false;
+#else
         AIL_register_stream_callback(m_streams[index].handle, m_onStreamEnd);
+#endif
         return true;
     case AVT_Stream3D:
         AIL_start_stream(m_streams3D[index].handle);
+#ifdef PIRATES_MODERN
+        m_streams3D[index].endReported = false;
+#else
         AIL_register_stream_callback(m_streams3D[index].handle, m_on3DStreamEnd);
+#endif
         return true;
     }
     return true;
@@ -543,9 +558,15 @@ bool AudioDriver::Restart(int type, int index) {
         return true;
     case AVT_Stream:
         AIL_start_stream(m_streams[index].handle);
+#ifdef PIRATES_MODERN
+        m_streams[index].endReported = false;
+#endif
         return true;
     case AVT_Stream3D:
         AIL_start_stream(m_streams3D[index].handle);
+#ifdef PIRATES_MODERN
+        m_streams3D[index].endReported = false;
+#endif
         return true;
     }
     return true;
@@ -1345,6 +1366,35 @@ void AudioDriver::Reset() {
 bool AudioDriverBase::Update(float elapsed) {
     return true;
 }
+
+#ifdef PIRATES_MODERN
+// Miles 9.3 calls a stream's end callback only for a stream it preloaded whole. For one it streams from the file, the
+// call is armed only when a read past the end completes, and no read past the end is ever issued (mssstrm.cpp: doread
+// with nothing left starts no read, so load_buffer_into_Miles never sees the empty buffer that sets docallback). 6.6
+// called it for both, and a sound whose end never came kept its stream slot: the cutscene stings leaked two of the
+// ten per dance until the dance's music could not open. So the ends are polled, on the audio thread after the sounds'
+// update: AIL_stream_status is SMP_DONE once all of it has played (SMP_STOPPED while paused or before the start).
+static void ReportStreamEnds(AudioVoice<HSTREAM>* streams, int count, AudioEndCallback onEnd) {
+    for (int i = 0; i < count; i++) {
+        AudioVoice<HSTREAM>& stream = streams[i];
+        if (!stream.free && !stream.endReported && stream.handle != NULL &&
+            AIL_stream_status(stream.handle) == SMP_DONE) {
+            stream.endReported = true;
+            onEnd(i);
+        }
+    }
+}
+
+bool AudioDriver::Update(float elapsed) {
+    if (m_streamEnd != NULL) {
+        ReportStreamEnds(m_streams, m_streamCount, m_streamEnd);
+    }
+    if (m_stream3DEnd != NULL) {
+        ReportStreamEnds(m_streams3D, m_stream3DCount, m_stream3DEnd);
+    }
+    return true;
+}
+#endif
 
 bool AudioDriverBase::Init(int sampleRate, int bits, int channels, bool use3D) {
     m_sampleCount = 0;

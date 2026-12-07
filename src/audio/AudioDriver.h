@@ -52,6 +52,9 @@ template <class H>
 struct AudioVoice {
     H handle;
     bool free;
+#ifdef PIRATES_MODERN
+    bool endReported = false;  // streams: AudioDriver::Update has reported this play's end
+#endif
 };
 
 // The low-level audio layer's interface: the Miles calls of AudioDriver, one slot per operation.
@@ -176,6 +179,10 @@ public:
     virtual bool Init(int sampleRate, int bits, int channels, bool use3D);
     // Closes the 3D provider (with use3D) and the driver, AIL_shutdown.
     virtual bool Shutdown(bool use3D);
+#ifdef PIRATES_MODERN
+    // Reports the streams that have played to their end (Miles 9.x does not call their end callback).
+    virtual bool Update(float elapsed);
+#endif
     virtual void* GetDirectSound(AILLPDIRECTSOUND* directSound);
     virtual int Open(int type, const void* file, U32 size, bool isMp3);
     virtual void Close(int type, int index);

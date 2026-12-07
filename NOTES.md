@@ -4262,3 +4262,36 @@ The user: ship "clean" keypad faces and draw the bound keys where the digits wer
   `g_gamepadPrevTimeMs` past the poll's other presses, so of two buttons pressed together one was lost.
 - The dance's turn labels on the Controls page are right: the .kfm names event 3 `rotate_to_the_left` (RT, numpad 3 /
   7) and 4 `rotate_to_the_right` (LT, numpad 1 / 9); Firaxis's gamepad.ini says "Turn Left / Rotate Right" for LT.
+
+## 2026-12-07: the dance freeze after hours of play (Miles 9.3 stream ends), the daughter's head snap (old .kf blends)
+
+- **Freeze (user: only after hours of play).** Miles 9.3 never calls a streamed file's end callback: it is armed
+  (`docallback`) only when an empty read past the end lands in `load_buffer_into_Miles`, and `doread` with nothing
+  left starts no read (milesss-v9.3b `mssstrm.cpp`). Only preloaded (small) streams get it, through the sample's EOS
+  broker. 6.6 called it for both. A non-looping streamed sound that played out was never Stop(true)-ed, never
+  destroyed, and kept one of the 10 stream slots (`MAX_DRIVER_STREAMS`): each dance leaked two (the tuning sting 72
+  and the outro 80, PrepareMusic / PlayStreamed2D); every cutscene sting left to play out leaked one. With the slots
+  gone the dance's music cannot open, `m_startPosition` keeps the last sting's end position (shared by every
+  reportStart sound), the 3 s wait passes on it, a few beats fire, then no beat ever comes. Reproduced headless with
+  the slots capped at 3. Fixed (PIRATES_MODERN, AudioDriver::Update on the audio thread): a busy stream whose
+  `AIL_stream_status` is `SMP_DONE` is reported once (per-slot `endReported`, reset on open / play / restart); 9.3
+  gives SMP_STOPPED while paused (`playcontrol & 8`) or before the start (0), and an endlessly looping stream never
+  reaches DONE. The callback is not registered in the modern build, so a preloaded stream is not reported twice.
+  Verified (build/run64_verify): four dances in one process end at 0/10 slots (before 2 -> 4 -> 6 -> 8), one end per
+  sting / track, none during the pad's pause menu; the second dance with 3 slots plays through. Side effect: music
+  that ends on its own now ends (MusicPlayer moves on), as in the original.
+- **Head snap.** 1.2.2 loads a pre-10.1.0.104 .kf channel with one key, or all-equal LIN / STEP keys, as a pose with
+  no keys (NiTransformController::LinkObject -> NiTransformInterpolator::Collapse). Our port of 1.1.2's
+  NiKeyframeController::Blend (image 0x1802d0) blended only channels with keys, so a collapsed channel came in at full
+  weight: the beautiful daughters' head-nod hint (`daug_*_Bip01 Head_head_nod.kf`, Dance.cpp's BlendAnimation on
+  difficulties below 3; ~63 degrees from the step pose) snapped in and out each bar. Fixed in port.patch: a channel
+  with a pose (`GetChannelPosed`) blends too. Never-keyed channels hold no pose (over all 9,859 .nif / .kf: 513,271
+  converted transform controllers, none never-keyed-but-posed, no shared NiTransformData), so the test is exactly
+  1.1.2's key test. Measured: the head's per-frame turn at the nod's start went from median 46.5 to 1.7 degrees. Also
+  smooths the plain daughters' anticipate cue and the duel transitions' collapsed pelvis / finger channels. Left: on
+  the dance's last beat DANCE_PAST_LAST_CUE drops the nod at weight ~98 (a jump with or without the fix; the original
+  not compared there).
+- The rest of the old-format conversion was audited against 1.1.2 (build/tmp_conv): cycle type / frequency / phase
+  unchanged in every sequence (closes the "not measured" item above, ~2620); float / colour blends ignore keys in both;
+  accumulation is never reached by the game's Blend. Latent, not triggered by shipped data:
+  NiOldAnimationConverter::ConvertRollController's `while (pkCtlr)` never advances.
