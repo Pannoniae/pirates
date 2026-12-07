@@ -848,11 +848,34 @@ static int GetSailGamepadKey() {
     // Only a moving stick moves the cursor, and it runs over the whole HUD, which on a wide screen reaches past the 4:3
     // box (HUD anchoring). The original clamped it to the box on every read: with a pad connected, a mouse over the
     // HUD's edges was pinned to the box's edge, so the quest icon left of it answered for the next one.
+    // The cursor moves 7 units a sailing tick at full tilt (SAILING_TICK_MS, the original's frame), by the clock: the
+    // original moved it 7 a read, so once a frame and again for each window message pumped in it; a move a read
+    // went faster the higher the frame rate (about 1000 units a second at 144 fps, from about 230). The fraction of a
+    // unit is carried while the stick is held; a frame counts for at most 100 ms.
+    static unsigned int s_padCursorLastMs;
+    static double s_padCursorCarryX;
+    static double s_padCursorCarryY;
+    unsigned int cursorNowMs = GetElapsedTimeMs();
+    unsigned int cursorStepMs = cursorNowMs - s_padCursorLastMs;
+    s_padCursorLastMs = cursorNowMs;
+    if (cursorStepMs > 100) {
+        cursorStepMs = 100;
+    }
     float stickX = pad.channels[GPAD_RIGHT_X].value;
     float stickY = pad.channels[GPAD_RIGHT_Y].value;
-    if (stickX != 0.0f || stickY != 0.0f) {
-        g_cursorX += (int)(stickX * 7.0f);
-        g_cursorY += (int)(stickY * -7.0f);
+    if (stickX == 0.0f && stickY == 0.0f) {
+        s_padCursorCarryX = 0.0;
+        s_padCursorCarryY = 0.0;
+    } else {
+        double ticks = cursorStepMs / SAILING_TICK_MS;
+        s_padCursorCarryX += stickX * 7.0 * ticks;
+        s_padCursorCarryY += stickY * -7.0 * ticks;
+        int moveX = (int)s_padCursorCarryX;
+        int moveY = (int)s_padCursorCarryY;
+        s_padCursorCarryX -= moveX;
+        s_padCursorCarryY -= moveY;
+        g_cursorX += moveX;
+        g_cursorY += moveY;
         int left = GetHudAnchorShiftX(HUD_ANCHOR_LEFT);
         int right = (int)g_interfaceWidth + GetHudAnchorShiftX(HUD_ANCHOR_RIGHT);
         int top = GetHudAnchorShiftY(HUD_ANCHOR_TOP);
