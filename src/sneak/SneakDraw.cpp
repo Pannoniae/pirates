@@ -12,6 +12,7 @@
 #include "audio/AudioSystem.h"
 #include "audio/GameAudio.h"
 #include "core/Angles.h"
+#include "core/FrameTime.h"
 #include "core/TextFormat.h"
 #include "game/GameGlobals.h"
 #include "game/ShipSpawn.h"
@@ -26,8 +27,18 @@
 #include "render/SneakLighting.h"
 
 int g_sneakCameraHeadingRate;
+#ifdef PIRATES_MODERN
+double g_sneakCameraTargetRateX;
+double g_sneakCameraTargetRateY;
+// The fractions of a unit the camera's point and distance moved, carried to the next frame; and of the stalk swing.
+static double s_sneakCameraTargetCarryX;
+static double s_sneakCameraTargetCarryY;
+static double s_sneakCameraDistanceCarry;
+static double s_sneakStalkSwingCarry;
+#else
 int g_sneakCameraTargetRateX;
 int g_sneakCameraTargetRateY;
+#endif
 Sound3D* g_sneakCrewSound;
 bool g_sneakCrewSoundPending;
 int g_sneakModelSize = 1000;
@@ -214,18 +225,24 @@ static __forceinline void DrawSneakPlayer()
     } else if (player.animation == g_sneakAnimPlayerKnockOut) {
         g_sneakStalkSwing = 0;
     } else {
+#ifdef PIRATES_MODERN
+        // The swing's step is per update, over this frame.
+        int swingStep = SneakStepsOverFrame(s_sneakStalkSwingStep, FrameTicks(SNEAK_TICK_MS), s_sneakStalkSwingCarry);
+#else
+        int swingStep = s_sneakStalkSwingStep;
+#endif
         if (!g_sneakStalking) {
             if (g_sneakStalkSwing > 0) {
                 g_sneakStalkSwing = -g_sneakStalkSwing;
             }
             if (g_sneakStalkSwing < 0) {
-                g_sneakStalkSwing += s_sneakStalkSwingStep;
+                g_sneakStalkSwing += swingStep;
                 if (g_sneakStalkSwing > 0) {
                     g_sneakStalkSwing = 0;
                 }
             }
         } else if (g_sneakStalkSwing >= 0) {
-            g_sneakStalkSwing += s_sneakStalkSwingStep;
+            g_sneakStalkSwing += swingStep;
         }
         if (g_sneakStalkSwing != 0) {
             int length = SneakAnimationLength(g_sneakPlayerModel, g_sneakAnimPlayerStalk);
@@ -389,7 +406,14 @@ static __forceinline void DrawSneakTownspeople(int mode)
 // the middle of the town (away from it when escaping from prison).
 static __forceinline void DrawSneakBlock(int x, int y, int posX, int posY, int xBlock, int yBlock, int jitter)
 {
+#ifdef PIRATES_MODERN
+    // g_sneakFrame counts the original's updates (sneak/SneakAroundTown.cpp), so the torches flicker for the same
+    // share of the time; not while paused, where the frame count stands still and the steps would add up at the frame
+    // rate (the update that clears them does not run).
+    if (!g_sneakVariant && !(g_sneakFrame & s_sneakFlickerFrames) && !(g_gameFlags & GF_Paused)) {
+#else
     if (!g_sneakVariant && !(g_sneakFrame & s_sneakFlickerFrames)) {
+#endif
         FlickerSneakTorch(x, y);
     }
     if ((x + y) % s_sneakFlickerPeriod != 0) {
@@ -721,6 +745,19 @@ static __forceinline void PlaceSneakCamera(int lookX, int lookY, int mode)
 void DrawSneakTown(int lookX, int lookY, int mode)
 {
     SneakActor& player = g_sneakActors[SNEAK_PLAYER];
+#ifdef PIRATES_MODERN
+    // The camera's steps are per update, over this frame (the time of the last frame: RenderFrame below sets this
+    // one's), the fractions of a unit carried.
+    double ticks = FrameTicks(SNEAK_TICK_MS);
+    g_sneakCameraTargetRateX = StepTurnRateFrame(g_cameraTargetX + s_sneakCameraTargetCarryX, lookX,
+                                                 g_sneakCameraTargetRateX, s_sneakTargetAcceleration,
+                                                 s_sneakTargetMaxRate, 0.0, ticks);
+    g_cameraTargetX += SneakStepsOverFrame(g_sneakCameraTargetRateX * 2, ticks, s_sneakCameraTargetCarryX);
+    g_sneakCameraTargetRateY = StepTurnRateFrame(g_cameraTargetY + s_sneakCameraTargetCarryY, lookY,
+                                                 g_sneakCameraTargetRateY, s_sneakTargetAcceleration,
+                                                 s_sneakTargetMaxRate, 0.0, ticks);
+    g_cameraTargetY += SneakStepsOverFrame(g_sneakCameraTargetRateY * 2, ticks, s_sneakCameraTargetCarryY);
+#else
     int targetX = g_cameraTargetX;
     g_sneakCameraTargetRateX = StepTurnRate(targetX, lookX, g_sneakCameraTargetRateX, s_sneakTargetAcceleration,
                                             s_sneakTargetMaxRate, 0);
@@ -729,6 +766,7 @@ void DrawSneakTown(int lookX, int lookY, int mode)
     g_sneakCameraTargetRateY = StepTurnRate(targetY, lookY, g_sneakCameraTargetRateY, s_sneakTargetAcceleration,
                                             s_sneakTargetMaxRate, 0);
     g_cameraTargetY = targetY + g_sneakCameraTargetRateY * 2;
+#endif
     int cameraHeading = player.heading + s_sneakCameraHeadingOffset;
     g_sneakCameraHeadingRate = StepTurnRate(g_sneakCameraHeading, cameraHeading, g_sneakCameraHeadingRate,
                                             s_sneakCameraTurnAcceleration, s_sneakCameraMaxTurnRate, 0);
@@ -750,11 +788,21 @@ void DrawSneakTown(int lookX, int lookY, int mode)
     } else {
         maxRate = (flags & SPF_RUNNING) ? s_sneakCameraCloseInRunRate : s_sneakCameraCloseInRate;
     }
+#ifdef PIRATES_MODERN
+    g_sneakCameraDistanceRate = StepTurnRateFrame(distance + s_sneakCameraDistanceCarry, wanted * SNEAK_CELL_SIZE,
+                                                  g_sneakCameraDistanceRate, s_sneakCameraDistanceAcceleration,
+                                                  maxRate, 0.0, ticks);
+    if (!(g_gameFlags & GF_CloseUpCamera) && !(flags & SPF_KNOCKING_OUT)) {
+        g_sneakCameraDistance =
+            distance + SneakStepsOverFrame(g_sneakCameraDistanceRate, ticks, s_sneakCameraDistanceCarry);
+    }
+#else
     g_sneakCameraDistanceRate = StepTurnRate(distance, wanted * SNEAK_CELL_SIZE, g_sneakCameraDistanceRate,
                                              s_sneakCameraDistanceAcceleration, maxRate, 0);
     if (!(g_gameFlags & GF_CloseUpCamera) && !(flags & SPF_KNOCKING_OUT)) {
         g_sneakCameraDistance = distance + g_sneakCameraDistanceRate;
     }
+#endif
     int lookCellX = lookX / SNEAK_CELL_SIZE;
     int lookCellY = lookY / SNEAK_CELL_SIZE;
     g_pSneakShadows->ClearFrameLists();

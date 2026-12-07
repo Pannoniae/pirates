@@ -1,6 +1,10 @@
 #ifndef SNEAK_SNEAKSTATE_H
 #define SNEAK_SNEAKSTATE_H
 
+#ifdef PIRATES_MODERN
+#include <math.h>
+#endif
+
 // The state of the town sneaking game, shared by its files: the map of the town, the people on it (the player and
 // the guards, and the townspeople), their animations, the alert. Positions are in SNEAK_CELL_SIZE units to a map
 // cell; a position's cell is SneakCell(position). Maps are indexed [x][y].
@@ -17,6 +21,22 @@ enum {
     SNEAK_TOWNSPERSON_COUNT = 128,
     SNEAK_TOWNSPERSON_TYPES = 8,
 };
+
+#ifdef PIRATES_MODERN
+// The modern build runs the sneak on the frame's time (core/FrameTime.h). The original updated once a frame, a frame
+// being a little over 30 ms (SneakAroundTown waits until more than 30 ms have passed, sleeping 2 ms at a time); the
+// per-update steps are scaled to the frame from this.
+static const double SNEAK_TICK_MS = 31.0;
+
+// The whole units of a per-update step over a frame of `ticks` updates; the fraction is carried to the next frame.
+inline int SneakStepsOverFrame(double perTick, double ticks, double& carry)
+{
+    double steps = perTick * ticks + carry;
+    double whole = floor(steps);
+    carry = steps - whole;
+    return (int)whole;
+}
+#endif
 
 // g_sneakMap.
 enum eSneakCell {
@@ -261,13 +281,22 @@ extern int g_sneakHideCellY;
 extern int g_sneakHideHeading;
 
 extern int g_sneakCameraDistance;
+#ifdef PIRATES_MODERN
+extern double g_sneakCameraDistanceRate;                            // StepTurnRateFrame's, per update
+#else
 extern int g_sneakCameraDistanceRate;                               // StepTurnRate's, toward the distance wanted
+#endif
 extern int g_sneakCameraHeading;
 extern int g_sneakCameraYaw;                                        // added to the camera's heading
 extern int g_sneakCameraHeadingRate;                                // StepTurnRate's; worked out and not applied
 // StepTurnRate's for the point the camera looks at (g_cameraTargetX / Y), moving toward the one DrawSneakTown is given.
+#ifdef PIRATES_MODERN
+extern double g_sneakCameraTargetRateX;
+extern double g_sneakCameraTargetRateY;
+#else
 extern int g_sneakCameraTargetRateX;
 extern int g_sneakCameraTargetRateY;
+#endif
 extern int g_sneakStalking;                                         // the player creeps up behind a guard
 // How far the stalk animation has played (ms): it counts up while stalking, then back down to 0 (negative).
 extern int g_sneakStalkSwing;

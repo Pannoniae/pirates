@@ -9,6 +9,7 @@
 #include "audio/AudioScripts.h"
 #include "audio/GameAudio.h"
 #include "core/Angles.h"
+#include "core/FrameTime.h"
 #include "game/GameGlobals.h"
 #include "game/ShipSpawn.h"
 #include "input/Input.h"
@@ -132,6 +133,51 @@ static const int s_sneakIdleDelay = 1500;
 static const int s_sneakHideCameraDistance = 14000;
 // Guards are placed and moved this many cells in from the map's edges.
 static const int s_sneakGuardMargin = 4;
+
+#ifdef PIRATES_MODERN
+// This update's frame in the original's updates (SNEAK_TICK_MS), and the whole updates it completes: the counters that
+// went down by one an update go down by those.
+static double s_sneakTicks;
+static double s_sneakTickCarry;
+static int s_sneakWholeTicks;
+static int s_sneakLastFrame;                              // g_sneakFrame at the last update
+// The fractions of a unit carried from frame to frame: of the steps along a heading (x and y), of the animation times
+// and of the townspeople's walk.
+static double s_sneakActorCarryX[SNEAK_ACTOR_COUNT];
+static double s_sneakActorCarryY[SNEAK_ACTOR_COUNT];
+static double s_sneakActorTimeCarry[SNEAK_ACTOR_COUNT];
+static double s_sneakTownspersonStepCarry[SNEAK_TOWNSPERSON_COUNT];
+static double s_sneakTownspersonTimeCarry[SNEAK_TOWNSPERSON_COUNT];
+static double s_sneakIdleCarry;
+static double s_sneakFadeCarry;
+// SafeGetAxisAlignedDistance at this length, for a step's fraction along a heading.
+static const int s_sneakUnitDistance = 16384;
+// The player's turn rate tops out where the original's did: the first whole number of accelerations past the maximum.
+static const int s_sneakTopTurnRate =
+    (s_sneakMaxTurnRate + s_sneakTurnAcceleration - 1) / s_sneakTurnAcceleration * s_sneakTurnAcceleration;
+
+// A step of `distance` along `heading` over this frame, in whole units, the fractions carried for the actor.
+static __forceinline void SneakStepOverFrame(int index, int heading, int distance, int& x, int& y)
+{
+    double share = distance * s_sneakTicks / s_sneakUnitDistance;
+    double moveX = SafeGetAxisAlignedDistance(heading, s_sneakUnitDistance) * share + s_sneakActorCarryX[index];
+    double moveY =
+        SafeGetAxisAlignedDistance(heading + ANGLE_QUARTER_TURN, s_sneakUnitDistance) * share + s_sneakActorCarryY[index];
+    x = (int)floor(moveX);
+    y = (int)floor(moveY);
+    s_sneakActorCarryX[index] = moveX - x;
+    s_sneakActorCarryY[index] = moveY - y;
+}
+
+// Counts down by this frame's whole updates, to 0.
+static __forceinline void CountDownOverFrame(int& counter)
+{
+    counter -= s_sneakWholeTicks;
+    if (counter < 0) {
+        counter = 0;
+    }
+}
+#endif
 
 static __forceinline int SneakPatrolCostAt(int x, int y)
 {
@@ -292,10 +338,19 @@ void UpdateSneakTownspeople()
         g_sneakCrowd[SneakCell(person.x)][SneakCell(person.y)] |= 1;
         int speed = SNEAK_CELL_SIZE / (i % 10 + 50);
         int duration = g_sneakTownspersonModels[person.type]->GetAnimationKeyTimeMs(person.animation, NULL);
+#ifdef PIRATES_MODERN
+        person.animationTime += SneakStepsOverFrame(50, s_sneakTicks, s_sneakTownspersonTimeCarry[i]);
+#else
         person.animationTime += 50;
+#endif
         if (person.partner != SNEAK_NO_PARTNER) {
             SneakTownsperson& partner = g_sneakTownspeople[person.partner];
+#ifdef PIRATES_MODERN
+            // One chance in ten an update, as often a second at any frame rate.
+            if (person.animation == TPA_STAND && partner.animation == TPA_STAND && ChanceOverFrame(0.1, s_sneakTicks)) {
+#else
             if (person.animation == TPA_STAND && partner.animation == TPA_STAND && rand() % 10 == 0) {
+#endif
                 person.animation = TPA_CHAT;
                 person.animationTime = 0;
             }
@@ -351,6 +406,9 @@ void UpdateSneakTownspeople()
             person.x = cellX * SNEAK_CELL_SIZE - g_dirToXOffset[left] * SNEAK_CELL_SIZE / 4;
             person.y = cellY * SNEAK_CELL_SIZE - g_dirToYOffset[left] * SNEAK_CELL_SIZE / 4;
         } else {
+#ifdef PIRATES_MODERN
+            speed = SneakStepsOverFrame(speed, s_sneakTicks, s_sneakTownspersonStepCarry[i]);
+#endif
             person.x += g_dirToXOffset[person.direction] * speed;
             person.y += g_dirToYOffset[person.direction] * speed;
             if (cellX != SneakCell(person.x)) {
@@ -367,6 +425,19 @@ static __forceinline void UpdateSneakPlayer()
 {
     SneakActor& player = g_sneakActors[SNEAK_PLAYER];
     int duration = g_sneakPlayerModel->GetAnimationKeyTimeMs(player.animation, NULL);
+#ifdef PIRATES_MODERN
+    int advance = 0;
+    if (player.animation == g_sneakAnimPlayerTurnRight || player.animation == g_sneakAnimPlayerTurnLeft) {
+        duration /= 4;
+        advance = 20;
+    }
+    if (player.flags & (SPF_RUNNING | SPF_CLIMBING)) {
+        advance += 25;
+    } else {
+        advance += g_sneakStalking != 0 ? 60 : 40;
+    }
+    player.animationTime += SneakStepsOverFrame(advance, s_sneakTicks, s_sneakActorTimeCarry[SNEAK_PLAYER]);
+#else
     if (player.animation == g_sneakAnimPlayerTurnRight || player.animation == g_sneakAnimPlayerTurnLeft) {
         duration /= 4;
         player.animationTime += 20;
@@ -376,6 +447,7 @@ static __forceinline void UpdateSneakPlayer()
     } else {
         player.animationTime += g_sneakStalking != 0 ? 60 : 40;
     }
+#endif
     int previous = player.animation;
     if (g_sneakCaughtTime != 0) {
         if (player.animation != g_sneakAnimPlayerCaught && player.animation != g_sneakAnimPlayerCaughtLoop) {
@@ -388,7 +460,12 @@ static __forceinline void UpdateSneakPlayer()
             player.animation = g_sneakAnimPlayerCaughtLoop;
             player.animationTime = 0;
         }
+#ifdef PIRATES_MODERN
+        g_sneakCaughtTime += s_sneakWholeTicks;
+        if (g_sneakCaughtTime > s_sneakCaughtTime) {
+#else
         if (++g_sneakCaughtTime > s_sneakCaughtTime) {
+#endif
             g_sneakAlert = SNEAK_ALERT_CAUGHT;
         }
         g_gameFlags |= GF_CloseUpCamera;
@@ -442,7 +519,11 @@ static __forceinline void UpdateSneakPlayer()
             }
         }
     } else {
+#ifdef PIRATES_MODERN
+        CountDownOverFrame(player.waitTime);
+#else
         player.waitTime--;
+#endif
     }
     if ((player.flags & SPF_MOVING) || player.animation == g_sneakAnimPlayerUnhide) {
         if ((player.flags & SPF_HIDING) && player.animation != g_sneakAnimPlayerUnhide) {
@@ -489,7 +570,11 @@ static __forceinline void UpdateSneakPlayer()
         }
     }
     // Standing still plays the idle animation, start then loop; moving off plays its end from the matching point.
+#ifdef PIRATES_MODERN
+    g_sneakIdleTime += SneakStepsOverFrame(30, s_sneakTicks, s_sneakIdleCarry);
+#else
     g_sneakIdleTime += 30;
+#endif
     if (player.animation == g_sneakAnimPlayerStand) {
         if (g_sneakIdleTime > 0) {
             player.animationTime = g_sneakIdleTime;
@@ -511,13 +596,43 @@ static __forceinline void UpdateSneakPlayer()
             if (g_sneakIdleTime < g_sneakIdleEndLength + g_sneakIdleLoopLength + g_sneakIdleStartLength) {
                 player.animationTime = g_sneakIdleTime - g_sneakIdleLoopLength - g_sneakIdleStartLength;
                 player.animation = SPA_IDLE_END;
+#ifdef PIRATES_MODERN
+                g_sneakIdleTime += SneakStepsOverFrame(10, s_sneakTicks, s_sneakIdleCarry);
+#else
                 g_sneakIdleTime += 10;
+#endif
                 goto idleDone;
             }
         }
         g_sneakIdleTime = -s_sneakIdleDelay;
     }
 idleDone:
+#ifdef PIRATES_MODERN
+    // The turn's acceleration, its decay and the turn itself are per update, scaled to the frame; the decay stops at
+    // 0 (the angle units are fine enough that the fractions are not carried).
+    if (!(player.flags & SPF_HIDING)) {
+        float turn = GetInputAxis(INPUT_AXIS_X, s_sneakInputSection);
+        int change = (int)(s_sneakTurnAcceleration * s_sneakTicks);
+        if (turn > 0.0f && turn > s_sneakAxisThreshold) {
+            if (player.turnRate < s_sneakMaxTurnRate) {
+                player.turnRate = player.turnRate + change < s_sneakTopTurnRate ? player.turnRate + change
+                                                                                 : s_sneakTopTurnRate;
+            }
+        } else {
+            turn = GetInputAxis(INPUT_AXIS_X, s_sneakInputSection);
+            if (turn < 0.0f && -turn > s_sneakAxisThreshold) {
+                if (player.turnRate > -s_sneakMaxTurnRate) {
+                    player.turnRate = player.turnRate - change > -s_sneakTopTurnRate ? player.turnRate - change
+                                                                                     : -s_sneakTopTurnRate;
+                }
+            } else {
+                int decay = (int)(s_sneakMaxTurnRate / 10 * s_sneakTicks);
+                player.turnRate = abs(player.turnRate) <= decay ? 0 : player.turnRate - Sign(player.turnRate) * decay;
+            }
+        }
+    }
+    player.heading += (int)(player.turnRate * s_sneakTicks);
+#else
     if (!(player.flags & SPF_HIDING)) {
         float turn = GetInputAxis(INPUT_AXIS_X, s_sneakInputSection);
         if (turn > 0.0f && turn > s_sneakAxisThreshold) {
@@ -536,6 +651,7 @@ idleDone:
         }
     }
     player.heading += player.turnRate;
+#endif
     if (player.turnRate != 0 && g_sneakIdleTime < 0) {
         g_sneakIdleTime = -s_sneakIdleDelay;
     }
@@ -575,16 +691,25 @@ animationDone:
         } else if (g_sneakStalking != 0) {
             stride = 21;
         }
+#ifdef PIRATES_MODERN
+        // The stride is per update: this frame's share of it, the fractions carried (not carried past a wall).
+        int strideX;
+        int strideY;
+        SneakStepOverFrame(SNEAK_PLAYER, heading, stride, strideX, strideY);
+#else
         int side = heading + ANGLE_QUARTER_TURN;
-        int nextY = SafeGetAxisAlignedDistance(side, stride) + player.y;
-        int cellX = SneakCell(SafeGetAxisAlignedDistance(heading, stride) + player.x);
+        int strideX = SafeGetAxisAlignedDistance(heading, stride);
+        int strideY = SafeGetAxisAlignedDistance(side, stride);
+#endif
+        int nextY = strideY + player.y;
+        int cellX = SneakCell(strideX + player.x);
         int cellY = SneakCell(nextY);
         if (nextY < -SNEAK_CELL_SIZE / 2) {
             cellY = -1;
         }
         if (SneakMapAt(cellX, cellY) != SNEAK_CELL_BUILDING) {
-            player.x += SafeGetAxisAlignedDistance(heading, stride);
-            player.y += SafeGetAxisAlignedDistance(side, stride);
+            player.x += strideX;
+            player.y += strideY;
             if (SneakPatrolCostAt(cellX, cellY) == SNEAK_COST_HIDING_PLACE) {
                 g_sneakHints |= SH_HIDE;
                 player.flags |= SPF_HIDING;
@@ -615,14 +740,22 @@ animationDone:
             if (cellY < 0 || (direction & 1) != 0 || abs(toward - player.heading) >= s_sneakClimbAngle
                 || g_sneakPatrolCost[cellX][cellY] != SNEAK_COST_CLIMBABLE) {
                 // Slide along the wall, or stop.
-                if (SneakMapAt(fromX, SneakCell(player.y + SafeGetAxisAlignedDistance(side, stride)))
-                    != SNEAK_CELL_BUILDING) {
-                    player.y += SafeGetAxisAlignedDistance(side, stride);
-                } else if (SneakMapAt(SneakCell(player.x + SafeGetAxisAlignedDistance(heading, stride)), fromY)
-                           != SNEAK_CELL_BUILDING) {
-                    player.x += SafeGetAxisAlignedDistance(heading, stride);
+                if (SneakMapAt(fromX, SneakCell(player.y + strideY)) != SNEAK_CELL_BUILDING) {
+                    player.y += strideY;
+#ifdef PIRATES_MODERN
+                    s_sneakActorCarryX[SNEAK_PLAYER] = 0.0;
+#endif
+                } else if (SneakMapAt(SneakCell(player.x + strideX), fromY) != SNEAK_CELL_BUILDING) {
+                    player.x += strideX;
+#ifdef PIRATES_MODERN
+                    s_sneakActorCarryY[SNEAK_PLAYER] = 0.0;
+#endif
                 } else {
                     player.animation = g_sneakAnimPlayerStand;
+#ifdef PIRATES_MODERN
+                    s_sneakActorCarryX[SNEAK_PLAYER] = 0.0;
+                    s_sneakActorCarryY[SNEAK_PLAYER] = 0.0;
+#endif
                 }
             } else if (backwards) {
                 player.animation = g_sneakAnimPlayerStand;
@@ -671,10 +804,15 @@ static __forceinline void UpdateSneakGuard(int index)
         pace++;
     }
     int speed = pace * SNEAK_CELL_SIZE / 90 / 6;
+#ifdef PIRATES_MODERN
+    CountDownOverFrame(guard.waitTime);
+    guard.animationTime += SneakStepsOverFrame(speed * 8 / 2, s_sneakTicks, s_sneakActorTimeCarry[index]);
+#else
     if (guard.waitTime != 0) {
         guard.waitTime--;
     }
     guard.animationTime += speed * 8 / 2;
+#endif
     unsigned int flags = guard.flags;
     if (flags & SGF_KNOCKED_OUT) {
         guard.animation = g_sneakAnimGuardKnockedOut;
@@ -765,15 +903,34 @@ static __forceinline void UpdateSneakGuard(int index)
                        + g_dirToXOffset[right] * SNEAK_CELL_SIZE / 5)
                 - guard.x;
             int wanted = GetHeadingFromVector(toX, toY);
+#ifdef PIRATES_MODERN
+            // The turn rate is per update, over this frame; the turn stops at the heading wanted. From the turn left
+            // (wrapped, as the original's int difference).
+            int left = (int)((unsigned int)wanted - (unsigned int)guard.guardHeading);
+            double rate = StepTurnRateFrame(0.0, left, guard.guardTurnRate, s_sneakGuardTurnAcceleration,
+                                            s_sneakGuardMaxTurnRate, 0.0, s_sneakTicks);
+            guard.guardTurnRate = (int)rate;
+            double turn = rate * s_sneakTicks;
+            guard.guardHeading += fabs(turn) < fabs((double)left) ? (int)turn : left;
+#else
             int turn = StepTurnRate(guard.guardHeading, wanted, guard.guardTurnRate, s_sneakGuardTurnAcceleration,
                                     s_sneakGuardMaxTurnRate, 0);
             guard.guardTurnRate = turn;
             guard.guardHeading += turn;
+#endif
             if (abs(wanted - guard.guardHeading) < s_sneakGuardMaxTurnRate) {
                 guard.heading = guard.targetDirection;
             }
+#ifdef PIRATES_MODERN
+            int stepX;
+            int stepY;
+            SneakStepOverFrame(index, guard.guardHeading, speed, stepX, stepY);
+            guard.x += stepX;
+            guard.y += stepY;
+#else
             guard.x += SafeGetAxisAlignedDistance(guard.guardHeading, speed);
             guard.y += SafeGetAxisAlignedDistance(guard.guardHeading + ANGLE_QUARTER_TURN, speed);
+#endif
             if (cellX != SneakCell(guard.x)) {
                 guard.flags &= ~SGF_TURN_CHOSEN;
             }
@@ -834,9 +991,13 @@ static __forceinline void UpdateSneakGuard(int index)
             }
         }
     }
+#ifdef PIRATES_MODERN
+    CountDownOverFrame(guard.alertTime);
+#else
     if (guard.alertTime != 0) {
         guard.alertTime--;
     }
+#endif
     int cellX = SneakCell(guard.x);
     int cellY = SneakCell(guard.y);
     int dx = guard.x - player.x;
@@ -938,6 +1099,12 @@ static __forceinline void UpdateSneakGuard(int index)
     if (g_sneakFrame <= 100 || (g_sneakSpottedTime == 0 && g_difficulty == 0)) {
         return;
     }
+#ifdef PIRATES_MODERN
+    // Tried once an update of the original's, not every frame.
+    if (s_sneakWholeTicks == 0) {
+        return;
+    }
+#endif
     int fraction;
     if (g_sneakCameraDistance < 6000 || g_sneakSpottedTime != 0) {
         fraction = 6;
@@ -995,6 +1162,12 @@ placed:
 
 void UpdateSneakPlayerAndGuards()
 {
+#ifdef PIRATES_MODERN
+    s_sneakTicks = FrameTicks(SNEAK_TICK_MS);
+    s_sneakTickCarry += s_sneakTicks;
+    s_sneakWholeTicks = (int)s_sneakTickCarry;
+    s_sneakTickCarry -= s_sneakWholeTicks;
+#endif
     // On alert, a guard comes out of the mansion once its door is off screen.
     SneakActor& alarmGuard = g_sneakActors[SNEAK_ALARM_GUARD];
     int screenX;
@@ -1010,7 +1183,12 @@ void UpdateSneakPlayerAndGuards()
         alarmGuard.animation = g_sneakAnimGuardWalk;
     }
     // The nearest way out: an outside cell on a street line, or past the edge.
+#ifdef PIRATES_MODERN
+    // Every 16 updates of the original's: once g_sneakFrame has passed a multiple of 16.
+    if (g_sneakExitX == SNEAK_NO_EXIT || (g_sneakFrame >> 4) != (s_sneakLastFrame >> 4)) {
+#else
     if (g_sneakExitX == SNEAK_NO_EXIT || (g_sneakFrame & 15) == 0) {
+#endif
         int nearest = 99999;
         for (int x = 0; x < SNEAK_MAP_SIZE; x++) {
             for (int y = -1; y < SNEAK_MAP_SIZE; y++) {
@@ -1037,8 +1215,13 @@ void UpdateSneakPlayerAndGuards()
             g_sneakExitMarkerFadeStep = -4;
         }
     }
+#ifdef PIRATES_MODERN
+    int fadeStep = SneakStepsOverFrame(g_sneakExitMarkerFadeStep, s_sneakTicks, s_sneakFadeCarry);
+#else
+    int fadeStep = g_sneakExitMarkerFadeStep;
+#endif
     if (g_sneakExitMarkerFadeStep < 0) {
-        g_sneakExitMarkerFade += g_sneakExitMarkerFadeStep;
+        g_sneakExitMarkerFade += fadeStep;
         if (g_sneakExitMarkerFade <= 0) {
             // Faded out: move it and fade in.
             g_sneakExitMarkerFadeStep = -g_sneakExitMarkerFadeStep;
@@ -1047,7 +1230,7 @@ void UpdateSneakPlayerAndGuards()
             g_sneakExitMarkerFade = 0;
         }
     } else if (g_sneakExitMarkerFadeStep > 0) {
-        g_sneakExitMarkerFade += g_sneakExitMarkerFadeStep;
+        g_sneakExitMarkerFade += fadeStep;
         if (g_sneakExitMarkerFade >= 100) {
             g_sneakExitMarkerFadeStep = 0;
             g_sneakExitMarkerFade = 100;
@@ -1065,13 +1248,22 @@ void UpdateSneakPlayerAndGuards()
         g_sneakAlertMusic = SNM_Alarm;
         if (g_sneakSpottedTime == 0
             || SneakPatrolCostAt(g_sneakPlayerCellX, g_sneakPlayerCellY) == SNEAK_COST_HIDING_PLACE) {
+#ifdef PIRATES_MODERN
+            CountDownOverFrame(g_sneakAlert);
+#else
             g_sneakAlert--;
+#endif
         }
         if (g_sneakAlert == 0) {
             g_sneakAlertMusic = AreGuardsNear() ? SNM_GuardsNear : SNM_Calm;
         }
     }
+#ifdef PIRATES_MODERN
+    CountDownOverFrame(g_sneakSpottedTime);
+    s_sneakLastFrame = g_sneakFrame;
+#else
     if (g_sneakSpottedTime != 0) {
         g_sneakSpottedTime--;
     }
+#endif
 }

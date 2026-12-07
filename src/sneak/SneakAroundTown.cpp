@@ -16,6 +16,7 @@
 #include "audio/AudioSystem.h"
 #include "audio/GameAudio.h"
 #include "core/Angles.h"
+#include "core/FrameTime.h"
 #include "core/IniFile.h"
 #include "core/Remarks.h"
 #include "core/TextFormat.h"
@@ -56,7 +57,11 @@ SceneModel* g_sneakLightRig;
 SceneModel* g_sneakGroundModel;
 SceneModel* g_sneakColumnFireModel;
 
+#ifdef PIRATES_MODERN
+double g_sneakCameraDistanceRate;
+#else
 int g_sneakCameraDistanceRate;
+#endif
 int g_sneakCameraHeading;
 
 int g_sneakMusicPlaying;
@@ -693,9 +698,16 @@ int SneakAroundTown(int cityIndex, eNation nation, int variant, int bEscapingPri
         PadLegendScope legend("<LS> Move   <LT> <RT> Run   <START> Menu");
 #endif
 
+#ifdef PIRATES_MODERN
+        // g_sneakFrame counts the original's updates by the clock, so that the hints, the guards' street stamps and
+        // the sneak's other schedules keep their times at any frame rate.
+        double updates = s_sneakFirstFrame;
+#endif
         for (;;) {
             g_pSneakShadows->ClearFrameLists();
+#ifndef PIRATES_MODERN
             int frameStart = GetElapsedTimeMs();
+#endif
             UpdateSneakSounds(g_sneakPlayerModel, g_sneakPlayerCellX, g_sneakPlayerCellY);
             if (!(g_gameFlags & GF_Paused)) {
                 UpdateSneakPlayerAndGuards();
@@ -705,7 +717,12 @@ int SneakAroundTown(int cityIndex, eNation nation, int variant, int bEscapingPri
             if (drawMode > SDM_NEAR_CELLS) {
                 drawMode--;
             }
+#ifdef PIRATES_MODERN
+            updates += FrameTicks(SNEAK_TICK_MS);
+            g_sneakFrame = (int)updates;
+#else
             g_sneakFrame++;
+#endif
             if (g_difficulty == 0 && g_sneakFrame > s_sneakHintsFrom) {
                 ShowSneakHint();
             }
@@ -736,12 +753,15 @@ int SneakAroundTown(int cityIndex, eNation nation, int variant, int bEscapingPri
                 }
                 break;
             }
+            // The modern build paces the frame in RenderFrame (render/FramePacing.h).
+#ifndef PIRATES_MODERN
             while (!(g_gameFlags & GF_NoFrameLimit)) {
                 if ((int)(GetElapsedTimeMs() - frameStart) > s_sneakFrameMs) {
                     break;
                 }
                 Sleep(s_sneakFrameSleepMs);
             }
+#endif
 
             if (GetRoughDistanceFromComponents(g_sneakPlayerCellX - g_sneakExitX, g_sneakPlayerCellY - g_sneakExitY) <= 1
                 && abs(player.x - g_sneakExitX * SNEAK_CELL_SIZE) + abs(player.y - g_sneakExitY * SNEAK_CELL_SIZE)
