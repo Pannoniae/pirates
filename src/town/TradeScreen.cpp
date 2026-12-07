@@ -5,6 +5,9 @@
 #include "audio/GameAudio.h"
 #include "battle/BattleSetup.h"
 #include "battle/ShipBattleCore.h"
+#ifdef PIRATES_MODERN
+#include "core/FrameTime.h"
+#endif
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
 #include "game/CrewAllocation.h"
@@ -88,6 +91,13 @@ static const int s_tradeKeyFeedbackMs = 50;
 static const int s_tradeUpgradeCount = 8;  // the bits of eShipUpgrades
 // The loot's gold is counted onto the pile this many coins a frame.
 static const int s_tradeCoinsPerFrame = 10;
+#ifdef PIRATES_MODERN
+// The original's loop drew as fast as the present let it (no wait; in full screen the display's refresh, mostly
+// 60 Hz) and counted a step a frame: the count runs on the frame's time in frames of that length, the coins' fraction
+// carried.
+static const double TRADE_FRAME_MS = 1000.0 / 60.0;
+static double s_tradeCoinCarry;
+#endif
 // The plunder scene's shades are drawn this many HUD models back, behind the table.
 static const int s_tradeShadeDepth = 30000;
 // textHighlightBar1024.dds.
@@ -183,6 +193,9 @@ TradeScreen::TradeScreen(bool prizeOffered, int cityIndex, int mode, int* stock,
     g_leaderScenePrevAnim = LEADER_ANIM_NONE;
     m_shownGold = 0;
     m_bCoinsDone = false;
+#ifdef PIRATES_MODERN
+    s_tradeCoinCarry = 0.0;
+#endif
     // Loot: its gold is the player's at once (the screen still counts it up from m_stock).
     if (m_prices[GT_Gold] == 0) {
         g_player.stock[GT_Gold] += stock[GT_Gold];
@@ -835,9 +848,20 @@ void TradeScreen::Draw()
         DrawGoldPile(m_shownGold, m_stock[GT_Gold], g_hudWidth * 4 / 13 + 8,
                      g_hudHeight / 8 - g_hudHeight / 56 + 8);
         int step = m_stock[GT_Gold] - m_shownGold;
+#ifdef PIRATES_MODERN
+        // s_tradeCoinsPerFrame a TRADE_FRAME_MS frame, over this frame's share of one (a step a drawn frame counted
+        // the gold up faster the higher the frame rate).
+        s_tradeCoinCarry += s_tradeCoinsPerFrame * FrameTicks(TRADE_FRAME_MS);
+        int coins = (int)s_tradeCoinCarry;
+        s_tradeCoinCarry -= coins;
+        if (step > coins) {
+            step = coins;
+        }
+#else
         if (step > s_tradeCoinsPerFrame) {
             step = s_tradeCoinsPerFrame;
         }
+#endif
         m_shownGold += step;
         g_hudTextSize = 67;
         g_textFormatter.SetText("@NUM gold pieces plundered!", m_shownGold);
