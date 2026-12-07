@@ -13,6 +13,9 @@
 #include <NiVertexColorProperty.h>
 #include <NiZBufferProperty.h>
 
+#ifdef PIRATES_MODERN
+#include "core/FrameTime.h"
+#endif
 #include "core/IniFile.h"
 #include "core/MathUtil.h"
 #include "core/Remarks.h"
@@ -66,6 +69,11 @@ bool g_bSwirlDisableShipBattle = true;
 #define BINARY_ANGLE_TO_RADIANS (2.0 * 3.14159265358979323846 / 4294967296.0)
 // A 32-bit random number as a fraction of 2^32.
 #define RANDOM_TO_UNIT (1.0 / 4294967296.0)
+
+#ifdef PIRATES_MODERN
+// The frame the sparkles were tuned at: the sailing screen's and the sea battle's (FRAME_MS, 31 ms).
+static const double SPARKLE_FRAME_MS = 31.0;
+#endif
 // World units per flagship position unit.
 #define SPARKLE_POSITION_SCALE 1000
 
@@ -253,6 +261,9 @@ void WaterSparkle::SetActive(bool active) {
     m_speed = RandomBetween(&m_seed, g_sparkleMeanSpeed - g_sparkleSpeedVar, g_sparkleSpeedVar + g_sparkleMeanSpeed);
     m_texture = 0;
     m_textureFrames = 0;
+#ifdef PIRATES_MODERN
+    m_textureTicks = 0.0;
+#endif
     NiTexturingProperty* texturing =
         static_cast<NiTexturingProperty*>(m_spSparkle->GetAt(0)->GetProperty(NiProperty::TEXTURING));
     if (g_bSparkleTextureAnimation) {
@@ -310,6 +321,9 @@ void WaterSparkle::SetTexture(unsigned int frame) {
             static_cast<NiTexturingProperty*>(m_spSparkle->GetAt(0)->GetProperty(NiProperty::TEXTURING));
         m_texture = texture;
         m_textureFrames = 0;
+#ifdef PIRATES_MODERN
+        m_textureTicks = 0.0;
+#endif
         texturing->SetBaseTexture(g_pSparkleTextures[texture]);
     }
 }
@@ -335,8 +349,17 @@ void WaterSparkle::Update(float time) {
     if (pixelShaderVersion < 11) {
         return;
     }
+#ifdef PIRATES_MODERN
+    // The original rolled the spawn, stepped the texture and rolled the swirl once a frame of the sea's ~31 ms; over
+    // this frame's share of one, so that as many sparkles and swirls come a second at any frame rate.
+    double ticks = FrameTicks(SPARKLE_FRAME_MS);
+#endif
     if (!m_bActive) {
+#ifdef PIRATES_MODERN
+        if (NextSparkleRandom(&m_seed) * RANDOM_TO_UNIT <= 1.0 - EaseOverFrame(g_sparkleSpawnProbability, ticks)) {
+#else
         if (NextSparkleRandom(&m_seed) * RANDOM_TO_UNIT <= 1.0f - g_sparkleSpawnProbability) {
+#endif
             moving = false;
         } else {
             SetActive(true);
@@ -382,16 +405,27 @@ void WaterSparkle::Update(float time) {
     float scale = g_sparkleFunctions[SPF_Scale].SampleNearest(along);
     m_spSparkle->SetScale((float)fabs((double)(m_battleScale * m_scale * scale)));
     m_lastTime = time;
+#ifdef PIRATES_MODERN
+    m_textureTicks += ticks;
+    if (m_textureTicks >= g_sparkleFramesPerTexture) {
+        SetTexture(m_texture + 1);
+    }
+#else
     if (++m_textureFrames >= g_sparkleFramesPerTexture) {
         SetTexture(m_texture + 1);
     }
+#endif
     m_spSparkle->Update(time, true);
 
     // Sometimes a swirl where a bright enough sparkle is.
     if (m_spSwirl->GetParent() != NULL) {
         return;
     }
+#ifdef PIRATES_MODERN
+    if (RandomUnit(&m_seed) > 1.0 - EaseOverFrame(g_swirlProbability, ticks) && alpha >= g_swirlMinAlpha &&
+#else
     if (RandomUnit(&m_seed) > 1.0f - g_swirlProbability && alpha >= g_swirlMinAlpha &&
+#endif
         (!m_bShipBattle || !g_bSwirlDisableShipBattle)) {
         g_spWaterRoot->AttachChild(m_spSwirl, true);
         m_spSwirl->SetTranslate(position);

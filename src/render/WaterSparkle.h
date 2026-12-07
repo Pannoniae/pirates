@@ -70,6 +70,9 @@ public:
     float m_battleScale;        // SparkleBattleScale in a ship battle, else 1
     unsigned int m_texture;     // of the SparkleTextures animation
     unsigned int m_textureFrames;
+#ifdef PIRATES_MODERN
+    double m_textureTicks = 0.0;  // m_textureFrames on the clock: the sea's ~31 ms frames since the texture changed
+#endif
     float m_swirlStartTime;
     NiNodePtr m_spSwirl;
     bool m_bShipBattle;
