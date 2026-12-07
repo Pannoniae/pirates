@@ -74,7 +74,15 @@ struct AudioCommand {
 };
 
 enum {
+#ifdef PIRATES_MODERN
+    // The game posts a few commands every frame (the listener, the wake's and the wind's positions and levels), and
+    // the audio thread takes them every 30 ms. The original's 100 held its ~32 fps; uncapped, a few hundred frames a
+    // second fill it within a round, and the full queue stops the game until the audio thread has emptied it (a stall
+    // of up to 30 ms, again and again). 2048 holds about 3000 frames a second at ~20 commands a frame.
+    AUDIO_QUEUE_SIZE = 2048,
+#else
     AUDIO_QUEUE_SIZE = 100,
+#endif
     AUDIO_QUEUE_NEARLY_FULL = AUDIO_QUEUE_SIZE - 3,  // past this, Post waits until the queue is empty
     AUDIO_THREAD_PERIOD_MS = 30,                      // the audio thread's wait between rounds
     AUDIO_DELAY_BUCKET_MS = 10,
