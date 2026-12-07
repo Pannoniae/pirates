@@ -73,10 +73,11 @@ struct TownSceneCue {
     int y;
     int heading;     // degrees, 0 .. 360 (the camera's -180 .. 180)
     int animation;   // an animation id, or a step: an index into the character's animations (4 walking)
-    int timeMs;      // into the step, by 30 a frame
 #ifdef PIRATES_MODERN
+    double timeMs;   // into the step, by 30 a tick, exact (whole ms held the poses above 1000 frames a second)
     double startMs;  // GetElapsedTimeMs when the animation started (exact: whole ms held the poses)
 #else
+    int timeMs;      // into the step, by 30 a frame
     int startMs;     // GetElapsedTimeMs when the animation started
 #endif
 };

@@ -585,14 +585,13 @@ static const int TOWN_CUE_STRIDE = 2;
 static const int TOWN_IDLE_FIDGET_CHANCE = 30;
 #ifdef PIRATES_MODERN
 // The walking scene runs on the frame's time (core/FrameTime.h), TOWN_FRAME_MS being the frame it was made for: the
-// camera's four values and their rates in full, each slot's walk and animation time with the part of a unit or a
-// millisecond a frame leaves over. A camera value that differs from the one last written was set from outside (a new
-// target's heading wrapped, the scene reset) and is taken up as it is.
+// camera's four values and their rates in full, each slot's walk with the part of a unit a frame leaves over (its
+// animation time is exact, TownSceneCue::timeMs). A camera value that differs from the one last written was set from
+// outside (a new target's heading wrapped, the scene reset) and is taken up as it is.
 static double s_townCameraValues[4];
 static double s_townCameraRatesFull[4];
 static int s_townCameraWritten[4];
 static double s_townCueStrideCarry[TSC_COUNT];
-static double s_townCueTimeCarry[TSC_COUNT];
 
 // One of the camera's values one frame further toward its target (StepTurnRate's acceleration 1, up to maxRate a
 // tick); it stops at the target rather than pass it in a long frame.
@@ -1071,10 +1070,7 @@ unsigned int DrawTownScene()
         if ((cue.animation == TOWN_STEP_WALK || cue.timeMs != 0
              || ChanceOverFrame(1.0 / TOWN_IDLE_FIDGET_CHANCE, ticks) || g_townSceneModelChoice == TOWN_SCENE_MANSION)
             && lengthMs != 0) {
-            double timeMs = TOWN_FRAME_MS * ticks + s_townCueTimeCarry[slot];
-            int wholeMs = (int)timeMs;
-            s_townCueTimeCarry[slot] = timeMs - wholeMs;
-            cue.timeMs += wholeMs;
+            cue.timeMs += TOWN_FRAME_MS * ticks;
             if (cue.timeMs == 0) {
                 cue.timeMs = 1;
             }
@@ -1119,7 +1115,12 @@ unsigned int DrawTownScene()
     // The camera (slot 0) stands back from the point it looks at by its distance, at its height step.
     TownSceneCue& camera = g_townSceneCues[0];
     int heading = DegreesToBinaryAngle(camera.heading);
+#ifdef PIRATES_MODERN
+    // The camera's timeMs is its height step, whole (only cleared: its slot never runs the animation time).
+    int height = (TOWN_CAMERA_TOP_STEP - (int)camera.timeMs) * TOWN_CAMERA_STEP_HEIGHT;
+#else
     int height = (TOWN_CAMERA_TOP_STEP - camera.timeMs) * TOWN_CAMERA_STEP_HEIGHT;
+#endif
     int reach = SafeGetAxisAlignedDistance(TOWN_CAMERA_TILT, camera.animation);
     int x = camera.x - SafeGetAxisAlignedDistance(heading, reach);
     int y = camera.y - SafeGetAxisAlignedDistance(heading + ANGLE_QUARTER_TURN, reach);
