@@ -37,6 +37,10 @@ static const unsigned int s_canopyMinShaderVersion = 11;  // vertex and pixel sh
 #define TERRAIN_ANIMATED_MODEL_PERIOD 1.75
 #define TERRAIN_ANIMATED_MODEL_FRAMES 6.0f
 #define TERRAIN_FRAME_TIME (1.0f / 60.0f)
+#ifdef PIRATES_MODERN
+// The frame the caustics were made for: the sailing screen's (~31 ms), two to a texture.
+static const double TERRAIN_CAUSTIC_FRAME_MS = 31.0;
+#endif
 // Just under 1 / TERRAIN_CANOPY_CELL: a landscape cell that ends on a canopy cell's edge does not reach into the
 // next canopy cell.
 #define CANOPY_CELL_INSIDE (1.0f / 8.01f)
@@ -234,7 +238,22 @@ void Terrain::UpdateModels(float time)
         m_spAnimatedModel->Update(frame * TERRAIN_FRAME_TIME);
     }
     if (m_spCausticGeometry != NULL) {
+#ifdef PIRATES_MODERN
+        // A texture every two of the original's ~31 ms frames, by the clock: counted a drawn frame, the caustics
+        // flickered faster the higher the frame rate.
+        unsigned int frame =
+            (unsigned int)(long long)(g_currentScaledInputLogTimeSecs * 1000.0 / TERRAIN_CAUSTIC_FRAME_MS)
+            % (g_causticTextureCount * 2);
+        if (frame / 2 != m_causticFrame / 2) {
+            NiTexturingProperty* texturing =
+                NiStaticCast(NiTexturingProperty, m_spCausticGeometry->GetProperty(NiProperty::TEXTURING));
+            texturing->SetBaseTexture(g_causticTextures[frame / 2]);
+        }
+        m_causticFrame = frame;
+        return;
+#else
         m_causticFrame = (m_causticFrame + 1) % (g_causticTextureCount * 2);
+#endif
         NiTexturingProperty* texturing =
             NiStaticCast(NiTexturingProperty, m_spCausticGeometry->GetProperty(NiProperty::TEXTURING));
         if (m_causticFrame % 2 == 0) {
