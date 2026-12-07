@@ -297,8 +297,21 @@ void OverworldHudDraw()
     // The tooltip belongs to a quest icon.
     anchor.Anchor(HUD_ANCHOR_LEFT | HUD_ANCHOR_TOP);
 #endif
+#ifdef PIRATES_MODERN
+    // The delay is the original's 15 frames of its pace (SAILING_TICK_MS) on the real clock, which also runs while
+    // paused, as the original's frames did.
+    static double s_tooltipHoverMs;
+    if (g_hudTooltipFrames > tooltipFramesBefore) {
+        s_tooltipHoverMs += g_elapsedInputLogTimeSecs * 1000.0;
+    } else {
+        s_tooltipHoverMs = 0.0;
+    }
+    if (g_hudTooltipFrames > tooltipFramesBefore) {
+        if (s_tooltipHoverMs > s_hudTooltipDelayFrames * SAILING_TICK_MS && tooltip.Length() != 0) {
+#else
     if (g_hudTooltipFrames > tooltipFramesBefore) {
         if (g_hudTooltipFrames > s_hudTooltipDelayFrames && tooltip.Length() != 0) {
+#endif
             g_hudTextSize = 67;
             if (tooltipY > 430) {
                 DrawHudText(NULL, tooltip.m_chars, tooltipX, tooltipY - 16, 67, s_hudTooltipColour, HUD_ALIGN_CENTRED,

@@ -9,6 +9,7 @@
 #include "audio/GameAudio.h"
 #include "core/Angles.h"
 #include "core/FileStream.h"
+#include "core/FrameTime.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
 #include "game/Challenge.h"
@@ -292,6 +293,63 @@ static void ResolveIronManFight()
         SaveIronManCareer(false);
     }
 }
+
+// The sailing screen's frame (SailingLoop.h): its length in ticks, the whole ticks it crosses, and the fraction carried
+// to the next frame.
+static bool s_bInSailingFrame;
+static double s_sailingFrameTicks;
+static int s_sailingTicksCrossed;
+static double s_sailingTickFraction;
+
+static void BeginSailingFrame()
+{
+    // FrameTicks is 0 while GF_Paused (render/FrameRender.cpp passes it to UpdateInputLogTime).
+    double ticks = FrameTicks(SAILING_TICK_MS);
+    s_sailingFrameTicks = ticks;
+    s_sailingTickFraction += ticks;
+    s_sailingTicksCrossed = (int)s_sailingTickFraction;
+    s_sailingTickFraction -= s_sailingTicksCrossed;
+    s_bInSailingFrame = true;
+}
+
+static void EndSailingFrame()
+{
+    if (s_bInSailingFrame) {
+        g_sailingFrameCount += s_sailingTicksCrossed;
+        s_bInSailingFrame = false;
+    }
+}
+
+static __forceinline bool UseSailingFrame()
+{
+    return s_bInSailingFrame && !(g_gameFlags & GF_PassingTime);
+}
+
+double SailingFrameTicks()
+{
+    return UseSailingFrame() ? s_sailingFrameTicks : 1.0;
+}
+
+int SailingTicksCrossed()
+{
+    return UseSailingFrame() ? s_sailingTicksCrossed : 1;
+}
+
+bool SailingTickDue(int period, int phase)
+{
+    int crossed = SailingTicksCrossed();
+    for (int tick = 0; tick < crossed && tick < period; tick++) {
+        if ((g_sailingFrameCount + tick + phase) % period == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+double SailingTickClock()
+{
+    return g_sailingFrameCount + (s_bInSailingFrame ? s_sailingTicksCrossed : 0) + s_sailingTickFraction;
+}
 #endif
 
 void PlayCareer(int quickStart)
@@ -415,7 +473,12 @@ void PlayCareer(int quickStart)
             ResolveIronManFight();
         }
 #endif
+#ifdef PIRATES_MODERN
+        BeginSailingFrame();
+        int ticksCrossed = s_sailingTicksCrossed;
+#else
         int frameStart = (int)GetElapsedTimeMs();
+#endif
         g_clickRegionCount = 0;
         OverworldHudDraw();
         if (g_sailingSettleFrames != 0) {
@@ -424,6 +487,9 @@ void PlayCareer(int quickStart)
         } else {
             MoveShip(0);
             if (g_bQuitting) {
+#ifdef PIRATES_MODERN
+                EndSailingFrame();
+#endif
                 break;
             }
             UpdateWorldShips();
@@ -450,11 +516,23 @@ void PlayCareer(int quickStart)
         } else {
             SailingRender(g_ships[0].xPosHi / HI_PER_MED, g_ships[0].yPosHi / HI_PER_MED, NULL, true);
         }
+#ifdef PIRATES_MODERN
+        // The countdowns are in ticks: by the ticks the frame crosses, done when they reach 0.
+        if (g_mostRecentTopPirateDefeated >= 0 && ticksCrossed != 0
+            && (g_mostRecentTopPirateDefeatedCountdown -= ticksCrossed) <= 0) {
+            g_mostRecentTopPirateDefeatedCountdown = 0;
+#else
         if (g_mostRecentTopPirateDefeated >= 0 && --g_mostRecentTopPirateDefeatedCountdown == 0) {
+#endif
             ShowDefeatedTopPirateAnimation(g_mostRecentTopPirateDefeated);
             g_mostRecentTopPirateDefeated = -1;
         }
+#ifdef PIRATES_MODERN
+        if (g_pendingMessageDelay > 0 && (g_pendingMessageDelay -= ticksCrossed) <= 0) {
+            g_pendingMessageDelay = 0;
+#else
         if (g_pendingMessageDelay > 0 && --g_pendingMessageDelay == 0) {
+#endif
             strcpy(g_strBuffer, g_pendingMessage.m_chars);
             ShowSailingMessage();
             g_framesToSkip++;
@@ -474,9 +552,14 @@ void PlayCareer(int quickStart)
             g_hintFlags |= HF_GaveFameHint;
         }
         g_sailingFrameMs = g_elapsedScaledInputLogTimeMs;
+#ifdef PIRATES_MODERN
+        // No wait: a frame lasts as long as it takes (render/FramePacing.h's limit) and the world moves by its time.
+        EndSailingFrame();
+#else
         while ((int)(GetElapsedTimeMs() - frameStart) < FRAME_MS) {
             Sleep(s_sailingIdleSleepMs);
         }
+#endif
 
         int key = GetInput("Sail");
 #ifdef PIRATES_MODERN
@@ -626,13 +709,24 @@ void PlayCareer(int quickStart)
             g_gameFlags ^= GF_Spyglass;
         }
     noKey:
+#ifdef PIRATES_MODERN
+        if (key == 0 && g_attackPromptDelay > 0 && (g_attackPromptDelay -= ticksCrossed) <= 0) {
+            g_attackPromptDelay = 0;
+#else
         if (key == 0 && g_attackPromptDelay > 0 && --g_attackPromptDelay == 0) {
+#endif
             key = 'a';
         }
     keyRead:
+#ifdef PIRATES_MODERN
+        if (g_bombardCooldown > 0) {
+            g_bombardCooldown = g_bombardCooldown > ticksCrossed ? g_bombardCooldown - ticksCrossed : 0;
+        }
+#else
         if (g_bombardCooldown != 0) {
             g_bombardCooldown--;
         }
+#endif
         const char* saveName;
         unsigned int flagsBeforeLoad;
         switch (key) {
@@ -937,12 +1031,19 @@ void PlayCareer(int quickStart)
             break;
         }
 
+#ifdef PIRATES_MODERN
+        // g_sailingFrameCount has advanced by the ticks the frame crossed (EndSailingFrame).
+        if (g_colorsMessageDelay > 0) {
+            g_colorsMessageDelay = g_colorsMessageDelay > ticksCrossed ? g_colorsMessageDelay - ticksCrossed : 0;
+        }
+#else
         if (g_colorsMessageDelay != 0) {
             g_colorsMessageDelay--;
         }
         if (!(g_gameFlags & GF_Paused)) {
             g_sailingFrameCount++;
         }
+#endif
         if (g_sailingFrameCount > (g_difficulty + 1) * s_sailingMasterTicks + g_lastSailingEventFrame) {
             OfferCourseToNearestPorts();
         }

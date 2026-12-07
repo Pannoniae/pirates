@@ -10,6 +10,7 @@
 #include "game/ShipSpawn.h"
 #include "sailing/MapShips.h"
 #include "sailing/MoveShip.h"
+#include "sailing/SailingLoop.h"
 
 static const int s_fastWorldRate = 500;
 // The sight range is 600, 800 or 1000 by the telescope (none, fine, the best); it eases there by this much a step.
@@ -49,6 +50,19 @@ void PassTime(int ticks)
 
 void UpdateWorldShips()
 {
+#ifdef PIRATES_MODERN
+    // The sight range's step a tick, for each tick the frame crosses.
+    g_nearestShipDistance = s_noNearestShip;
+    for (int tick = SailingTicksCrossed(); tick > 0; tick--) {
+        int step = (g_player.specialItems[IT_Telescope] + 3) * 600 / 3 - g_shipSightRange;
+        if (step < -s_sightRangeStep) {
+            step = -s_sightRangeStep;
+        } else if (step > s_sightRangeStep) {
+            step = s_sightRangeStep;
+        }
+        g_shipSightRange += step;
+    }
+#else
     int step = (g_player.specialItems[IT_Telescope] + 3) * 600 / 3 - g_shipSightRange;
     g_nearestShipDistance = s_noNearestShip;
     if (step < -s_sightRangeStep) {
@@ -57,6 +71,7 @@ void UpdateWorldShips()
         step = s_sightRangeStep;
     }
     g_shipSightRange += step;
+#endif
     NextShipModelFrame();
     for (int i = 1; i < SHIP_COUNT; i++) {
         if (g_ships[i].type != ST_None && (g_onlyShipToMove == -1 || i == g_onlyShipToMove)) {

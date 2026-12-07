@@ -3,11 +3,13 @@
 #include <stdlib.h>
 
 #include "core/Angles.h"
+#include "core/FrameTime.h"
 #include "game/GameGlobals.h"
 #include "game/GameState.h"
 #include "game/ShipSpawn.h"
 #include "render/SceneModel.h"
 #include "render/Sky.h"
+#include "sailing/SailingLoop.h"
 #include "sailing/WorldLocations.h"
 #include "terrain/LandscapeConfig.h"
 
@@ -44,10 +46,31 @@ static const int s_dolphinGroupSpacing = 1000000;
 // Within this many cells of land (g_distFromLandMap) a dolphin looks ahead for the shore.
 static const int s_dolphinCoastCells = 1;
 
+#ifdef PIRATES_MODERN
+// The frame's whole ms for the animations and the splash's half-speed ms, their fractions carried to the next frame.
+static double s_dolphinMsCarry;
+static double s_dolphinSplashMsCarry;
+#endif
+
 void UpdateDolphins()
 {
     bool noDolphins = true;
+#ifdef PIRATES_MODERN
+    // The original's g_sailingFrameMs a frame, with the world rate a tick (the original's, eased toward the frame
+    // time, made the turn and the swim grow with it twice); the ticks the frame crosses for the steps a tick.
+    double ticks = SailingFrameTicks();
+    double frameMs = ticks * SAILING_TICK_MS;
+    int crossed = SailingTicksCrossed();
+    s_dolphinMsCarry += frameMs;
+    int wholeMs = (int)s_dolphinMsCarry;
+    s_dolphinMsCarry -= wholeMs;
+    s_dolphinSplashMsCarry += frameMs / 2;
+    int splashMs = (int)s_dolphinSplashMsCarry;
+    s_dolphinSplashMsCarry -= splashMs;
+    double rate = g_worldRate;
+#else
     int rate = g_worldRate;
+#endif
     if (rate < 0) {
         rate = 0;
     } else if (rate > s_dolphinMaxWorldRate) {
@@ -60,10 +83,18 @@ void UpdateDolphins()
         }
         noDolphins = false;
         if (!(g_gameFlags & GF_Paused)) {
+#ifdef PIRATES_MODERN
+            d.animationMs += wholeMs + i * crossed;
+#else
             d.animationMs += g_sailingFrameMs + i;
+#endif
             if (d.surfacing < 0) {
                 d.animation = DA_Surface;
+#ifdef PIRATES_MODERN
+                d.surfacing += s_dolphinSurfaceStep * crossed;
+#else
                 d.surfacing += s_dolphinSurfaceStep;
+#endif
             } else {
                 if (d.animation == DA_Surface) {
                     d.animation = DA_Swim;
@@ -74,8 +105,13 @@ void UpdateDolphins()
                         d.animationMs = 0;
                     }
                     if (d.animation == DA_Swim) {
+#ifdef PIRATES_MODERN
+                        // The original's odds for a frame of a tick, over the frame's ticks.
+                        if (ChanceOverFrame(1.0 / (s_dolphinLeapOdds / ((int)SAILING_TICK_MS + 1)), ticks)) {
+#else
                         int odds = s_dolphinLeapOdds / (g_sailingFrameMs + 1);
                         if (odds <= 0 || rand() % odds == 0) {
+#endif
                             d.animation = rand() % 2 != 0 ? DA_Leap : DA_LeapSlow;
                             d.animationMs = 0;
                         }
@@ -103,23 +139,39 @@ void UpdateDolphins()
                     int turn = toward + (i * s_dolphinTenDegrees - heading) - s_dolphinCourseSkew;
                     if (ahead < s_dolphinNear) {
                         if (abs(turn) < ANGLE_QUARTER_TURN) {
+#ifdef PIRATES_MODERN
+                            d.heading = heading - (int)(frameMs * Sign(turn) * rate / 1000 * s_dolphinDegree / 2);
+#else
                             d.heading = heading - g_sailingFrameMs * Sign(turn) * rate / 1000 * s_dolphinDegree / 2;
+#endif
                         }
                     } else if (ahead < s_dolphinFar && abs(turn) > s_dolphinTenDegrees) {
+#ifdef PIRATES_MODERN
+                        d.heading = (int)(Sign(turn) * frameMs * rate / 1000 * s_dolphinDegree / 2) + heading;
+#else
                         d.heading = Sign(turn) * g_sailingFrameMs * rate / 1000 * s_dolphinDegree / 2 + heading;
+#endif
                     }
                 }
                 if (d.splashMs != 0) {
                     DrawModelAt(&g_landmarkModels[LANDMARK_MODEL_DOLPHIN_SPLASH], d.splashX / HI_PER_MED,
                                 d.splashY / HI_PER_MED, s_dolphinSplashHeight, DirectionToHeading(i), 0, 0, -1,
                                 d.splashMs, s_dolphinSplashSize);
+#ifdef PIRATES_MODERN
+                    d.splashMs += splashMs;
+#else
                     d.splashMs += g_sailingFrameMs / 2;
+#endif
                     if (d.splashMs > (int)(g_landmarkModels[LANDMARK_MODEL_DOLPHIN_SPLASH].m_duration * 1000.0f)) {
                         d.splashMs = 0;
                     }
                 }
             }
+#ifdef PIRATES_MODERN
+            int speed = (int)(rate * 1000000 / 10000 * ticks);
+#else
             int speed = rate * 1000000 / 10000;
+#endif
             if (d.animation == DA_LeapSlow) {
                 speed += speed / -3;
             }
@@ -134,7 +186,11 @@ void UpdateDolphins()
                         (float)(yMed + SafeGetAxisAlignedDistance(heading + ANGLE_QUARTER_TURN,
                                                                   s_dolphinLandLookAhead)),
                         false) != 0) {
+#ifdef PIRATES_MODERN
+                    d.heading += s_dolphinTenDegrees * crossed;
+#else
                     d.heading += s_dolphinTenDegrees;
+#endif
                 }
             }
             if (GetRoughDistanceFromComponents(d.x - g_ships[0].xPosHi, d.y - g_ships[0].yPosHi) > s_dolphinGone) {
@@ -149,7 +205,11 @@ void UpdateDolphins()
                                                                                  : s_dolphinOpacity,
                          0);
     }
+#ifdef PIRATES_MODERN
+    if (noDolphins && ChanceOverFrame(1.0 / s_dolphinSpawnOdds, ticks)) {
+#else
     if (noDolphins && rand() % s_dolphinSpawnOdds == 0) {
+#endif
         int heading = rand() % 360 * s_dolphinDegree;
         g_dolphins[0].heading = heading;
         g_dolphins[0].x = g_ships[0].xPosHi - SafeGetAxisAlignedDistance(heading, s_dolphinSpawnDistance);

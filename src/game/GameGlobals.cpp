@@ -613,7 +613,11 @@ const char* g_keypadKeyNames[7][9] = {"blank_07", "blank_08", "blank_09", "blank
 NiPointer<NiNode> g_spTimeOfDay;
 int g_baseWorldRate = 500;
 int g_nearestTownDistance = 500;
+#ifdef PIRATES_MODERN
+double g_worldRate = 100;
+#else
 int g_worldRate = 100;
+#endif
 int g_joystickEnabled;
 int g_fleetStragglerFlags;
 int g_bLandingPartyOnSite;

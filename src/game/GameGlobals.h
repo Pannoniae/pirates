@@ -548,7 +548,12 @@ extern NiPointer<NiNode> g_spTimeOfDay;
 // The world clock and the flagship.
 extern int g_baseWorldRate;            // the world rate the flagship eases towards
 extern int g_nearestTownDistance;
+#ifdef PIRATES_MODERN
+// Game ticks per 100 sailing ticks (sailing/SailingLoop.h's SAILING_TICK_MS); eased in fractions, so a double.
+extern double g_worldRate;
+#else
 extern int g_worldRate;                // game ticks per 100 calls of MoveShip(0)
+#endif
 extern int g_joystickEnabled;
 extern int g_fleetStragglerFlags;      // 1, 2: a fleet ship is far behind, farther
 extern int g_bLandingPartyOnSite;

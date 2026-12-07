@@ -15,6 +15,7 @@
 #include "audio/GameAudio.h"
 #include "battle/BattleShipMotion.h"
 #include "core/Angles.h"
+#include "core/FrameTime.h"
 #include "core/Remarks.h"
 #include "core/TextFormat.h"
 #include "game/CrewAllocation.h"
@@ -35,6 +36,7 @@
 #include "sailing/MapShips.h"
 #include "sailing/GameModels.h"
 #include "sailing/MapShots.h"
+#include "sailing/SailingLoop.h"
 #include "terrain/LandscapeConfig.h"
 #include "town/TownGossip.h"
 #include "ui/PadGlyphs.h"
@@ -136,10 +138,27 @@ bool CanStepSeaZoom(int step)
 // labels and hails and their captains' warning shots, the wind, the telescope view, the weather, the map cells, and
 // the sea and town music. x, y: where the camera looks (medium units); placeCamera, when set, places the camera
 // instead; updateSounds: the flagship's sounds follow its model.
+#ifdef PIRATES_MODERN
+// The original's rand1(odds) == 0 a tick, over the frame's ticks.
+static bool OneInOverFrame(int odds, double ticks)
+{
+    return ChanceOverFrame(odds > 0 ? 1.0 / odds : 1.0, ticks);
+}
+
+// The camera's zoom, its zoom-level offset and the storms' drift in double (the frame's share of a tick's step is a
+// fraction); the zoom is taken back from g_cameraZoom when something else has set it.
+static double s_cameraZoomExact;
+static double s_cameraZoomRateExact;
+static double s_stormDriftCarryX;
+static double s_stormDriftCarryY;
+#endif
+
 void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
 {
 #ifdef PIRATES_MODERN
     g_sailingRenderFrame++;
+    double ticks = SailingFrameTicks();
+    int crossed = SailingTicksCrossed();
 #endif
     if (!(g_gameFlags & GF_CloseView)) {
         int heading = g_ships[0].heading;
@@ -151,14 +170,28 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
     int halfDivisor = (g_mapViewScale + 1) / 2;
     g_pLandscapeManager->m_unused10 = (float)halfDivisor * g_pLandscapeManager->m_unused10Default;
     g_pLandscapeManager->UpdateStreaming(x, y);
+#ifdef PIRATES_MODERN
+    // The step a tick toward noon, for each tick the frame crosses.
+    if (!g_bHoldTimeOfDay && g_worldTimeOfDay != s_sailingNoon && crossed != 0) {
+        for (int tick = crossed; tick > 0 && g_worldTimeOfDay != s_sailingNoon; tick--) {
+            g_worldTimeOfDay = ((g_worldTimeOfDay & 3) + 4 + g_worldTimeOfDay) % s_clockWrap;
+        }
+        SetTimeOfDay(g_worldTimeOfDay);
+    }
+#else
     if (!g_bHoldTimeOfDay && g_worldTimeOfDay != s_sailingNoon) {
         g_worldTimeOfDay = ((g_worldTimeOfDay & 3) + 4 + g_worldTimeOfDay) % s_clockWrap;
         SetTimeOfDay(g_worldTimeOfDay);
     }
+#endif
     unsigned int gameFlags = g_gameFlags;
     g_sailingFrameMarker = 16;
     g_unusedSailingReset = 16;
+#ifdef PIRATES_MODERN
+    g_smoothedFlagshipHeading += (int)((g_ships[0].heading - g_smoothedFlagshipHeading) * EaseOverFrame(1.0 / 8, ticks));
+#else
     g_smoothedFlagshipHeading += (g_ships[0].heading - g_smoothedFlagshipHeading) / 8;
+#endif
     g_cameraAimX = x;
     g_cameraTargetX = x;
     g_cameraAimY = y;
@@ -175,18 +208,42 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
     if (zoomTarget > zoomMax) {
         zoomTarget = zoomMax;
     }
+#ifdef PIRATES_MODERN
+    // The original's step a tick over the frame's ticks (render/CameraOrbit.h's StepTurnRateFrame).
+    if ((int)s_cameraZoomExact != g_cameraZoom) {
+        s_cameraZoomExact = g_cameraZoom;
+    }
+    if ((int)s_cameraZoomRateExact != g_cameraZoomRate) {
+        s_cameraZoomRateExact = g_cameraZoomRate;
+    }
+    s_cameraZoomRateExact = StepTurnRateFrame(s_cameraZoomExact, zoomTarget * 8, s_cameraZoomRateExact,
+                                              g_cameraZoomAcceleration, 70, 0, ticks);
+    g_cameraZoomRate = (int)s_cameraZoomRateExact;
+    if (!(gameFlags & GF_Paused)) {
+        s_cameraZoomExact += s_cameraZoomRateExact * ticks;
+        g_cameraZoom = (int)s_cameraZoomExact;
+    }
+    int zoom = g_cameraZoom;
+#else
     int zoom = g_cameraZoom;
     g_cameraZoomRate = StepTurnRate(zoom, zoomTarget * 8, g_cameraZoomRate, g_cameraZoomAcceleration, 70, 0);
     if (!(gameFlags & GF_Paused)) {
         zoom += g_cameraZoomRate;
         g_cameraZoom = zoom;
     }
+#endif
     if (zoom < 100) {
         zoom = 100;
         g_cameraZoom = 100;
     }
+#ifdef PIRATES_MODERN
+    static double s_zoomLevelOffsetExact = g_zoomLevel * 500;
+    s_zoomLevelOffsetExact += (g_zoomLevel * 500 - s_zoomLevelOffsetExact) * EaseOverFrame(1.0 / 10, ticks);
+    int s_zoomLevelOffset = (int)s_zoomLevelOffsetExact;
+#else
     static int s_zoomLevelOffset = g_zoomLevel * 500;
     s_zoomLevelOffset += (g_zoomLevel * 500 - s_zoomLevelOffset) / 10;
+#endif
     int cameraDistance = zoom * 3 / 2 * g_mapViewScale / 2 + s_zoomLevelOffset;
     if (placeCamera != NULL) {
         placeCamera();
@@ -223,9 +280,17 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
             g_cameraTargetY = g_landingParty.yPosHi[0] / HI_PER_MED;
             heading = g_landingParty.heading[0];
         }
+#ifdef PIRATES_MODERN
+        // Over the frame's ticks; the heading's difference wrapped as the original's int one.
+        double turnRate = StepTurnRateFrame(0.0, (double)(int)(heading - g_sailingCameraHeading), g_cameraTurnRate,
+                                            ANGLE_DEGREES(0.25), ANGLE_DEGREES(5), 0, ticks);
+        g_cameraTurnRate = (int)turnRate;
+        g_sailingCameraHeading += (int)(turnRate * ticks);
+#else
         g_cameraTurnRate =
             StepTurnRate(g_sailingCameraHeading, heading, g_cameraTurnRate, ANGLE_DEGREES(0.25), ANGLE_DEGREES(5), 0);
         g_sailingCameraHeading += g_cameraTurnRate;
+#endif
         g_worldTextHeading = g_sailingCameraHeading;
         if (inLandingParty) {
             SetCameraNearFar(g_spCamera, 500.0f, (float)((g_landingParty.groundHeight[0] * 5 + 12500) * 2));
@@ -260,7 +325,11 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
         windAngle = (ANGLE_HALF_TURN - windOffBow) * Sign(windAngle);
     }
     int windHeel = windAngle / 80 * g_windSpeed;
+#ifdef PIRATES_MODERN
+    int bob = SafeGetAxisAlignedDistance((int)(long long)(SailingTickClock() * ANGLE_DEGREES(6)), ANGLE_DEGREES(7));
+#else
     int bob = SafeGetAxisAlignedDistance(g_sailingFrameCount * ANGLE_DEGREES(6), ANGLE_DEGREES(7));
+#endif
     int pitch = SafeGetAxisAlignedDistance(heading + ANGLE_QUARTER_TURN, bob);
     int roll = SafeGetAxisAlignedDistance(heading, bob * 4 / g_shipTypes[g_ships[0].type].size);
     if (g_gameFlags & GF_InLandingParty) {
@@ -355,8 +424,14 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
     }
 
     // The wind eases toward the wind offset; every 16 ticks the offset wanders.
+#ifdef PIRATES_MODERN
+    g_windFromHeading += (int)(((g_windOffset * g_difficulty + 0x15555540) * 3 - g_windFromHeading)
+                               * EaseOverFrame(1.0 / 32, ticks));
+    if (SailingTickDue(16, 0) && !(g_gameFlags & GF_Paused)) {
+#else
     g_windFromHeading += ((g_windOffset * g_difficulty + 0x15555540) * 3 - g_windFromHeading) / 32;
     if (!(g_sailingFrameCount & 15) && !(g_gameFlags & GF_Paused)) {
+#endif
         g_windOffset += g_windOffsetChangeRate * 0x2d82d;
         int change = rand() % 11;
         g_windOffsetChangeRate = -(g_windOffset / s_renderDegree / 4) - g_windOffsetChangeRate / 16
@@ -468,7 +543,11 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
             if (s.flags & SF_Plundered) {
                 g_textFormatter.SetText("No valuables on board.");
             }
+#ifdef PIRATES_MODERN
+            if (OneInOverFrame(2000 / (s.cannon + 5), ticks) && !(s.flags & SF_Plundered)
+#else
             if (rand1(2000 / (s.cannon + 5)) == 0 && !(s.flags & SF_Plundered)
+#endif
                 && g_nearestShipDistance < s_traderFireRange) {
                 FireMapShot(s_shipShotHeight, s.xPosHi / HI_PER_MED, s.yPosHi / HI_PER_MED,
                             g_ships[0].xPosHi / HI_PER_MED,
@@ -485,7 +564,12 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
                     GetShipName(i);
                     g_textFormatter.SetText("@NATIONALITY @SHIPTYPE '@SHIPNAME'", (int)s.nation, (int)s.type,
                                             g_sTmpShipName);
+#ifdef PIRATES_MODERN
+                    // The hail's frames are ticks: its sounds on the frame that crosses into theirs.
+                    if (crossed != 0 && s.hailFrame == 0 && g_sailingFrameCount > g_lastHailTick + s_hailGapTicks
+#else
                     if (s.hailFrame == 0 && g_sailingFrameCount > g_lastHailTick + s_hailGapTicks
+#endif
                         && !(s.flags & SF_FollowingPlayer)) {
                         QueuePlaySound3D(S3D_Sailing_Yell1, NiPoint3(g_ships[0].xPosHi * 0.001f,
                                                                      g_ships[0].yPosHi * 0.001f, 0.0f), -1, -1, -1,
@@ -494,7 +578,12 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
                             g_lastSailingEventFrame = g_sailingFrameCount;
                         }
                     }
+#ifdef PIRATES_MODERN
+                    if (crossed != 0 && s.hailFrame == s_hailAnswerFrame
+                        && g_sailingFrameCount > g_lastHailTick + s_hailAnswerGapTicks
+#else
                     if (s.hailFrame == s_hailAnswerFrame && g_sailingFrameCount > g_lastHailTick + s_hailAnswerGapTicks
+#endif
                         && !(s.flags & SF_FollowingPlayer)) {
                         g_lastHailTick = g_sailingFrameCount;
                         QueuePlaySound3D(g_player.favorWithNations[s.nation] < 0 ? S3D_Sailing_YellNegative
@@ -541,12 +630,20 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
                     g_textFormatter.SetText("Stay clear you scurvy Pirate!");
                 }
             }
+#ifdef PIRATES_MODERN
+            s.hailFrame += crossed;
+#else
             s.hailFrame++;
+#endif
         }
         // A pirate hunter fires at a ship of the player's fleet, aiming ahead of it.
         if (s.career == CAR_PirateHunter) {
             g_textFormatter.SetText("Stand and fight you yellow-bellied Pirate!");
+#ifdef PIRATES_MODERN
+            if (OneInOverFrame(g_nearestShipDistance * 40 / 250 + 10, ticks) && g_nearestShipDistance < s_shipFireRange) {
+#else
             if (rand1(g_nearestShipDistance * 40 / 250 + 10) == 0 && g_nearestShipDistance < s_shipFireRange) {
+#endif
                 int target;
                 do {
                     target = rand() % FLEET_SIZE;
@@ -576,7 +673,11 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
             if (g_topPirates[s.stock.topPirate.topPirateOwner].flags & TPF_PlayerGotTreasure) {
                 g_textFormatter.SetText("You're a no-good treasure stealer!");
             }
+#ifdef PIRATES_MODERN
+            if (OneInOverFrame(g_nearestShipDistance * 120 / 250 + 20, ticks) && g_nearestShipDistance < s_shipFireRange) {
+#else
             if (rand1(g_nearestShipDistance * 120 / 250 + 20) == 0 && g_nearestShipDistance < s_shipFireRange) {
+#endif
                 int spreadY = rand1(1000 / (g_difficulty + 1));
                 int flagshipHeading = g_ships[0].heading;
                 int leadY = SafeGetAxisAlignedDistance(flagshipHeading + ANGLE_QUARTER_TURN, g_ships[0].speed * 2);
@@ -592,7 +693,11 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
         }
         if (s.flags & SF_HasVillain) {
             g_textFormatter.SetText("EVIL!");
+#ifdef PIRATES_MODERN
+            if (OneInOverFrame(g_nearestShipDistance * 120 / 250 + 20, ticks) && g_nearestShipDistance < s_shipFireRange) {
+#else
             if (rand1(g_nearestShipDistance * 120 / 250 + 20) == 0 && g_nearestShipDistance < s_shipFireRange) {
+#endif
                 int aimY = g_ships[0].yPosHi / HI_PER_MED
                            + SafeGetAxisAlignedDistance(g_ships[0].heading + ANGLE_QUARTER_TURN, rand() % 2000);
                 int aimX =
@@ -728,7 +833,11 @@ telescopeDone:
 
     g_elapsedYears = g_elapsedGameTicks / TICKS_PER_YEAR;
     if (g_transientMessageLife != 0) {
+#ifdef PIRATES_MODERN
+        g_transientMessageLife = g_transientMessageLife > crossed ? g_transientMessageLife - crossed : 0;
+#else
         g_transientMessageLife--;
+#endif
     } else {
         if (g_nearestShip != -1) {
             Ship& nearest = g_ships[g_nearestShip];
@@ -771,6 +880,20 @@ telescopeDone:
         g_pWater->m_scale = waterScale;
         g_pWater->m_center = NiPoint3(-1.0f, -1.0f, -1.0f);
     }
+#ifdef PIRATES_MODERN
+    // The weather's drift a tick (a sixteenth of the world rate, med units) over the frame's ticks, its fraction carried.
+    int driftX = 0;
+    int driftY = 0;
+    if (!(g_gameFlags & GF_Paused)) {
+        double drift = g_worldRate * ticks / 16;
+        s_stormDriftCarryX += SafeGetAxisAlignedDistance(g_windFromHeading, 65536) / 65536.0 * drift;
+        s_stormDriftCarryY += SafeGetAxisAlignedDistance(g_windFromHeading + ANGLE_QUARTER_TURN, 65536) / 65536.0 * drift;
+        driftX = (int)s_stormDriftCarryX;
+        driftY = (int)s_stormDriftCarryY;
+        s_stormDriftCarryX -= driftX;
+        s_stormDriftCarryY -= driftY;
+    }
+#endif
     for (int slot = 0; slot < s_weatherSlots; slot++) {
         int playerY = g_playerYPosLo;
         if (g_bReseedStorm && slot == 0) {
@@ -778,11 +901,16 @@ telescopeDone:
             g_stormYMed[0] = playerY * MED_PER_LO;
             g_bReseedStorm = 0;
         }
+#ifdef PIRATES_MODERN
+        g_stormXMed[slot] -= driftX;
+        g_stormYMed[slot] -= driftY;
+#else
         if (!(g_gameFlags & GF_Paused)) {
             int drift = g_worldRate / 16;
             g_stormXMed[slot] -= SafeGetAxisAlignedDistance(g_windFromHeading, drift);
             g_stormYMed[slot] -= SafeGetAxisAlignedDistance(g_windFromHeading + ANGLE_QUARTER_TURN, drift);
         }
+#endif
         bool storm = slot == 0;
         if (g_stormXMed[slot] < g_playerXPosLo * MED_PER_LO
             && GetRoughDistanceFromComponents(g_stormXMed[slot] - g_playerXPosLo * MED_PER_LO,

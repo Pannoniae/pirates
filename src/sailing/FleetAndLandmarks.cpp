@@ -39,6 +39,7 @@
 #include "sailing/MapShips.h"
 #include "sailing/MapShots.h"
 #include "sailing/MoveShip.h"
+#include "sailing/SailingLoop.h"
 #include "sailing/WorldLocations.h"
 #include "terrain/LandscapeConfig.h"
 #include "town/TownMenu.h"
@@ -111,7 +112,11 @@ static __forceinline int LandmarkCell(int xLo, int yLo)
 // A cell's terrain height is looked up when it has none yet, then again every 32 ticks, staggered by column.
 static __forceinline void RefreshLandmarkCellHeight(int xLo, int yLo)
 {
+#ifdef PIRATES_MODERN
+    if (g_heightMap[LandmarkCell(xLo, yLo)] == s_noCellHeight || SailingTickDue(32, xLo)) {
+#else
     if (g_heightMap[LandmarkCell(xLo, yLo)] == s_noCellHeight || ((xLo + g_sailingFrameCount) & 31) == 0) {
+#endif
         g_heightMap[LandmarkCell(xLo, yLo)] =
             (unsigned short)(int)g_pLandscapeManager->GetGroundHeight(true, (float)(xLo * MED_PER_LO),
                                                                       (float)(yLo * MED_PER_LO),
@@ -173,8 +178,13 @@ void CheckShipsOnReef(int xLo, int yLo, int fleetRange, int otherRange, bool ste
 {
     for (int i = 0; i < SHIP_COUNT; i++) {
         Ship& s = g_ships[i];
+#ifdef PIRATES_MODERN
+        // Each ship on its every 8th (the fleet's) or 16th tick, as the original's, at any frame rate.
+        if ((i >= FLEET_SIZE && !(s.flags & SF_InView)) || !SailingTickDue(i >= FLEET_SIZE ? 16 : 8, i)) {
+#else
         if ((i >= FLEET_SIZE && !(s.flags & SF_InView))
             || ((g_sailingFrameCount + i) & (i >= FLEET_SIZE ? 15 : 7)) != 0) {
+#endif
             continue;
         }
         int range = i < FLEET_SIZE ? fleetRange : otherRange;
@@ -276,7 +286,11 @@ void DrawMapCellFeatures(const int* xLo, const int* yLo, int* size, bool hideLab
                 }
             } else if ((*xLo != g_landExpedition_xPosLo || *yLo != g_landExpedition_yPosLo)
                        && g_digProgress > 0) {
+#ifdef PIRATES_MODERN
+                g_digProgress = g_digProgress > SailingTicksCrossed() ? g_digProgress - SailingTicksCrossed() : 0;
+#else
                 g_digProgress--;
+#endif
             }
         }
     }
@@ -337,8 +351,13 @@ features:
                 int wreckSize = (y % 3 + 2) * *size / (g_bDrawingBattleMap ? 5 : 3);
                 DrawModelAt(&g_landmarkModels[LANDMARK_MODEL_SHIPWRECK], x * MED_PER_LO - 200, y * MED_PER_LO, -40,
                             DirectionToHeading(x), 0,
+#ifdef PIRATES_MODERN
+                            SafeGetAxisAlignedDistance((int)(long long)(SailingTickClock() * ANGLE_DEGREES(2)),
+                                                       ANGLE_DEGREES(30)), -1, 0,
+#else
                             SafeGetAxisAlignedDistance(g_sailingFrameCount * ANGLE_DEGREES(2),
                                                        ANGLE_DEGREES(30)), -1, 0,
+#endif
                             wreckSize);
             }
         }
@@ -457,7 +476,11 @@ features:
             }
             DrawModelAt(&g_landmarkModels[MFE_Geyser], x * MED_PER_LO, *yLo * MED_PER_LO, LandmarkCellHeight(x, *yLo),
                         0, 0, 0, 0,
+#ifdef PIRATES_MODERN
+                        (int)(SailingTickClock() * 30), *size * 4);
+#else
                         g_sailingFrameCount * 30, *size * 4);
+#endif
             break;
         case MFE_DeadTrees: {
             if (!(gameFlags & GF_InLandingParty)) {
@@ -657,6 +680,11 @@ void EnterPort(int cityIndex)
     g_zoomLevel = zoomLevel;
 }
 
+#ifdef PIRATES_MODERN
+// The fraction of each ship's fade step DrawMapShip carries to the next frame.
+static double s_fadeCarry[SHIP_COUNT];
+#endif
+
 void DrawMapShip(int shipIndex)
 {
     Ship& s = g_ships[shipIndex];
@@ -715,7 +743,14 @@ void DrawMapShip(int shipIndex)
         if (s.fade > 0 && inSight && !(flags & (SF_Docked | SF_EnteringPort))) {
             s.fade = -s.fade;
         }
+#ifdef PIRATES_MODERN
+        // A tenth of the frame's ms, its fraction carried by ship: at frames under 10 ms the original's never moved.
+        s_fadeCarry[shipIndex] += SailingFrameTicks() * SAILING_TICK_MS / 10;
+        int step = (int)s_fadeCarry[shipIndex];
+        s_fadeCarry[shipIndex] -= step;
+#else
         int step = g_sailingFrameMs / 10;
+#endif
         if (s.fade < 0) {
             fade = step + s.fade;
             if (fade < -s_fadeSteps) {
@@ -746,8 +781,13 @@ void DrawMapShip(int shipIndex)
     s.screenX = (short)screenX;
     s.screenY = (short)screenY;
     // The ship rocks on the swell, and a sinking one lists.
+#ifdef PIRATES_MODERN
+    int bob = SafeGetAxisAlignedDistance(
+        (int)(long long)(SailingTickClock() * s_bobPerTick) + shipIndex * ANGLE_QUARTER_TURN, s_bobAmplitude);
+#else
     int bob = SafeGetAxisAlignedDistance(g_sailingFrameCount * s_bobPerTick + shipIndex * ANGLE_QUARTER_TURN,
                                          s_bobAmplitude);
+#endif
     int pitch = SafeGetAxisAlignedDistance(s.heading + ANGLE_QUARTER_TURN, bob);
     int type = s.type;
     int roll = SafeGetAxisAlignedDistance(s.heading, bob * 4 / g_shipTypes[type].size);
@@ -760,8 +800,16 @@ void DrawMapShip(int shipIndex)
                  * (s.hullDamage - s_sinkingHull);
     }
     int seaLevel = (int)g_pWater->m_height;
+#ifdef PIRATES_MODERN
+    // A tick's trim, for each tick the frame crosses (the sea battle's own call is a tick of its own).
+    for (int tick = SailingTicksCrossed(); tick > 0; tick--) {
+        s.sailTrimTimeMs = (short)GetSailTrimTime(shipIndex, type % SHIP_KINDS, g_windFromHeading, s.heading,
+                                                  s.sailTrimTimeMs);
+    }
+#else
     s.sailTrimTimeMs = (short)GetSailTrimTime(shipIndex, type % SHIP_KINDS, g_windFromHeading, s.heading,
                                               s.sailTrimTimeMs);
+#endif
     SceneModel* model = GetShipModel(s.type, shipIndex, true);
     DrawModelAt(model, xMed, yMed, seaLevel - s.hullDamage * g_shipTypes[s.type].size / 100,
                 s.heading - ANGLE_HALF_TURN, roll, pitch - s.turnRate * 8 - windHeel, -1,

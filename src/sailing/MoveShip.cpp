@@ -9,6 +9,7 @@
 #include "battle/BattleShipMotion.h"
 #include "cheats/CheatCommands.h"
 #include "core/Angles.h"
+#include "core/FrameTime.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
 #include "game/CityQueries.h"
@@ -25,6 +26,7 @@
 #include "sailing/FleetAndLandmarks.h"
 #include "sailing/LandingParty.h"
 #include "sailing/MapShots.h"
+#include "sailing/SailingLoop.h"
 #include "sailing/ShipNavigation.h"
 #include "terrain/LandscapeConfig.h"
 #include "town/TownGossip.h"
@@ -147,7 +149,14 @@ static __forceinline void AdvanceWorldTime()
     if (g_gameFlags & GF_Paused) {
         return;
     }
+#ifdef PIRATES_MODERN
+    // g_worldRate / 100 game ticks for each sailing tick the frame crosses; a new month when one of them begins it.
+    int ticks = SailingTicksCrossed() * (int)(g_worldRate / 100);
+    bool newMonth = false;
+    for (int i = 0; i < ticks; i++) {
+#else
     for (int i = 0; i < g_worldRate / 100; i++) {
+#endif
         g_elapsedGameTicks++;
         SpawnCareerShip(-1, CAR_NothingSpecial, -1);
         SpawnCareerShip(-1, CAR_NothingSpecial, -1);
@@ -156,12 +165,85 @@ static __forceinline void AdvanceWorldTime()
         if (g_elapsedGameTicks % (TICKS_PER_MONTH / 10) == 0) {
             SpawnDeliveryMissionsNearPlayer();
         }
+#ifdef PIRATES_MODERN
+        if (g_elapsedGameTicks % TICKS_PER_MONTH == 0) {
+            newMonth = true;
+        }
+#endif
     }
+#ifdef PIRATES_MODERN
+    if (newMonth) {
+#else
     if (g_elapsedGameTicks % TICKS_PER_MONTH < g_worldRate / 100) {
+#endif
         if (!(g_gameFlags & GF_PassingTime)) {
             QueuePlaySound2D(S2D_Generic_ShipBell, -1, -1, -1, NULL, -1.0f, -1);
         }
         OnNewMonth();
+    }
+}
+
+// Indian traders bring their goods to the town.
+static __forceinline void BringWarCanoeGoods(int shipIndex, int destCity)
+{
+    CityStats& stats = g_cityStats[destCity];
+    stats.wealthLevel += (200 - stats.wealthLevel) / 8;
+    City& town = g_cities[destCity];
+    town.shopGoods[GT_Food] += g_ships[shipIndex].stock.normal.food;
+    town.shopGoods[GT_Luxuries] += g_ships[shipIndex].stock.normal.luxuries;
+    town.shopGoods[GT_Goods] += g_ships[shipIndex].stock.normal.goods;
+    town.shopGoods[GT_Spice] += g_ships[shipIndex].stock.normal.spice;
+    town.shopGoods[GT_Sugar] += g_ships[shipIndex].stock.normal.sugar;
+}
+
+// A tick of a map fight between computer ships (or a raider's on a city, enemy -1): the shots, the broadsides and
+// their damage, and its end.
+static __forceinline void StepMapFight(Ship& s, int enemy, int fightDistance)
+{
+    eShipFlags flags = s.flags;
+    if ((flags & SF_Fighting) && s.broadsideTimer <= 0 && enemy != 0 && s.hullDamage < s_wreckedHull
+        && fightDistance < s_fightRange) {
+        if (enemy == -1 || (g_ships[enemy].type != ST_None && g_ships[enemy].hullDamage < s_wreckedHull)) {
+            if (enemy != -1 && (flags & SF_InView) && rand() % 30 == 0 && s.cannon != 0) {
+                FireMapShot(0, s.xPosHi / HI_PER_MED, s.yPosHi / HI_PER_MED, g_ships[s.opponent].xPosHi / HI_PER_MED,
+                             g_ships[s.opponent].yPosHi / HI_PER_MED, -1, 1, -1, true);
+            }
+            int maneuverability = s.maneuverability;
+            int reload = (g_shipTypes[s.type].maxCannons + 100) / (maneuverability + 1);
+            s.broadsideTimer--;
+            if (s.broadsideTimer < -reload) {
+                s.broadsideTimer = s.cannon;
+                if (s.opponent != -1) {
+                    g_ships[s.opponent].hullDamage += rand1(s.cannon * maneuverability / 2);
+                    g_ships[s.opponent].sailDamage += rand1(s.maneuverability * s.cannon / 2);
+                    s.waitTicks = s_fightWaitTicks;
+                    g_ships[s.opponent].waitTicks = s_fightWaitTicks;
+                    Ship& target = g_ships[s.opponent];
+                    if ((target.flags & (SF_HasTopPirate | SF_HasVillain)) && target.hullDamage >= s_wreckedHull) {
+                        target.hullDamage = 90;
+                    }
+                    Ship& loser = g_ships[s.opponent];
+                    if ((!(loser.flags & SF_HasTopPirate) && loser.hullDamage > s_struckDamage)
+                        || loser.sailDamage > s_struckDamage) {
+                        loser.hullDamage = s_wreckedHull;
+                        EndFight(g_ships[s.opponent]);
+                        EndFight(s);
+                    }
+                }
+            }
+        } else {
+            EndFight(s);
+        }
+    }
+    if ((s.flags & SF_Fighting) && s.waitTicks == 0
+        && (s.opponent == 0 || s.hullDamage >= s_wreckedHull || fightDistance >= s_fightRange)) {
+        EndFight(s);
+    }
+    while (s.broadsideTimer > 0) {
+        if (rand1(s.broadsideTimer) > s.broadsideTimer / 3) {
+            break;
+        }
+        s.broadsideTimer--;
     }
 }
 
@@ -198,7 +280,11 @@ void MoveShip(int shipIndex)
                 return;
             }
         } else if (!(g_gameFlags & GF_Paused) && g_shoreCooldown != 0) {
+#ifdef PIRATES_MODERN
+            g_shoreCooldown = g_shoreCooldown > SailingTicksCrossed() ? g_shoreCooldown - SailingTicksCrossed() : 0;
+#else
             g_shoreCooldown--;
+#endif
         }
         if (!(g_gameFlags & GF_Paused)) {
             int previousRudder = s.rudder;
@@ -302,6 +388,34 @@ void MoveShip(int shipIndex)
             } else if (rate > s_maxWorldRate) {
                 rate = s_maxWorldRate;
             }
+#ifdef PIRATES_MODERN
+            // The world rate is the rate a sailing tick, the original's for a frame of up to 33 ms (ClampedFrameMs's
+            // floor), eased toward the rate as the original eased it a frame (a sixteenth of the way and a step of 1)
+            // over the frame's ticks. The original capped it for the close view and the shore before each frame's
+            // easing, so it held there at the cap and a sixteenth of the way on and 1; that is the cap here, at any
+            // frame rate.
+            if (g_gameFlags & (GF_InLandingParty | GF_Spyglass)) {
+                rate = s_landingPartyWorldRate;
+                g_worldRate = s_landingPartyWorldRate;
+            }
+            if (g_gameFlags & GF_Spyglass) {
+                rate = s_spyglassWorldRate;
+                g_worldRate = s_spyglassWorldRate;
+            }
+            double ticks = SailingFrameTicks();
+            double change = rate - g_worldRate;
+            double step = change * EaseOverFrame(1.0 / 16, ticks) + (change > 0.0 ? ticks : change < 0.0 ? -ticks : 0.0);
+            if ((change > 0.0 && step > change) || (change < 0.0 && step < change)) {
+                step = change;
+            }
+            g_worldRate += step;
+            if (((g_gameFlags & GF_CloseView) || g_shoreCooldown != 0) && rate > s_closeViewWorldRate) {
+                int held = s_closeViewWorldRate + (rate - s_closeViewWorldRate) / 16 + 1;
+                if (g_worldRate > held) {
+                    g_worldRate = held;
+                }
+            }
+#else
             if (g_gameFlags & (GF_InLandingParty | GF_Spyglass)) {
                 rate = s_landingPartyWorldRate;
                 g_worldRate = s_landingPartyWorldRate;
@@ -315,6 +429,7 @@ void MoveShip(int shipIndex)
             }
             int change = ClampedFrameMs() * rate / s_minFrameMs - g_worldRate;
             g_worldRate += change / 16 + Sign(change);
+#endif
         } else if (s.flags & SF_TippedOff) {
             return;
         }
@@ -323,7 +438,11 @@ void MoveShip(int shipIndex)
     }
 
     if (shipIndex == 0) {
+#ifdef PIRATES_MODERN
+        g_textFormatter.SetText("@NUM", (int)g_worldRate);
+#else
         g_textFormatter.SetText("@NUM", g_worldRate);
+#endif
         int bestHandling = 0;
         for (int i = 0; i < FLEET_SIZE; i++) {
             if (g_ships[i].type != ST_None && g_shipTypes[g_ships[i].type].handling > bestHandling) {
@@ -378,23 +497,39 @@ void MoveShip(int shipIndex)
                 if (stormDistance < g_mapViewScale * 2000 / (g_player.specialItems[IT_Barometer] * 2 + 3)) {
                     g_flagshipStormLevel = STORM_Core;
                     if (!(g_gameFlags & (GF_Paused | GF_InLandingParty | GF_PassingTime))) {
-                        Ship& battered = g_ships[rand() % FLEET_SIZE];
 #ifdef PIRATES_MODERN
-                        // Cheat (cheats/CheatCommands.h): the storm does not tear the player's sails.
-                        if (battered.sailDamage < 70 && !g_bCheatInvulnerable) {
+                        // A sail of the fleet torn each tick the frame crosses.
+                        for (int tick = SailingTicksCrossed(); tick > 0; tick--) {
+                            Ship& battered = g_ships[rand() % FLEET_SIZE];
+                            // Cheat (cheats/CheatCommands.h): the storm does not tear the player's sails.
+                            if (battered.sailDamage < 70 && !g_bCheatInvulnerable) {
+                                battered.sailDamage++;
+                            }
+                        }
 #else
+                        Ship& battered = g_ships[rand() % FLEET_SIZE];
                         if (battered.sailDamage < 70) {
-#endif
                             battered.sailDamage++;
                         }
+#endif
                     }
                 }
             } else if ((float)stormDistance < (float)stormRadius * 1.25f) {
                 g_flagshipStormLevel = STORM_Near;
             }
+#ifdef PIRATES_MODERN
+        } else if (stormDistance < g_mapViewScale * 2000 / 3) {
+            for (int tick = SailingTicksCrossed(); tick > 0; tick--) {
+                if (s.sailDamage < 50 && rand() % 3 == 0) {
+                    s.sailDamage++;
+                }
+            }
+        }
+#else
         } else if (stormDistance < g_mapViewScale * 2000 / 3 && s.sailDamage < 50 && rand() % 3 == 0) {
             s.sailDamage++;
         }
+#endif
     }
 
     int handling = g_shipTypes[s.type].handling;
@@ -420,6 +555,27 @@ void MoveShip(int shipIndex)
             }
         }
     }
+#ifdef PIRATES_MODERN
+    // The turn rate eases toward the helm's by the original's share a tick ((goal - rate) / 25 / 16 or / 4, times a
+    // frame of 33 ms) over the frame's ticks, and the ship turns by the original's turn a tick (the turn rate / 90
+    // times the world rate, capped) over them. The original's turn a frame grew with the frame time and with the
+    // world rate, itself eased toward the frame time, so its ships turned as tuned only at its own frame rate.
+    double ticks = SailingFrameTicks();
+    int turnRate = s.turnRate
+                   + (int)((turnGoal - s.turnRate) * EaseOverFrame(s_minFrameMs / 25.0 / (s.rudder != 0 ? 16 : 4), ticks));
+    s.turnRate = turnRate;
+    if (!(g_gameFlags & GF_Paused)) {
+        double maxRate = shipIndex != 0 ? 500 : 200;
+        double rate = g_worldRate;
+        if (rate < 0) {
+            rate = 0;
+        }
+        if (rate > maxRate) {
+            rate = maxRate;
+        }
+        s.heading += (int)(ticks * rate * (turnRate / 3 / 30));
+    }
+#else
     int frameMs = ClampedFrameMs();
     int turnRate = s.turnRate + (turnGoal - s.turnRate) / 25 / (s.rudder != 0 ? 16 : 4) * frameMs;
     s.turnRate = turnRate;
@@ -434,6 +590,7 @@ void MoveShip(int shipIndex)
         }
         s.heading += ClampedFrameMs() * rate / s_minFrameMs * (turnRate / 3 / 30);
     }
+#endif
 
     if (speed > 0) {
         if (shipIndex >= FLEET_SIZE && speed < 300) {
@@ -468,7 +625,11 @@ void MoveShip(int shipIndex)
         if (g_nearestTownDistance < 120 && speed > 0) {
             speed += 200;
         }
+#ifdef PIRATES_MODERN
+        if (SailingTickDue(8, 0)) {
+#else
         if ((g_sailingFrameCount & 7) == 0) {
+#endif
             g_fleetStragglerFlags = 0;
         }
         if (g_nearestTownDistance < 100 && g_ships[0].speed < 0) {
@@ -518,8 +679,16 @@ void MoveShip(int shipIndex)
 #endif
     int paused = g_gameFlags & GF_Paused;
     if (!paused) {
+#ifdef PIRATES_MODERN
+        // Eased as the original's a tick, once for each tick the frame crosses.
+        for (int tick = SailingTicksCrossed(); tick > 0; tick--) {
+            int change = speed - s.speed;
+            s.speed = ((shipIndex != 0) + 1) * change / g_shipTypes[s.type].handling / 6 + s.speed + Sign(change);
+        }
+#else
         int change = speed - currentSpeed;
         s.speed = ((shipIndex != 0) + 1) * change / g_shipTypes[s.type].handling / 6 + currentSpeed + Sign(change);
+#endif
     }
     if ((g_gameFlags & (GF_InLandingParty | GF_PassingTime)) && shipIndex < FLEET_SIZE) {
         return;
@@ -531,10 +700,17 @@ void MoveShip(int shipIndex)
     if (s.waitTicks == 0) {
         int step = s.speed;
         int heading = s.heading;
+#ifdef PIRATES_MODERN
+        // The original's step a tick (through the world rate a tick) over the frame's ticks.
+        double advance = g_worldRate * SailingFrameTicks() * g_mapViewScale * 5 / 4 / 30;
+        int x = (int)(SafeGetAxisAlignedDistance(heading, step) * advance) + s.xPosHi;
+        int y = (int)(SafeGetAxisAlignedDistance(heading + ANGLE_QUARTER_TURN, step) * advance) + s.yPosHi;
+#else
         int x = SafeGetAxisAlignedDistance(heading, step) * g_worldRate * g_mapViewScale * 5 / 4 / 30 + s.xPosHi;
         int y = SafeGetAxisAlignedDistance(heading + ANGLE_QUARTER_TURN, step) * g_worldRate * g_mapViewScale * 5 / 4
                     / 30
                 + s.yPosHi;
+#endif
         bool blocked = false;
         if (shipIndex == 0) {
             int xMed = x / HI_PER_MED;
@@ -573,7 +749,12 @@ void MoveShip(int shipIndex)
                         }
                     } else if (!IsInputActive(INPUT_KEY_VIRTUAL + VK_LEFT, "Sail")
                                && !IsInputActive(INPUT_KEY_VIRTUAL + VK_DOWN, "Sail")) {
+#ifdef PIRATES_MODERN
+                        g_ships[0].heading +=
+                            (int)(((g_ships[0].xPosHi & 0x32) ? -1 : 1) * s_coastTurn * SailingFrameTicks());
+#else
                         g_ships[0].heading += ((g_ships[0].xPosHi & 0x32) ? -1 : 1) * s_coastTurn;
+#endif
                     }
                 } else {
                     EnterPortFromSeaInline(city);
@@ -586,7 +767,13 @@ void MoveShip(int shipIndex)
         }
     } else {
         eShipFlags flags = s.flags;
+#ifdef PIRATES_MODERN
+        // The original's game ticks a tick, once for each tick the frame crosses: the same steps, so a raid ends as
+        // the original's did, only when they land on its last tick (the raider's test below).
+        s.waitTicks -= (short)(SailingTicksCrossed() * (int)(g_worldRate / 100));
+#else
         s.waitTicks -= g_worldRate / 100;
+#endif
         if ((flags & SF_InView) && s.waitTicks > 300) {
             s.waitTicks = 300;
         }
@@ -694,51 +881,14 @@ void MoveShip(int shipIndex)
                         / g_mapViewScale;
     }
 
-    eShipFlags flags = s.flags;
-    if ((flags & SF_Fighting) && s.broadsideTimer <= 0 && enemy != 0 && s.hullDamage < s_wreckedHull
-        && fightDistance < s_fightRange) {
-        if (enemy == -1 || (g_ships[enemy].type != ST_None && g_ships[enemy].hullDamage < s_wreckedHull)) {
-            if (enemy != -1 && (flags & SF_InView) && rand() % 30 == 0 && s.cannon != 0) {
-                FireMapShot(0, s.xPosHi / HI_PER_MED, s.yPosHi / HI_PER_MED, g_ships[s.opponent].xPosHi / HI_PER_MED,
-                             g_ships[s.opponent].yPosHi / HI_PER_MED, -1, 1, -1, true);
-            }
-            int maneuverability = s.maneuverability;
-            int reload = (g_shipTypes[s.type].maxCannons + 100) / (maneuverability + 1);
-            s.broadsideTimer--;
-            if (s.broadsideTimer < -reload) {
-                s.broadsideTimer = s.cannon;
-                if (s.opponent != -1) {
-                    g_ships[s.opponent].hullDamage += rand1(s.cannon * maneuverability / 2);
-                    g_ships[s.opponent].sailDamage += rand1(s.maneuverability * s.cannon / 2);
-                    s.waitTicks = s_fightWaitTicks;
-                    g_ships[s.opponent].waitTicks = s_fightWaitTicks;
-                    Ship& target = g_ships[s.opponent];
-                    if ((target.flags & (SF_HasTopPirate | SF_HasVillain)) && target.hullDamage >= s_wreckedHull) {
-                        target.hullDamage = 90;
-                    }
-                    Ship& loser = g_ships[s.opponent];
-                    if ((!(loser.flags & SF_HasTopPirate) && loser.hullDamage > s_struckDamage)
-                        || loser.sailDamage > s_struckDamage) {
-                        loser.hullDamage = s_wreckedHull;
-                        EndFight(g_ships[s.opponent]);
-                        EndFight(s);
-                    }
-                }
-            }
-        } else {
-            EndFight(s);
-        }
+#ifdef PIRATES_MODERN
+    // A map fight's tick, once for each tick the frame crosses.
+    for (int tick = SailingTicksCrossed(); tick > 0; tick--) {
+        StepMapFight(s, enemy, fightDistance);
     }
-    if ((s.flags & SF_Fighting) && s.waitTicks == 0
-        && (s.opponent == 0 || s.hullDamage >= s_wreckedHull || fightDistance >= s_fightRange)) {
-        EndFight(s);
-    }
-    while (s.broadsideTimer > 0) {
-        if (rand1(s.broadsideTimer) > s.broadsideTimer / 3) {
-            break;
-        }
-        s.broadsideTimer--;
-    }
+#else
+    StepMapFight(s, enemy, fightDistance);
+#endif
     if (shipIndex < FLEET_SIZE) {
         goto sinking;
     }
@@ -770,7 +920,11 @@ void MoveShip(int shipIndex)
         // tick, staggered by ship.
         int shipDistance = s_farAway;
         int watched;
+#ifdef PIRATES_MODERN
+        if (s.nearestCity != 0 && !SailingTickDue(8, shipIndex)) {
+#else
         if (s.nearestCity != 0 && (g_sailingFrameCount + shipIndex) % 8 != 0) {
+#endif
             watched = s.watchedShip;
             shipDistance = GetRoughDistanceFromComponents(x - g_ships[watched].xPosHi, y - g_ships[watched].yPosHi);
             nearestCity = s.nearestCity;
@@ -1139,15 +1293,14 @@ void MoveShip(int shipIndex)
                     }
                 } else {
                     if (s.type == ST_WarCanoe) {
-                        // Indian traders bring their goods to the town.
-                        CityStats& stats = g_cityStats[destCity];
-                        stats.wealthLevel += (200 - stats.wealthLevel) / 8;
-                        City& town = g_cities[destCity];
-                        town.shopGoods[GT_Food] += g_ships[shipIndex].stock.normal.food;
-                        town.shopGoods[GT_Luxuries] += g_ships[shipIndex].stock.normal.luxuries;
-                        town.shopGoods[GT_Goods] += g_ships[shipIndex].stock.normal.goods;
-                        town.shopGoods[GT_Spice] += g_ships[shipIndex].stock.normal.spice;
-                        town.shopGoods[GT_Sugar] += g_ships[shipIndex].stock.normal.sugar;
+#ifdef PIRATES_MODERN
+                        // Each tick the canoe is in the port, as the original's each frame.
+                        for (int tick = SailingTicksCrossed(); tick > 0; tick--) {
+                            BringWarCanoeGoods(shipIndex, destCity);
+                        }
+#else
+                        BringWarCanoeGoods(shipIndex, destCity);
+#endif
                     }
                     if (flags & SF_Persistent) {
                         // In port: stay a while, repaired, facing the harbour mouth.
@@ -1186,7 +1339,13 @@ void MoveShip(int shipIndex)
                             && GetRoughDistanceFromComponents(s.xPosHi / HI_PER_MED - g_cityLocations[portCity].xPosMed,
                                                               s.yPosHi / HI_PER_MED - g_cityLocations[portCity].yPosMed)
                                    < 1500) {
+#ifdef PIRATES_MODERN
+                            // The fade's first step, a tick's (FleetAndLandmarks's DrawMapShip steps it on): a frame's,
+                            // as the original's, is 0 at frames under 10 ms and the fade never began.
+                            int arrival = (int)(SAILING_TICK_MS / 10);
+#else
                             int arrival = g_sailingFrameMs / 10;
+#endif
                             if (arrival < 0) {
                                 s.fade = 0;
                             } else {
@@ -1260,7 +1419,11 @@ void MoveShip(int shipIndex)
 
 sinking:
     if (s.hullDamage >= s_wreckedHull) {
+#ifdef PIRATES_MODERN
+        s.hullDamage += (short)(10 * SailingTicksCrossed());
+#else
         s.hullDamage += 10;
+#endif
         if (s.hullDamage >= s_sunkHull) {
             if (shipIndex < FLEET_SIZE) {
                 RemoveShipAndCargoFromFleet(shipIndex);

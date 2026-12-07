@@ -6,6 +6,7 @@
 
 #include "audio/TownSounds.h"
 #include "core/Angles.h"
+#include "core/FrameTime.h"
 #include "core/TextFormat.h"
 #include "game/CityEconomy.h"
 #include "game/CityQueries.h"
@@ -21,9 +22,19 @@
 #include "sailing/FleetAndLandmarks.h"
 #include "sailing/LandingParty.h"
 #include "sailing/MapShots.h"
+#include "sailing/SailingLoop.h"
 #include "sailing/WorldLocations.h"
 #include "terrain/LandscapeConfig.h"
 #include "town/TownGossip.h"
+
+#ifdef PIRATES_MODERN
+// An animation's time that the original advanced by perTick each sailing tick (perTick * g_sailingFrameCount), on the
+// sailing ticks with this frame's fraction, wrapped as the original's int.
+static __forceinline int TickAnimationMs(int perTick)
+{
+    return (int)(long long)(perTick * SailingTickClock());
+}
+#endif
 
 // Headings are binary angles: a full turn is 2^32, 0 is north, clockwise.
 // The town model faces 195 degrees round from its pier; a settlement 171 degrees short of its launch direction.
@@ -206,10 +217,17 @@ void DrawMapCells(bool* townAudible, bool* townNear, int* townFade, bool inBattl
                                     (g_townSizeStep + 10) * size * 3 / 16);
                     }
                     if (!g_bDrawingBattleMap) {
+#ifdef PIRATES_MODERN
+                        SceneModel* flag = DrawModelAt(g_cityFlagModel, loc.xPosMed, loc.yPosMed, 0,
+                                                       g_windFromHeading - ANGLE_QUARTER_TURN, 0, 0, -1,
+                                                       TickAnimationMs(town.angerAtPlayer / 4 + 30),
+                                                       (g_townSizeStep + 12) * size / 8);
+#else
                         SceneModel* flag = DrawModelAt(g_cityFlagModel, loc.xPosMed, loc.yPosMed, 0,
                                                        g_windFromHeading - ANGLE_QUARTER_TURN, 0, 0, -1,
                                                        (town.angerAtPlayer / 4 + 30) * g_sailingFrameCount,
                                                        (g_townSizeStep + 12) * size / 8);
+#endif
                         flag->SetFlagTexture(g_nationCodes[stats.type], CellsWealthStep(stats.wealthLevel));
                     }
                     int xMed = x * MED_PER_LO;
@@ -271,7 +289,11 @@ void DrawMapCells(bool* townAudible, bool* townNear, int* townFade, bool inBattl
                                      - SafeGetAxisAlignedDistance(townAngle, step) * across + townY;
                             short& height = town.townHeights[(place + 2) * TOWN_GRID + across + 2];
                             int z = height;
+#ifdef PIRATES_MODERN
+                            if (z == s_noTownHeight || SailingTickDue(128, cityIndex)
+#else
                             if (z == s_noTownHeight || ((g_sailingFrameCount + cityIndex) & 0x7f) == 0
+#endif
                                 || (g_gameFlags & GF_Paused)) {
                                 z = (int)g_pLandscapeManager->GetGroundHeight(true, (float)bx, (float)by, false);
                             }
@@ -297,9 +319,15 @@ void DrawMapCells(bool* townAudible, bool* townNear, int* townFade, bool inBattl
                             }
                             // Never reached: the place is inside the square skipped above.
                             if (across == 0 && place == 0) {
+#ifdef PIRATES_MODERN
+                                SceneModel* flag = DrawModelAt(g_cityFlagModel, xMed, yMed, z, 0, 0, 0, -1,
+                                                               TickAnimationMs(town.angerAtPlayer / 4 + 30),
+                                                               (g_townSizeStep + 12) * size / 8);
+#else
                                 SceneModel* flag = DrawModelAt(g_cityFlagModel, xMed, yMed, z, 0, 0, 0, -1,
                                                                (town.angerAtPlayer / 4 + 30) * g_sailingFrameCount,
                                                                (g_townSizeStep + 12) * size / 8);
+#endif
                                 flag->SetFlagTexture(g_nationCodes[stats.nation], CellsWealthStep(stats.wealthLevel));
                             }
                             if (!moored) {
@@ -329,7 +357,11 @@ void DrawMapCells(bool* townAudible, bool* townNear, int* townFade, bool inBattl
                     DrawModelAt(&g_landmarkModels[LANDMARK_MODEL_PIRATE_HAVEN], loc.xPosMed, loc.yPosMed,
                                 (int)g_pLandscapeManager->GetGroundHeight(true, (float)townX, (float)townY, false),
                                 DirectionToHeading(town.shipLaunchDirection - 4), 0, 0, -1,
+#ifdef PIRATES_MODERN
+                                TickAnimationMs(30) % 1000, size * 3 / 2);
+#else
                                 g_sailingFrameCount * 30 % 1000, size * 3 / 2);
+#endif
                     break;
                 case CT_IndianVillage:
                     DrawModelAt(&g_landmarkModels[LANDMARK_MODEL_INDIAN_VILLAGE], loc.xPosMed, loc.yPosMed,
@@ -347,9 +379,15 @@ void DrawMapCells(bool* townAudible, bool* townNear, int* townFade, bool inBattl
                                 (int)g_pLandscapeManager->GetGroundHeight(true, (float)townX, (float)townY, false),
                                 (DirectionToHeading(town.shipLaunchDirection)) - s_cellsSettlementTurn, 0, 0, -1, 0,
                                 (g_townSizeStep + 10) * size * 3 / 16);
+#ifdef PIRATES_MODERN
+                    SceneModel* flag = DrawModelAt(g_cityFlagModel, townX, townY, settlementFlagZ, g_windFromHeading,
+                                                   0, 0, -1, TickAnimationMs(town.angerAtPlayer / 4 + 30),
+                                                   (g_townSizeStep + 12) * size / 14);
+#else
                     SceneModel* flag = DrawModelAt(g_cityFlagModel, townX, townY, settlementFlagZ, g_windFromHeading,
                                                    0, 0, -1, (town.angerAtPlayer / 4 + 30) * g_sailingFrameCount,
                                                    (g_townSizeStep + 12) * size / 14);
+#endif
                     flag->SetFlagTexture(g_nationCodes[stats.nation], CellsWealthStep(stats.wealthLevel));
                     break;
                 }
@@ -546,7 +584,13 @@ void DrawMapCells(bool* townAudible, bool* townNear, int* townFade, bool inBattl
                         } else if (odds > s_fortMaxOdds) {
                             odds = s_fortMaxOdds;
                         }
+#ifdef PIRATES_MODERN
+                        // The original's one in n a tick, over the frame's ticks.
+                        int oneIn = (flagshipDistance * 4 + 500) / odds;
+                        if (ChanceOverFrame(oneIn > 0 ? 1.0 / oneIn : 1.0, SailingFrameTicks())) {
+#else
                         if (rand1((flagshipDistance * 4 + 500) / odds) == 0) {
+#endif
                             if (stats.garrisonLevel < s_fortGarrison) {
                                 int leadY = SafeGetAxisAlignedDistance(g_ships[0].heading + ANGLE_QUARTER_TURN,
                                                                        g_ships[0].speed * 2);

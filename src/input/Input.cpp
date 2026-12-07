@@ -42,6 +42,7 @@
 #include "render/Renderer.h"
 #include "render/ScreenShot.h"
 #include "render/Widescreen.h"
+#include "sailing/SailingLoop.h"
 #include "sailing/SailingRender.h"
 #include "ui/FxWidgets.h"
 #include "ui/MessageBox.h"
@@ -876,15 +877,19 @@ static int GetSailGamepadKey() {
     }
 #endif
 #ifdef PIRATES_MODERN
-    // The triggers zoom a level a drawn frame (the sea's frames are paced, FRAME_MS), as the original meant to: it
-    // stepped a level per read, and GetRawInput reads once per window message, so the zoom jumped with bursts of
-    // messages. Not past where the camera stops (CanStepSeaZoom): the levels beyond changed nothing on screen, and
-    // zooming back took as long to come through them (up to a second, with the pad's deeper range).
-    static int s_zoomFrame = -1;
+    // The triggers zoom a level a sailing tick (sailing/SailingLoop.h's SAILING_TICK_MS, the original's frame), as
+    // the original meant to: it stepped a level per read, and GetRawInput reads once per window message, so the zoom
+    // jumped with bursts of messages; a level a drawn frame would zoom faster at higher frame rates. Not past where
+    // the camera stops (CanStepSeaZoom): the levels beyond changed nothing on screen, and zooming back took as long to
+    // come through them (up to a second, with the pad's deeper range).
+    static unsigned int s_zoomNextMs;
     int zoomStep = (pad.channels[GPAD_RIGHT_TRIGGER].value != 0.0f ? 1 : 0)
                    - (pad.channels[GPAD_LEFT_TRIGGER].value != 0.0f ? 1 : 0);
-    if (zoomStep != 0 && g_sailingRenderFrame != s_zoomFrame) {
-        s_zoomFrame = g_sailingRenderFrame;
+    unsigned int nowMs = GetElapsedTimeMs();
+    if (zoomStep != 0 && (int)(nowMs - s_zoomNextMs) >= 0) {
+        // Held, a level each tick on average (the next one a tick after this one was due); pressed anew, at once.
+        s_zoomNextMs = (nowMs - s_zoomNextMs < (unsigned int)SAILING_TICK_MS ? s_zoomNextMs : nowMs)
+                       + (unsigned int)SAILING_TICK_MS;
         if (CanStepSeaZoom(zoomStep)) {
             g_zoomLevel += zoomStep;
             g_zoomLevel = g_zoomLevel < ZOOM_LEVEL_MIN_GAMEPAD ? ZOOM_LEVEL_MIN_GAMEPAD

@@ -75,11 +75,19 @@ bool PlaceLandingParty()
             g_landingParty.yPosHi[0] =
                 SafeGetAxisAlignedDistance(g_ships[0].heading + ANGLE_QUARTER_TURN, ahead) + g_ships[0].yPosHi;
         }
+#ifdef PIRATES_MODERN
+        g_landingParty.xPosHi[i] +=
+            SafeGetAxisAlignedDistance(g_ships[0].heading, speed) * (int)g_worldRate * scale * 5 / 4 / 30;
+        g_landingParty.yPosHi[i] +=
+            SafeGetAxisAlignedDistance(g_ships[0].heading + ANGLE_QUARTER_TURN, speed) * (int)g_worldRate * scale * 5 / 4
+            / 30;
+#else
         g_landingParty.xPosHi[i] +=
             SafeGetAxisAlignedDistance(g_ships[0].heading, speed) * g_worldRate * scale * 5 / 4 / 30;
         g_landingParty.yPosHi[i] +=
             SafeGetAxisAlignedDistance(g_ships[0].heading + ANGLE_QUARTER_TURN, speed) * g_worldRate * scale * 5 / 4
             / 30;
+#endif
         g_landingParty.groundHeight[i] = 0;
         g_landingParty.heading[i] = g_ships[0].heading + s_landingPartyTurn;
     }
@@ -491,8 +499,19 @@ void ReplayIronManHideoutFight()
 }
 #endif
 
+#ifdef PIRATES_MODERN
+// The fraction of each member's animation step carried to the next frame.
+static double s_memberAnimationCarry[s_landingPartySize];
+#endif
+
 void MoveLandingParty()
 {
+#ifdef PIRATES_MODERN
+    // The party walks and turns its steps a tick over the frame's ticks, and digs a tick for each tick it crosses.
+    double ticks = SailingFrameTicks();
+    int crossed = SailingTicksCrossed();
+    int walk = (int)(g_landingPartyStep * ticks);
+#endif
     UpdateLandScenery();
     for (int row = 0; row < s_sceneryGridSize; row++) {
         for (int column = 0; column < s_sceneryGridSize; column++) {
@@ -549,12 +568,30 @@ void MoveLandingParty()
                 } else if ((float)g_flagshipStormDistance < s_landStormNearRange) {
                     g_flagshipStormLevel = STORM_Near;
                 }
+#ifdef PIRATES_MODERN
+                g_landingParty.heading[0] += (int)(GetInputAxis(INPUT_AXIS_X, "Sail") * LANDING_PARTY_TURN_RATE * ticks);
+#else
                 g_landingParty.heading[0] += (int)(GetInputAxis(INPUT_AXIS_X, "Sail") * LANDING_PARTY_TURN_RATE);
+#endif
                 g_landingParty.animation[0] = LPA_Stand;
                 if ((GetInputAxis(INPUT_AXIS_Y, "Sail") > 0.0f || g_landingParty.destXPosHi[0] != 0)
                     && !(g_gameFlags & GF_Digging)) {
                     g_bLandingPartyJustLanded = 0;
                     int fromLandmark;
+#ifdef PIRATES_MODERN
+                    if (IsNearLandmark(g_landingParty.xPosHi[0], g_landingParty.yPosHi[0], &fromLandmark)) {
+                        g_landingParty.xPosHi[0] -= SafeGetAxisAlignedDistance(-fromLandmark, walk);
+                        g_landingParty.yPosHi[0] -= SafeGetAxisAlignedDistance(ANGLE_QUARTER_TURN - fromLandmark, walk);
+                    }
+                    g_landingParty.xPosHi[0] += SafeGetAxisAlignedDistance(g_landingParty.heading[0], walk);
+                    g_landingParty.yPosHi[0] +=
+                        SafeGetAxisAlignedDistance(g_landingParty.heading[0] + ANGLE_QUARTER_TURN, walk);
+                    if (IsNearLandmark(g_landingParty.xPosHi[0], g_landingParty.yPosHi[0], &fromLandmark)) {
+                        g_landingParty.xPosHi[0] -= SafeGetAxisAlignedDistance(g_landingParty.heading[0], walk);
+                        g_landingParty.yPosHi[0] -=
+                            SafeGetAxisAlignedDistance(g_landingParty.heading[0] + ANGLE_QUARTER_TURN, walk);
+                    }
+#else
                     if (IsNearLandmark(g_landingParty.xPosHi[0], g_landingParty.yPosHi[0], &fromLandmark)) {
                         g_landingParty.xPosHi[0] -= SafeGetAxisAlignedDistance(-fromLandmark, g_landingPartyStep);
                         g_landingParty.yPosHi[0] -=
@@ -571,6 +608,7 @@ void MoveLandingParty()
                         g_landingParty.yPosHi[0] -= SafeGetAxisAlignedDistance(
                             g_landingParty.heading[0] + ANGLE_QUARTER_TURN, g_landingPartyStep);
                     }
+#endif
                     g_landingParty.animation[0] = LPA_Walk;
                     int height = (int)g_pLandscapeManager->GetGroundHeight(
                         true, (float)(g_landingParty.xPosHi[0] / HI_PER_MED),
@@ -649,7 +687,11 @@ void MoveLandingParty()
                         float pace = distance > s_followFullSpeedDistance
                                          ? 1.0f
                                          : distance * (1.0f / s_followFullSpeedDistance);
+#ifdef PIRATES_MODERN
+                        int step = (int)(g_landingPartyStep * pace * ticks);
+#else
                         int step = (int)(g_landingPartyStep * pace);
+#endif
                         g_landingParty.heading[i] = toTarget;
                         g_landingParty.xPosHi[i] += SafeGetAxisAlignedDistance(toTarget, step);
                         g_landingParty.yPosHi[i] +=
@@ -669,9 +711,16 @@ void MoveLandingParty()
                         if (g_landingParty.animation[i] != LPA_Dig && g_digProgress < s_digFrames) {
                             g_landingParty.animationTime[i] = 0;
                         }
+#ifdef PIRATES_MODERN
+                        int dugBefore = g_digProgress;
+                        g_digProgress += crossed;
+                        g_landingParty.animation[i] = LPA_Dig;
+                        if (dugBefore < s_digFrames && g_digProgress >= s_digFrames) {
+#else
                         g_digProgress++;
                         g_landingParty.animation[i] = LPA_Dig;
                         if (g_digProgress == s_digFrames) {
+#endif
                             MapQuest& treasure = g_mapQuests[MQ_BuriedTreasure];
                             if (treasure.xPosLo == g_landExpedition_xPosLo && treasure.yPosLo == g_landExpedition_yPosLo
                                 && !(treasure.flags & MQF_Found)) {
@@ -729,7 +778,14 @@ void MoveLandingParty()
                     }
                 }
             }
+#ifdef PIRATES_MODERN
+            s_memberAnimationCarry[i] += (g_landingParty.animation[i] == LPA_Dig ? i * 4 + 20 : i * 4 + 60) * ticks;
+            int animationStep = (int)s_memberAnimationCarry[i];
+            s_memberAnimationCarry[i] -= animationStep;
+            g_landingParty.animationTime[i] += animationStep;
+#else
             g_landingParty.animationTime[i] += g_landingParty.animation[i] == LPA_Dig ? i * 4 + 20 : i * 4 + 60;
+#endif
         }
         int height = (int)g_pLandscapeManager->GetGroundHeight(
             true, (float)(g_landingParty.xPosHi[i] / HI_PER_MED),

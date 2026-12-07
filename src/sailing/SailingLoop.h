@@ -102,6 +102,24 @@ unsigned int DrawKeypad(unsigned int highlight, unsigned int expanded, unsigned 
 // Loads the WASD scheme's key faces (g_keypadFacesWasd) that are there, beside the originals, so that the scheme can
 // be switched at any time.
 void LoadKeypadFacesWasd();
+
+// The sailing screen's tick: the original's loop waited FRAME_MS (platform/WinMain.h) a frame and ran each tick's
+// logic once a frame. The modern build draws frames as fast as the frame-rate limit lets it (render/FramePacing.h) and
+// runs the sailing logic on the frame's time in these ticks (core/FrameTime.h), so that a second plays as the
+// original's did.
+const double SAILING_TICK_MS = 31.0;
+// This frame of the sailing screen in sailing ticks (fractional; 0 while paused). Outside the frame's world update
+// (PlayCareer's MoveShip .. SailingRender), and for a call while the time passes (GF_PassingTime: PassTime, the town's
+// head starts), a frame is one tick, as each call was in the original.
+double SailingFrameTicks();
+// The whole sailing ticks this frame crosses (g_sailingFrameCount advances by them): what the original did once a
+// tick is done this many times; 1 outside the frame, as SailingFrameTicks.
+int SailingTicksCrossed();
+// Whether one of the ticks this frame crosses is a tick the original's every-period-th-tick test,
+// (g_sailingFrameCount + phase) % period == 0, picked.
+bool SailingTickDue(int period, int phase);
+// The sailing ticks so far with this frame's fraction: g_sailingFrameCount for animation phases, without its steps.
+double SailingTickClock();
 #endif
 
 #endif
