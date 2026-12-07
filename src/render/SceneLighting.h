@@ -38,8 +38,13 @@ void PlaceCameraF(float x, float y, float z, int angleY, int angleZ, int angleX,
 void PlaceCameraTenths(int x, int y, int z, int angleY, int angleZ, int angleX, int fov);
 // Draws the camera model at (x, y, z), turned by the three angles, and poses it at the animation's time:
 // PoseSceneCamera with a place.
+#ifdef PIRATES_MODERN
+void PoseSceneCameraAt(SceneModel* camera, int animation, double timeMs, int x, int y, int z, int angleX, int angleY,
+                       int angleZ);
+#else
 void PoseSceneCameraAt(SceneModel* camera, int animation, int timeMs, int x, int y, int z, int angleX, int angleY,
                        int angleZ);
+#endif
 
 // The camera stack PushCamera / PopCamera keep.
 extern NiCameraPtr g_cameraStack[10];
@@ -93,7 +98,11 @@ inline void PushSceneCamera(SceneModel* model, const char* cameraName)
 
 // Poses the scene's camera model (whose camera PushSceneCamera made current) at the animation's time. Inline in the
 // original.
+#ifdef PIRATES_MODERN
+__forceinline void PoseSceneCamera(SceneModel* camera, int animation, double timeMs)
+#else
 __forceinline void PoseSceneCamera(SceneModel* camera, int animation, int timeMs)
+#endif
 {
     camera->Draw(0, 0, 0, MakeEulerRotation(0.0f, 0.0f, 0.0f), 100, -1, 0);
     camera->SetAnimationTime(animation, timeMs);

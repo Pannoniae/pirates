@@ -550,7 +550,11 @@ NiNode* SceneModel::GetRoot() {
 
 void SceneModel::Reset(NiNode* parent) {
     m_magic = SCENE_MODEL_RESET;
+#ifdef PIRATES_MODERN
+    m_createdMs = (int)GetElapsedTimeMs();  // whole ms: a stamp nothing reads
+#else
     m_createdMs = GetElapsedTimeMs();
+#endif
     m_pNextInstance = NULL;
     m_pPrevInstance = NULL;
     m_pLoading = NULL;
@@ -931,7 +935,11 @@ bool SceneModel::Attach(int size) {
         }
         return false;
     }
+#ifdef PIRATES_MODERN
+    g_attachedSceneModels.SetAt(this, (int)GetElapsedTimeMs());  // whole ms: a stamp nothing reads
+#else
     g_attachedSceneModels.SetAt(this, GetElapsedTimeMs());
+#endif
     if (g_maxAttachedSceneModels < g_attachedSceneModels.GetCount()) {
         g_maxAttachedSceneModels = g_attachedSceneModels.GetCount();
     }

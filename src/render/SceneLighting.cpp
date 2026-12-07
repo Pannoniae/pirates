@@ -220,8 +220,13 @@ void PlaceCameraTenths(int x, int y, int z, int angleY, int angleZ, int angleX, 
     }
 }
 
+#ifdef PIRATES_MODERN
+void PoseSceneCameraAt(SceneModel* camera, int animation, double timeMs, int x, int y, int z, int angleX, int angleY,
+                       int angleZ) {
+#else
 void PoseSceneCameraAt(SceneModel* camera, int animation, int timeMs, int x, int y, int z, int angleX, int angleY,
                        int angleZ) {
+#endif
     DrawModelAt(camera, x, y, z, angleX, angleY, angleZ, -1, 0, 100);
     camera->SetAnimationTime(animation, timeMs);
     camera->Animate();
