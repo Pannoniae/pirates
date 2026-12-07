@@ -120,6 +120,9 @@ int SailingTicksCrossed();
 bool SailingTickDue(int period, int phase);
 // The sailing ticks so far with this frame's fraction: g_sailingFrameCount for animation phases, without its steps.
 double SailingTickClock();
+// The game ticks so far with this frame's fraction of the ticks the next sailing tick will add (g_elapsedGameTicks
+// steps by whole sailing ticks): the wakes' clock, without its steps.
+double SailingGameTickClock();
 #endif
 
 #endif

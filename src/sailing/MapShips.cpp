@@ -40,6 +40,16 @@ bool DrawMapBowFroth(SceneModel* model, int shipIndex)
         return false;
     }
     const Ship& s = g_ships[shipIndex];
+#ifdef PIRATES_MODERN
+    // At the node's position to the fraction of a unit, as the ship is drawn (DrawModelAtF): cut to whole units the
+    // froth stepped against the hull at high frame rates.
+    DrawModelAtF(&g_bowFrothModel, froth.x, froth.y, (float)(int)froth.z, s.heading - ANGLE_HALF_TURN, 0, 0, -1,
+                 g_currentScaledInputLogTimeMs, (int)(scale * g_bowFrothScales[s.type % SHIP_KINDS] * 100.0f));
+    int kind = s.type % SHIP_KINDS;
+    DrawModelAtF(&g_sideFrothModels[kind], froth.x, froth.y, (float)(int)(froth.z - g_sideFrothDepths[kind]),
+                 s.heading - ANGLE_HALF_TURN, 0, 0, -1, g_currentScaledInputLogTimeMs,
+                 (int)(scale * g_sideFrothScales[kind] * 100.0f));
+#else
     int y = (int)froth.y;
     int x = (int)froth.x;
     DrawModelAt(&g_bowFrothModel, x, y, (int)froth.z, s.heading - ANGLE_HALF_TURN, 0, 0, -1,
@@ -47,16 +57,25 @@ bool DrawMapBowFroth(SceneModel* model, int shipIndex)
     int kind = s.type % SHIP_KINDS;
     DrawModelAt(&g_sideFrothModels[kind], x, y, (int)(froth.z - g_sideFrothDepths[kind]), s.heading - ANGLE_HALF_TURN,
                 0, 0, -1, g_currentScaledInputLogTimeMs, (int)(scale * g_sideFrothScales[kind] * 100.0f));
+#endif
     return true;
 }
 
+#ifdef PIRATES_MODERN
+void UpdateShipWake(SceneModel* model, bool keep, int shipIndex, double timeMs)
+#else
 void UpdateShipWake(SceneModel* model, bool keep, int shipIndex, int timeMs)
+#endif
 {
     if (model != NULL) {
         model->Animate();
         DrawMapBowFroth(model, shipIndex);
     }
+#ifdef PIRATES_MODERN
+    float time = (float)(timeMs * 0.001);
+#else
     float time = timeMs * 0.001f;
+#endif
     if (model == NULL) {
         return;
     }

@@ -350,6 +350,14 @@ double SailingTickClock()
 {
     return g_sailingFrameCount + (s_bInSailingFrame ? s_sailingTicksCrossed : 0) + s_sailingTickFraction;
 }
+
+double SailingGameTickClock()
+{
+    if (!UseSailingFrame() || (g_gameFlags & GF_Paused)) {
+        return g_elapsedGameTicks;
+    }
+    return g_elapsedGameTicks + s_sailingTickFraction * (int)(g_worldRate / 100);
+}
 #endif
 
 void PlayCareer(int quickStart)

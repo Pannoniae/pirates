@@ -42,7 +42,12 @@ bool FliesCaptainsFlag(int shipIndex);
 bool DrawMapBowFroth(SceneModel* model, int shipIndex);
 // Animates the ship's model and draws its bow and side froth, then lays the ship's wake (g_shipWakes) behind it at
 // timeMs. With keep false a ship without a wake gets none and its wake age is set to fading.
+#ifdef PIRATES_MODERN
+// timeMs fractional (SailingGameTickClock): in whole game ticks the wake aged in 32 Hz steps.
+void UpdateShipWake(SceneModel* model, bool keep, int shipIndex, double timeMs);
+#else
 void UpdateShipWake(SceneModel* model, bool keep, int shipIndex, int timeMs);
+#endif
 // The model the ship draws with (shipType % SHIP_KINDS is its hull kind). Without assign: the slot the ship holds or
 // held last frame, NULL when none. With assign: that slot, or a free or the oldest one (cloned for the kind); when
 // every slot is held, g_shotModels[0].

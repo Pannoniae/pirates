@@ -726,6 +726,8 @@ void EnterPort(int cityIndex)
 #ifdef PIRATES_MODERN
 // The fraction of each ship's fade step DrawMapShip carries to the next frame.
 static double s_fadeCarry[SHIP_COUNT];
+// The broadside smoke's animation ms each ship shows until the next sailing tick.
+static int s_broadsideSmokeMs[SHIP_COUNT];
 #endif
 
 void DrawMapShip(int shipIndex)
@@ -928,16 +930,38 @@ void DrawMapShip(int shipIndex)
         int shipSize = g_shipTypes[s.type].size;
         int timeMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
         modelSize = shipSize * 8 + 20;
+#ifdef PIRATES_MODERN
+        // Where the ship is drawn, to the fraction of a unit (in whole units it stepped behind the ship).
+        DrawModelAtF(&g_burningSmokeModels[BURNING_SMOKE_MEDIUM], (float)(s.xPosHi / (double)HI_PER_MED),
+                     (float)(s.yPosHi / (double)HI_PER_MED), (float)((shipSize * 10 - 10) / 50),
+                     s.heading - ANGLE_HALF_TURN, ANGLE_DEGREES(20), 0, -1, timeMs, modelSize);
+#else
         DrawModelAt(&g_burningSmokeModels[BURNING_SMOKE_MEDIUM], xMed, yMed, (shipSize * 10 - 10) / 50,
                     s.heading - ANGLE_HALF_TURN,
                     ANGLE_DEGREES(20), 0, -1, timeMs, modelSize);
+#endif
     }
     if (s.broadsideTimer > 0) {
+#ifdef PIRATES_MODERN
+        // A random frame of the smoke once a sailing tick, as the original's once a frame (a new one every drawn
+        // frame flickered faster the higher the frame rate); drawn where the ship is, to the fraction of a unit.
+        if (SailingTicksCrossed() != 0) {
+            s_broadsideSmokeMs[shipIndex] = rand() % 1000;
+        }
+        DrawModelAtF(&g_smokeExplosionModel, (float)(s.xPosHi / (double)HI_PER_MED),
+                     (float)(s.yPosHi / (double)HI_PER_MED), 10.0f, s.heading - ANGLE_HALF_TURN, 0, 100, -1,
+                     s_broadsideSmokeMs[shipIndex], g_shipTypes[s.type].size * 100);
+#else
         DrawModelAt(&g_smokeExplosionModel, xMed, yMed, 10, s.heading - ANGLE_HALF_TURN, 0, 100, -1,
                     rand() % 1000, g_shipTypes[s.type].size * 100);
+#endif
     }
     if (s.fade <= s_fadedForWake) {
+#ifdef PIRATES_MODERN
+        UpdateShipWake(model, true, shipIndex, SailingGameTickClock());
+#else
         UpdateShipWake(model, true, shipIndex, g_elapsedGameTicks);
+#endif
     }
 }
 
