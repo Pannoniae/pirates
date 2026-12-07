@@ -340,8 +340,16 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
     int kind = g_ships[0].type % SHIP_KINDS;
     SceneModel* model;
     if (g_shipTypes[g_ships[0].type].fullModel < 0) {
+#ifdef PIRATES_MODERN
+        // A tick's trim, for each tick the frame crosses (sailing/FleetAndLandmarks.cpp's ships do the same).
+        for (int tick = SailingTicksCrossed(); tick > 0; tick--) {
+            g_ships[0].sailTrimTimeMs = (short)GetSailTrimTime(0, kind, g_windFromHeading, heading,
+                                                               g_ships[0].sailTrimTimeMs);
+        }
+#else
         g_ships[0].sailTrimTimeMs = (short)GetSailTrimTime(0, kind, g_windFromHeading, heading,
                                                            g_ships[0].sailTrimTimeMs);
+#endif
         model = GetShipModel(g_ships[0].type, 0, 1);
         int size = (g_ships[0].type / SHIP_KINDS + 6) * g_mapViewScale * 5
                    / ((g_gameFlags & (GF_HalfScale | GF_InLandingParty)) == GF_HalfScale ? 4 : 2);
