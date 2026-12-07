@@ -122,6 +122,20 @@ void SkyDome::CreateClouds() {
 }
 
 void SkyDome::MoveClouds(float time) {
+#ifdef PIRATES_MODERN
+    // The clouds turn by the time given, every call. The original turns them by this call's time only when
+    // CLOUD_STEP has gathered, so at its ~32 fps nearly every frame, and at higher frame rates they turned in 30 Hz
+    // steps at a fraction of the speed (each step only a short frame's turn).
+    unsigned int count = m_spClouds->GetArrayCount();
+    for (unsigned int i = 0; i < count; i++) {
+        NiAVObjectPtr spCloud = m_spClouds->GetAt(i);
+        if (spCloud != NULL) {
+            NiMatrix3 turn;
+            turn.MakeZRotation((float)(atof(spCloud->GetName()) * 0.001f * time * SKY_DEG_TO_RAD));
+            spCloud->SetRotate(turn * spCloud->GetRotate());
+        }
+    }
+#else
     m_cloudTime += time;
     if (m_cloudTime > CLOUD_STEP) {
         m_cloudTime -= CLOUD_STEP;
@@ -135,6 +149,7 @@ void SkyDome::MoveClouds(float time) {
             }
         }
     }
+#endif
 }
 
 SpyGlass::SpyGlass(NiPointer<NiCamera> viewCamera) {
