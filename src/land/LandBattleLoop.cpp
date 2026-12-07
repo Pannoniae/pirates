@@ -1,6 +1,7 @@
 #include "land/LandBattleLoop.h"
 
 #include <limits.h>
+#include <math.h>
 #include <new>
 #include <stdlib.h>
 #include <string.h>
@@ -13,6 +14,7 @@
 #include "audio/AudioSystem.h"
 #include "audio/GameAudio.h"
 #include "audio/LandBattleSounds.h"
+#include "core/FrameTime.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
 #include "game/Challenge.h"
@@ -36,8 +38,10 @@
 #include "ui/FxWidgets.h"
 
 static const int s_landMessageFrames = 100;
+#ifndef PIRATES_MODERN
 static const int s_landFrameMs = 30;                  // the loop waits until a frame has taken this long
 static const int s_landFrameSleepMs = 2;
+#endif
 static const int s_landOutcomeFrames = 1000;          // g_landBattleOutcome's size once the battle is over
 static const int s_landScreenId = SCREEN_DRAW_ALL;
 // The on-screen keypad's click regions as keys.
@@ -62,6 +66,19 @@ static __forceinline void ShowLandMessage(const char* text)
     strcpy(g_landMessage, g_strBuffer);
     g_landMessageTimer = s_landMessageFrames;
 }
+
+#ifdef PIRATES_MODERN
+double g_landTicks;
+int g_landFrameTicks;
+static double s_landTickFraction;  // what StepLandFrameTicks carries to the next frame
+
+void StepLandFrameTicks()
+{
+    double whole;
+    s_landTickFraction = modf(s_landTickFraction + FrameTicks(LAND_TICK_MS), &whole);
+    g_landFrameTicks = (int)whole;
+}
+#endif
 
 DuelOutcome RunLandBattle(int city)
 {
@@ -90,11 +107,17 @@ DuelOutcome RunLandBattle(int city)
     StartLandTurn(LAND_SIDE_PARTY);
     g_landBattleOutcome = 0;
     g_landFrame = 0;
+#ifdef PIRATES_MODERN
+    g_landTicks = 0.0;
+#endif
     g_landCity = city;
     SetUpLandBattle(city);
     g_landBattleOutcome = 0;
     do {
         int frameStart = GetElapsedTimeMs();
+#ifdef PIRATES_MODERN
+        StepLandFrameTicks();
+#endif
         g_landCombatActive = 0;
         if (!(g_gameFlags & GF_Paused)) {
             UpdateLandBattleSide(LAND_SIDE_PARTY);
@@ -441,12 +464,19 @@ DuelOutcome RunLandBattle(int city)
                             HUD_ALIGN_CENTRED, -1, 0);
             }
         }
+#ifdef PIRATES_MODERN
+        // The frame's ticks (none while paused); no wait for the frame to take a tick, the frame rate is the video
+        // settings' (render/FramePacing.h).
+        g_landTicks += FrameTicks(LAND_TICK_MS);
+        g_landFrame = (int)g_landTicks;
+#else
         if (!(g_gameFlags & GF_Paused)) {
             g_landFrame++;
         }
         while ((int)GetElapsedTimeMs() - frameStart < s_landFrameMs) {
             Sleep(s_landFrameSleepMs);
         }
+#endif
         g_landTimeStep = GetElapsedTimeMs() - frameStart;
     } while (!g_bQuitting);
 

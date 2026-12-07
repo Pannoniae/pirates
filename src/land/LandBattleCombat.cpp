@@ -1,5 +1,7 @@
 #include "land/LandBattleCombat.h"
 
+#include <limits.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -8,6 +10,7 @@
 #include "audio/LandBattleSounds.h"
 #include "cheats/CheatCommands.h"
 #include "core/Angles.h"
+#include "core/FrameTime.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
 #include "game/CityEconomy.h"
@@ -35,6 +38,16 @@ static const int s_landMaxFireDistance = 9999;
 
 typedef void (*HudTextDrawer)(const char* text, int x, int y, int colour, FFont* font);
 
+#ifdef PIRATES_MODERN
+// An amount the original added in whole units a tick, as a frame's share (amount), rounded down or up at random by
+// its fraction: what the frames of a second add comes to the original's at any frame rate.
+static int RoundFrameShare(double amount)
+{
+    double whole = floor(amount);
+    return (int)whole + (rand() * (1.0 / (RAND_MAX + 1.0)) < amount - whole ? 1 : 0);
+}
+#endif
+
 int FindNearestLandUnit(int side, int x, int y)
 {
     int nearest = LAND_NO_UNIT;
@@ -56,6 +69,10 @@ void UpdateLandBattleSide(int side)
 {
     int sideBase = side * LAND_UNITS_PER_SIDE;
     bool anyStanding = false;
+#ifdef PIRATES_MODERN
+    double ticks = FrameTicks(LAND_TICK_MS);
+    double frameMs = ticks * LAND_TICK_MS;
+#endif
     for (int i = 0; i < LAND_UNITS_PER_SIDE; i++) {
         if (side == LAND_SIDE_PARTY && g_landBattleOutcome > 0 && g_landUnits[0][i].panic < LAND_ROUTED) {
             g_landUnits[0][i].destX = g_landGateX;
@@ -106,18 +123,30 @@ void UpdateLandBattleSide(int side)
                 }
                 for (int f = 0; f < LAND_FIGURES_PER_UNIT; f++) {
                     if (unit.figureFadeOut[f] == 0) {
+#ifdef PIRATES_MODERN
+                        unit.figureFadeOut[f] = ChanceOverFrame(0.1, ticks);
+#else
                         unit.figureFadeOut[f] = rand() % 10 == 0;
+#endif
                     }
                 }
             }
         }
         if (g_landBattleOutcome != 0) {
+#ifdef PIRATES_MODERN
+            g_landBattleOutcome += Sign(g_landBattleOutcome) * g_landFrameTicks;
+#else
             g_landBattleOutcome += Sign(g_landBattleOutcome);
+#endif
         }
         if (side == LAND_SIDE_PARTY && g_landUnits[0][i].panic < LAND_ROUTED) {
             if (GetRoughDistanceFromComponents(g_landUnits[0][i].gridX - LAND_GATE_GRID_X,
                                                g_landUnits[0][i].gridY - LAND_GATE_GRID_Y) < 1) {
+#ifdef PIRATES_MODERN
+                g_landBattleOutcome += g_landFrameTicks;
+#else
                 g_landBattleOutcome++;
+#endif
                 g_landUnits[0][i].flags |= LUF_ReachedGate | LUF_StayVisible | LUF_Visible;
                 g_landReachedGate = true;
                 g_landUnits[0][i].lastSeenX = g_landUnits[0][i].figureX[0];
@@ -532,7 +561,13 @@ void UpdateLandBattleSide(int side)
         if (unit.panic >= LAND_ROUTED) {
             step += 40;
         }
+#ifdef PIRATES_MODERN
+        // The step a tick (the slope's term with the tick's length, where the original had the last frame's): the
+        // figures stop within it of where they go, as the original's did, and a frame walks its share of it.
+        step = (step - LAND_TICK_MS * slope * step / 1000 / 6) / ((unit.flags & LUF_Charging) ? 2 : 3);
+#else
         step = (step - g_landTimeStep * slope * step / 1000 / 6) / ((unit.flags & LUF_Charging) ? 2 : 3);
+#endif
         if (step < 10) {
             step = 10;
         }
@@ -542,6 +577,9 @@ void UpdateLandBattleSide(int side)
         } else {
             step *= 8;
         }
+#ifdef PIRATES_MODERN
+        double frameStep = step * ticks;
+#endif
         if (unit.destX != 0) {
             int dx = unit.destX - unit.figureX[0];
             int dy = unit.destY - unit.figureY[0];
@@ -569,7 +607,11 @@ void UpdateLandBattleSide(int side)
             }
             if (unit.figureAnim[f] == LFA_Die) {
                 int lastFrame = (int)(g_landUnitModels[unit.type][0]->GetAnimationDuration(LFA_Die) * 1000.0f) - 1;
+#ifdef PIRATES_MODERN
+                int time = unit.figureAnimTime[f] + RoundFrameShare(frameMs);
+#else
                 int time = unit.figureAnimTime[f] + g_landTimeStep;
+#endif
                 if (time < 0) {
                     time = 0;
                 }
@@ -598,6 +640,22 @@ void UpdateLandBattleSide(int side)
             if (goalX == 0) {
                 distance = 0;
             }
+#ifdef PIRATES_MODERN
+            // The original's per-frame terms (f * 3, which sets the figures' paces apart) as a frame's share.
+            double advance;
+            if (unit.figureAnim[f] == LFA_Walk) {
+                advance = frameMs * 5 / 2 - (frameMs * 3 / 2 + f * 3 * ticks) * slope * 8 / 1000 + f * 3 * ticks;
+            } else {
+                advance = frameMs + f * 3 * ticks;
+            }
+            if (GetLandTerrain(unit.figureX[0], unit.figureY[0]) == LT_Forest) {
+                advance -= frameMs / 4;
+            }
+            if (unit.panic >= LAND_ROUTED) {
+                advance += frameMs / 2;
+            }
+            unit.figureAnimTime[f] += RoundFrameShare(advance);
+#else
             int timeStep = g_landTimeStep;
             if (unit.figureAnim[f] == LFA_Walk) {
                 unit.figureAnimTime[f] += timeStep * 5 / 2 - (timeStep * 3 / 2 + f * 3) * slope * 8 / 1000 + f * 3;
@@ -610,15 +668,32 @@ void UpdateLandBattleSide(int side)
             if (unit.panic >= LAND_ROUTED) {
                 unit.figureAnimTime[f] += timeStep / 2;
             }
+#endif
             if (unit.figureAnimTime[f] < 0) {
                 unit.figureAnimTime[f] = 0;
             }
+#ifdef PIRATES_MODERN
+            // A figure out of place walks its share of the step, no further than its place; one standing sets off
+            // with a step at the original's odds a tick.
+            if (distance >= step && unit.figureAnim[f] != LFA_Stagger) {
+                bool walking = unit.figureAnim[f] == LFA_Walk || f == 0;
+                if (walking || ChanceOverFrame(1.0 / 6, ticks)) {
+                    int move = walking ? RoundFrameShare(frameStep) : step;
+                    if (move > distance) {
+                        move = distance;
+                    }
+                    int heading = GetHeadingFromVector(dx, dy);
+                    unit.figureHeading[f] = heading;
+                    unit.figureX[f] += SafeGetAxisAlignedDistance(heading, move);
+                    unit.figureY[f] += SafeGetAxisAlignedDistance(heading + ANGLE_QUARTER_TURN, move);
+#else
             if (distance >= step && unit.figureAnim[f] != LFA_Stagger) {
                 if (unit.figureAnim[f] == LFA_Walk || rand() % 6 == 0 || f == 0) {
                     int heading = GetHeadingFromVector(dx, dy);
                     unit.figureHeading[f] = heading;
                     unit.figureX[f] += SafeGetAxisAlignedDistance(heading, step);
                     unit.figureY[f] += SafeGetAxisAlignedDistance(heading + ANGLE_QUARTER_TURN, step);
+#endif
                     if (unit.figureAnim[f] != LFA_Walk) {
                         unit.figureAnimTime[f] = 0;
                     }
@@ -653,10 +728,18 @@ void UpdateLandBattleSide(int side)
             if (attacking) {
                 // A figure's firing cycle: aim (the shoot animation), wait out the reload, then the attack
                 // animation, in which the shot or blow lands.
+#ifdef PIRATES_MODERN
+                // figureReload is the cycle's time in ms (the original's ticks, which it took for 30 ms each).
+                int cycle = unit.figureReload[f];
+                unit.figureHeading[f] = targetHeading;
+                int reloadTime = cycle + RoundFrameShare(frameMs);
+                unit.figureReload[f] = (short)(reloadTime < SHRT_MAX ? reloadTime : SHRT_MAX);
+#else
                 short reload = unit.figureReload[f];
                 int cycle = reload * 30;
                 unit.figureHeading[f] = targetHeading;
                 unit.figureReload[f] = reload + 1;
+#endif
                 int aimTime = (int)(g_landUnitModels[unit.type][0]->GetAnimationDuration(LFA_Shoot) * 1000.0f);
                 if (cycle == 0) {
                     unit.flags &= ~(LUF_FigureFired << f);
@@ -725,7 +808,11 @@ void UpdateLandBattleSide(int side)
                         if (cycle < aimTime) {
                             unit.figureAnim[f] = LFA_Shoot;
                             unit.figureAnimTime[f] = aimTime - cycle - 1;
+#ifdef PIRATES_MODERN
+                        } else if (cycle >= g_landUnitTypes[unit.type].reload * 800 && ChanceOverFrame(1.0 / 16, ticks)) {
+#else
                         } else if (cycle >= g_landUnitTypes[unit.type].reload * 800 && rand() % 16 == 0) {
+#endif
                             unit.figureReload[f] = 0;
                         } else {
                             unit.figureAnim[f] = LFA_Shoot;
@@ -747,7 +834,11 @@ void UpdateLandBattleSide(int side)
                     }
                     unit.figureAnim[f] = LFA_Stand;
                     // Now and then a figure of the selected unit fidgets.
+#ifdef PIRATES_MODERN
+                    if (side == LAND_SIDE_PARTY && i == g_landSelectedUnit && ChanceOverFrame(1.0 / 50, ticks)
+#else
                     if (side == LAND_SIDE_PARTY && i == g_landSelectedUnit && rand() % 50 == 0
+#endif
                         && GetLandTerrain(g_landUnits[0][i].figureX[0], g_landUnits[0][i].figureY[0]) != LT_Forest) {
                         g_landUnits[0][i].figureAnim[f] = LFA_Idle;
                         g_landUnits[0][i].figureAnimTime[f] = 0;
@@ -758,6 +849,10 @@ void UpdateLandBattleSide(int side)
         }
     }
     if (!anyStanding) {
+#ifdef PIRATES_MODERN
+        g_landBattleOutcome += (side != LAND_SIDE_PARTY ? 1 : -1) * g_landFrameTicks;
+#else
         g_landBattleOutcome += side != LAND_SIDE_PARTY ? 1 : -1;
+#endif
     }
 }

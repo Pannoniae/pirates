@@ -64,7 +64,12 @@ void OrderLandUnit(int side, int index, int direction)
     if (direction == LAND_ORDER_FIRE) {
         unit.flags |= LUF_Firing;
         for (int f = 0; f < LAND_FIGURES_PER_UNIT; f++) {
+#ifdef PIRATES_MODERN
+            // In ms (UpdateLandBattleSide): the original's ticks.
+            unit.figureReload[f] = (short)(rand1(g_landUnitTypes[unit.type].reload * 10) * LAND_TICK_MS);
+#else
             unit.figureReload[f] = rand1(g_landUnitTypes[unit.type].reload * 10);
+#endif
             unit.flags &= ~(LUF_FigureFired << f);
         }
         g_landSelectedUnit = LAND_NO_UNIT;
@@ -144,8 +149,13 @@ void OrderLandUnit(int side, int index, int direction)
             enemy.flags |= LUF_Charging | LUF_StayVisible | LUF_Visible;
             unit.target = enemyIndex;
             for (int f = 0; f < LAND_FIGURES_PER_UNIT; f++) {
+#ifdef PIRATES_MODERN
+                unit.figureReload[f] = (short)(rand() % 20 * LAND_TICK_MS);
+                enemy.figureReload[f] = (short)(rand() % 20 * LAND_TICK_MS);
+#else
                 unit.figureReload[f] = rand() % 20;
                 enemy.figureReload[f] = rand() % 20;
+#endif
             }
             unit.stepCounter--;
             g_landCombatResolveTime = 0;

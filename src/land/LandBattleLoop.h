@@ -24,5 +24,9 @@ void CloseLandBattleScene();
 // rocks between such a cell and the gate are turned into open ground or forest until it has one; true at once when
 // there are no rocks left to clear.
 bool CheckLandPathsToGate(bool clear);
+#ifdef PIRATES_MODERN
+// Sets g_landFrameTicks for this frame; once a frame, in the battle's loop and the troop placement screen's.
+void StepLandFrameTicks();
+#endif
 
 #endif

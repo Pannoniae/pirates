@@ -14,6 +14,7 @@
 #include "input/Input.h"
 #include "land/LandBattleDraw.h"
 #ifdef PIRATES_MODERN
+#include "land/LandBattleLoop.h"
 #include "platform/Gamepad.h"
 #endif
 #include "render/HudDraw.h"
@@ -382,6 +383,7 @@ chooseStarts:
 #endif
         do {
 #ifdef PIRATES_MODERN
+            StepLandFrameTicks();
             // The pad has no pointer: while it is the device in use the first line is highlighted, so A takes a line
             // that is shown (with none, Enter did nothing).
             if (highlighted == -1 && IsLastInputGamepad()) {

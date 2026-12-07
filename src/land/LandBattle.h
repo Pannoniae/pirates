@@ -193,6 +193,15 @@ extern int g_landCameraSpeed;                                      // towards g_
 extern int g_landHintHold;                                         // a hint waits while it is not 0; nothing sets it
 extern int g_landCameraZoomRate;                                   // change of g_landCameraDistance a frame
 extern int g_landFireTargetCount;                                  // entries of g_landFireTargets
+#ifdef PIRATES_MODERN
+// The battle runs on the frame's time (core/FrameTime.h). Its per-frame logic counts ticks of the original's frame,
+// which its loop waited out.
+enum {
+    LAND_TICK_MS = 30,
+};
+extern double g_landTicks;      // g_landFrame with its fraction
+extern int g_landFrameTicks;    // the whole ticks this frame, for the counters kept in ticks (the fraction carried)
+#endif
 
 enum {
     LAND_HINT_GOAL_INDEX = 15,                  // ShowLandUnitHint's goal hint, after the unit types

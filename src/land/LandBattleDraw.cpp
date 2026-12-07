@@ -1,5 +1,6 @@
 #include "land/LandBattleDraw.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -7,6 +8,7 @@
 
 #include "audio/LandBattleSounds.h"
 #include "core/Angles.h"
+#include "core/FrameTime.h"
 #include "core/TextFormat.h"
 #include "game/GameGlobals.h"
 #include "game/ShipSpawn.h"
@@ -52,6 +54,15 @@ static const int s_landFlagConditions = 4;          // the flag textures, from t
 static const unsigned int s_landKeyFire = 1 << 4;
 static const unsigned int s_landKeyNextTarget = 1 << 5;
 static const unsigned int s_landAllHighlights = 0xffff0000;
+#ifdef PIRATES_MODERN
+// The camera's motion on the frame's time: g_landCameraSpeed and g_landCameraZoomRate with their fractions, and the
+// fractions of a world unit it has moved.
+static double s_landCameraSpeedExact;
+static double s_landCameraCarryX;
+static double s_landCameraCarryY;
+static double s_landCameraZoomRateExact;
+static double s_landCameraZoomCarry;
+#endif
 
 void DrawLandBattle()
 {
@@ -111,6 +122,15 @@ void DrawLandBattle()
                 continue;
             }
             if (side != LAND_SIDE_PARTY) {
+#ifdef PIRATES_MODERN
+                if (!(unit.flags & LUF_Visible)) {
+                    if (unit.shownFigures != 0 && ChanceOverFrame(0.5, FrameTicks(LAND_TICK_MS))) {
+                        unit.shownFigures--;
+                    }
+                } else if (unit.shownFigures < LAND_FIGURES_PER_UNIT && ChanceOverFrame(0.5, FrameTicks(LAND_TICK_MS))) {
+                    unit.shownFigures++;
+                }
+#else
                 if (!(unit.flags & LUF_Visible)) {
                     if (unit.shownFigures != 0 && rand1(2) != 0) {
                         unit.shownFigures--;
@@ -118,6 +138,7 @@ void DrawLandBattle()
                 } else if (unit.shownFigures < LAND_FIGURES_PER_UNIT && rand1(2) != 0) {
                     unit.shownFigures++;
                 }
+#endif
             }
             if (g_gameFlags & GF_DebugMode) {
                 g_textFormatter.SetText("@NUM", i);
@@ -167,7 +188,11 @@ void DrawLandBattle()
                 // The unit's flag over its leader: its nation's, tattered as its panic grows; the selected unit's
                 // higher and larger.
                 if (f == 0 && unit.figureAnim[0] != LFA_Die && unit.panic < LAND_ROUTED) {
+#ifdef PIRATES_MODERN
+                    int flagTime = (unit.flags & LUF_Done) ? 0 : (int)((g_landTicks + i * 3) * LAND_TICK_MS);
+#else
                     int flagTime = (unit.flags & LUF_Done) ? 0 : (g_landFrame + i * 3) * 30;
+#endif
                     int flagSize = side == LAND_SIDE_PARTY && i == g_landSelectedUnit ? s_landFlagSelectedSize
                                                                                       : 50 - unit.panic / 4;
                     int flagDrop = side == LAND_SIDE_PARTY && i == g_landSelectedUnit ? s_landFlagSelectedDrop
@@ -203,7 +228,11 @@ void DrawLandBattle()
                     opacity = 0;
                 }
                 if (fade != 0 && opacity > 0) {
+#ifdef PIRATES_MODERN
+                    unit.figureFadeOut[f] = fade + g_landFrameTicks;
+#else
                     unit.figureFadeOut[f] = fade + 1;
+#endif
                     SceneModelPtr& copy = g_landFigureModels[side][i][f];
                     if (copy == NULL) {
                         copy = g_landUnitModels[unit.type][variant]->Clone(0);
@@ -498,13 +527,44 @@ void DrawLandBattle()
         g_hudTextSize = s_landMessageSize;
         DrawHudText(NULL, g_landMessage, g_hudWidth / 2, g_hudHeight / 8, s_landMessageSize, s_landWhite,
                     HUD_ALIGN_CENTRED, -1, 0);
+#ifdef PIRATES_MODERN
+        g_landMessageTimer -= g_landFrameTicks;
+        if (g_landMessageTimer < LAND_NO_MESSAGE) {
+            g_landMessageTimer = LAND_NO_MESSAGE;
+        }
+#else
         if (!(g_gameFlags & GF_Paused)) {
             g_landMessageTimer--;
         }
+#endif
     }
 
     if (!(g_gameFlags & GF_Paused)) {
         // The camera speeds up towards the aim while it is farther than it takes to brake, and slows down after.
+#ifdef PIRATES_MODERN
+        // Its speeds are a tick's; a frame goes its share, the fraction of a world unit carried, and no further
+        // than the aim.
+        double ticks = FrameTicks(LAND_TICK_MS);
+        if (g_cameraAimX != -1) {
+            int dx = g_cameraAimX - g_landCameraX;
+            int dy = g_cameraAimY - g_landCameraY;
+            int span = abs(dy) + abs(dx);
+            int distance = GetRoughDistanceFromComponents(dx, dy);
+            s_landCameraSpeedExact = StepTurnRateFrame(0.0, distance, s_landCameraSpeedExact, s_landCameraAcceleration,
+                                                       s_landCameraMaxSpeed, 0.0, ticks);
+            g_landCameraSpeed = (int)ceil(s_landCameraSpeedExact);
+            double share = s_landCameraSpeedExact * ticks / (span + 1);
+            if (share > 1.0) {
+                share = 1.0;
+            }
+            double x = g_landCameraX + s_landCameraCarryX + dx * share;
+            double y = g_landCameraY + s_landCameraCarryY + dy * share;
+            g_landCameraX = (int)floor(x);
+            g_landCameraY = (int)floor(y);
+            s_landCameraCarryX = x - g_landCameraX;
+            s_landCameraCarryY = y - g_landCameraY;
+        }
+#else
         if (g_cameraAimX != -1) {
             int dx = g_cameraAimX - g_landCameraX;
             int dy = g_cameraAimY - g_landCameraY;
@@ -526,6 +586,7 @@ void DrawLandBattle()
             g_landCameraX += dx * speed / (span + 1);
             g_landCameraY += dy * speed / (span + 1);
         }
+#endif
         const LandUnit& next = g_landUnits[g_landActiveSide][g_landNextUnit];
         if (g_landCameraSpeed == 0 && g_landHintHold == 0
             && (g_landActiveSide == LAND_SIDE_PARTY || (next.flags & LUF_Visible))) {
@@ -536,10 +597,20 @@ void DrawLandBattle()
         if (g_landUnits[g_landActiveSide][g_landNextUnit].flags & LUF_Charging) {
             targetDistance = s_landCameraCharge;
         }
+#ifdef PIRATES_MODERN
+        s_landCameraZoomRateExact = StepTurnRateFrame(cameraDistance - g_zoomLevel * 1000, targetDistance,
+                                                      s_landCameraZoomRateExact, s_landCameraZoomAcceleration,
+                                                      s_landCameraMaxZoomRate, 0.0, ticks);
+        g_landCameraZoomRate = (int)s_landCameraZoomRateExact;
+        double zoomed = cameraDistance + s_landCameraZoomCarry + s_landCameraZoomRateExact * ticks;
+        g_landCameraDistance = (int)floor(zoomed);
+        s_landCameraZoomCarry = zoomed - g_landCameraDistance;
+#else
         g_landCameraZoomRate = StepTurnRate(cameraDistance - g_zoomLevel * 1000, targetDistance,
                                             g_landCameraZoomRate, s_landCameraZoomAcceleration,
                                             s_landCameraMaxZoomRate, 0);
         g_landCameraDistance = cameraDistance + g_landCameraZoomRate;
+#endif
     }
 
     int half = g_landCameraDistance / 2;
