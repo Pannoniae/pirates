@@ -382,7 +382,11 @@ void BeginTownScene(int place, int cityIndex)
                 srand(cityIndex);
                 g_townSceneModels[i] = CreateCrewmanModel(CREWMAN_TAVERN, 0, cityIndex, NULL, NULL, NULL, -1,
                                                           g_spActorRoot);
+#ifdef PIRATES_MODERN
+                srand((unsigned int)GetElapsedTimeMs());  // a seed: whole ms
+#else
                 srand(GetElapsedTimeMs());
+#endif
                 break;
             case TSC_FOREIGNER:
                 g_townSceneModels[i] = CreateCrewModel(-1, CREW_MODEL_FOREIGNER, cityIndex);
@@ -410,7 +414,11 @@ void BeginTownScene(int place, int cityIndex)
                 srand(cityIndex);
                 g_townSceneModels[i] = CreateCrewmanModel(CREWMAN_TAVERN, 3, cityIndex, NULL, NULL, NULL, -1,
                                                           g_spActorRoot);
+#ifdef PIRATES_MODERN
+                srand((unsigned int)GetElapsedTimeMs());  // a seed: whole ms
+#else
                 srand(GetElapsedTimeMs());
+#endif
                 break;
             case TSC_BOX:
                 g_townSceneModels[i] = new SceneModel(g_spActorRoot, "box_coin.kfm", 0, 0, 0, 0, MODEL_WHITE, 0, 0,
@@ -660,9 +668,15 @@ void PlayTownSceneAnimation(int animation)
     AssetStream unusedStream;
     g_townSceneAnimation = animation;
     g_townSceneActiveAnimation = animation;
+#ifdef PIRATES_MODERN
+    double now = GetElapsedTimeMs();
+    g_bTownSceneAnimating = 1;
+    g_townSceneAnimationStartMs = (int)now;  // whole ms: a stamp nothing reads
+#else
     int now = GetElapsedTimeMs();
     g_bTownSceneAnimating = 1;
     g_townSceneAnimationStartMs = now;
+#endif
     for (int i = 0; i < TSC_COUNT; i++) {
         g_townSceneCues[i].animation = g_townSceneActiveAnimation;
         g_townSceneCues[i].startMs = now;
@@ -678,8 +692,13 @@ int SetTownSceneText(const char* text, int set)
 
 // A tavern patron's highlight: TOWN_ANIM_HIGHLIGHT from its start while the mouse is over the patron; when it leaves,
 // the same animation run back from where it was. Returns the animation to play.
+#ifdef PIRATES_MODERN
+static __forceinline int HighlightPatron(TownSceneCue& cue, int animation, int bit, double elapsedMs, int lengthMs,
+                                         bool& reversed)
+#else
 static __forceinline int HighlightPatron(TownSceneCue& cue, int animation, int bit, int elapsedMs, int lengthMs,
                                          bool& reversed)
+#endif
 {
     if (g_tavernHighlightMask & bit) {
         animation = cue.animation;
@@ -757,7 +776,11 @@ unsigned int DrawTownSceneCharacters()
         bool advance = true;
         bool reversed = false;
         int lengthMs = AnimationLengthMs(model, animation);
+#ifdef PIRATES_MODERN
+        double elapsedMs = GetElapsedTimeMs() - cue.startMs;  // exact: the poses
+#else
         int elapsedMs = GetElapsedTimeMs() - cue.startMs;
+#endif
         int active = g_townSceneActiveAnimation;
         if (g_townSceneModelChoice == TOWN_SCENE_TAVERN
             && ((active >= TOWN_ANIM_AFTER_FIRST && active < TOWN_ANIM_AFTER_END) || active == TOWN_ANIM_IDLE
@@ -887,7 +910,11 @@ unsigned int DrawTownSceneCharacters()
             }
         } else {
             if (reversed) {
+#ifdef PIRATES_MODERN
+                elapsedMs = (int)(model->GetAnimationDuration(animation) * 1000.0f) - elapsedMs;
+#else
                 elapsedMs = -elapsedMs - (int)(model->GetAnimationDuration(animation) * -1000.0f);
+#endif
                 if (elapsedMs < 0) {
                     elapsedMs = 0;
                 }
@@ -911,7 +938,11 @@ unsigned int DrawTownSceneCharacters()
 #endif
     g_sceneTimeMs = GetElapsedTimeMs();
     s_townScenePrevHighlightMask = g_tavernHighlightMask;
+#ifdef PIRATES_MODERN
+    return (unsigned int)g_sceneTimeMs;  // whole ms: no caller reads it
+#else
     return g_sceneTimeMs;
+#endif
 }
 
 unsigned int DrawTownScene()
@@ -1112,5 +1143,9 @@ unsigned int DrawTownScene()
 #endif
     }
     g_sceneTimeMs = GetElapsedTimeMs();
+#ifdef PIRATES_MODERN
+    return (unsigned int)g_sceneTimeMs;  // whole ms: no caller reads it
+#else
     return g_sceneTimeMs;
+#endif
 }

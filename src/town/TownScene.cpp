@@ -220,7 +220,11 @@ void BeginLeaderScene(int cityIndex, bool bMerchant)
 
 // Draws the backdrop, the floor and, unless bBackdropOnly, the leader and the player timeMs into their animations;
 // places the camera.
+#ifdef PIRATES_MODERN
+static void DrawLeaderSceneFrame(bool bBackdropOnly, double timeMs)
+#else
 static void DrawLeaderSceneFrame(bool bBackdropOnly, int timeMs)
+#endif
 {
     DrawHudQuad(s_spLeaderSceneBackdrop, 0, 0, DESIGN_WIDTH, DESIGN_HEIGHT, 0, 0, g_hudWidth,
              g_hudHeight, LEADER_BACKDROP_COLOUR, LEADER_BACKDROP_FLAGS);

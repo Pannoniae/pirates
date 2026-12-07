@@ -80,8 +80,13 @@ static const char* s_pirateCaptainModels[PIRATE_CAPTAIN_FIRST_MATE + 1] = {
     "pirate_haven_jack_rackham.kfm",
     "pirate_haven_first_mate.kfm",
 };
+#ifdef PIRATES_MODERN
+static double s_pirateCaptainSceneMs;  // the room's, the candles' and the player's animation time, exact
+double g_pirateCaptainAnimationMs;
+#else
 static int s_pirateCaptainSceneMs;  // the room's, the candles' and the player's animation time
 int g_pirateCaptainAnimationMs;
+#endif
 int g_pirateCaptainAnimation;
 SceneModelPtr g_spPirateCaptain;
 static SceneModelPtr s_spPirateCaptainPlayer;
@@ -148,8 +153,7 @@ void BeginPirateCaptainScene(int cityIndex, int captain)
 void DrawPirateCaptainScene()
 {
 #ifdef PIRATES_MODERN
-    // The frame's whole ms with the fraction carried (platform/MovieAndGamepad.cpp's UpdateInputLogTime).
-    int elapsedMs = g_elapsedScaledInputLogTimeMs;
+    double elapsedMs = g_elapsedScaledInputLogTimeMs;  // exact (platform/MovieAndGamepad.cpp's UpdateInputLogTime)
 #else
     int elapsedMs = (int)(g_elapsedScaledInputLogTimeSecs * 1000.0f);
 #endif

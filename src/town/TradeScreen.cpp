@@ -494,10 +494,19 @@ void TradeScreen::Run()
         }
 
         // A buy or sell button held down repeats.
+#ifdef PIRATES_MODERN
+        // Whole ms: the repeat's delay is 50 ms or more.
+        int elapsed = (int)g_currentScaledInputLogTimeMs - m_lastRepeatTime;
+#else
         int elapsed = g_currentScaledInputLogTimeMs - m_lastRepeatTime;
+#endif
         if (g_clickButton == 1 || (g_mouseButtons > 0 && elapsed > m_repeatDelay)) {
             int delay = m_repeatDelay - s_tradeRepeatSpeedUp;
+#ifdef PIRATES_MODERN
+            m_lastRepeatTime = (int)g_currentScaledInputLogTimeMs;
+#else
             m_lastRepeatTime = g_currentScaledInputLogTimeMs;
+#endif
             if (delay < s_tradeMinRepeatDelay) {
                 delay = s_tradeMinRepeatDelay;
             }
@@ -1024,7 +1033,11 @@ void TradeScreen::Sell(bool feedback, int good)
         m_merchantAnimation = LEADER_REQUEST_SOLD;
     }
     if (feedback) {
+#ifdef PIRATES_MODERN
+        m_lastRepeatTime = (int)g_currentScaledInputLogTimeMs;  // whole ms: the repeat's delay of 50 ms or more
+#else
         m_lastRepeatTime = g_currentScaledInputLogTimeMs;
+#endif
     }
 }
 
@@ -1046,7 +1059,11 @@ void TradeScreen::Buy(bool feedback, int good)
         m_merchantAnimation = LEADER_REQUEST_BOUGHT;
     }
     if (feedback) {
+#ifdef PIRATES_MODERN
+        m_lastRepeatTime = (int)g_currentScaledInputLogTimeMs;  // whole ms: the repeat's delay of 50 ms or more
+#else
         m_lastRepeatTime = g_currentScaledInputLogTimeMs;
+#endif
     }
 }
 

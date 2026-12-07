@@ -578,7 +578,12 @@ void DrawTownCardScene()
         place += s_townSettlementFlagOffset;
     }
     NiMatrix3 rotation = MakeEulerRotation(0.0f, 0.0f, 0.0f);
+#ifdef PIRATES_MODERN
+    // Exact: whole ms held the town's animations above 1000 frames a second.
+    g_spTownCardScene->Draw(0, 0, 0, rotation, 100, -1, g_currentScaledInputLogTimeMs);
+#else
     g_spTownCardScene->Draw(0, 0, 0, rotation, 100, -1, (int)(g_currentScaledInputLogTimeSecs * 1000.0f));
+#endif
 #ifdef PIRATES_MODERN
     // Widescreen: the card is a 4:3 painting (the town's backdrop on a plane of tm_?_menu.nif) with the 3D town
     // composed against it, not a set: centred with black bars, as the 2D paintings. Past the painting's edge the
@@ -591,7 +596,11 @@ void DrawTownCardScene()
                                      (int)(s_townCardFlagAngles[flag][0] * ANGLE_UNITS_PER_DEGREE),
                                      (int)(s_townCardFlagAngles[flag][1] * ANGLE_UNITS_PER_DEGREE),
                                      (int)(s_townCardFlagAngles[flag][2] * ANGLE_UNITS_PER_DEGREE), -1,
+#ifdef PIRATES_MODERN
+                                     g_currentScaledInputLogTimeMs, s_townCardFlagSizes[flag]);
+#else
                                      (int)(g_currentScaledInputLogTimeSecs * 1000.0f), s_townCardFlagSizes[flag]);
+#endif
     int level = stats.wealthLevel / s_townWealthRich;
     if (level < 0) {
         level = 0;

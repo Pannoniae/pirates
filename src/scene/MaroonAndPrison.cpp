@@ -162,11 +162,19 @@ static const int DIG_ANIM_END = 203;
 static const int DIG_ANIM_TEXTURE_SET_BASE = 200;
 static const int DIG_CREW_COUNT = 5;
 
+// The scenes' animation times and clock stamps: exact ms in the modern build (whole ms held the poses above 1000
+// frames a second).
+#ifdef PIRATES_MODERN
+typedef double SceneMs;
+#else
+typedef int SceneMs;
+#endif
+
 static bool s_bPrisonSceneUp;
-static int s_prisonSceneMs;         // the cell's, the player's and the camera's animation time
-static int s_prisonLastFrameMs;     // 0 before the first frame of DrawPrisonScene
-static int s_prisonRatIdleUntilMs;  // when the hidden rat comes out
-static int s_prisonRatMs;
+static SceneMs s_prisonSceneMs;      // the cell's, the player's and the camera's animation time
+static SceneMs s_prisonLastFrameMs;  // 0 before the first frame of DrawPrisonScene
+static int s_prisonRatIdleUntilMs;   // when the hidden rat comes out
+static SceneMs s_prisonRatMs;
 static int s_prisonRatAnimation = PRISON_RAT_HIDDEN;
 static NiColor s_prisonSavedBackground;
 static SceneModelPtr s_spPrisonPlayer;
@@ -229,8 +237,12 @@ void MaroonOnDesertIsland(int shipIndex)
     SceneModelPtr spLetterbox = CreateLetterbox();
     spIsland->SetUpdateCulled(true);
     spPlayer->SetUpdateCulled(true);
+#ifdef PIRATES_MODERN
+    double lastMs = g_currentScaledInputLogTimeMs;
+#else
     int lastMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
-    int sceneMs = 0;
+#endif
+    SceneMs sceneMs = 0;
     int savedTimeOfDay = g_timeOfDay;
     SetTimeOfDay(MAROON_TIME_OF_DAY);
     PushScreenState(g_screenId & ~SCREEN_ID_MAROON_CLEARED);
@@ -315,7 +327,11 @@ void MaroonOnDesertIsland(int shipIndex)
     int key;
     do {
         QueuePlayMusicIfIdle(S2D_Generic_Marooned, false, 1.0f, false, -1, -1, -1, NULL, -1);
+#ifdef PIRATES_MODERN
+        double elapsedMs = g_currentScaledInputLogTimeMs - lastMs;
+#else
         int elapsedMs = -lastMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
+#endif
         lastMs += elapsedMs;
         sceneMs += elapsedMs;
         spIsland->Draw(0, 0, 0, MakeEulerRotation(0.0f, 0.0f, 0.0f), 100, -1, 0);
@@ -347,8 +363,14 @@ void MaroonOnDesertIsland(int shipIndex)
                                               -1, g_currentScaledInputLogTimeMs,
                                               g_ships[shipIndex].type / SHIP_MODEL_COUNT * 7 + 75);
             placed->SetAnimationTime(SHIP_ANIM_SAILS, 1000);
+#ifdef PIRATES_MODERN
+            // The flags at exact times: whole ms stepped them above 1000 frames a second.
+            placed->SetAnimationTime(SHIP_ANIM_MAIN_FLAG, g_currentScaledInputLogTimeMs / 2);
+            placed->SetAnimationTime(SHIP_ANIM_AFT_FLAG, g_currentScaledInputLogTimeMs / 3);
+#else
             placed->SetAnimationTime(SHIP_ANIM_MAIN_FLAG, (unsigned int)g_currentScaledInputLogTimeMs / 2);
             placed->SetAnimationTime(SHIP_ANIM_AFT_FLAG, (unsigned int)g_currentScaledInputLogTimeMs / 3);
+#endif
             placed->SetZRotation(ANGLE_QUARTER_TURN);
             if (shipY >= MAROON_SHIP_FADE_Y) {
                 int opacity = (int)((MAROON_SHIP_END_Y - shipY) * 0.0001f * 100.0f);
@@ -476,9 +498,13 @@ void EndPrisonScene()
 
 void PlayPrisonIntro()
 {
-    int timeMs = 0;
+    SceneMs timeMs = 0;
     int durationMs = (int)(s_spPrisonCamera->GetAnimationDuration(PRISON_ANIM_FIDGETS) * 1000.0f);
+#ifdef PIRATES_MODERN
+    double startMs = g_currentScaledInputLogTimeMs;
+#else
     int startMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
+#endif
 #ifdef PIRATES_MODERN
     PadLegendScope legend("<A> Skip");
 #endif
@@ -503,7 +529,11 @@ void PlayPrisonIntro()
 #ifndef PIRATES_MODERN
             Sleep(5);
 #endif
+#ifdef PIRATES_MODERN
+            double nowMs = g_currentScaledInputLogTimeMs - startMs;
+#else
             int nowMs = -startMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
+#endif
             s_prisonSceneMs += nowMs - timeMs;
             timeMs = nowMs;
         } while (timeMs < durationMs);
@@ -513,12 +543,20 @@ void PlayPrisonIntro()
 void DrawPrisonScene()
 {
     QueuePlayMusicIfIdle(S2D_Generic_Marooned, false, 1.0f, false, -1, -1, -1, NULL, -1);
+#ifdef PIRATES_MODERN
+    double elapsedMs = g_currentScaledInputLogTimeMs - s_prisonLastFrameMs;
+#else
     int elapsedMs = -s_prisonLastFrameMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
+#endif
     s_prisonRatMs += elapsedMs;
     if (s_prisonLastFrameMs != 0) {
         s_prisonSceneMs += elapsedMs;
     }
+#ifdef PIRATES_MODERN
+    s_prisonLastFrameMs = g_currentScaledInputLogTimeMs;
+#else
     s_prisonLastFrameMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
+#endif
     switch (s_prisonRatAnimation) {
     case PRISON_RAT_HIDDEN:
         if (s_prisonLastFrameMs >= s_prisonRatIdleUntilMs) {
@@ -915,9 +953,18 @@ void PlayFoundPersonAnimationAndUpdateState(int relative, int daughterCity, bool
 #endif
     StartPreparedMusic();
     for (int animation = FOUND_ANIM_FIRST; animation < FOUND_ANIM_END; animation++) {
+#ifdef PIRATES_MODERN
+        // Exact ms into the animations: whole ones held the pose above 1000 frames a second.
+        double timeMs = 0.0;
+#else
         int timeMs = 0;
+#endif
         int durationMs = (int)(spCamera->GetAnimationDuration(animation) * 1000.0f);
+#ifdef PIRATES_MODERN
+        double startMs = g_currentScaledInputLogTimeMs;
+#else
         int startMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
+#endif
         if (durationMs > 0) {
             do {
                 int key = GetRawInput(NULL);
@@ -948,7 +995,11 @@ void PlayFoundPersonAnimationAndUpdateState(int relative, int daughterCity, bool
 #ifndef PIRATES_MODERN
                 Sleep(5);
 #endif
+#ifdef PIRATES_MODERN
+                timeMs = g_currentScaledInputLogTimeMs - startMs;
+#else
                 timeMs = -startMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
+#endif
             } while (timeMs < durationMs);
         }
     }
@@ -1033,9 +1084,18 @@ void PlayTreasureDigScene()
 #endif
     StartPreparedMusic();
     for (int animation = DIG_ANIM_FIRST; animation < DIG_ANIM_END; animation++) {
+#ifdef PIRATES_MODERN
+        // Exact ms into the animations: whole ones held the pose above 1000 frames a second.
+        double timeMs = 0.0;
+#else
         int timeMs = 0;
+#endif
         int durationMs = (int)(spCamera->GetAnimationDuration(animation) * 1000.0f);
+#ifdef PIRATES_MODERN
+        double startMs = g_currentScaledInputLogTimeMs;
+#else
         int startMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
+#endif
         if (durationMs > 0) {
             do {
                 int key = GetRawInput(NULL);
@@ -1073,7 +1133,11 @@ void PlayTreasureDigScene()
 #ifndef PIRATES_MODERN
                 Sleep(5);
 #endif
+#ifdef PIRATES_MODERN
+                timeMs = g_currentScaledInputLogTimeMs - startMs;
+#else
                 timeMs = -startMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
+#endif
             } while (timeMs < durationMs);
         }
     }

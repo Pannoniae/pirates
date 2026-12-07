@@ -478,7 +478,11 @@ extern NiPoint3 g_sceneSavedShadow;
 extern SceneModel* g_sceneBackdrop;
 extern int g_leaderSceneIdleOverride;                // town/TownScene's; the plunder scene resets it to 0
 extern int g_leaderSceneDialogLine;                 // town/TownScene's; the plunder scene resets it to -1
+#ifdef PIRATES_MODERN
+extern double g_sceneAnimationTimeMs;  // as below, in exact ms (whole ms held the leader scenes' poses)
+#else
 extern int g_sceneAnimationTimeMs;                      // counted by the plunder scene's frames, set by town/TownScene
+#endif
 // When the message box being shown started (ShowMessageBox measures its timeout from it).
 extern unsigned int g_messageBoxStartMs;
 extern char g_bWeddingMusicPlaying;              // set when the wedding's music starts; the town menu then
@@ -690,7 +694,7 @@ extern unsigned int g_gamepadTimeMs;
 extern unsigned int g_gamepadPrevTimeMs;
 extern int g_activeGamepadPort;
 extern GamepadInputs g_previousGamepads;
-extern int g_gameFrameCount;
+extern int g_gameFrameCount;  // drawn frames (UpdateInputLogTime's calls): the FPS readout's, not for timing
 extern GamepadRumbleRamp g_rumbleRamps[2];
 
 // The scene: smart pointers made by InitEngine (platform/WinMain) and released by ShutdownEngine.

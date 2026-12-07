@@ -62,7 +62,11 @@ static const int s_shipwrightNoShip = -1;
 static int s_shipwrightShip = s_shipwrightNoShip;
 // The player's animation (eShipwrightPlayerAnimation) and when it started (g_currentScaledInputLogTimeMs).
 static int s_shipwrightPlayerAnimation;
+#ifdef PIRATES_MODERN
+static double s_shipwrightPlayerAnimationStart;  // exact: the player's animation (whole ms held the pose)
+#else
 static int s_shipwrightPlayerAnimationStart;
+#endif
 // The fleet scrolls past the dock, 800 units a slot, towards the ship shown.
 static int s_shipwrightScroll;
 static int s_shipwrightScrollRate;
@@ -1212,8 +1216,14 @@ void DrawShipwrightScene()
                 x + (g_shipTypes[g_ships[i].type].size - 8) * 3, size * 180 + 500, 0,
                 MakeEulerRotation(0.0f, HeadingToRadians(roll / 6), HeadingToRadians(roll)),
                 (g_ships[i].type / SHIP_KINDS + 4) * 20, -1, 0);
+#ifdef PIRATES_MODERN
+            // The flags at exact times: whole ms stepped them above 1000 frames a second.
+            drawn->SetAnimationTime(s_shipwrightMainFlagAnimation, g_currentScaledInputLogTimeMs / 2);
+            drawn->SetAnimationTime(s_shipwrightAftFlagAnimation, g_currentScaledInputLogTimeMs / 3);
+#else
             drawn->SetAnimationTime(s_shipwrightMainFlagAnimation, (unsigned int)g_currentScaledInputLogTimeMs >> 1);
             drawn->SetAnimationTime(s_shipwrightAftFlagAnimation, (unsigned int)g_currentScaledInputLogTimeMs / 3);
+#endif
         }
     }
     int distance = SafeGetAxisAlignedDistance(0x3e38e38f, 700);

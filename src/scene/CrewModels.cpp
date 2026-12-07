@@ -251,7 +251,11 @@ SceneModel* CreateCrewmanModel(int kind, int index, unsigned int seed, int* crew
                 crew3a = rand() % 2;
             }
         }
+#ifdef PIRATES_MODERN
+        srand((unsigned int)GetElapsedTimeMs());  // a seed: whole ms
+#else
         srand(GetElapsedTimeMs());
+#endif
         break;
     case CREWMAN_PLUNDER_SHIP:
         model = rand() % 4;
@@ -269,7 +273,11 @@ SceneModel* CreateCrewmanModel(int kind, int index, unsigned int seed, int* crew
                 crew3a = rand() % 2;
             }
         }
+#ifdef PIRATES_MODERN
+        srand((unsigned int)GetElapsedTimeMs());  // a seed: whole ms
+#else
         srand(GetElapsedTimeMs());
+#endif
         break;
     case CREWMAN_PLUNDER_TREASURE:
         model = rand() % 4;
@@ -557,7 +565,11 @@ SceneModel* CreateBartenderModel(int cityIndex, int nation)
         if (rand() % 100 > 50) {
             ReplaceTexture(bartender->GetRoot(), NULL, "bartender_e.dds", "bart_p_var1.dds");
         }
+#ifdef PIRATES_MODERN
+        srand((unsigned int)GetElapsedTimeMs());  // a seed: whole ms
+#else
         srand(GetElapsedTimeMs());
+#endif
     }
     return bartender;
 }

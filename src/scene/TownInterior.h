@@ -74,7 +74,11 @@ struct TownSceneCue {
     int heading;     // degrees, 0 .. 360 (the camera's -180 .. 180)
     int animation;   // an animation id, or a step: an index into the character's animations (4 walking)
     int timeMs;      // into the step, by 30 a frame
+#ifdef PIRATES_MODERN
+    double startMs;  // GetElapsedTimeMs when the animation started (exact: whole ms held the poses)
+#else
     int startMs;     // GetElapsedTimeMs when the animation started
+#endif
 };
 extern TownSceneCue g_townSceneCues[TSC_COUNT];
 // Where each slot is going next; copied into the slot when it arrives (character -1: nothing more).

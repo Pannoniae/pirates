@@ -118,9 +118,18 @@ void PlayWeddingScene(int cityIndex, SceneModel* player, SceneModel* bride)
 #endif
     StartPreparedMusic();
     for (int animation = WEDDING_ANIM_FIRST; animation < WEDDING_ANIM_END; animation++) {
+#ifdef PIRATES_MODERN
+        // Exact ms into the animations: whole ones held the pose above 1000 frames a second.
+        double timeMs = 0.0;
+#else
         int timeMs = 0;
+#endif
         int durationMs = (int)(spCamera->GetAnimationDuration(animation) * 1000.0f);
+#ifdef PIRATES_MODERN
+        double startMs = g_currentScaledInputLogTimeMs;
+#else
         int startMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
+#endif
         if (durationMs >= 0) {
             do {
                 if (CutsceneSkipKey(GetRawInput(NULL))) {
@@ -149,7 +158,11 @@ void PlayWeddingScene(int cityIndex, SceneModel* player, SceneModel* bride)
 #ifndef PIRATES_MODERN
                 Sleep(5);
 #endif
+#ifdef PIRATES_MODERN
+                timeMs = g_currentScaledInputLogTimeMs - startMs;
+#else
                 timeMs = -startMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
+#endif
             } while (timeMs <= durationMs);
         }
     }
@@ -229,9 +242,18 @@ void PlayLostCityScene(SceneModel* player)
 #endif
     StartPreparedMusic();
     for (int animation = LOST_CITY_ANIM_FIRST; animation < LOST_CITY_ANIM_END; animation++) {
+#ifdef PIRATES_MODERN
+        // Exact ms into the animations: whole ones held the pose above 1000 frames a second.
+        double timeMs = 0.0;
+#else
         int timeMs = 0;
+#endif
         int durationMs = (int)(camera->GetAnimationDuration(animation) * 1000.0f);
+#ifdef PIRATES_MODERN
+        double startMs = g_currentScaledInputLogTimeMs;
+#else
         int startMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
+#endif
         if (durationMs > 0) {
             do {
                 if (CutsceneSkipKey(GetRawInput(NULL))) {
@@ -257,7 +279,11 @@ void PlayLostCityScene(SceneModel* player)
 #ifndef PIRATES_MODERN
                 Sleep(5);
 #endif
+#ifdef PIRATES_MODERN
+                timeMs = g_currentScaledInputLogTimeMs - startMs;
+#else
                 timeMs = -startMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
+#endif
             } while (timeMs < durationMs);
         }
     }

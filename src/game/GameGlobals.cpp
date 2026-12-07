@@ -1097,5 +1097,9 @@ int g_messagePictureId = -1;
 SceneModelPtr g_messagePicture;
 int g_bMessagePictureIsModel;
 int g_continueButtonAnimation = -1;
+#ifdef PIRATES_MODERN
+double g_continueButtonAnimationMs;
+#else
 int g_continueButtonAnimationMs;
+#endif
 bool g_bNoCopyrightNotice = true;

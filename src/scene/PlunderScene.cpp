@@ -92,7 +92,11 @@ int g_plunderAnimation;
 SceneModel* g_sceneBackdrop;
 int g_leaderSceneIdleOverride;
 int g_leaderSceneDialogLine;
+#ifdef PIRATES_MODERN
+double g_sceneAnimationTimeMs;
+#else
 int g_sceneAnimationTimeMs;
+#endif
 
 static SceneModel* s_plunderModels[PM_COUNT];
 static SceneModel* s_plunderAmbient;
@@ -307,8 +311,13 @@ void DrawPlunderScene()
         animation = PLUNDER_ANIM_LOOT;
         if (g_plunderScene == PS_SURRENDER) {
             animation = g_plunderAnimation;
+#ifdef PIRATES_MODERN
+            if (g_currentScaledInputLogTimeMs - g_sceneTimeMs
+                > s_plunderModels[PM_FIGURE_B]->GetAnimationKeyTimeMs(g_plunderAnimation, NULL)) {
+#else
             if ((unsigned int)(g_currentScaledInputLogTimeMs - g_sceneTimeMs)
                 > (unsigned int)s_plunderModels[PM_FIGURE_B]->GetAnimationKeyTimeMs(g_plunderAnimation, NULL)) {
+#endif
                 g_plunderAnimation = PLUNDER_ANIM_SURRENDER_IDLE;
                 animation = PLUNDER_ANIM_SURRENDER_IDLE;
             }
@@ -318,8 +327,13 @@ void DrawPlunderScene()
         } else if (g_plunderScene == PS_DIVIDE_PLUNDER) {
             animation = g_plunderAnimation;
             if (g_plunderAnimation == PLUNDER_ANIM_DIVIDE
+#ifdef PIRATES_MODERN
+                && g_currentScaledInputLogTimeMs - g_sceneTimeMs
+                       > s_plunderModels[PM_EXTRA_A]->GetAnimationKeyTimeMs(PLUNDER_ANIM_DIVIDE, NULL)) {
+#else
                 && (unsigned int)(g_currentScaledInputLogTimeMs - g_sceneTimeMs)
                        > (unsigned int)s_plunderModels[PM_EXTRA_A]->GetAnimationKeyTimeMs(PLUNDER_ANIM_DIVIDE, NULL)) {
+#endif
                 animation = PLUNDER_ANIM_DIVIDE_IDLE;
                 g_plunderAnimation = PLUNDER_ANIM_DIVIDE_IDLE;
                 g_sceneTimeMs = g_currentScaledInputLogTimeMs;

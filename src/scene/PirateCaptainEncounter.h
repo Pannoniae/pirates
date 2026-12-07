@@ -37,7 +37,11 @@ void EndPirateCaptainScene();
 // The animation the captain plays next, when the one playing has run (PIRATE_CAPTAIN_ANIM_NONE: none queued).
 extern int g_pirateCaptainNextAnimation;
 // The captain's animation and how far into it, in milliseconds.
+#ifdef PIRATES_MODERN
+extern double g_pirateCaptainAnimationMs;  // exact ms (whole ms held the pose above 1000 frames a second)
+#else
 extern int g_pirateCaptainAnimationMs;
+#endif
 extern int g_pirateCaptainAnimation;
 extern SceneModelPtr g_spPirateCaptain;
 
