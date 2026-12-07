@@ -247,6 +247,11 @@ static __forceinline void StepMapFight(Ship& s, int enemy, int fightDistance)
     }
 }
 
+#ifdef PIRATES_MODERN
+// The fraction of a unit of each ship's turn rate its ease left over (MoveShip), carried to the next frame.
+static double s_turnRateCarry[SHIP_COUNT];
+#endif
+
 void MoveShip(int shipIndex)
 {
     Ship& s = g_ships[shipIndex];
@@ -560,9 +565,14 @@ void MoveShip(int shipIndex)
     // frame of 33 ms) over the frame's ticks, and the ship turns by the original's turn a tick (the turn rate / 90
     // times the world rate, capped) over them. The original's turn a frame grew with the frame time and with the
     // world rate, itself eased toward the frame time, so its ships turned as tuned only at its own frame rate.
+    // The fraction of a unit each frame's ease leaves over is carried: cut off, a short frame's ease came to nothing
+    // once the rate was near its goal (within ~55 at 144 frames a second, against ~12 at 32).
     double ticks = SailingFrameTicks();
-    int turnRate = s.turnRate
-                   + (int)((turnGoal - s.turnRate) * EaseOverFrame(s_minFrameMs / 25.0 / (s.rudder != 0 ? 16 : 4), ticks));
+    double eased = (turnGoal - s.turnRate) * EaseOverFrame(s_minFrameMs / 25.0 / (s.rudder != 0 ? 16 : 4), ticks)
+                   + s_turnRateCarry[shipIndex];
+    int easedWhole = (int)eased;
+    s_turnRateCarry[shipIndex] = eased - easedWhole;
+    int turnRate = s.turnRate + easedWhole;
     s.turnRate = turnRate;
     if (!(g_gameFlags & GF_Paused)) {
         double maxRate = shipIndex != 0 ? 500 : 200;
