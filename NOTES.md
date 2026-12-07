@@ -4852,3 +4852,46 @@ reflection reset its controllers to time 0 and SceneModel::Draw skipped the upda
 - Smoke runs headless at VSync 0 / FrameRateLimit 0 (build/run64 in the branch's worktree, under cdb): duel, dance,
   sneak, land battle, quick start (the governor), sea battle, Pedia; each ran and quit cleanly, no fault, and the
   shots 300 ms apart differ (still moving) except the sneak's, which stood at a message box.
+
+## 2026-12-07 (late night): the last whole-ms animation fields, and a guard on narrowings
+
+Follows "no whole milliseconds in the modern build's clocks". The five fields it left with a carried fraction are
+doubles under PIRATES_MODERN, their carries gone; the matching build keeps the ints (what its preprocessor keeps of
+the 13 files differs only by comments and one blank line at an `#ifdef` boundary).
+
+- **Dance**: Dancer::timeMs, the reaction's and the spectators' times. The dancers follow the music's position, so
+  `musicMs` is a double too, and GetReportedPositionNowMs returns the last position Miles reported plus the time
+  since, on a 10 us QueryPerformanceCounter clock (it was whole ms): Miles's position itself stays whole ms, but it
+  is read every ~31 ms and the run-on between reads is now exact. The beat pulse, the cue's blend weight and the
+  beat hint take explicit casts; the debug line passes `(int)` to @NUM.
+- **Dolphins**: Dolphin::animationMs and splashMs. `_check_size_Dolphin` is `#ifndef PIRATES_MODERN`. g_dolphins is
+  not saved. The i ms a tick that keep a group's dolphins apart are i * ticks (were i * crossed ticks).
+- **Sea battle sail trim**: BattleShip::sailTrimTimeMs, through a double GetSailTrimTimeOverFrame overload (fmod;
+  no random rounding). `_check_size_BattleShip` is `#ifndef PIRATES_MODERN`; g_battleShips is not saved. **Not
+  done: the ships at sea** (Ship::sailTrimTimeMs, a short, in g_ships, which is saved): their trim keeps the whole-ms
+  version that rounds a frame's share up or down at random, so above 1000 frames a second it moves in random 1 ms
+  steps. Widening it needs a modern side array beside the saved field.
+- **Tavern and study cues**: TownSceneCue::timeMs (no size check). The camera's slot uses timeMs as its height step
+  (never stepped, only cleared); it is cast to int where it is read.
+- **Sneak**: SneakActor::animationTime, SneakTownsperson::animationTime and g_sneakIdleTime (the idle loop's wrap is
+  fmod). Both size checks are `#ifndef PIRATES_MODERN`; no sneak state is saved. SneakStepsOverFrame stays for the
+  positions, the camera, the stalk swing and the exit marker's fade (whole units, not ms).
+
+**tools/modern/c4244.py**: the permanent form of the one-off enumeration above. Release|x64 compiled (PreBuildEvent
+and ClCompile, no link) through a temporary copy of pirates.vcxproj with C4244 in TreatSpecificWarningsAsErrors,
+into build/c4244 (the CL environment variable does not reach cl through MSBuild). As an error, a file with a site
+leaves no object, so it is recompiled and listed on every run while clean files compile only when they change; a
+run after a small edit takes seconds. Sites are keyed by file, warning text and source line text (whitespace
+collapsed), with a count, so line shifts do not matter (tested: a line inserted at the top of ShipBattleCore.cpp,
+which has 13 sites, changed nothing; an injected `short = double` was reported with its line). Baseline
+`checks/c4244_baseline.tsv`, beside the other lists the tools compare against (globals_audit.tsv, alias_audit.tsv):
+173 sites, 123 keys, the same 173 as the one-off enumeration, all in faithful shared code. The widening above added
+none and removed none. A compile error other than C4244 fails the run (the list would be incomplete).
+
+Smoke, headless at VSync 0 / FrameRateLimit 0 (build/run64 in the branch's worktree, under cdb, 1280x720): duel, dance,
+sneak, sea battle, quick start each ran and quit cleanly, no fault, about 65,000 to 73,000 frames a second. The shots
+300 ms apart differ (the dancers mid-step with the music playing, the sea battle's sails trimmed, the governor's study)
+except the sneak's, which stands at the "You leave town" box at that point of the script; a second sneak run with shots
+earlier in the scene differs (the guards and townspeople in motion). Not checked by eye: the dolphins (the smoke does
+not sail), and that the poses now change on every frame above 1000 frames a second (that is what the types give; no
+per-frame capture was made).
