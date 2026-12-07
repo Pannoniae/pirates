@@ -1140,10 +1140,17 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
             char keypadSteps[9] = {-1, STEP_FORWARD, -1, STEP_LEFT, -1, STEP_RIGHT, STEP_TURN_RIGHT, STEP_BACK,
                                    STEP_TURN_LEFT};
 #ifdef PIRATES_MODERN
-            // The blink turned over every frame: now every nominal tick, so it flickers as fast at any frame rate.
+            // The blink turned over every frame: now every frame at most and once a nominal tick at most, so up to the
+            // loop's old cap it flickers as before and faster frames do not flicker it faster.
             blinkTicks += frameTicks;
-            int blinkTurns = (int)blinkTicks;
-            blinkTicks -= blinkTurns;
+            int blinkTurns = 0;
+            if (blinkTicks >= 1.0) {
+                blinkTurns = 1;
+                blinkTicks -= 1.0;
+                if (blinkTicks >= 1.0) {
+                    blinkTicks = 0.0;
+                }
+            }
 #endif
             for (int key = 0; key < 9; key++) {
                 if (s_dancers[0].nextStep != STEP_NONE && s_dancers[0].nextStep == keypadSteps[key]) {
