@@ -113,10 +113,14 @@ DuelOutcome RunLandBattle(int city)
     g_landCity = city;
     SetUpLandBattle(city);
     g_landBattleOutcome = 0;
+#ifdef PIRATES_MODERN
+    double lastFrameEndMs = GetElapsedTimeMs();
+#endif
     do {
-        int frameStart = GetElapsedTimeMs();
 #ifdef PIRATES_MODERN
         StepLandFrameTicks();
+#else
+        int frameStart = GetElapsedTimeMs();
 #endif
         g_landCombatActive = 0;
         if (!(g_gameFlags & GF_Paused)) {
@@ -477,7 +481,15 @@ DuelOutcome RunLandBattle(int city)
             Sleep(s_landFrameSleepMs);
         }
 #endif
+#ifdef PIRATES_MODERN
+        // The whole ms since the last frame's end (the edge scroll's 2 units a ms): the whole ms of a monotonic clock
+        // add up to its time, so none is lost to frames under a millisecond.
+        double frameEndMs = GetElapsedTimeMs();
+        g_landTimeStep = (int)frameEndMs - (int)lastFrameEndMs;
+        lastFrameEndMs = frameEndMs;
+#else
         g_landTimeStep = GetElapsedTimeMs() - frameStart;
+#endif
     } while (!g_bQuitting);
 
     for (int type = 0; type < LUT_COUNT; type++) {

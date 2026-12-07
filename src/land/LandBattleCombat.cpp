@@ -454,7 +454,12 @@ void UpdateLandBattleSide(int side)
                     g_cameraAimY = enemy.figureY[0];
                     // The closer the fight, the longer it is shown.
                     if (g_landCombatResolveTime == 0) {
+#ifdef PIRATES_MODERN
+                        // Whole ms: a deadline seconds away on the wall clock.
+                        g_landCombatResolveTime = (int)GetElapsedTimeMs() + 30000 / (abs(attack - defend) + 3);
+#else
                         g_landCombatResolveTime = GetElapsedTimeMs() + 30000 / (abs(attack - defend) + 3);
+#endif
                     }
                 }
 

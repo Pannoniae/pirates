@@ -73,7 +73,11 @@ void OrderLandUnit(int side, int index, int direction)
             unit.flags &= ~(LUF_FigureFired << f);
         }
         g_landSelectedUnit = LAND_NO_UNIT;
+#ifdef PIRATES_MODERN
+        g_landCombatResolveTime = (int)GetElapsedTimeMs() + s_landVolleyMs;  // whole ms: a deadline on the wall clock
+#else
         g_landCombatResolveTime = GetElapsedTimeMs() + s_landVolleyMs;
+#endif
         unit.flags |= LUF_Done;
         unit.movesLeft = 0;
         return;
