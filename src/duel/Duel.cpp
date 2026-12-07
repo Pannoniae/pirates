@@ -11,6 +11,9 @@
 #include "battle/BattleSetup.h"
 #include "cheats/CheatCommands.h"
 #include "core/Angles.h"
+#ifdef PIRATES_MODERN
+#include "core/FrameTime.h"
+#endif
 #include "core/String.h"
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
@@ -538,6 +541,25 @@ static __forceinline void PoseDuelCamera(SceneModel* camera, int x, int roll, in
     camera->Animate();
     camera->m_bDrawn = false;
 }
+
+#ifdef PIRATES_MODERN
+// The duel's tick: the original ran a frame every 31 ms or a little more (the wait at the end of the loop), so at 32 Hz,
+// and stepped its animations by dt, 2.5 ms units, 12 a tick. The modern build runs a frame at the frame rate and scales.
+static const double DUEL_TICK_MS = 31.25;
+static const int DUEL_NOMINAL_DT = 12;
+// The original's ceiling on dt: below 19 frames a second the duel slows down rather than step further.
+static const double DUEL_MAX_TICKS = 20.0 / DUEL_NOMINAL_DT;
+
+// cameraTime += (target - cameraTime) / 7, the original's step a tick, over a frame of `ticks` ticks; the fraction of
+// the time is kept in *carry so that short frames still move it.
+static void EaseDuelCameraTime(int* time, double* carry, int target, double ticks)
+{
+    double exact = *time + *carry;
+    exact += (target - exact) * EaseOverFrame(1.0 / 7.0, ticks);
+    *time = (int)floor(exact);
+    *carry = exact - *time;
+}
+#endif
 
 DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLevel, int opponentCrew,
                   int opponentLevel, int nation, eVillain villain, int pirateCaptain, SceneModel* tavernInterface,
@@ -1187,8 +1209,14 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
     g_cameraDistance = 100;
     g_cameraOrbitDistance = 100;
     // StepTurnRate's rates for the camera's target x and heading.
+#ifdef PIRATES_MODERN
+    double cameraXRate = 0.0;
+    double cameraHeadingRate = 0.0;
+    double cameraXCarry = 0.0;      // the target x's fraction
+#else
     int cameraXRate = 0;
     int cameraHeadingRate = 0;
+#endif
     g_cameraAimY = 0;
     g_cameraTargetY = 0;
     g_cameraAimX = 0;
@@ -1245,7 +1273,9 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
         g_duelFighters[1].flags = g_duelFighters[1].flags | DFF_Raised;
     }
     int pistols = g_player.specialItems[IT_Pistols];
+#ifndef PIRATES_MODERN
     int tick = 0;
+#endif
     int lastCrewLossTick = 0;
     // The crews' fight: 1 the player's crew has won it, -1 lost it.
     int crewResult = 0;
@@ -1261,7 +1291,20 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
         g_duelFighters[0].x = DUEL_PLAYER_X - g_duelStepLength * pistols;
         g_duelFighters[1].x = DUEL_OPPONENT_X - g_duelStepLength * pistols;
     }
+#ifdef PIRATES_MODERN
+    // The ticks run so far (fractional; tick is its whole part), and the fractions carried from frame to frame: dt's
+    // for the effects and the crews, the overboard fall's, the fighters' animation times', the camera's.
+    double tickTime = 0.0;
+    double dtCarry = 0.0;
+    double fallCarry = 0.0;
+    double animCarry[DUEL_FIGHTER_COUNT] = {0.0, 0.0};
+    // How far past the contact and the end an animation is taken as reaching them (see the steps below).
+    double animPad[DUEL_FIGHTER_COUNT] = {0.0, 0.0};
+    double orbitCarry = 0.0;
+    double cameraTimeCarry = 0.0;
+#else
     int lastMs = 0;
+#endif
     int opponentStartedAnim = 0;
     unsigned int unusedMoves = 0;
     FlushInput();
@@ -1270,7 +1313,11 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
     SceneModelPtr fade;
     waitCursor.Restore();
     int stageLightSet = 1;
+#ifdef PIRATES_MODERN
+    double fadeTicks = 0.0;
+#else
     int frame = 0;
+#endif
     // The player's cheers at the end of a won crews' fight; at the second the duel is over.
     int cheers = 0;
     int done = 0;
@@ -1290,9 +1337,15 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
         g_pWater->SetDetail(g_bIsSlowMachine ? 0 : 1);
         bool noIntro = g_duelIntro == 0;
         SetCameraNearFar(g_spCamera, 0.01f, 58000.0f);
-        // Without an introduction the scene fades in from grey over the first 70 frames.
-        if (++frame <= 70 && noIntro) {
 #ifdef PIRATES_MODERN
+        // This frame's length in the duel's ticks, at most the original's ceiling; 0 while paused.
+        double ticks = FrameTicks(DUEL_TICK_MS);
+        if (ticks > DUEL_MAX_TICKS) {
+            ticks = DUEL_MAX_TICKS;
+        }
+        // Without an introduction the scene fades in from grey over the first 70 ticks (vanilla: frames).
+        fadeTicks += ticks;
+        if (fadeTicks <= 70.0 && noIntro) {
             // Widescreen: the fade covers the whole screen (drawn from its top left corner below); vanilla's covers
             // the 640 x 480 HUD.
             int screenX;
@@ -1301,8 +1354,10 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
             int screenHeight;
             GetHudScreenRect(&screenX, &screenY, &screenWidth, &screenHeight);
             fade = new SceneModel(g_spInterfaceRoot, NULL, 0, 0, screenWidth, screenHeight,
-                                  (70 - frame) * 255 / 70 << 24 | 0x787878, 0, 0, 0, 0, 0);
+                                  (int)((70.0 - fadeTicks) * 255.0 / 70.0) << 24 | 0x787878, 0, 0, 0, 0, 0);
 #else
+        // Without an introduction the scene fades in from grey over the first 70 frames.
+        if (++frame <= 70 && noIntro) {
             fade = new SceneModel(g_spInterfaceRoot, NULL, 0, 0, g_hudWidth, g_hudHeight,
                                   (70 - frame) * 255 / 70 << 24 | 0x787878, 0, 0, 0, 0, 0);
 #endif
@@ -1310,6 +1365,17 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
             fade = NULL;
         }
         int nowMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
+#ifdef PIRATES_MODERN
+        // The fighters' speed below is worked out on the original's dt at its 32 Hz and scaled to the frame; the
+        // effects, the crews and the rope swing step by this frame's dt (frameDt), its fraction carried. Vanilla's dt
+        // had a floor of 5, so above 80 frames a second the duel ran fast.
+        int dt = DUEL_NOMINAL_DT;
+        dtCarry += ticks * DUEL_NOMINAL_DT;
+        int frameDt = (int)dtCarry;
+        dtCarry -= frameDt;
+        g_timedEffects.overrideMs = frameDt * 2;  // the effects' next step is the duel's
+        int tick = (int)tickTime;
+#else
         int elapsedMs = GetElapsedTimeMs();
         int dt = (nowMs - lastMs) * 2 / 5;
         if (dt < 5) {
@@ -1322,6 +1388,7 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
         }
         g_timedEffects.overrideMs = dt * 2;  // the effects' next step is the duel's
         lastMs = nowMs;
+#endif
         UpdateDuelSounds();
         if (g_duelFighters[0].level < 0) {
             g_duelFighters[0].level = 0;
@@ -1332,12 +1399,26 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
 
         // The advantage bar: advantage drifts back towards 0, the bar follows it a step every other tick.
         int barY = g_hudHeight - g_hudHeight / 12 - 32;
+#ifdef PIRATES_MODERN
+        // As many of the ticks' steps as the frame spans: the 16ths and the odd ones in [tickTime, tickTime + ticks).
+        // (Vanilla decays the advantage every frame while paused on a 16th tick.)
+        double tickEnd = tickTime + ticks;
+        int decays = (int)ceil(tickEnd / 16.0) - (int)ceil(tickTime / 16.0);
+        int follows = (int)ceil((tickEnd - 1.0) / 2.0) - (int)ceil((tickTime - 1.0) / 2.0);
+        for (; decays > 0; decays--) {
+            advantage -= Sign(advantage) * abs(advantage / 20 + 1);
+        }
+        for (; follows > 0; follows--) {
+            shownAdvantage += Sign(advantage - shownAdvantage);
+        }
+#else
         if ((tick & 0xf) == 0) {
             advantage -= Sign(advantage) * abs(advantage / 20 + 1);
         }
         if (tick & 1) {
             shownAdvantage += Sign(advantage - shownAdvantage);
         }
+#endif
         int clamped = advantage;
         if (clamped < (g_difficulty != 0 ? -50 : 0)) {
             clamped = g_difficulty != 0 ? -50 : 0;
@@ -1538,7 +1619,13 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
         }
         int deckSway = 0;
         if (g_duelLocation <= DST_ShipDeck3) {
+#ifdef PIRATES_MODERN
+            // On the fractional ticks, so that the deck rolls smoothly (the angle wraps as vanilla's int does).
+            deckSway = SafeGetAxisAlignedDistance((int)(unsigned int)(long long)(tickTime * 0x12f684b),
+                                                  ANGLE_DEGREES(5));
+#else
             deckSway = SafeGetAxisAlignedDistance(tick * 0x12f684b, ANGLE_DEGREES(5));
+#endif
         }
 
         for (int i = 0; i < DUEL_FIGHTER_COUNT; i++) {
@@ -1569,9 +1656,21 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
                 if (level == 0) {
                     level = 1;
                 }
+#ifdef PIRATES_MODERN
+                // The AI acted on a roll of 1 in 14 / level a tick, so after (1 - p) / p ticks on average: over a
+                // frame of t ticks the chance t p / (t p + 1 - p) keeps that mean wait at any frame rate (and is p at
+                // 32 Hz).
+                int odds = 14 / level;
+                double perTick = odds > 0 ? 1.0 / odds : 1.0;
+                double actChance = perTick >= 1.0 ? 1.0 : ticks * perTick / (ticks * perTick + 1.0 - perTick);
+                if (fighter.blendAnim == DAN_Idle &&
+                    (ChanceOverFrame(actChance, 1.0) || g_difficulty == 4 || other.anim == DAN_BlockedThrust) &&
+                    tick > 0x47 / level && crewResult == 0) {
+#else
                 if (fighter.blendAnim == DAN_Idle &&
                     (rand1(14 / level) == 0 || g_difficulty == 4 || other.anim == DAN_BlockedThrust) &&
                     tick > 0x47 / level && crewResult == 0) {
+#endif
                     switch (rand() % 4) {
                     case 0:
                         move = DS_QuickThrust;
@@ -2093,8 +2192,14 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
             // the move against the other fighter's.
             int stageSound = -1;
             int contact = fighters[i]->GetAnimationKeyTimeMs(fighter.anim, "Contact");
+#ifdef PIRATES_MODERN
+            if ((contact != 0 ? animTime >= contact + 50 + animPad[i]
+                              : animTime > fighter.animLength * 3 / 5 + animPad[i]) &&
+                !(fighter.flags & DFF_Contact) && crewResult == 0) {
+#else
             if ((contact != 0 ? animTime >= contact + 50 : animTime > fighter.animLength * 3 / 5) &&
                 !(fighter.flags & DFF_Contact) && crewResult == 0) {
+#endif
                 fighter.flags = fighter.flags | DFF_Contact;
                 int otherAnim = other.anim;
                 int otherAnimTime = other.animTime;
@@ -2573,7 +2678,11 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
                     }
                 }
             }
+#ifdef PIRATES_MODERN
+            if (animTime >= fighter.animLength + animPad[i]) {
+#else
             if (animTime >= fighter.animLength) {
+#endif
                 if (crewResult != 0 && (fighter.flags & DFF_FightOver)) {
                     // The crews' fight is over: the winner cheers (twice, for the player, before the duel ends), the
                     // loser hangs his head.
@@ -2753,6 +2862,12 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
 
             // The fighter drawn where he stands.
             animTime = fighter.animTime;
+#ifdef PIRATES_MODERN
+            // Drawn at most at the animation's last millisecond: the end is taken a little past it (animPad).
+            int drawTime = animTime < fighter.animLength ? animTime : fighter.animLength - 1;
+#else
+            int drawTime = animTime;
+#endif
             fighter.x = fighter.deckPos * g_duelStepLength;
             fighter.x += (i != 0 ? DUEL_OPPONENT_X : DUEL_PLAYER_X) + g_duelStepLength;
             if (fighter.flags & DFF_Raised) {
@@ -2810,13 +2925,13 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
                 int z = ((fighter.flags & DFF_Raised) ? g_duelRaisedHeight : 0) + g_duelWaterLevel;
                 if (model != NULL) {
                     model->m_bLightsScene = true;
-                    DrawModelAt(model, fighter.x, fighter.y, z, heading, 0, 0, anim, animTime, 100);
+                    DrawModelAt(model, fighter.x, fighter.y, z, heading, 0, 0, anim, drawTime, 100);
                 }
                 if ((g_duelAnims[anim].flags & DAF_Prop) &&
                     (fighter.move != DS_Swing || g_duelLocation != DST_GardenFountain)) {
                     DrawModelAt(duelProps[i], fighter.x, fighter.y,
                                 ((fighter.flags & DFF_Raised) ? g_duelRaisedHeight : 0) + g_duelWaterLevel, heading, 0,
-                                0, anim, animTime, 100);
+                                0, anim, drawTime, 100);
                 }
             } else if (fighter.anim < DAN_StageFirst) {
                 SceneModel* model = fighters[i];
@@ -2824,7 +2939,7 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
                 if (model != NULL) {
                     model->m_bLightsScene = true;
                     DrawModelAt(model, fighter.x, fighter.y, z, i != 0 ? ANGLE_THREE_QUARTER_TURN : ANGLE_QUARTER_TURN,
-                                0, 0, fighter.anim, animTime, 100);
+                                0, 0, fighter.anim, drawTime, 100);
                 }
                 bool noProps = false;
                 if ((fighter.move == DS_Swing || fighter.anim == DAN_RopeSwingAttack ||
@@ -2836,7 +2951,7 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
                 if ((g_duelAnims[anim].flags & DAF_Prop) && !noProps) {
                     DrawModelAt(duelProps[i], fighter.x, fighter.y,
                                 ((fighter.flags & DFF_Raised) ? g_duelRaisedHeight : 0) + g_duelWaterLevel,
-                                i != 0 ? ANGLE_THREE_QUARTER_TURN : ANGLE_QUARTER_TURN, 0, 0, fighter.anim, animTime,
+                                i != 0 ? ANGLE_THREE_QUARTER_TURN : ANGLE_QUARTER_TURN, 0, 0, fighter.anim, drawTime,
                                 100);
                 }
             } else {
@@ -2847,7 +2962,7 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
                 if (model != NULL) {
                     model->m_bLightsScene = true;
                     DrawModelAt(model, place.x, place.y, place.z + g_duelWaterLevel, heading, 0, 0, fighter.anim,
-                                 animTime, 100);
+                                 drawTime, 100);
                 }
                 if (stageSound != -1) {
                     QueuePlaySound2D(stageSound, -1, -1, -1, NULL, -1.0f, -1);
@@ -2987,7 +3102,13 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
             }
             if (fighter.flags & DFF_Withdrawing) {
                 // Running the animation backwards to the guard.
+#ifdef PIRATES_MODERN
+                double back = animTime + animCarry[i] - speed * 2 * ticks;
+                fighter.animTime = (int)floor(back);
+                animCarry[i] = back - fighter.animTime;
+#else
                 fighter.animTime = animTime - speed * 2;
+#endif
                 if (fighter.animTime <= 0) {
                     fighter.animTime = 0;
                     fighter.move = DS_Idle;
@@ -3055,8 +3176,23 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
                 fighter.anim == DAN_Hit) {
                 fighter.animTime += speed;
             }
+#ifdef PIRATES_MODERN
+            // The step above is a tick's at 32 Hz: scaled to the frame, its fraction carried. The contact and the end
+            // were seen on the first tick past them, on average half a tick's step late; animPad keeps that lateness
+            // at any frame rate (half of what this frame's step falls short of a tick's; 0 at 32 Hz).
+            {
+                int step = fighter.animTime - animTime;
+                double exact = animTime + animCarry[i] + step * ticks;
+                fighter.animTime = (int)floor(exact);
+                animCarry[i] = exact - fighter.animTime;
+                animPad[i] = step * (1.0 - ticks) / 2.0;
+            }
+            if (i == 0 && g_duelFighters[0].anim == DAN_SwordClash &&
+                g_duelFighters[0].animTime % (g_duelFighters[0].animLength / 4) <= speed * 2 * ticks) {
+#else
             if (i == 0 && g_duelFighters[0].anim == DAN_SwordClash &&
                 g_duelFighters[0].animTime % (g_duelFighters[0].animLength / 4) <= speed * 2) {
+#endif
                 g_duelFighters[0].flags = g_duelFighters[0].flags | DFF_Blocked;
                 g_duelFighters[0].hitEffect = 0;
             }
@@ -3127,13 +3263,26 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
                     g_pDuelSwingingCrewman = crewExtra->GetRoot()->GetObjectByName("Bip01 Pelvis");
                     QueuePlaySound3DAtNode(S3D_Duel_RopeSwing, g_pDuelSwingingCrewman, -1, -1, -1, -1,
                                            &g_duelSwingSound, -1.0f, -1);
+#ifdef PIRATES_MODERN
+                    // Off the start, so that a frame too short to move it does not start the sound again.
+                    swingTime = 1;
+#endif
                 }
+#ifdef PIRATES_MODERN
+                swingTime += frameDt;
+#else
                 swingTime += dt;
+#endif
                 if (swingTime >= (int)(crewExtra->GetAnimationKeyTime(DCA_SwingingA, NULL) * 1000.0f)) {
                     swingTime = -1;
                 }
+#ifdef PIRATES_MODERN
+            } else if (g_duelLocation <= DST_ShipDeck3 && g_duelFighters[0].crew > 1 &&
+                       (ChanceOverFrame(0.01, ticks) || (g_duelAnims[g_duelFighters[0].anim].flags & DAF_Stairs))) {
+#else
             } else if (g_duelLocation <= DST_ShipDeck3 && g_duelFighters[0].crew > 1 &&
                        (rand() % 100 == 0 || (g_duelAnims[g_duelFighters[0].anim].flags & DAF_Stairs))) {
+#endif
                 swingTime = 0;
                 swingHeading = 45 - rand() % 3 * 45;
             }
@@ -3154,11 +3303,22 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
                                                           faller->GetRoot()->GetWorldTranslate());
                     }
                 }
+#ifdef PIRATES_MODERN
+                fallCarry += ticks * DUEL_NOMINAL_DT * 3 / 2;
+                int fallStep = (int)fallCarry;
+                fallCarry -= fallStep;
+                enemyFallTime += fallStep;
+#else
                 enemyFallTime += dt * 3 / 2;
+#endif
                 if (enemyFallTime >= faller->GetAnimationDurationMs(enemyFallAnim)) {
                     enemyFallTime = -1;
                 }
+#ifdef PIRATES_MODERN
+            } else if (g_duelLocation <= DST_ShipDeck3 && g_duelFighters[0].crew > 1 && ChanceOverFrame(0.01, ticks)) {
+#else
             } else if (g_duelLocation <= DST_ShipDeck3 && g_duelFighters[0].crew > 1 && rand() % 100 == 0) {
+#endif
                 if (g_duelLocation < DST_GardenFountain && !(g_duelAnims[g_duelFighters[0].anim].flags & DAF_Stairs)) {
                     enemyFallTime = 0;
                     enemyFallIndex = rand() % 2;
@@ -3174,11 +3334,19 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
                     DrawModelAt(explosion, explosionX[k], explosionY[k],
                                 ((g_duelFighters[0].flags & DFF_Raised) ? g_duelRaisedHeight : 0) + g_duelWaterLevel, 0,
                                 0, 0, -1, explosionTimes[k], 125);
+#ifdef PIRATES_MODERN
+                    explosionTimes[k] += frameDt * 2;
+#else
                     explosionTimes[k] += dt * 2;
+#endif
                     if (explosionTimes[k] >= 1000) {
                         explosionTimes[k] = -1;
                     }
+#ifdef PIRATES_MODERN
+                } else if (ChanceOverFrame(0.005, ticks)) {
+#else
                 } else if (rand() % 200 == 0) {
+#endif
                     int y = rand() % 3 != 0 ? 200 : 100;
                     explosionY[k] = y;
                     int r = rand() % 200;
@@ -3195,7 +3363,11 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
         }
         // The crews fighting on the decks.
         if (savedObjectDetail != 0 && g_duelFighters[0].crew != -1) {
+#ifdef PIRATES_MODERN
+            crewAnimTime += frameDt * 3;
+#else
             crewAnimTime += dt * 3;
+#endif
             if (g_duelLocation == DST_ShipDeck1) {
                 DrawModelAt(crew[0], -175, 250, g_duelWaterLevel, ANGLE_QUARTER_TURN, 0, 0, DCA_BackDuelerA,
                             crewAnimTime, 100);
@@ -3248,6 +3420,11 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
         // The camera: it follows the player (his pelvis) along the deck.
         int cameraX = (g_duelFighters[1].x + g_duelFighters[0].x) / 2 + (g_duelLocation == DST_GardenFountain ? 0 : 20);
         int cameraZ = (g_duelFighters[0].flags & DFF_Raised) ? g_duelRaisedHeight : 0;
+#ifdef PIRATES_MODERN
+        // The distance was set this frame: it then rests at the set value + 2 (the original's one step after it),
+        // which the stairs' 0x3e test below relies on.
+        bool orbitSet = false;
+#endif
         if (g_duelFighters[0].anim <= DAN_StageFirst && !(g_duelAnims[g_duelFighters[0].anim].flags & DAF_Stairs)) {
             if (g_cameraOrbitDistance == 0x3e) {
                 g_cameraOrbitDistance = 0xa0;
@@ -3255,9 +3432,15 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
             }
             if (g_duelFighters[0].move == DS_Swing || g_duelFighters[1].move == DS_Swing) {
                 g_cameraOrbitDistance = 0x78;
+#ifdef PIRATES_MODERN
+                orbitSet = true;
+#endif
             }
         } else {
             g_cameraOrbitDistance = 0x3c;
+#ifdef PIRATES_MODERN
+            orbitSet = true;
+#endif
             cameraX += ((g_duelFighters[0].flags & DFF_Raised) != 0 ? 1 : -1) * g_duelRaisedShiftX *
                        g_duelFighters[0].animTime / g_duelFighters[0].animLength;
             cameraZ += ((g_duelFighters[0].flags & DFF_Raised) == 0 ? 1 : -1) * g_duelRaisedHeight *
@@ -3271,12 +3454,35 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
             }
         }
         if (!(g_gameFlags & GF_Paused)) {
+#ifdef PIRATES_MODERN
+            // The original's steps a tick, over the frame's ticks; the target x's and the distance's fractions carried.
+            cameraXRate = StepTurnRateFrame(g_cameraTargetX + cameraXCarry, cameraX, cameraXRate, 1, 20, 25, ticks);
+            cameraXCarry += cameraXRate * ticks;
+            int cameraXStep = (int)floor(cameraXCarry);
+            cameraXCarry -= cameraXStep;
+            g_cameraTargetX += cameraXStep;
+            if (g_cameraOrbitDistance < 0xa0) {
+                if (orbitSet) {
+                    g_cameraOrbitDistance += 2;
+                } else {
+                    orbitCarry += 2 * ticks;
+                    int orbitStep = (int)orbitCarry;
+                    orbitCarry -= orbitStep;
+                    g_cameraOrbitDistance += orbitStep;
+                    if (g_cameraOrbitDistance > 0xa0) {
+                        g_cameraOrbitDistance = 0xa0;
+                    }
+                }
+                g_cameraDistance = g_cameraOrbitDistance;
+            }
+#else
             cameraXRate = StepTurnRate(g_cameraTargetX, cameraX, cameraXRate, 1, 20, 25);
             g_cameraTargetX += cameraXRate;
             if (g_cameraOrbitDistance < 0xa0) {
                 g_cameraOrbitDistance += 2;
                 g_cameraDistance = g_cameraOrbitDistance;
             }
+#endif
             int headingDegrees;
             if (g_duelFighters[0].deckPos > 4 && g_duelLocation == DST_ShipDeck1) {
                 headingDegrees = 45;
@@ -3284,8 +3490,15 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
                 headingDegrees = g_duelLocation == DST_GardenFountain ? 0 : -45;
             }
             int heading = ANGLE_DEGREES(headingDegrees);
+#ifdef PIRATES_MODERN
+            // The heading's difference wraps as the original's int subtraction does.
+            int headingLeft = (int)((unsigned int)heading - (unsigned int)cameraHeading);
+            cameraHeadingRate = StepTurnRateFrame(0.0, headingLeft, cameraHeadingRate, 0x91a2b, 0x5b05b0, 0, ticks);
+            cameraHeading = (int)((unsigned int)cameraHeading + (unsigned int)(int)(cameraHeadingRate * ticks));
+#else
             cameraHeadingRate = StepTurnRate(cameraHeading, heading, cameraHeadingRate, 0x91a2b, 0x5b05b0, 0);
             cameraHeading += cameraHeadingRate;
+#endif
             if (tick == 0) {
                 cameraHeading = heading;
             }
@@ -3354,7 +3567,11 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
                     cameraTime = target;
                 }
                 if (!(g_gameFlags & GF_Paused)) {
+#ifdef PIRATES_MODERN
+                    EaseDuelCameraTime(&cameraTime, &cameraTimeCarry, target, ticks);
+#else
                     cameraTime += (target - cameraTime) / 7;
+#endif
                 }
                 const DuelStagePlacement& place = g_duelStagePlacements[placement];
                 PoseSceneCameraAt(cameraModel, placement == 1 ? DCAM_TavernUpperFloor : DCAM_TavernGroundFloor,
@@ -3426,7 +3643,11 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
                     cameraTime = target;
                 }
                 if (!(g_gameFlags & GF_Paused)) {
+#ifdef PIRATES_MODERN
+                    EaseDuelCameraTime(&cameraTime, &cameraTimeCarry, target, ticks);
+#else
                     cameraTime += (target - cameraTime) / 7;
+#endif
                 }
                 if (abs(cameraTime - target) < 10) {
                     cameraTime = target;
@@ -3442,7 +3663,11 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
             if (cameraTime == -1) {
                 cameraTime = target;
             }
+#ifdef PIRATES_MODERN
+            EaseDuelCameraTime(&cameraTime, &cameraTimeCarry, target, ticks);
+#else
             cameraTime += (target - cameraTime) / 7;
+#endif
             if (abs(cameraTime - target) < 20) {
                 cameraTime = target;
             }
@@ -3513,7 +3738,11 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
                 if (cameraTime == -1) {
                     cameraTime = target;
                 }
+#ifdef PIRATES_MODERN
+                EaseDuelCameraTime(&cameraTime, &cameraTimeCarry, target, ticks);
+#else
                 cameraTime += (target - cameraTime) / 7;
+#endif
                 if (abs(cameraTime - target) < 20) {
                     cameraTime = target;
                 }
@@ -3563,7 +3792,11 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
 #endif
         }
         if (!(g_gameFlags & GF_Paused)) {
+#ifdef PIRATES_MODERN
+            tickTime += ticks;
+#else
             tick++;
+#endif
         } else {
             DrawPausedText(0xff000000);
         }
@@ -3571,9 +3804,13 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
             RenderDuelWaterReflection(&waterReflection, g_spSceneRoot);
         }
         RenderFrame(false, 0.0f, NULL);
+        // A frame a tick, 31 ms (120 in the debug mode); the modern build runs a frame at the frame rate
+        // (render/FramePacing.h).
+#ifndef PIRATES_MODERN
         while (GetElapsedTimeMs() < elapsedMs + ((g_gameFlags & GF_DebugMode) ? 120 : 31)) {
             Sleep(2);
         }
+#endif
         if (done != 0 || g_bQuitting) {
             break;
         }
