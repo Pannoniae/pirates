@@ -14,19 +14,25 @@
 #ifdef PIRATES_MODERN
 #include <atomic>
 
-// The last position Sound2D::Update wrote to m_startPosition (high half) and when, on ReportedPositionClockMs (low
+// The last position Sound2D::Update wrote to m_startPosition (high half) and when, on ReportedPositionClock (low
 // half): one word, so GetReportedPositionNowMs on the game's thread never reads one update's position with another's
 // time.
 static std::atomic<unsigned long long> s_reportedPosition;
 
-static unsigned int ReportedPositionClockMs() {
+// The clock in steps of 10 microseconds (it wraps after 11.9 hours; only differences of up to the hold are used), so
+// the position runs on between reads by fractions of a ms (whole ms held the dancers' poses above 1000 frames a
+// second).
+static const double REPORTED_POSITION_CLOCK_STEPS_PER_MS = 100.0;
+
+static unsigned int ReportedPositionClock() {
     static LARGE_INTEGER s_frequency;
     if (s_frequency.QuadPart == 0) {
         QueryPerformanceFrequency(&s_frequency);
     }
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
-    return (unsigned int)(now.QuadPart * 1000 / s_frequency.QuadPart);
+    return (unsigned int)(now.QuadPart / s_frequency.QuadPart * 100000 +
+                          now.QuadPart % s_frequency.QuadPart * 100000 / s_frequency.QuadPart);
 }
 #endif
 
@@ -463,7 +469,7 @@ void Sound2D::Update(float elapsed) {
         }
         g_audioSystem.m_startPosition = m_params.position;
 #ifdef PIRATES_MODERN
-        s_reportedPosition.store(((unsigned long long)(unsigned int)m_params.position << 32) | ReportedPositionClockMs(),
+        s_reportedPosition.store(((unsigned long long)(unsigned int)m_params.position << 32) | ReportedPositionClock(),
                                  std::memory_order_release);
 #endif
     }
@@ -472,14 +478,15 @@ void Sound2D::Update(float elapsed) {
 }
 
 #ifdef PIRATES_MODERN
-int GetReportedPositionNowMs() {
+double GetReportedPositionNowMs() {
     unsigned long long reported = s_reportedPosition.load(std::memory_order_acquire);
     int position = (int)(unsigned int)(reported >> 32);
     if (position < 0 || position != g_audioSystem.m_startPosition) {
         return g_audioSystem.m_startPosition;
     }
-    unsigned int sinceMs = ReportedPositionClockMs() - (unsigned int)reported;
-    return position + (int)(sinceMs < (unsigned int)REPORTED_POSITION_HOLD_MS ? sinceMs : REPORTED_POSITION_HOLD_MS);
+    double sinceMs =
+        (unsigned int)(ReportedPositionClock() - (unsigned int)reported) / REPORTED_POSITION_CLOCK_STEPS_PER_MS;
+    return position + (sinceMs < REPORTED_POSITION_HOLD_MS ? sinceMs : REPORTED_POSITION_HOLD_MS);
 }
 
 int GetDigitalOutputLatencyMs() {
