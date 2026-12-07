@@ -1008,15 +1008,25 @@ SceneModel* DrawHudModel(SceneModel* model, int x, int y, float scale, float rot
     return NULL;
 }
 
+#ifdef PIRATES_MODERN
+SceneModel* DrawInterfaceModelAt(int z, int x, int y, SceneModel* model, int angleX, int angleY, int angleZ, int size,
+                         int animation, double timeMs) {
+#else
 SceneModel* DrawInterfaceModelAt(int z, int x, int y, SceneModel* model, int angleX, int angleY, int angleZ, int size,
                          int animation, int timeMs) {
+#endif
     NiMatrix3 rotation = MakeEulerRotation(HeadingToRadians(angleX), HeadingToRadians(angleY),
                                            HeadingToRadians(angleZ));
     return model->Draw(x - g_interfaceWidth / 2, -z, -(y - g_interfaceHeight / 2), rotation, size, animation, timeMs);
 }
 
+#ifdef PIRATES_MODERN
+SceneModel* DrawModelAt(SceneModel* model, int x, int y, int z, int angleX, int angleY, int angleZ, int animation,
+                         double timeMs, int size) {
+#else
 SceneModel* DrawModelAt(SceneModel* model, int x, int y, int z, int angleX, int angleY, int angleZ, int animation,
                          int timeMs, int size) {
+#endif
     NiMatrix3 rotation = MakeEulerRotation(HeadingToRadians(angleX), HeadingToRadians(angleY),
                                            HeadingToRadians(angleZ));
     return model->Draw(x, y, z, rotation, size, animation, timeMs);
@@ -1024,18 +1034,18 @@ SceneModel* DrawModelAt(SceneModel* model, int x, int y, int z, int angleX, int 
 
 #ifdef PIRATES_MODERN
 SceneModel* DrawModelAtF(SceneModel* model, float x, float y, float z, int angleX, int angleY, int angleZ,
-                         int animation, int timeMs, int size) {
+                         int animation, double timeMs, int size) {
     NiMatrix3 rotation = MakeEulerRotation(HeadingToRadians(angleX), HeadingToRadians(angleY),
                                            HeadingToRadians(angleZ));
     return model->Draw(x, y, z, rotation, size, animation, timeMs);
 }
 
-SceneModel* SceneModel::Draw(int x, int y, int z, const NiMatrix3& rotation, int size, int animation, int timeMs) {
+SceneModel* SceneModel::Draw(int x, int y, int z, const NiMatrix3& rotation, int size, int animation, double timeMs) {
     return Draw((float)x, (float)y, (float)z, rotation, size, animation, timeMs);
 }
 
 SceneModel* SceneModel::Draw(float x, float y, float z, const NiMatrix3& rotation, int size, int animation,
-                             int timeMs) {
+                             double timeMs) {
 #else
 SceneModel* SceneModel::Draw(int x, int y, int z, const NiMatrix3& rotation, int size, int animation, int timeMs) {
 #endif
@@ -1058,7 +1068,13 @@ SceneModel* SceneModel::Draw(int x, int y, int z, const NiMatrix3& rotation, int
             model->Attach(size);
             model->QueueShadows();
             float scale = size * 0.01f;
+#ifdef PIRATES_MODERN
+            // Exact: a frame's time differs from the last one's unless the caller holds it (paused, a still pose),
+            // as at the original's 30 ms frames, so the update below is skipped only where the original skipped it.
+            double time = timeMs * 0.001;
+#else
             float time = timeMs * 0.001f;
+#endif
             NiPoint3 position((float)x, (float)y, (float)z);
             if (model->m_animation != animation || model->m_time != time || model->m_pRoot->GetScale() != scale ||
                 model->m_pRoot->GetTranslate() != position || !(model->m_pRoot->GetRotate() == rotation)) {
@@ -1080,32 +1096,58 @@ SceneModel* SceneModel::Draw(int x, int y, int z, const NiMatrix3& rotation, int
     return NULL;
 }
 
+#ifdef PIRATES_MODERN
+SceneModel* SceneModel::SetAnimationTime(int animation, double timeMs) {
+#else
 SceneModel* SceneModel::SetAnimationTime(int animation, int timeMs) {
+#endif
     if (m_pLowDetail != NULL && g_objectDetail <= 1) {
         m_pLowDetail->SetAnimationTime(animation, timeMs);
     }
     SceneModelAnimation* found = GetAnimation(animation);
     if (found != NULL) {
         float duration = found->m_duration;
+#ifdef PIRATES_MODERN
+        // Wrapped in double, then narrowed: a float of the clock's seconds steps by more than a millisecond after
+        // 2.3 hours, by 4 after 9.
+        double time = timeMs * 0.001;
+        if (duration != 0.0f) {
+            time = fmod(time, (double)duration);
+        }
+        found->SetTime((float)time);
+#else
         float time = timeMs * 0.001f;
         if (duration != 0.0f) {
             time = (float)fmod(time, duration);
         }
         found->SetTime(time);
+#endif
         m_flags |= SMF_NEEDS_UPDATE;
     }
     return this;
 }
 
+#ifdef PIRATES_MODERN
+SceneModel* SceneModel::BlendAnimation(int animation, double timeMs, int weightPercent) {
+#else
 SceneModel* SceneModel::BlendAnimation(int animation, int timeMs, int weightPercent) {
+#endif
     SceneModelAnimation* found = GetAnimation(animation);
     if (found != NULL) {
         float duration = found->m_duration;
+#ifdef PIRATES_MODERN
+        double time = timeMs * 0.001;
+        if (duration != 0.0f) {
+            time = fmod(time, (double)duration);
+        }
+        found->Blend((float)time, weightPercent * 0.01f);
+#else
         float time = timeMs * 0.001f;
         if (duration != 0.0f) {
             time = (float)fmod(time, duration);
         }
         found->Blend(time, weightPercent * 0.01f);
+#endif
     }
     return this;
 }
@@ -1128,6 +1170,21 @@ void SceneModel::Animate() {
     while (model->m_pLowDetail != NULL && g_objectDetail <= 1) {
         model = model->m_pLowDetail;
     }
+#ifdef PIRATES_MODERN
+    if (model->m_duration > 0.0f) {
+        model->m_time = fmod(model->m_time, (double)model->m_duration);
+    }
+    if (model->m_flags & SMF_NEEDS_UPDATE) {
+        // The engine's time is float seconds: narrowed after the wrap above (a model with no length of its own
+        // passes the clock's seconds, as the original's float did).
+        float time = (float)model->m_time;
+        if (model->m_flags & SMF_UPDATE_CULLED) {
+            model->m_pRoot->UpdateDownwardPass(time, true);
+        } else {
+            UpdateDownwardPassVisible(model->m_pRoot, time, true);
+            UpdateShadowNodes(model->m_pShadows, time);
+        }
+#else
     if (model->m_duration > 0.0f) {
         model->m_time = (float)fmod(model->m_time, model->m_duration);
     }
@@ -1138,6 +1195,7 @@ void SceneModel::Animate() {
             UpdateDownwardPassVisible(model->m_pRoot, model->m_time, true);
             UpdateShadowNodes(model->m_pShadows, model->m_time);
         }
+#endif
         model->m_flags &= ~SMF_NEEDS_UPDATE;
     }
     if (model->m_shadowPoint != NiPoint3::ZERO) {

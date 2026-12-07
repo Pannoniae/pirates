@@ -224,10 +224,14 @@ public:
     // Places and draws the model for this frame at (x, y, z), turned by the rotation; size in percent; the
     // animation (-1: the model's own) at timeMs into it. Returns the copy drawn (each draw of a frame takes the next
     // copy from the model's pool; land/LandBattleDraw sets the flag texture on it), NULL while the model is not loaded.
-    SceneModel* Draw(int x, int y, int z, const NiMatrix3& rotation, int size, int animation, int timeMs);
 #ifdef PIRATES_MODERN
+    // timeMs in exact milliseconds (the clocks are, game/GameGlobals.h): whole ones held the pose over the frames
+    // sharing a millisecond above 1000 frames a second.
+    SceneModel* Draw(int x, int y, int z, const NiMatrix3& rotation, int size, int animation, double timeMs);
     // The same at a position in fractions of a unit (DrawModelAtF); the int one is this one.
-    SceneModel* Draw(float x, float y, float z, const NiMatrix3& rotation, int size, int animation, int timeMs);
+    SceneModel* Draw(float x, float y, float z, const NiMatrix3& rotation, int size, int animation, double timeMs);
+#else
+    SceneModel* Draw(int x, int y, int z, const NiMatrix3& rotation, int size, int animation, int timeMs);
 #endif
     // Draws a copy (with its own geometry) of a model with a "ProjectedPlane" strip (land/'s Projected.nif) for this
     // frame: the plane laid on the terrain around the heightmap sample nearest (x, y), the texture (a file name for
@@ -236,9 +240,17 @@ public:
     // copy, NULL while the model is not loaded or has no such strip.
     SceneModel* DrawProjected(int x, int y, int heading, int size, const char* texture, bool force);
     // Sets the animation's time (and the low-detail model's) without drawing.
+#ifdef PIRATES_MODERN
+    SceneModel* SetAnimationTime(int animation, double timeMs);
+#else
     SceneModel* SetAnimationTime(int animation, int timeMs);
+#endif
     // Blends another animation in at a weight in percent, at timeMs into it (wrapped to its length). Returns this.
+#ifdef PIRATES_MODERN
+    SceneModel* BlendAnimation(int animation, double timeMs, int weightPercent);
+#else
     SceneModel* BlendAnimation(int animation, int timeMs, int weightPercent);
+#endif
     // Applies the animation time to the nodes and updates them.
     void Animate();
     // Shows or hides (app-culls) the node of that name, or the root, here and on the low-detail model. False when
@@ -383,7 +395,13 @@ public:
     unsigned int m_flags;         // eSceneModelFlags
     bool m_bDrawn;                // drawn this frame
     bool m_bLightsScene;          // the model's lights light the scene root while it is attached
+#ifdef PIRATES_MODERN
+    // In double: a float's step passes a millisecond after 2.3 hours of the clock, and Draw compares it to tell a
+    // new frame's time from the last.
+    double m_time;                // seconds into the animation
+#else
     float m_time;                 // seconds into the animation
+#endif
     float m_duration;             // seconds, of the model's own animation; -1 for one that does not end
     int m_animation;              // drawn with; -2 before the first draw
     int m_width;
@@ -465,17 +483,27 @@ __forceinline SceneModel* DrawSceneModelScaled(SceneModel* model, int left, int 
 }
 // Draws the model on the HUD at (x, y) in screen units (z, negative, towards the viewer), turned by three angles
 // (2^32 to a full turn); size in percent; the animation (-1: the model's own) at timeMs into it. Returns the model.
+#ifdef PIRATES_MODERN
+SceneModel* DrawInterfaceModelAt(int z, int x, int y, SceneModel* model, int angleX, int angleY, int angleZ, int size,
+                         int animation, double timeMs);
+#else
 SceneModel* DrawInterfaceModelAt(int z, int x, int y, SceneModel* model, int angleX, int angleY, int angleZ, int size,
                          int animation, int timeMs);
+#endif
 // Places the model at (x, y, z), turned by three angles; size in percent; the animation (-1: the model's own) at
 // timeMs into it. Returns the copy drawn.
+#ifdef PIRATES_MODERN
+SceneModel* DrawModelAt(SceneModel* model, int x, int y, int z, int angleX, int angleY, int angleZ, int animation,
+                         double timeMs, int size);
+#else
 SceneModel* DrawModelAt(SceneModel* model, int x, int y, int z, int angleX, int angleY, int angleZ, int animation,
                          int timeMs, int size);
+#endif
 #ifdef PIRATES_MODERN
 // DrawModelAt at a position in fractions of a unit, for what moves less than a unit a frame at high frame rates (the
 // original's whole units made it step on some frames and stand on others).
 SceneModel* DrawModelAtF(SceneModel* model, float x, float y, float z, int angleX, int angleY, int angleZ,
-                         int animation, int timeMs, int size);
+                         int animation, double timeMs, int size);
 #endif
 
 #endif
