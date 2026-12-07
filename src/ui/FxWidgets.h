@@ -171,6 +171,9 @@ public:
     NiTPointerList<FxWidgetListener*> m_listeners;  // of the registered widgets that have one
     NiTPointerList<void*> m_unused30;
     float m_time;  // the sum of Update's deltas
+#ifdef PIRATES_MODERN
+    double m_timeSum;  // m_time's sum kept in double (Update)
+#endif
     // A model drawn with its own camera before the widgets, its animation looped; nothing in the image sets either.
     FEntity* m_pBackdropEntity;
     NiCamera* m_pBackdropCamera;  // its scene is the entity's

@@ -372,6 +372,9 @@ FxWidgetManager::FxWidgetManager() {
     m_spCamera->Animate(0.0f);
     m_widgetsByName = new NiTStringPointerMap<FxWidget*>;
     m_time = 0.0f;
+#ifdef PIRATES_MODERN
+    m_timeSum = 0.0;
+#endif
     m_pBackdropEntity = NULL;
     m_pBackdropCamera = NULL;
     g_interfaceClipRect[0] = 0;
@@ -495,7 +498,16 @@ void FxWidgetManager::Render(unsigned int clearMode) {
 }
 
 void FxWidgetManager::Update(float deltaTime) {
+#ifdef PIRATES_MODERN
+    // The sum in double, given to the widgets as float. The pause menu's widgets live the whole session and are
+    // updated every drawn frame, and a float sum of frame times stops growing once a frame is under half its last
+    // place: at 1000 frames a second after about nine hours (at 144 after 36), and it drifts long before. The
+    // widgets' animations (the buttons' highlights) stood still from then on.
+    m_timeSum += deltaTime;
+    m_time = (float)m_timeSum;
+#else
     m_time += deltaTime;
+#endif
     m_root->Update(m_time, true);
     if (m_pBackdropEntity != NULL) {
         m_pBackdropEntity->Update(deltaTime);
