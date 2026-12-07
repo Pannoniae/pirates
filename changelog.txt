@@ -1,5 +1,11 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== Unreleased ==
+
+Fixes (always on)
+- Fixed the dance freezing for good after a few hours of play, with the dancers standing still and no way to finish. (game)
+- Fixed the daughter's head snapping back and forth while dancing on the easier difficulties, and a few other characters twitching between animations. (game)
+
 == 0.4.6 (2026-11-25) ==
 
 Fixes (always on)
