@@ -36,7 +36,11 @@ struct GamepadRumbleRamp {
     float fromRight;
     float toLeft;
     float toRight;
+#ifdef PIRATES_MODERN
+    double startMs;  // exact (g_currentScaledInputLogTimeMs)
+#else
     int startMs;
+#endif
     unsigned int durationMs;
     bool active;
 };

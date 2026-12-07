@@ -243,7 +243,12 @@ void PlayHullHitSounds(SceneModel* hitHull, SceneModel* playerHull, int side, in
         && hits.count > 2) {
         int script = side != 0 ? S3D_ShipBattle_CrewCheer : S3D_ShipBattle_CrewUpset;
         if (script == S3D_ShipBattle_CrewCheer) {
+#ifdef PIRATES_MODERN
+            // Whole ms: the cheer follows the hits by CREW_CHEER_DELAY_MS of wall-clock time.
+            g_crewCheerTimeMs = (int)GetElapsedTimeMs();
+#else
             g_crewCheerTimeMs = GetElapsedTimeMs();
+#endif
             g_hullHitCounts[0].cooldown = CREW_REACTION_COOLDOWN_SECS;
             return;
         }

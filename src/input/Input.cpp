@@ -341,7 +341,11 @@ bool FilterInputMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
 
 int WaitForKey(unsigned int timeoutMs) {
     int key = 0;
+#ifdef PIRATES_MODERN
+    double start = GetElapsedTimeMs();
+#else
     unsigned int start = GetElapsedTimeMs();
+#endif
     if (!g_bQuitting) {
         while ((key = GetRawInput(NULL)) == 0 && GetElapsedTimeMs() - start < timeoutMs) {
 #ifdef PIRATES_MODERN
@@ -507,7 +511,7 @@ static int GetDpadDirection(const GamepadInput& pad, int held) {
 // g_gamepadTimeMs: that one gains a millisecond on every read within a tick (UpdateGamepads keeps it rising), and
 // the menus read in tight loops, so it ran about five times as fast as the clock and the original's repeats with it.
 static int FireNavRepeat(NavRepeat& repeat, int direction) {
-    unsigned int now = GetElapsedTimeMs();
+    unsigned int now = (unsigned int)GetElapsedTimeMs();  // whole ms: delays of hundreds, wrap-safe compares
     if (direction == NAV_None) {
         repeat.direction = NAV_None;
         return NAV_None;
@@ -551,7 +555,7 @@ static int ReadNavArrow(const GamepadInput& pad) {
     if (fired != NAV_None && g_bHeadlessTest) {
         // For the scripted runs to count the steps.
         char text[64];
-        sprintf(text, "headless: pad nav %d at %u\n", fired, GetElapsedTimeMs());
+        sprintf(text, "headless: pad nav %d at %u\n", fired, (unsigned int)GetElapsedTimeMs());
         OutputDebugStringA(text);
     }
     return GetNavArrowKey(fired);
@@ -852,11 +856,11 @@ static int GetSailGamepadKey() {
     // original moved it 7 a read, so once a frame and again for each window message pumped in it; a move a read
     // went faster the higher the frame rate (about 1000 units a second at 144 fps, from about 230). The fraction of a
     // unit is carried while the stick is held; a frame counts for at most 100 ms.
-    static unsigned int s_padCursorLastMs;
+    static double s_padCursorLastMs;
     static double s_padCursorCarryX;
     static double s_padCursorCarryY;
-    unsigned int cursorNowMs = GetElapsedTimeMs();
-    unsigned int cursorStepMs = cursorNowMs - s_padCursorLastMs;
+    double cursorNowMs = GetElapsedTimeMs();
+    double cursorStepMs = cursorNowMs - s_padCursorLastMs;
     s_padCursorLastMs = cursorNowMs;
     if (cursorStepMs > 100) {
         cursorStepMs = 100;
@@ -905,14 +909,13 @@ static int GetSailGamepadKey() {
     // jumped with bursts of messages; a level a drawn frame would zoom faster at higher frame rates. Not past where
     // the camera stops (CanStepSeaZoom): the levels beyond changed nothing on screen, and zooming back took as long to
     // come through them (up to a second, with the pad's deeper range).
-    static unsigned int s_zoomNextMs;
+    static double s_zoomNextMs;
     int zoomStep = (pad.channels[GPAD_RIGHT_TRIGGER].value != 0.0f ? 1 : 0)
                    - (pad.channels[GPAD_LEFT_TRIGGER].value != 0.0f ? 1 : 0);
-    unsigned int nowMs = GetElapsedTimeMs();
-    if (zoomStep != 0 && (int)(nowMs - s_zoomNextMs) >= 0) {
+    double nowMs = GetElapsedTimeMs();
+    if (zoomStep != 0 && nowMs >= s_zoomNextMs) {
         // Held, a level each tick on average (the next one a tick after this one was due); pressed anew, at once.
-        s_zoomNextMs = (nowMs - s_zoomNextMs < (unsigned int)SAILING_TICK_MS ? s_zoomNextMs : nowMs)
-                       + (unsigned int)SAILING_TICK_MS;
+        s_zoomNextMs = (nowMs - s_zoomNextMs < SAILING_TICK_MS ? s_zoomNextMs : nowMs) + SAILING_TICK_MS;
         if (CanStepSeaZoom(zoomStep)) {
             g_zoomLevel += zoomStep;
             g_zoomLevel = g_zoomLevel < ZOOM_LEVEL_MIN_GAMEPAD ? ZOOM_LEVEL_MIN_GAMEPAD
@@ -1123,7 +1126,7 @@ static int GetDuelGamepadKey() {
         {INPUT_KEY_VIRTUAL + VK_PRIOR, INPUT_KEY_VIRTUAL + VK_RIGHT, INPUT_KEY_VIRTUAL + VK_NEXT},
     };
     if (DUEL_CHORD_MS != 0) {
-        unsigned int nowMs = GetElapsedTimeMs();
+        unsigned int nowMs = (unsigned int)GetElapsedTimeMs();  // whole ms: the chord window is tens of ms
         auto chord = [nowMs](int column, int row) {
             if (g_bHeadlessTest) {
                 char text[64];

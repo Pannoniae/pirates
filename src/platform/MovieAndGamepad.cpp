@@ -478,7 +478,12 @@ void MovieSubtitles::Update() {
     if (m_current < 0) {
         return;
     }
+#ifdef PIRATES_MODERN
+    // Whole ms of wall-clock time: the subtitles' times and fades are whole ms.
+    unsigned int now = (unsigned int)GetElapsedTimeMs() - m_startMs;
+#else
     unsigned int now = GetElapsedTimeMs() - m_startMs;
+#endif
     Subtitle* line = m_lines.GetAt(m_current);
     if (now < line->m_startMs) {
         return;
@@ -583,7 +588,11 @@ void MovieSubtitles::Next() {
 
 void MovieSubtitles::Start() {
     m_bStarted = true;
+#ifdef PIRATES_MODERN
+    m_startMs = (unsigned int)GetElapsedTimeMs();  // whole ms, as Update takes them
+#else
     m_startMs = GetElapsedTimeMs();
+#endif
     Next();
 }
 
@@ -742,15 +751,25 @@ void RumbleGamepads(int port, float left, float right) {
 }
 
 void UpdateGamepadRumble() {
+#ifdef PIRATES_MODERN
+    double now = g_currentScaledInputLogTimeMs;
+#else
     int now = g_currentScaledInputLogTimeMs;
+#endif
     for (int player = 0; player < sizeof(g_rumbleRamps) / sizeof(g_rumbleRamps[0]); ++player) {
         GamepadRumbleRamp& ramp = g_rumbleRamps[player];
         if (!ramp.active) {
             continue;
         }
+#ifdef PIRATES_MODERN
+        double elapsed = now - ramp.startMs;
+        // A start time in the future counts as past the end (the original's unsigned compare).
+        if (elapsed < 0.0 || elapsed > ramp.durationMs) {
+#else
         int elapsed = now - ramp.startMs;
         // Compared unsigned: a start time in the future counts as past the end.
         if (elapsed > ramp.durationMs) {
+#endif
             RumbleGamepads(g_playerGamepadPorts[player], 0.0f, 0.0f);
             ramp.active = false;
         } else {

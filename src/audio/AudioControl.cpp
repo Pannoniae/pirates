@@ -43,7 +43,13 @@ static unsigned int s_sneakMusicTimerUpdateMs;
 
 // The milliseconds since the last call for this timer.
 static inline unsigned int TimerStepMs(unsigned int* lastUpdateMs) {
+#ifdef PIRATES_MODERN
+    // Whole ms of the exact clock: the steps of a truncated monotonic clock add up to its time, so no fraction is
+    // lost; the timers are thresholds of seconds.
+    unsigned int now = (unsigned int)GetElapsedTimeMs();
+#else
     unsigned int now = GetElapsedTimeMs();
+#endif
     unsigned int step = now - *lastUpdateMs;
     *lastUpdateMs = now;
     return step;
@@ -173,7 +179,11 @@ void StartSailingSounds() {
     g_landingPartySoundState = -1;
     g_surfTimer = 0;
 #ifdef PIRATES_BUGFIX
+#ifdef PIRATES_MODERN
+    s_surfTimerUpdateMs = (unsigned int)GetElapsedTimeMs();  // whole ms, as TimerStepMs takes them
+#else
     s_surfTimerUpdateMs = GetElapsedTimeMs();
+#endif
 #endif
     g_townMusicVariant = -1;
     g_prevTownMusicVariant = -1;
@@ -550,7 +560,11 @@ void StartSneakSounds() {
     g_sneakGuardTimer = 0;
     g_sneakMusicTimer = 0;
 #ifdef PIRATES_BUGFIX
+#ifdef PIRATES_MODERN
+    s_sneakGuardTimerUpdateMs = (unsigned int)GetElapsedTimeMs();  // whole ms, as TimerStepMs takes them
+#else
     s_sneakGuardTimerUpdateMs = GetElapsedTimeMs();
+#endif
     s_sneakMusicTimerUpdateMs = s_sneakGuardTimerUpdateMs;
 #endif
     ForgetSound3D(&g_sneakTavernSound);
