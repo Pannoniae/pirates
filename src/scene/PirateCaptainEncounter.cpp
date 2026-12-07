@@ -7,6 +7,9 @@
 #include "audio/GameAudio.h"
 #include "battle/BattleSetup.h"
 #include "core/Angles.h"
+#ifdef PIRATES_MODERN
+#include "core/FrameTime.h"
+#endif
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
 #include "game/GameGlobals.h"
@@ -52,6 +55,11 @@ static const float PIRATE_CAPTAIN_FAR_PLANE = 1000000.0f;
 // While idle the captain starts a fidget with a chance of 2 in this many, each frame.
 static const int PIRATE_CAPTAIN_ANIM_ODDS = 1000;
 static const int PIRATE_CAPTAIN_ANIM_THRESHOLD = 998;
+#ifdef PIRATES_MODERN
+// The scene is drawn by ShowMessageBox's loop, which had no frame time of its own (RenderFrame, then Sleep(10)): the
+// fidget's chance a frame is taken over the frame's share of a 60 Hz frame, as the shipwright's scroll is.
+static const double PIRATE_CAPTAIN_FRAME_MS = 1000.0 / 60.0;
+#endif
 
 // GetPauseMenuInput's keys that close the list: a click on a tab, Escape, Space.
 static const int TOP_TEN_KEY_TAB = 1;
@@ -164,7 +172,13 @@ void DrawPirateCaptainScene()
         } else if (g_pirateCaptainAnimation != PIRATE_CAPTAIN_ANIM_IDLE) {
             g_pirateCaptainAnimation = PIRATE_CAPTAIN_ANIM_IDLE;
             g_pirateCaptainAnimationMs = 0;
+#ifdef PIRATES_MODERN
+        } else if (ChanceOverFrame((double)(PIRATE_CAPTAIN_ANIM_ODDS - PIRATE_CAPTAIN_ANIM_THRESHOLD)
+                                       / PIRATE_CAPTAIN_ANIM_ODDS,
+                                   FrameTicks(PIRATE_CAPTAIN_FRAME_MS))) {
+#else
         } else if (rand() % PIRATE_CAPTAIN_ANIM_ODDS >= PIRATE_CAPTAIN_ANIM_THRESHOLD) {
+#endif
             g_pirateCaptainAnimationMs = 0;
             if (g_spPirateCaptain->GetAnimation(PIRATE_CAPTAIN_ANIM_FIDGET1) == NULL) {
                 g_pirateCaptainAnimation = PIRATE_CAPTAIN_ANIM_FIDGET2;
