@@ -2,6 +2,9 @@
 #define AUDIO_AUDIOQUEUE_H
 
 #include <NiPoint3.h>
+#ifdef PIRATES_MODERN
+#include <vector>
+#endif
 
 #include "core/String.h"
 #include "game/GameTypes.h"
@@ -76,19 +79,51 @@ struct AudioCommand {
 enum {
 #ifdef PIRATES_MODERN
     // The game posts a few commands every frame (the listener, the wake's and the wind's positions and levels), and
-    // the audio thread takes them every 30 ms. The original's 100 held its ~32 fps; uncapped, a few hundred frames a
-    // second fill it within a round, and the full queue stops the game until the audio thread has emptied it (a stall
-    // of up to 30 ms, again and again). 2048 holds about 3000 frames a second at ~20 commands a frame.
-    AUDIO_QUEUE_SIZE = 2048,
+    // the audio thread took them every 30 ms from a ring of 100: the original's ~32 fps fit, but uncapped a few hundred
+    // frames a second filled it within a round, and the full ring stopped the game until the audio thread had emptied
+    // it (up to 30 ms, again and again). The modern queue grows as it needs to and wakes the audio thread once this
+    // many commands wait, so neither the game nor the commands wait on the frame rate.
+    AUDIO_QUEUE_WAKE_AT = 32,
 #else
     AUDIO_QUEUE_SIZE = 100,
-#endif
     AUDIO_QUEUE_NEARLY_FULL = AUDIO_QUEUE_SIZE - 3,  // past this, Post waits until the queue is empty
+#endif
     AUDIO_THREAD_PERIOD_MS = 30,                      // the audio thread's wait between rounds
     AUDIO_DELAY_BUCKET_MS = 10,
     AUDIO_DELAY_BUCKETS = 51,  // the statistics' histogram of command delays; the last bucket takes the rest
 };
 
+#ifdef PIRATES_MODERN
+// The commands the game thread posts, behind a lock: the audio thread takes all of them at once and carries them out
+// outside it. Woken by m_wake (AudioThread::Run) once AUDIO_QUEUE_WAKE_AT wait, or by its 30 ms timeout.
+class AudioQueue {
+public:
+    AudioQueue();
+    ~AudioQueue();
+
+    // Copies the command in; never waits. False when the audio system is not running.
+    bool Post(AudioCommand command);
+    // Carries out the commands posted since the last round (the audio thread).
+    void Process();
+    // Empties the queue and reports the statistics (remarks group "Sound").
+    void Close();
+    // Forgets what is queued (the audio system starting).
+    void Reset();
+
+    // Commands posted and not yet carried out, the round in progress's included.
+    int Pending() const {
+        return m_outstanding;
+    }
+
+    HANDLE m_wake;  // auto-reset; set by Post past AUDIO_QUEUE_WAKE_AT
+
+private:
+    CRITICAL_SECTION m_lock;
+    std::vector<AudioCommand> m_posted;  // the game thread's, under m_lock
+    std::vector<AudioCommand> m_taken;   // the audio thread's round, swapped out of m_posted
+    volatile long m_outstanding;
+};
+#else
 // A ring of commands: the game thread posts at m_write, the audio thread takes them from m_read.
 class AudioQueue {
 public:
@@ -114,6 +149,7 @@ public:
     int m_write;
     int m_read;
 };
+#endif
 
 void ExecuteAudioCommand(const AudioCommand& command);
 

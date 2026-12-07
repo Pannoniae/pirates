@@ -32,6 +32,26 @@ bool OutputAudioQueueRemarksF(int level, const char* format, ...) {
     return OutputRemarksVF(s_audioQueueRemarkGroup, level, format, args);
 }
 
+#ifdef PIRATES_MODERN
+AudioQueue::AudioQueue() {
+    InitializeCriticalSection(&m_lock);
+    m_wake = CreateEventW(NULL, FALSE, FALSE, NULL);
+    m_outstanding = 0;
+}
+
+AudioQueue::~AudioQueue() {
+    Close();
+    CloseHandle(m_wake);
+    DeleteCriticalSection(&m_lock);
+}
+
+void AudioQueue::Reset() {
+    EnterCriticalSection(&m_lock);
+    m_outstanding -= (long)m_posted.size();
+    m_posted.clear();
+    LeaveCriticalSection(&m_lock);
+}
+#else
 AudioQueue::AudioQueue() {
     m_write = 0;
     m_read = 0;
@@ -40,10 +60,15 @@ AudioQueue::AudioQueue() {
 AudioQueue::~AudioQueue() {
     Close();
 }
+#endif
 
 void AudioQueue::Close() {
+#ifdef PIRATES_MODERN
+    Reset();
+#else
     m_write = 0;
     m_read = 0;
+#endif
     if (!OutputAudioQueueRemarksF(RL_Info, "Audio Queue statistics")) {
         return;
     }
@@ -68,6 +93,57 @@ void AudioQueue::Close() {
     }
 }
 
+#ifdef PIRATES_MODERN
+bool AudioQueue::Post(AudioCommand command) {
+    if (!IsAudioAvailable()) {
+        return false;
+    }
+    command.time = timeGetTime();
+    EnterCriticalSection(&m_lock);
+    m_posted.push_back(command);
+    int waiting = (int)m_posted.size();
+    InterlockedIncrement(&m_outstanding);
+    LeaveCriticalSection(&m_lock);
+    if (waiting > s_maxQueueSize) {
+        s_maxQueueSize = waiting;
+    }
+    if (waiting == AUDIO_QUEUE_WAKE_AT) {
+        SetEvent(m_wake);
+    }
+    return true;
+}
+
+void AudioQueue::Process() {
+    static DWORD s_lastRound = timeGetTime();
+    DWORD now = timeGetTime();
+    // Woken early by Post, a round comes sooner than the period: not late.
+    int late = (int)(now - s_lastRound) - AUDIO_THREAD_PERIOD_MS;
+    s_lastRound = now;
+    if (late > s_maxThreadDelay) {
+        s_maxThreadDelay = late;
+    }
+    if (late > AUDIO_DELAY_BUCKET_MS) {
+        s_totalThreadDelay += late;
+    }
+    EnterCriticalSection(&m_lock);
+    m_taken.swap(m_posted);
+    LeaveCriticalSection(&m_lock);
+    for (size_t i = 0; i < m_taken.size(); i++) {
+        int delay = timeGetTime() - m_taken[i].time;
+        if (delay > s_maxQueueDelay) {
+            s_maxQueueDelay = delay;
+        }
+        int bucket = delay / AUDIO_DELAY_BUCKET_MS;
+        if (bucket > AUDIO_DELAY_BUCKETS - 1) {
+            bucket = AUDIO_DELAY_BUCKETS - 1;
+        }
+        s_delayHistogram[bucket]++;
+        ExecuteAudioCommand(m_taken[i]);
+        InterlockedDecrement(&m_outstanding);
+    }
+    m_taken.clear();  // keeps its capacity for the next round
+}
+#else
 bool AudioQueue::Post(AudioCommand command) {
     if (!IsAudioAvailable()) {
         return false;
@@ -112,6 +188,7 @@ void AudioQueue::Process() {
         m_read = (m_read + 1) % AUDIO_QUEUE_SIZE;
     }
 }
+#endif
 
 // The queued resume: plays the sound again; markStart sets the music start time.
 static __forceinline void ResumeQueuedSound(Sound** handle, bool markStart) {

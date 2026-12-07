@@ -38,6 +38,17 @@ void AudioThread::Run() {
         GetAudioSystem().Update();
         ReleaseMutex(g_audioManager.m_contextMutex.m_handle);
         Thread* current = Thread::Current();
+#ifdef PIRATES_MODERN
+        // Woken early when the game has queued enough (AudioQueue::Post), else every period.
+        if (current != NULL && current->m_state != TS_Created && current->m_state != TS_Exiting) {
+            HANDLE events[2] = {current->m_stopEvent, g_audioManager.m_queue.m_wake};
+            if (WaitForMultipleObjects(2, events, FALSE, AUDIO_THREAD_PERIOD_MS) == WAIT_OBJECT_0) {
+                current->ExitIfCurrent();
+            }
+        } else {
+            WaitForSingleObject(g_audioManager.m_queue.m_wake, AUDIO_THREAD_PERIOD_MS);
+        }
+#else
         if (current != NULL && current->m_state != TS_Created && current->m_state != TS_Exiting) {
             if (WaitForSingleObject(current->m_stopEvent, AUDIO_THREAD_PERIOD_MS) == WAIT_OBJECT_0) {
                 current->ExitIfCurrent();
@@ -45,6 +56,7 @@ void AudioThread::Run() {
         } else {
             SleepEx(AUDIO_THREAD_PERIOD_MS, FALSE);
         }
+#endif
     }
 }
 
@@ -94,8 +106,12 @@ bool AudioManager::Init() {
     }
     g_audioSystem.FreeNameLists(false);
     LoadSoundContext(SC_Generic, -2);
+#ifdef PIRATES_MODERN
+    m_queue.Reset();
+#else
     m_queue.m_write = 0;
     m_queue.m_read = 0;
+#endif
     m_thread = new AudioThread;
     SetThreadPriority(m_thread->m_handle, THREAD_PRIORITY_HIGHEST);
     m_thread->Start(NULL);
