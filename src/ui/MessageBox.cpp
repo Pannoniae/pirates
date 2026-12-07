@@ -381,7 +381,12 @@ void DrawContinueButton(int y, bool noHover, int x, int regionId)
         g_continueButtonAnimationMs = 0;
         g_continueButtonAnimation = animation;
     } else {
+#ifdef PIRATES_MODERN
+        // The frame's whole ms with the fraction carried (platform/MovieAndGamepad.cpp's UpdateInputLogTime).
+        g_continueButtonAnimationMs += g_elapsedScaledInputLogTimeMs;
+#else
         g_continueButtonAnimationMs += (int)(g_elapsedScaledInputLogTimeSecs * 1000.0f);
+#endif
     }
     int below = g_continueButtonModel.m_height * 3 / 5 - g_interfaceHeight + y + 14;
     if (below < 0) {

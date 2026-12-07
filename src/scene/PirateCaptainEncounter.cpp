@@ -139,7 +139,12 @@ void BeginPirateCaptainScene(int cityIndex, int captain)
 
 void DrawPirateCaptainScene()
 {
+#ifdef PIRATES_MODERN
+    // The frame's whole ms with the fraction carried (platform/MovieAndGamepad.cpp's UpdateInputLogTime).
+    int elapsedMs = g_elapsedScaledInputLogTimeMs;
+#else
     int elapsedMs = (int)(g_elapsedScaledInputLogTimeSecs * 1000.0f);
+#endif
     g_pirateCaptainAnimationMs += elapsedMs;
     s_pirateCaptainSceneMs += elapsedMs;
     DrawHudQuad(s_spPirateCaptainBackdrop, 0, 0, DESIGN_WIDTH, DESIGN_HEIGHT, 0, 0, g_hudWidth, g_hudHeight,

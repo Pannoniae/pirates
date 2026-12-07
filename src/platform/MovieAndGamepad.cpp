@@ -109,7 +109,13 @@ void UpdateInputLogTime(bool paused) {
     }
     g_currentScaledInputLogTimeSecs += g_elapsedScaledInputLogTimeSecs;
     g_currentScaledInputLogTimeMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0);
-    g_elapsedScaledInputLogTimeMs = (int)(g_elapsedScaledInputLogTimeSecs * 1000.0);
+    // The frame's whole milliseconds with the fraction carried to the next frame, so that what adds them up keeps
+    // the clock's pace: cut off each frame they lost up to 1 ms a frame (a seventh of the time at 144 frames a second)
+    // and came out 6 and 7 by turns, which showed as stutter in what they animate.
+    static double s_elapsedMsCarry;
+    double elapsedMs = g_elapsedScaledInputLogTimeSecs * 1000.0 + s_elapsedMsCarry;
+    g_elapsedScaledInputLogTimeMs = (int)elapsedMs;
+    s_elapsedMsCarry = elapsedMs - g_elapsedScaledInputLogTimeMs;
 #else
     // Each double operation rounded as the original's 24-bit x87 rounds it (0xaafd0; core/MathUtil.h X87Single).
     g_elapsedInputLogTimeSecs = g_previousInputLogTimeSecs != 0.0 ? X87Single(now - g_previousInputLogTimeSecs) : 0.0;
