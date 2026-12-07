@@ -168,7 +168,11 @@ static __forceinline void ShuffleCities(int* order)
     for (int i = 0; i < CITY_COUNT; i++) {
         order[i] = i;
     }
+#ifdef PIRATES_MODERN
+    srand((unsigned int)GetElapsedTimeMs());  // a seed: whole ms
+#else
     srand(GetElapsedTimeMs());
+#endif
     for (int i = 0; i < CITY_COUNT; i++) {
         int other = rand() % CITY_COUNT;
         int swap = order[i];

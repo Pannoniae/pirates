@@ -16,8 +16,9 @@ enum {
     SHIP_HAIL_PERCENT_MAX = 400,
 };
 extern int g_shipHailPercent;
-// SailingRender's calls, paused or not: the pad's zoom takes a level a frame (input/Input.cpp).
-extern int g_sailingRenderFrame;
+// SailingRender's calls, paused or not: a count of drawn frames, not for timing (nothing reads it since the pad's
+// zoom went on the clock, input/Input.cpp).
+extern int g_sailingDrawnFrames;
 // The overhead view's camera stops at its nearest and farthest distance while the zoom level goes on; a step of the
 // level (-1 in, +1 out) is taken only when the camera can reach that level's distance, so it eases to a stop at either
 // end. The chase view takes every level.

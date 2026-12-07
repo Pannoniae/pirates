@@ -7,6 +7,14 @@
 
 class SceneModel;
 
+// The creatures' clock stamps and ages, in ms of g_currentScaledInputLogTimeMs: exact in the modern build (whole ms
+// held their animations above 1000 frames a second).
+#ifdef PIRATES_MODERN
+typedef double SeaLifeMs;
+#else
+typedef int SeaLifeMs;
+#endif
+
 // The dolphins and gulls (parrot.kfm) about the flagship on the world map. Ini.ini sets how many of each there may
 // be (MaxDolphinz / MaxGullz), how often a new one comes (one frame in DolphinzFreq / GullzFreq) and where:
 // dolphins further from land than DolphinzStartAt, gulls within GullzEndAt of it (g_distFromLandMap). Each kind
@@ -31,7 +39,7 @@ public:
     virtual void OnRemove() {}
 
     unsigned int m_lifetimeMs;  // a dolphin leaves once it has been out this long
-    int m_startMs;              // g_currentScaledInputLogTimeMs at Start
+    SeaLifeMs m_startMs;        // g_currentScaledInputLogTimeMs at Start
     NiPoint3 m_position;
     NiPoint3 m_direction;       // of travel; a gull's is not kept at unit length
     float m_speed;              // world units a frame
@@ -60,12 +68,12 @@ public:
     virtual void Start();
     virtual void Update();
 
-    int m_stateStartMs;
+    SeaLifeMs m_stateStartMs;
     NiPoint3 m_offset;            // from the flagship
     int m_unused44[3];
     float m_opacity;              // 0..1
     bool m_bSplashPending;        // the leap has not splashed yet
-    int m_splashStartMs;          // 0: no splash playing
+    SeaLifeMs m_splashStartMs;    // 0: no splash playing
     int m_heading;                // the model's, turned a tenth of the way to the flagship's each frame
     NiPoint3 m_splashPosition;
 
@@ -89,7 +97,7 @@ public:
     virtual void Update();
 
     NiPoint3 m_home;
-    int m_stateStartMs;
+    SeaLifeMs m_stateStartMs;
     int m_unused44;
     int m_heading;      // the flagship's while the gull follows it; not read
     bool m_bGoingHome;

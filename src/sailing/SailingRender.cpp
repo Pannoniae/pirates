@@ -110,7 +110,7 @@ static const int s_overheadNearPlaneMin = 200;  // the overhead view's nearest n
 #endif
 
 #ifdef PIRATES_MODERN
-int g_sailingRenderFrame;
+int g_sailingDrawnFrames;
 
 // The overhead view's camera distance at a zoom level, before SailingRender clamps it.
 static const int s_overheadCameraNearest = 500;
@@ -156,7 +156,7 @@ static double s_stormDriftCarryY;
 void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
 {
 #ifdef PIRATES_MODERN
-    g_sailingRenderFrame++;
+    g_sailingDrawnFrames++;
     double ticks = SailingFrameTicks();
     int crossed = SailingTicksCrossed();
 #endif
@@ -434,7 +434,7 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
             DrawModelAtF(&g_burningSmokeModels[BURNING_SMOKE_MEDIUM], (float)(g_ships[0].xPosHi / (double)HI_PER_MED),
                          (float)(g_ships[0].yPosHi / (double)HI_PER_MED), (float)((hullSize * 10 - 10) / 50),
                          g_ships[0].heading + ANGLE_HALF_TURN, ANGLE_DEGREES(20), 0, -1,
-                         (int)(g_currentScaledInputLogTimeSecs * 1000.0f), hullSize * 8 + 20);
+                         g_currentScaledInputLogTimeMs, hullSize * 8 + 20);
 #else
             DrawModelAt(&g_burningSmokeModels[BURNING_SMOKE_MEDIUM], g_ships[0].xPosHi / HI_PER_MED,
                         g_ships[0].yPosHi / HI_PER_MED,
@@ -993,7 +993,11 @@ telescopeDone:
             }
         }
         if (storm) {
+#ifdef PIRATES_MODERN
+            double timeMs = g_currentScaledInputLogTimeMs;  // exact: the storm's animation
+#else
             int timeMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
+#endif
             g_stormModel.Draw(g_stormXMed[0], g_stormYMed[0], 300, MakeEulerRotation(0.0f, 0.0f, 0.0f),
                               g_mapViewScale * 80, 0, timeMs);
             float scale = g_stormModel.GetRoot()->GetScale();

@@ -211,8 +211,8 @@ void SeaDolphin::Update()
 #endif
     SeaLifeNode* node = g_seaLife.m_pHead->next;
     rand();
-    int elapsed = g_currentScaledInputLogTimeMs - m_stateStartMs;
-    int sinceSplash = g_currentScaledInputLogTimeMs - m_splashStartMs;
+    SeaLifeMs elapsed = g_currentScaledInputLogTimeMs - m_stateStartMs;
+    SeaLifeMs sinceSplash = g_currentScaledInputLogTimeMs - m_splashStartMs;
     int playerX = g_ships[0].xPosHi / HI_PER_MED;
     int playerY = g_ships[0].yPosHi / HI_PER_MED;
     switch (m_state) {
@@ -332,7 +332,11 @@ void SeaDolphin::Update()
 #else
         m_offset.z -= s_dolphinRiseStep;
 #endif
+#ifdef PIRATES_MODERN
+        m_opacity = (float)((s_dolphinDiveMs - elapsed) * 0.000444444449f);
+#else
         m_opacity = ((float)s_dolphinDiveMs - elapsed) * 0.000444444449f;
+#endif
         if (elapsed > s_dolphinDiveMs) {
             m_bDone = true;
             return;
@@ -474,7 +478,11 @@ void SeaGull::Update()
     float steps = (float)ticks;
 #endif
     SeaLifeNode* node = g_seaLife.m_pHead->next;
+#ifdef PIRATES_MODERN
+    double elapsed = g_currentScaledInputLogTimeMs - m_stateStartMs;
+#else
     unsigned int elapsed = g_currentScaledInputLogTimeMs - m_stateStartMs;
+#endif
     NiPoint3 jitter(0.0f, 0.0f, 0.0f);
     int heading = g_ships[0].heading;
     NiPoint3 toPoint = NiPoint3(

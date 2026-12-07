@@ -542,9 +542,15 @@ features:
                         *size * 4);
             x = *xLo;
             y = *yLo;
+#ifdef PIRATES_MODERN
+            // Exact: whole ms stepped the sway above 1000 frames a second.
+            DrawModelAt(&g_landmarkModels[LANDMARK_MODEL_HANGING_SKELETON], x * MED_PER_LO, y * MED_PER_LO,
+                        LandmarkCellHeight(x, y), 0, 0, 0, -1, g_currentScaledInputLogTimeMs / 2, *size * 4);
+#else
             DrawModelAt(&g_landmarkModels[LANDMARK_MODEL_HANGING_SKELETON], x * MED_PER_LO, y * MED_PER_LO,
                         LandmarkCellHeight(x, y), 0, 0, 0, -1, (unsigned int)g_currentScaledInputLogTimeMs / 2,
                         *size * 4);
+#endif
             break;
         }
         case MFE_PalmTrees:
@@ -882,8 +888,14 @@ void DrawMapShip(int shipIndex)
         model->SetSailSpread(((s.flags & SF_Plundered) || s.hullDamage >= s_sinkingHull) ? s_capturedSailSpread
                                                                                                  : 100);
         model->SetAnimationTime(SHA_SailTrim, s.sailTrimTimeMs);
+#ifdef PIRATES_MODERN
+        // The flags at exact times: whole ms stepped them above 1000 frames a second.
+        model->SetAnimationTime(SHA_MainFlag, g_currentScaledInputLogTimeMs / 2);
+        model->SetAnimationTime(SHA_AftFlag, g_currentScaledInputLogTimeMs / 3);
+#else
         model->SetAnimationTime(SHA_MainFlag, (unsigned int)g_currentScaledInputLogTimeMs / 2);
         model->SetAnimationTime(SHA_AftFlag, (unsigned int)g_currentScaledInputLogTimeMs / 3);
+#endif
         model->SetZRotation(g_windFromHeading - s.heading - ANGLE_HALF_TURN);
         // The captain's figure on the deck of a top pirate's or a villain's ship.
         int shipFlags = s.flags;
@@ -928,7 +940,11 @@ void DrawMapShip(int shipIndex)
     }
     if (s.hullDamage >= s_damageSmokeHull) {
         int shipSize = g_shipTypes[s.type].size;
+#ifdef PIRATES_MODERN
+        double timeMs = g_currentScaledInputLogTimeMs;  // exact: the smoke's animation
+#else
         int timeMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
+#endif
         modelSize = shipSize * 8 + 20;
 #ifdef PIRATES_MODERN
         // Where the ship is drawn, to the fraction of a unit (in whole units it stepped behind the ship).

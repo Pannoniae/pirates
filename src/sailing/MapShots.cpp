@@ -129,8 +129,9 @@ void UpdateMapShots()
                                                shot.flightFrames * 1000 / s_shotArcDivisor)
                     + shot.z;
             SceneModel* ball = g_shotModels[0].Draw(x, y, z, MakeEulerRotation(0.0f, 0.0f, 0.0f), s_shotSize, -1, 0);
-            DrawModelAt(&g_smokeTrailModel, shot.x, shot.y, z, 0, 0, 0, -1,
-                        (int)(g_currentScaledInputLogTimeSecs * 1000.0f), s_shotTrailSize);
+            // Exact: the trail's animation.
+            DrawModelAt(&g_smokeTrailModel, shot.x, shot.y, z, 0, 0, 0, -1, g_currentScaledInputLogTimeMs,
+                        s_shotTrailSize);
             g_cannonBallShadowModel.Draw(shot.x, shot.y, 0, MakeEulerRotation(0.0f, 0.0f, 0.0f), s_shotShadowSize, -1,
                                          0);
             int variant = i % CANNON_EFFECT_VARIANTS;

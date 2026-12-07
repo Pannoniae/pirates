@@ -572,7 +572,12 @@ void PlayCareer(int quickStart)
             g_framesToSkip++;
             g_hintFlags |= HF_GaveFameHint;
         }
+#ifdef PIRATES_MODERN
+        // Whole ms for the debug line only: the world moves on SailingFrameTicks.
+        g_sailingFrameMs = (int)g_elapsedScaledInputLogTimeMs;
+#else
         g_sailingFrameMs = g_elapsedScaledInputLogTimeMs;
+#endif
 #ifdef PIRATES_MODERN
         // No wait: a frame lasts as long as it takes (render/FramePacing.h's limit) and the world moves by its time.
         EndSailingFrame();
