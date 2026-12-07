@@ -187,7 +187,8 @@ void UpdateDolphins()
                                                                   s_dolphinLandLookAhead)),
                         false) != 0) {
 #ifdef PIRATES_MODERN
-                    d.heading += s_dolphinTenDegrees * crossed;
+                    // Ten degrees a tick over the frame's ticks (once a crossed tick, it turned in 32 Hz jumps).
+                    d.heading += (int)(s_dolphinTenDegrees * ticks);
 #else
                     d.heading += s_dolphinTenDegrees;
 #endif

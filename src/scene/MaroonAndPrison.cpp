@@ -332,8 +332,15 @@ void MaroonOnDesertIsland(int shipIndex)
             shipY += g_elapsedScaledInputLogTimeSecs * MAROON_SHIP_SPEED_Y;
             g_ships[shipIndex].heading = MAROON_SHIP_HEADING;
             shipX -= g_elapsedScaledInputLogTimeSecs * MAROON_SHIP_SPEED_X;
+#ifdef PIRATES_MODERN
+            // The phase with the fraction of its 80ths of a second (whole ones held it still above 80 frames a second).
+            int rock = SafeGetAxisAlignedDistance(
+                (int)(unsigned int)(long long)(g_currentScaledInputLogTimeSecs * 80.0 * MAROON_ROCK_STEP),
+                MAROON_ROCK_AMPLITUDE);
+#else
             int rock = SafeGetAxisAlignedDistance((int)(g_currentScaledInputLogTimeSecs * 80.0f) * MAROON_ROCK_STEP,
                                                   MAROON_ROCK_AMPLITUDE);
+#endif
             int angleZ = SafeGetAxisAlignedDistance(ANGLE_QUARTER_TURN, rock);
             int angleY = SafeGetAxisAlignedDistance(0, rock * 4 / g_shipTypes[g_ships[shipIndex].type].size);
             SceneModel* placed = DrawModelAt(spShip, (int)shipX, (int)shipY, 0, MAROON_SHIP_ANGLE_X, angleY, angleZ,

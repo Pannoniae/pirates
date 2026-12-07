@@ -1193,9 +1193,17 @@ void DrawShipwrightScene()
     for (int i = 0; i < FLEET_SIZE; ++i) {
         int x = i * s_shipwrightSlotWidth;
         if (s_shipwrightScroll - x >= -3201 && s_shipwrightScroll - x <= 801 && s_shipwrightFleetModels[i] != NULL) {
+#ifdef PIRATES_MODERN
+            // The phase on the clock's 16 ms with their fraction (in whole 16 ms it held still for frames above
+            // 62.5 a second), wrapped as the original's unsigned product.
+            int roll = SafeGetAxisAlignedDistance(
+                (int)(unsigned int)(long long)((g_currentScaledInputLogTimeSecs * (1000.0 / 16) + i * 100) * 0xb60b60),
+                0x2222222);
+#else
             int roll = SafeGetAxisAlignedDistance((((unsigned int)g_currentScaledInputLogTimeMs >> 4) + i * 100) *
                                                       0xb60b60,
                                                   0x2222222);
+#endif
             int size = g_shipTypes[g_ships[i].type].size;
             if (size < 5) {
                 size = 5;
