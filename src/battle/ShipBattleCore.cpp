@@ -1479,9 +1479,11 @@ int DoShipBattleCore(int forReal)
                                 ball.altitude = fromAltitude + (int)((ball.altitude - fromAltitude) * first);
                             }
                         }
-                        // The original's ball is looked at where it is drawn, as the original does each frame, its
-                        // chance a frame (1 in progress / 2) taken over the frame's ticks: at any frame rate the ball
-                        // is as likely to hit a second that it is over the hull.
+                        // The original's ball is tested once a nominal tick, as the original tests it once a frame: for
+                        // each progress the frame passed into, its roll (1 in progress / 2) and then the ball where it
+                        // is drawn. Tested every frame instead, the ball would be caught crossing a narrow hull that
+                        // the original's tick positions (a step, 10 scene units, apart) step over, and from progress 3
+                        // down, where the roll always passes, it hits more the higher the frame rate.
                         bool hits[BATTLE_SIDE_SLOTS] = {false, false, false, false};
                         bool anyHit = false;
                         if (g_battleShotSpeed > 1) {
@@ -1489,21 +1491,27 @@ int DoShipBattleCore(int forReal)
                                 hits[fastTarget] = true;
                                 anyHit = true;
                             }
-                        } else if (!paused && ball.progress < s_ballHitWindow && ball.progress >= 0) {
-                            int chance = ball.progress / 2;
-                            for (int target = 0; target < BATTLE_SIDE_SLOTS; target++) {
-                                if (!(g_battleShips[(1 - side) * BATTLE_SIDE_SLOTS + target].flags & BSF_InBattle)) {
+                        } else if (!paused) {
+                            for (int progress = (int)floor(fromProgress) - 1; progress >= ball.progress && !anyHit;
+                                 progress--) {
+                                if (progress >= s_ballHitWindow || progress < 0) {
                                     continue;
                                 }
-                                if (chance > 0 && !ChanceOverFrame(1.0 / chance, g_battleTicks)) {
-                                    continue;
+                                int chance = progress / 2;
+                                for (int target = 0; target < BATTLE_SIDE_SLOTS; target++) {
+                                    if (!(g_battleShips[(1 - side) * BATTLE_SIDE_SLOTS + target].flags & BSF_InBattle)) {
+                                        continue;
+                                    }
+                                    if (chance > 0 && rand() % chance != 0) {
+                                        continue;
+                                    }
+                                    if (!ModelsCollide(g_cannonBallModels[side][slot][i],
+                                                       g_battleHullModels[1 - side][target])) {
+                                        continue;
+                                    }
+                                    hits[target] = true;
+                                    anyHit = true;
                                 }
-                                if (!ModelsCollide(g_cannonBallModels[side][slot][i],
-                                                   g_battleHullModels[1 - side][target])) {
-                                    continue;
-                                }
-                                hits[target] = true;
-                                anyHit = true;
                             }
                         }
                         if (anyHit) {
