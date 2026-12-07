@@ -405,7 +405,7 @@
  protected:
 --- a/CoreLibs/NiAnimation/NiTransformController.cpp
 +++ b/CoreLibs/NiAnimation/NiTransformController.cpp
-@@ -70,6 +70,47 @@
+@@ -70,6 +70,53 @@
      {
          return new NiBlendTransformInterpolator(bManagerControlled, 
              fWeightThreshold, ucArraySize);
@@ -426,15 +426,20 @@
 +    ForceNextUpdate();
 +    Update(fTime);
 +
++    // A channel of a pre-10.1.0.104 file whose keys all hold one value was collapsed at load into a pose with no
++    // keys (NiTransformController::LinkObject -> NiTransformInterpolator::Collapse); 1.1.2 kept the keys, so it
++    // blends like a keyed channel. A channel the data never keyed holds no pose and is left alone, as in 1.1.2.
 +    NiTransformInterpolator* pkKeys = NiDynamicCast(NiTransformInterpolator,
 +        m_spInterpolator);
 +    float fFrom = 1.0f - fRatio;
-+    if (!pkKeys || pkKeys->GetNumPosKeys() != 0)
++    if (!pkKeys || pkKeys->GetNumPosKeys() != 0 ||
++        pkKeys->GetChannelPosed(NiTransformInterpolator::POSITION))
 +    {
 +        pkTarget->SetTranslate(kFromTranslate * fFrom +
 +            pkTarget->GetTranslate() * fRatio);
 +    }
-+    if (!pkKeys || pkKeys->GetNumRotKeys() != 0)
++    if (!pkKeys || pkKeys->GetNumRotKeys() != 0 ||
++        pkKeys->GetChannelPosed(NiTransformInterpolator::ROTATION))
 +    {
 +        NiQuaternion kTo;
 +        kTo.FromRotation(pkTarget->GetRotate());
@@ -446,7 +451,8 @@
 +        NiQuaternion::Slerp(fRatio, kFromRotate, kTo).ToRotation(kRotate);
 +        pkTarget->SetRotate(kRotate);
 +    }
-+    if (!pkKeys || pkKeys->GetNumScaleKeys() != 0)
++    if (!pkKeys || pkKeys->GetNumScaleKeys() != 0 ||
++        pkKeys->GetChannelPosed(NiTransformInterpolator::SCALE))
 +    {
 +        pkTarget->SetScale(NiAbs(pkTarget->GetScale() * fRatio +
 +            fFrom * fFromScale));
