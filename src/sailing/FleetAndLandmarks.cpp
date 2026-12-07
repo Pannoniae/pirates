@@ -18,6 +18,9 @@
 #include "battle/BattleShipMotion.h"
 #include "cheats/CheatCommands.h"
 #include "core/Angles.h"
+#ifdef PIRATES_MODERN
+#include "core/FrameTime.h"
+#endif
 #include "core/Remarks.h"
 #include "core/TextFormat.h"
 #include "game/Challenge.h"
@@ -173,6 +176,46 @@ int GetSailTrimTime(int shipIndex, int shipType, int windFromHeading, int headin
     }
     return (time + lengthMs) % lengthMs;
 }
+
+#ifdef PIRATES_MODERN
+// An amount of whole ms over a frame, rounded down or up at random by its fraction, so that the frames of a second
+// move it as far as the original's ticks did (a trim time is whole ms; cut off, a short frame's share was 0).
+static int RoundTrimShare(double amount)
+{
+    double whole = floor(amount);
+    return (int)whole + (rand() * (1.0 / (RAND_MAX + 1.0)) < amount - whole ? 1 : 0);
+}
+
+int GetSailTrimTimeOverFrame(int shipIndex, int shipType, int windFromHeading, int heading, int timeMs, double ticks)
+{
+    if ((g_gameFlags & GF_Paused) || ticks <= 0.0) {
+        return timeMs;
+    }
+    SceneModelAnimation* trim = g_shipTypeModels[shipType % SHIP_KINDS].GetAnimation(SHA_SailTrim);
+    int lengthMs = (int)((trim != NULL ? trim->m_duration : 0.0f) * 1000.0f);
+    if (lengthMs == 0) {
+        return timeMs;
+    }
+    int angle = (unsigned int)(windFromHeading - heading - ANGLE_HALF_TURN) >> 16;
+    int offset = (((unsigned short)angle * lengthMs >> 16) - timeMs + lengthMs) % lengthMs;
+    if (offset > lengthMs / 2) {
+        offset -= lengthMs;
+    }
+    int time = RoundTrimShare(offset * EaseOverFrame(1.0 / 16, ticks)) + timeMs;
+    if (abs(angle) > (int)s_trimLuffFrom && angle < (int)s_trimLuffTo) {
+        time = RoundTrimShare((rand() % 3000 - timeMs + 6000) * EaseOverFrame(1.0 / 8, ticks)) + timeMs;
+        if (shipIndex == 0) {
+            g_bSailsLuffing = true;
+        }
+    } else if (shipIndex == 0) {
+        g_bSailsLuffing = false;
+    }
+    if (g_gameFlags & GF_InLandingParty) {
+        g_bSailsLuffing = false;
+    }
+    return ((time % lengthMs) + lengthMs) % lengthMs;
+}
+#endif
 
 void CheckShipsOnReef(int xLo, int yLo, int fleetRange, int otherRange, bool steerAway)
 {
@@ -801,11 +844,9 @@ void DrawMapShip(int shipIndex)
     }
     int seaLevel = (int)g_pWater->m_height;
 #ifdef PIRATES_MODERN
-    // A tick's trim, for each tick the frame crosses (the sea battle's own call is a tick of its own).
-    for (int tick = SailingTicksCrossed(); tick > 0; tick--) {
-        s.sailTrimTimeMs = (short)GetSailTrimTime(shipIndex, type % SHIP_KINDS, g_windFromHeading, s.heading,
-                                                  s.sailTrimTimeMs);
-    }
+    // The trim eased over the frame's share of a tick, every frame (once a crossed tick it moved in 32 Hz steps).
+    s.sailTrimTimeMs = (short)GetSailTrimTimeOverFrame(shipIndex, type % SHIP_KINDS, g_windFromHeading, s.heading,
+                                                       s.sailTrimTimeMs, SailingFrameTicks());
 #else
     s.sailTrimTimeMs = (short)GetSailTrimTime(shipIndex, type % SHIP_KINDS, g_windFromHeading, s.heading,
                                               s.sailTrimTimeMs);

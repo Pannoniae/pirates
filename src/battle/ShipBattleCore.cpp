@@ -898,11 +898,10 @@ int DoShipBattleCore(int forReal)
                         wakeModel = placedHull;
                     } else {
 #ifdef PIRATES_MODERN
-                        // The trim eases a step a tick: a step for each whole tick the frame crossed.
-                        for (int tick = g_battleWholeTicks; tick > 0; tick--) {
-                            ship.sailTrimTimeMs = GetSailTrimTime(side, (eShipType)ship.type, g_battleWindFromHeading,
-                                                                  ship.heading, ship.sailTrimTimeMs);
-                        }
+                        // The trim eased over the frame's share of a tick, every frame.
+                        ship.sailTrimTimeMs = GetSailTrimTimeOverFrame(side, (eShipType)ship.type,
+                                                                       g_battleWindFromHeading, ship.heading,
+                                                                       ship.sailTrimTimeMs, g_battleTicks);
 #else
                         ship.sailTrimTimeMs = GetSailTrimTime(side, (eShipType)ship.type, g_battleWindFromHeading,
                                                       ship.heading, ship.sailTrimTimeMs);

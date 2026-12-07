@@ -26,5 +26,10 @@ void RemoveShipAndCargoFromFleet(int shipIndex);
 // the wind from windFromHeading: eased a sixteenth of the way from timeMs towards the point of sail; with the wind from
 // ahead the sails flap at random (and for the flagship at sea g_bSailsLuffing is set). Unchanged while paused.
 int GetSailTrimTime(int shipIndex, int shipType, int windFromHeading, int heading, int timeMs);
+#ifdef PIRATES_MODERN
+// The same over a frame of `ticks` of the caller's ~31 ms tick (fractional; 0 while paused): the share of the way the
+// original's ticks would have eased it, every frame, so that the sails move smoothly at any frame rate.
+int GetSailTrimTimeOverFrame(int shipIndex, int shipType, int windFromHeading, int heading, int timeMs, double ticks);
+#endif
 
 #endif
