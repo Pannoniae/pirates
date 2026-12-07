@@ -8,6 +8,9 @@
 #include "battle/BattleSetup.h"
 #include "battle/BattleShipMotion.h"
 #include "core/Angles.h"
+#ifdef PIRATES_MODERN
+#include "core/FrameTime.h"
+#endif
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
 #include "game/Challenge.h"
@@ -63,6 +66,13 @@ static int s_shipwrightPlayerAnimationStart;
 // The fleet scrolls past the dock, 800 units a slot, towards the ship shown.
 static int s_shipwrightScroll;
 static int s_shipwrightScrollRate;
+#ifdef PIRATES_MODERN
+// The original's loop drew as fast as the present let it (no wait; in full screen the display's refresh, mostly
+// 60 Hz), stepping the scroll a frame: it is stepped on the frame's time in frames of that length, kept in full.
+static const double SHIPWRIGHT_FRAME_MS = 1000.0 / 60.0;
+static double s_shipwrightScrollFull;
+static double s_shipwrightScrollRateFull;
+#endif
 
 static const int s_shipwrightScreenId = SCREEN_WORLD_GLOW | SCREEN_DRAW_SKY | SCREEN_DRAW_WATER |
     SCREEN_DRAW_MODELS | SCREEN_DRAW_SHADOWS | SCREEN_DRAW_ACTORS | SCREEN_DRAW_INTERFACE |
@@ -217,6 +227,10 @@ Shipwright::Shipwright(int upgrade, int cityIndex)
     s_shipwrightPlayerAnimation = SPA_Idle;
     s_shipwrightScrollRate = 0;
     s_shipwrightScroll = 0;
+#ifdef PIRATES_MODERN
+    s_shipwrightScrollRateFull = 0.0;
+    s_shipwrightScrollFull = 0.0;
+#endif
     m_upgrade = upgrade;
     m_cityIndex = cityIndex;
     m_selected = SA_None;
@@ -1143,9 +1157,27 @@ void DrawShipwrightScene()
     // The slot the fleet has scrolled nearest to: the player, the shipwright and the pouch stand at its dock once
     // the fleet has (almost) stopped.
     int dockSlot = (s_shipwrightScroll + s_shipwrightSlotWidth / 2) / s_shipwrightSlotWidth;
+#ifdef PIRATES_MODERN
+    // The scroll's turn rate a frame of SHIPWRIGHT_FRAME_MS, over this frame's share of one, in full; the ints keep
+    // the original's meaning (the rate a frame, for the settled test).
+    double ticks = FrameTicks(SHIPWRIGHT_FRAME_MS);
+    s_shipwrightScrollRateFull = StepTurnRateFrame(s_shipwrightScrollFull, s_shipwrightShip * s_shipwrightSlotWidth,
+                                                   s_shipwrightScrollRateFull, 10.0, 250.0, 0.0, ticks);
+    double scrollTarget = s_shipwrightShip * s_shipwrightSlotWidth;
+    double scrollNext = s_shipwrightScrollFull + s_shipwrightScrollRateFull * ticks;
+    if ((s_shipwrightScrollRateFull > 0.0 && scrollNext > scrollTarget) ||
+        (s_shipwrightScrollRateFull < 0.0 && scrollNext < scrollTarget)) {
+        scrollNext = scrollTarget;
+        s_shipwrightScrollRateFull = 0.0;
+    }
+    s_shipwrightScrollFull = scrollNext;
+    s_shipwrightScrollRate = (int)s_shipwrightScrollRateFull;
+    s_shipwrightScroll = (int)floor(s_shipwrightScrollFull + 0.5);
+#else
     s_shipwrightScrollRate = StepTurnRate(s_shipwrightScroll, s_shipwrightShip * s_shipwrightSlotWidth,
                                           s_shipwrightScrollRate, 10, 250, 0);
     s_shipwrightScroll += s_shipwrightScrollRate;
+#endif
     s_shipwrightModels[SWM_Scene]->Draw(-100, 1000, 0, MakeEulerRotation(0.0f, 0.0f, 0.0f), 50, -1, 0);
     if (s_shipwrightScrollRate >= -s_shipwrightSettledScrollRate &&
         s_shipwrightScrollRate <= s_shipwrightSettledScrollRate) {
