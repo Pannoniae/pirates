@@ -145,7 +145,10 @@ void PlayWeddingScene(int cityIndex, SceneModel* player, SceneModel* bride)
                     DrawLetterboxCaption(g_strBuffer);
                 }
                 RenderFrame(false, 0.0f, NULL);
+                // The modern build paces frames at the present (render/FramePacing.h).
+#ifndef PIRATES_MODERN
                 Sleep(5);
+#endif
                 timeMs = -startMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
             } while (timeMs <= durationMs);
         }
@@ -250,7 +253,10 @@ void PlayLostCityScene(SceneModel* player)
                     DrawLetterboxCaption(g_strBuffer);
                 }
                 RenderFrame(false, 0.0f, NULL);
+                // The modern build paces frames at the present (render/FramePacing.h).
+#ifndef PIRATES_MODERN
                 Sleep(5);
+#endif
                 timeMs = -startMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
             } while (timeMs < durationMs);
         }

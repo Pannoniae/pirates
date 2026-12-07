@@ -1261,6 +1261,8 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
     // The scroll keys' timing (s_mapKeyScrollMsPerStep): the time of the last frame and the part of a step owed.
     unsigned int keyScrollTimeMs = GetElapsedTimeMs();
     float keyScrollOwed = 0.0f;
+    // The same for the screen's edges.
+    float edgeScrollOwed = 0.0f;
     // The pad's ways to what the mouse points at: X the city list, Y the panel's buttons (zoom, scroll and the
     // filters), moved over by the arrows and pressed by A; B (or the same button) goes back to the map. The list is
     // kept between showings, so it opens on the city chosen last.
@@ -2162,18 +2164,43 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
             } else {
                 keyScrollOwed = 0.0f;
             }
-            if ((edges && g_cursorX < screenLeft + 2) || (arrowButtonScroll && input == INPUT_KEY_VIRTUAL + VK_LEFT)) {
+            // The screen's edges scroll by time as the held keys do (a step a frame went as fast as the page drew);
+            // the arrow buttons' presses are a step each.
+            bool edgeLeft = edges && g_cursorX < screenLeft + 2;
+            bool edgeRight = edges && g_cursorX >= screenLeft + screenWidth - 2;
+            bool edgeUp = edges && g_cursorY < screenTop + 2;
+            bool edgeDown = edges && g_cursorY >= screenTop + screenHeight - 2;
+            int edgeStep = 0;
+            if (edgeLeft || edgeRight || edgeUp || edgeDown) {
+                unsigned int edgeMs = elapsedMs > s_mapKeyScrollMaxFrameMs ? s_mapKeyScrollMaxFrameMs : elapsedMs;
+                edgeScrollOwed += (float)step * edgeMs / s_mapKeyScrollMsPerStep;
+                edgeStep = (int)edgeScrollOwed;
+                edgeScrollOwed -= edgeStep;
+            } else {
+                edgeScrollOwed = 0.0f;
+            }
+            if (edgeLeft) {
+                originX -= edgeStep;
+            }
+            if (edgeRight) {
+                originX += edgeStep;
+            }
+            if (edgeUp) {
+                originY -= edgeStep;
+            }
+            if (edgeDown) {
+                originY += edgeStep;
+            }
+            if (arrowButtonScroll && input == INPUT_KEY_VIRTUAL + VK_LEFT) {
                 originX -= step;
             }
-            if ((edges && g_cursorX >= screenLeft + screenWidth - 2)
-                || (arrowButtonScroll && input == INPUT_KEY_VIRTUAL + VK_RIGHT)) {
+            if (arrowButtonScroll && input == INPUT_KEY_VIRTUAL + VK_RIGHT) {
                 originX += step;
             }
-            if ((edges && g_cursorY < screenTop + 2) || (arrowButtonScroll && input == INPUT_KEY_VIRTUAL + VK_UP)) {
+            if (arrowButtonScroll && input == INPUT_KEY_VIRTUAL + VK_UP) {
                 originY -= step;
             }
-            if ((edges && g_cursorY >= screenTop + screenHeight - 2)
-                || (arrowButtonScroll && input == INPUT_KEY_VIRTUAL + VK_DOWN)) {
+            if (arrowButtonScroll && input == INPUT_KEY_VIRTUAL + VK_DOWN) {
                 originY += step;
             }
             if (heldX < -0.5f) {

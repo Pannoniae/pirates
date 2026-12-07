@@ -848,7 +848,10 @@ int ShowMessageBox(int x, int y, const char* image, unsigned int disabledOptions
         if (anchor != 0.0f) {
             g_pendingScreenFlash = -anchor;
         }
+        // The modern build paces frames at the present (render/FramePacing.h).
+#ifndef PIRATES_MODERN
         Sleep(10);
+#endif
     }
 
 done:

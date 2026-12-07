@@ -341,7 +341,10 @@ bool PlayIntroTavernShot(IntroTavernScene* scene, const char* background, int an
         }
         DrawIntroBars(scene);
         RenderFrame(false, 0.0f, NULL);
+        // The modern build paces frames at the present (render/FramePacing.h).
+#ifndef PIRATES_MODERN
         Sleep(5);
+#endif
         elapsedMs = -startMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
     }
     return false;
@@ -495,7 +498,10 @@ void PlayIntroTavern()
         WordWrap(s_introCaptionLineLength, 0);
         DrawIntroCaption();
         RenderFrame(false, 0.0f, NULL);
+        // The modern build paces frames at the present (render/FramePacing.h).
+#ifndef PIRATES_MODERN
         Sleep(5);
+#endif
         int previous = selected;
 #ifdef PIRATES_MODERN
         // While the pad is the device in use the mouse's resting place does not take the choice from it.

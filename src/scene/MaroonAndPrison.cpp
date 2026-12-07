@@ -363,7 +363,10 @@ void MaroonOnDesertIsland(int shipIndex)
             DrawContinueButton(g_hudHeight - 78, 0, g_hudWidth - 48, -1);
         }
         RenderFrame(false, 0.0f, NULL);
+        // The modern build paces frames at the present (render/FramePacing.h).
+#ifndef PIRATES_MODERN
         Sleep(5);
+#endif
         key = GetRawInput(NULL);
 #ifdef PIRATES_MODERN
     } while (key != VK_ESCAPE && key != VK_SPACE && key != VK_RETURN && g_clickButton == 0 && !g_bQuitting
@@ -489,7 +492,10 @@ void PlayPrisonIntro()
             PoseSceneCamera(s_spPrisonCamera, PRISON_ANIM_FIDGETS, timeMs);
             DrawLetterbox(s_spPrisonLetterbox);
             RenderFrame(false, 0.0f, NULL);
+            // The modern build paces frames at the present (render/FramePacing.h).
+#ifndef PIRATES_MODERN
             Sleep(5);
+#endif
             int nowMs = -startMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
             s_prisonSceneMs += nowMs - timeMs;
             timeMs = nowMs;
@@ -931,7 +937,10 @@ void PlayFoundPersonAnimationAndUpdateState(int relative, int daughterCity, bool
                     DrawLetterboxCaption(g_strBuffer);
                 }
                 RenderFrame(false, 0.0f, NULL);
+                // The modern build paces frames at the present (render/FramePacing.h).
+#ifndef PIRATES_MODERN
                 Sleep(5);
+#endif
                 timeMs = -startMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
             } while (timeMs < durationMs);
         }
@@ -1053,7 +1062,10 @@ void PlayTreasureDigScene()
                     DrawLetterboxCaption(g_strBuffer);
                 }
                 RenderFrame(false, 0.0f, NULL);
+                // The modern build paces frames at the present (render/FramePacing.h).
+#ifndef PIRATES_MODERN
                 Sleep(5);
+#endif
                 timeMs = -startMs - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
             } while (timeMs < durationMs);
         }

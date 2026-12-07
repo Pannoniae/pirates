@@ -488,7 +488,10 @@ bool RunControlsPage()
             PlayMenuSound(MNS_Select);
         }
         RenderFrame(false, 0.0f, NULL);
+        // The modern build paces frames at the present (render/FramePacing.h).
+#ifndef PIRATES_MODERN
         Sleep(10);
+#endif
     }
     FlushInput();
     if (g_pPauseMenu != NULL && g_pPauseMenu->m_widgets != NULL) {

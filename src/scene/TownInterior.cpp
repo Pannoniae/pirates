@@ -8,6 +8,9 @@
 #include "battle/BattleSetup.h"
 #include "core/Angles.h"
 #include "core/AssetIndex.h"
+#ifdef PIRATES_MODERN
+#include "core/FrameTime.h"
+#endif
 #include "core/MathUtil.h"
 #include "core/String.h"
 #include "duel/DuelSetup.h"
@@ -548,6 +551,37 @@ static const int TOWN_CUE_ARRIVED = 3;
 static const int TOWN_CUE_STRIDE = 2;
 // A resting character starts its idle animation on one frame in this many.
 static const int TOWN_IDLE_FIDGET_CHANCE = 30;
+#ifdef PIRATES_MODERN
+// The walking scene runs on the frame's time (core/FrameTime.h), TOWN_FRAME_MS being the frame it was made for: the
+// camera's four values and their rates in full, each slot's walk and animation time with the part of a unit or a
+// millisecond a frame leaves over. A camera value that differs from the one last written was set from outside (a new
+// target's heading wrapped, the scene reset) and is taken up as it is.
+static double s_townCameraValues[4];
+static double s_townCameraRatesFull[4];
+static int s_townCameraWritten[4];
+static double s_townCueStrideCarry[TSC_COUNT];
+static double s_townCueTimeCarry[TSC_COUNT];
+
+// One of the camera's values one frame further toward its target (StepTurnRate's acceleration 1, up to maxRate a
+// tick); it stops at the target rather than pass it in a long frame.
+static void StepTownCameraValue(int index, int& value, int target, int maxRate, double ticks)
+{
+    if (value != s_townCameraWritten[index]) {
+        s_townCameraValues[index] = value;
+    }
+    double& current = s_townCameraValues[index];
+    double& rate = s_townCameraRatesFull[index];
+    rate = StepTurnRateFrame(current, target, rate, 1.0, maxRate, 0.0, ticks);
+    double next = current + rate * ticks;
+    if ((rate > 0.0 && next > target) || (rate < 0.0 && next < target)) {
+        next = target;
+        rate = 0.0;
+    }
+    current = next;
+    value = (int)floor(current + 0.5);
+    s_townCameraWritten[index] = value;
+}
+#endif
 // g_tavernHighlightMask's bits: the patrons under the mouse, and the study's props.
 static const int TAVERN_HIGHLIGHT_RECRUITS = 0x1;
 static const int TAVERN_HIGHLIGHT_FOREIGNER = 0x2;
@@ -846,8 +880,11 @@ unsigned int DrawTownSceneCharacters()
     if (g_pendingScreenFlash < 0.0f && !startedShown) {
         g_pendingScreenFlash = 0.0f;
     }
+    // The modern build's frames are paced at the present (render/FramePacing.h); the animations run on the clock.
+#ifndef PIRATES_MODERN
     while (GetElapsedTimeMs() - g_sceneTimeMs < TOWN_FRAME_MS) {
     }
+#endif
     g_sceneTimeMs = GetElapsedTimeMs();
     s_townScenePrevHighlightMask = g_tavernHighlightMask;
     return g_sceneTimeMs;
@@ -873,6 +910,9 @@ unsigned int DrawTownScene()
 
     int walked = 0;
     bool busy = false;
+#ifdef PIRATES_MODERN
+    double ticks = FrameTicks(TOWN_FRAME_MS);
+#endif
     for (int slot = 0; slot < TSC_COUNT; slot++) {
         TownSceneCue& cue = g_townSceneCues[slot];
         TownSceneCue& target = g_townSceneCueTargets[slot];
@@ -886,6 +926,12 @@ unsigned int DrawTownScene()
             if (cue.heading > 180) {
                 cue.heading -= 360;
             }
+#ifdef PIRATES_MODERN
+            StepTownCameraValue(0, cue.x, target.x, 3, ticks);
+            StepTownCameraValue(1, cue.y, target.y, 3, ticks);
+            StepTownCameraValue(2, cue.animation, target.animation, 3, ticks);
+            StepTownCameraValue(3, cue.heading, target.heading, 5, ticks);
+#else
             s_townCameraRates[0] = StepTurnRate(cue.x, target.x, s_townCameraRates[0], 1, 3, 0);
             cue.x += s_townCameraRates[0];
             s_townCameraRates[1] = StepTurnRate(cue.y, target.y, s_townCameraRates[1], 1, 3, 0);
@@ -894,6 +940,7 @@ unsigned int DrawTownScene()
             cue.animation += s_townCameraRates[2];
             s_townCameraRates[3] = StepTurnRate(cue.heading, target.heading, s_townCameraRates[3], 1, 5, 0);
             cue.heading += s_townCameraRates[3];
+#endif
             continue;
         }
         if (g_bTownSceneCuesWalk) {
@@ -918,8 +965,20 @@ unsigned int DrawTownScene()
                     s_townSceneAnchorX[slot] = x;
                     s_townSceneAnchorY[slot] = cue.y;
                 }
+#ifdef PIRATES_MODERN
+                // TOWN_CUE_STRIDE a tick, the fraction of a unit carried to the next frame; a long frame stops on
+                // the target's line rather than walk past it.
+                double stride = TOWN_CUE_STRIDE * ticks + s_townCueStrideCarry[slot];
+                int whole = (int)stride;
+                s_townCueStrideCarry[slot] = stride - whole;
+                int stepX = g_dirToXOffset[direction] * whole;
+                int stepY = g_dirToYOffset[direction] * whole;
+                cue.x = abs(stepX) > adx ? target.x : x + stepX;
+                cue.y = abs(stepY) > ady ? target.y : cue.y + stepY;
+#else
                 cue.x = x + g_dirToXOffset[direction] * TOWN_CUE_STRIDE;
                 cue.y += g_dirToYOffset[direction] * TOWN_CUE_STRIDE;
+#endif
                 walked |= 1;
                 cue.animation = TOWN_STEP_WALK;
             } else {
@@ -951,10 +1010,25 @@ unsigned int DrawTownScene()
             lengthMs = AnimationLengthMs(g_townSceneModels[cue.character],
                                          g_townSceneCharacters[cue.character].animations[cue.animation]);
         }
+#ifdef PIRATES_MODERN
+        // The idle animation starts on one tick in TOWN_IDLE_FIDGET_CHANCE, as often a second at any frame rate; the
+        // animation's time runs TOWN_FRAME_MS a tick, and a started one is at least 1 ms in (a time of 0 is resting).
+        if ((cue.animation == TOWN_STEP_WALK || cue.timeMs != 0
+             || ChanceOverFrame(1.0 / TOWN_IDLE_FIDGET_CHANCE, ticks) || g_townSceneModelChoice == TOWN_SCENE_MANSION)
+            && lengthMs != 0) {
+            double timeMs = TOWN_FRAME_MS * ticks + s_townCueTimeCarry[slot];
+            int wholeMs = (int)timeMs;
+            s_townCueTimeCarry[slot] = timeMs - wholeMs;
+            cue.timeMs += wholeMs;
+            if (cue.timeMs == 0) {
+                cue.timeMs = 1;
+            }
+#else
         if ((cue.animation == TOWN_STEP_WALK || cue.timeMs != 0 || rand() % TOWN_IDLE_FIDGET_CHANCE == 0
              || g_townSceneModelChoice == TOWN_SCENE_MANSION)
             && lengthMs != 0) {
             cue.timeMs += TOWN_FRAME_MS;
+#endif
             if (cue.timeMs >= lengthMs) {
                 cue.timeMs = 0;
                 if (g_townSceneModelChoice == TOWN_SCENE_MANSION) {
@@ -1006,9 +1080,12 @@ unsigned int DrawTownScene()
     if (walked == 0 && strlen(g_townSceneDialogText) != 0) {
         PlayTownSceneAnimation(TOWN_ANIM_NONE);
         g_townSceneDialogText[0] = 0;
+    // The modern build's frames are paced at the present (render/FramePacing.h).
+#ifndef PIRATES_MODERN
     } else {
         while (GetElapsedTimeMs() - g_sceneTimeMs < TOWN_FRAME_MS) {
         }
+#endif
     }
     g_sceneTimeMs = GetElapsedTimeMs();
     return g_sceneTimeMs;

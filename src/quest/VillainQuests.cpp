@@ -850,7 +850,10 @@ void ShowVillainQuestSummary(int questIndex)
         }
 #endif
         RenderFrame(false, 0.0f, NULL);
+        // The modern build paces frames at the present (render/FramePacing.h).
+#ifndef PIRATES_MODERN
         Sleep(s_villainSummaryFrameSleepMs);
+#endif
         int key = GetRawInput(NULL);
 #ifdef PIRATES_MODERN
         // Enter (the message boxes' keys) closes it too; the original takes only Escape and the sword.

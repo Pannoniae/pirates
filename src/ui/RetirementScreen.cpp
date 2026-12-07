@@ -372,7 +372,10 @@ void ShowRetirementScreen()
         lastHover = hover;
 
         RenderFrame(0, 0.0f, NULL);
+        // The modern build paces frames at the present (render/FramePacing.h).
+#ifndef PIRATES_MODERN
         Sleep(5);
+#endif
         int input = GetInput("Menu");
 #ifdef PIRATES_MODERN
         input = focus.Filter(input);
