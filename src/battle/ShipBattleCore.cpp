@@ -1088,8 +1088,14 @@ int DoShipBattleCore(int forReal)
                         hull->SetAnimationTime(SHA_Rudder, listTime);
                         hull->SetAnimationTime(SHA_SailTrim, ship.sailTrimTimeMs);
                         placedDeck->SetAnimationTime(SHA_SailTrim, ship.sailTrimTimeMs);
+#ifdef PIRATES_MODERN
+                        // The flags at exact times: whole ms stepped them above 1000 frames a second.
+                        hull->SetAnimationTime(SHA_MainFlag, g_currentScaledInputLogTimeMs / 2);
+                        hull->SetAnimationTime(SHA_AftFlag, g_currentScaledInputLogTimeMs / 3);
+#else
                         hull->SetAnimationTime(SHA_MainFlag, (unsigned int)g_currentScaledInputLogTimeMs / 2);
                         hull->SetAnimationTime(SHA_AftFlag, (unsigned int)g_currentScaledInputLogTimeMs / 3);
+#endif
                         hull->SetZRotation(g_windFromHeading - ship.heading - ANGLE_HALF_TURN);
                         hull->TurnSailsWithMainSail();
 
@@ -1122,8 +1128,16 @@ int DoShipBattleCore(int forReal)
                                 QueuePlaySound2D(S2D_ShipBattle_ShipDismast, 80, -1, -1, NULL, -1.0f, GetShipSoundVariant(ship.type));
                                 hull->SetSailSpread(100);
                             }
+#ifdef PIRATES_MODERN
+                            // With the carried fraction: whole ms held the pose above 1000 frames a second.
+                            hull->SetAnimationTime(SHA_Dismasted,
+                                                   ship.wreckTimeMs + g_battleShipCarry[index].wreckTimeMs);
+                            placedDeck->SetAnimationTime(SHA_Dismasted,
+                                                         ship.wreckTimeMs + g_battleShipCarry[index].wreckTimeMs);
+#else
                             hull->SetAnimationTime(SHA_Dismasted, ship.wreckTimeMs);
                             placedDeck->SetAnimationTime(SHA_Dismasted, ship.wreckTimeMs);
+#endif
                             int wreckLength = hull->GetAnimationKeyTimeMs(SHA_Dismasted, NULL);
 #ifdef PIRATES_MODERN
                             // The frame's time whole, not cut to the ms each frame.
@@ -1161,9 +1175,16 @@ int DoShipBattleCore(int forReal)
                                     int opacity = GetSinkingShipOpacity(g_sinkingShipType, sunk < 0 ? 0 : sunk);
                                     g_battleDeckModels[side][slot]->SetOpacity(opacity, 0);
                                     hull->SetOpacity(opacity, 0);
+#ifdef PIRATES_MODERN
+                                    double sinkMs = ship.sinkTimeMs + g_battleShipCarry[index].sinkTimeMs;
+                                    hull->SetAnimationTime(SHA_Destruction, sinkMs);
+                                    hull->MergeParts(0);
+                                    placedDeck->SetAnimationTime(SHA_Destruction, sinkMs);
+#else
                                     hull->SetAnimationTime(SHA_Destruction, ship.sinkTimeMs);
                                     hull->MergeParts(0);
                                     placedDeck->SetAnimationTime(SHA_Destruction, ship.sinkTimeMs);
+#endif
                                     int sinkLength = hull->GetAnimationKeyTimeMs(SHA_Destruction, NULL);
 #ifdef PIRATES_MODERN
                                     StepWithCarry(ship.sinkTimeMs, g_battleShipCarry[index].sinkTimeMs,
@@ -1498,8 +1519,7 @@ int DoShipBattleCore(int forReal)
 #ifdef PIRATES_MODERN
                             DrawModelAtF(&g_smokeTrailModel, SceneXF(ball.xPos), SceneYF(ball.yPos),
                                          (ball.altitude / 100 + waterZ) * 10 / 4, 0, 0, 0, -1,
-                                         (int)(g_currentScaledInputLogTimeSecs * 1000.0f),
-                                         (ball.shotType != SHT_Round ? 1000 : 500) / 4);
+                                         g_currentScaledInputLogTimeMs, (ball.shotType != SHT_Round ? 1000 : 500) / 4);
 #else
                             DrawModelAt(&g_smokeTrailModel, SceneX(ball.xPos), SceneY(ball.yPos),
                                          (ball.altitude / 100 + waterZ) * 10 / 4, 0, 0, 0, -1,

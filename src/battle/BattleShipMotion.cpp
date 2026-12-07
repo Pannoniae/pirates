@@ -136,11 +136,11 @@ void DrawBattleButtons()
     if (g_battleButtonHoverFrames > hoverFramesBefore) {
 #ifdef PIRATES_MODERN
         // The delay in time, the original's frames of FRAME_MS, at any frame rate (and while paused).
-        static unsigned int s_hoverStartMs;
+        static double s_hoverStartMs;
         if (hoverFramesBefore == 0) {
             s_hoverStartMs = GetElapsedTimeMs();
         }
-        if (GetElapsedTimeMs() - s_hoverStartMs > (unsigned int)(s_battleButtonLabelDelay * BATTLE_TICK_MS) &&
+        if (GetElapsedTimeMs() - s_hoverStartMs > s_battleButtonLabelDelay * BATTLE_TICK_MS &&
             label.Length() != 0) {
 #else
         if (g_battleButtonHoverFrames > s_battleButtonLabelDelay && label.Length() != 0) {
