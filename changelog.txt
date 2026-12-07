@@ -1,6 +1,6 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
-== Unreleased ==
+== 1.0 (2026-12-07) ==
 
 Features
 - Uncapped the frame rate. Sailing, sea battles, duels, land battles, sneaking, dancing, towns and cutscenes all run at your frame rate instead of about 32 fps, at the original's speeds. (game, feature)
