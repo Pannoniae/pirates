@@ -72,9 +72,16 @@ bool PlayDanceCamera(int animation, SceneModel* player, SceneModel* daughter, Sc
 #endif
     int last = animation + 1;
     for (int i = animation; i < last; ++i) {
+#ifdef PIRATES_MODERN
+        // Exact ms into the camera's animation: whole ones held the pose above 1000 frames a second.
+        double timeMs = 0.0;
+        int duration = (int)(spCamera->GetAnimationDuration(i) * 1000.0f);
+        double start = g_currentScaledInputLogTimeMs;
+#else
         int timeMs = 0;
         int duration = (int)(spCamera->GetAnimationDuration(i) * 1000.0f);
         int start = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
+#endif
         if (duration > 0) {
             do {
                 int key = GetRawInput(NULL);
@@ -148,7 +155,11 @@ bool PlayDanceCamera(int animation, SceneModel* player, SceneModel* daughter, Sc
 #ifndef PIRATES_MODERN
                 Sleep(5);
 #endif
+#ifdef PIRATES_MODERN
+                timeMs = g_currentScaledInputLogTimeMs - start;
+#else
                 timeMs = -start - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
+#endif
             } while (timeMs < duration);
         }
     }

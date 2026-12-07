@@ -508,7 +508,9 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
     SetCursor(prevCursor);
 
     do {
-        frameStartMs = GetElapsedTimeMs();
+#ifndef PIRATES_MODERN
+        frameStartMs = GetElapsedTimeMs();  // only the 10 ms wait reads it
+#endif
         int frameTimeMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
 #ifdef PIRATES_MODERN
         // The last frame's length (0 while paused), in the nominal ticks and in ms.

@@ -99,9 +99,10 @@ struct DuelVictoryScene {
     NiPointer<SceneModel>* props;
     NiPointer<SceneModel>* duelProps;
     DuelOptions* options;
-    int timeMs;
 #ifdef PIRATES_MODERN
-    double timeFraction;  // timeMs's, carried from frame to frame
+    double timeMs;  // exact (whole ms lost up to one a frame and held the poses above 1000 frames a second)
+#else
+    int timeMs;
 #endif
     int anims[2];  // the fighters'
     int cameraAnim;
@@ -222,9 +223,18 @@ bool PlayDuelIntro(int anim, unsigned int parts, SceneModel* camera, SceneModel*
             continue;
         }
         int animation = DuelIntroAnimation(part);
+#ifdef PIRATES_MODERN
+        // Exact ms into the animations: whole ones held the pose above 1000 frames a second.
+        double timeMs = 0.0;
+#else
         int timeMs = 0;
+#endif
         int length = (int)(camera->GetAnimationDuration(animation) * 1000.0f);
+#ifdef PIRATES_MODERN
+        double start = g_currentScaledInputLogTimeMs;
+#else
         int start = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
+#endif
         if (length > 0) {
             do {
                 int key = GetRawInput(NULL);
@@ -263,7 +273,11 @@ bool PlayDuelIntro(int anim, unsigned int parts, SceneModel* camera, SceneModel*
                 Sleep(5);
 #endif
                 UpdateDuelSounds();
+#ifdef PIRATES_MODERN
+                timeMs = g_currentScaledInputLogTimeMs - start;
+#else
                 timeMs = -start - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
+#endif
             } while (timeMs < length);
         }
     }
@@ -275,16 +289,7 @@ bool PlayDuelIntro(int anim, unsigned int parts, SceneModel* camera, SceneModel*
 
 void DrawDuelVictoryBackground()
 {
-#ifdef PIRATES_MODERN
-    // The frame's time with its fraction: the whole milliseconds alone lose up to one a frame (a seventh of the
-    // time at 144 frames a second).
-    s_duelVictory.timeFraction += g_elapsedScaledInputLogTimeSecs * 1000.0;
-    int elapsedMs = (int)s_duelVictory.timeFraction;
-    s_duelVictory.timeFraction -= elapsedMs;
-    s_duelVictory.timeMs += elapsedMs;
-#else
     s_duelVictory.timeMs += g_elapsedScaledInputLogTimeMs;
-#endif
     if (s_duelVictory.anims[0] == DSA_UberWin9) {
         s_duelVictory.timeMs = s_duelVictory.camera->GetAnimationDurationMs(s_duelVictory.cameraAnim) - 1;
     }
@@ -508,9 +513,18 @@ void PlayDuelVictory(SceneModel* camera, SceneModel* stage, SceneModel* prop, Sc
     StartPreparedMusic();
 again:
     for (int anim = first; anim <= last; anim++) {
+#ifdef PIRATES_MODERN
+        // Exact ms into the animations: whole ones held the pose above 1000 frames a second.
+        double timeMs = 0.0;
+#else
         int timeMs = 0;
+#endif
         int length = (int)(camera->GetAnimationDuration(anim) * 1000.0f);
+#ifdef PIRATES_MODERN
+        double start = g_currentScaledInputLogTimeMs;
+#else
         int start = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
+#endif
         g_gameFlags &= ~GF_Paused;
         if (length <= 0) {
             continue;
@@ -641,7 +655,11 @@ again:
             Sleep(5);
 #endif
             UpdateDuelSounds();
+#ifdef PIRATES_MODERN
+            timeMs = g_currentScaledInputLogTimeMs - start;
+#else
             timeMs = -start - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
+#endif
         } while (timeMs < length);
     }
     // The pirate's ending goes on after the common part.
@@ -698,9 +716,6 @@ again:
             s_duelVictory.duelProps = duelProps;
             s_duelVictory.options = options;
             s_duelVictory.timeMs = 0;
-#ifdef PIRATES_MODERN
-            s_duelVictory.timeFraction = 0.0;
-#endif
             s_duelVictory.headings[1] = 0;
             s_duelVictory.headings[0] = 0;
             s_duelVictory.y[1] = 0;
@@ -823,9 +838,18 @@ void PlayDuelDefeat(SceneModel* camera, SceneModel* stage, SceneModel* prop, Sce
     PlayDuelPhaseMusic(-1, 4, first, -1);
     StartPreparedMusic();
     for (int anim = first; anim <= last; anim++) {
+#ifdef PIRATES_MODERN
+        // Exact ms into the animations: whole ones held the pose above 1000 frames a second.
+        double timeMs = 0.0;
+#else
         int timeMs = 0;
+#endif
         int length = (int)(camera->GetAnimationDuration(anim) * 1000.0f);
+#ifdef PIRATES_MODERN
+        double start = g_currentScaledInputLogTimeMs;
+#else
         int start = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
+#endif
         if (length <= 0) {
             continue;
         }
@@ -937,7 +961,11 @@ void PlayDuelDefeat(SceneModel* camera, SceneModel* stage, SceneModel* prop, Sce
             Sleep(5);
 #endif
             UpdateDuelSounds();
+#ifdef PIRATES_MODERN
+            timeMs = g_currentScaledInputLogTimeMs - start;
+#else
             timeMs = -start - (int)(g_currentScaledInputLogTimeSecs * -1000.0f);
+#endif
         } while (timeMs < length);
     }
     if (options != NULL && options->text2.Length() != 0) {

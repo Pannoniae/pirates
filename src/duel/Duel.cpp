@@ -525,7 +525,11 @@ static NiPoint3 GetDuelFighterSoundPosition(const DuelFighter& fighter)
 
 // A model of the stage drawn at the stage's placement (on the third deck g_duelRaisedShiftX aside), timeMs into its own
 // animation. Returns the copy drawn.
+#ifdef PIRATES_MODERN
+static __forceinline SceneModel* DrawDuelStageModel(SceneModel* model, double timeMs)
+#else
 static __forceinline SceneModel* DrawDuelStageModel(SceneModel* model, int timeMs)
+#endif
 {
     int offset = g_duelLocation == DST_ShipDeck3 ? -g_duelRaisedShiftX : 0;
     const DuelStagePlacement& place = g_duelStagePlacements[g_duelStagePlacement];
@@ -1364,7 +1368,12 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
         } else {
             fade = NULL;
         }
+#ifdef PIRATES_MODERN
+        // Exact: the stage's and the crowd's animations (whole ms held them above 1000 frames a second).
+        double nowMs = g_currentScaledInputLogTimeMs;
+#else
         int nowMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0f);
+#endif
 #ifdef PIRATES_MODERN
         // The fighters' speed below is worked out on the original's dt at its 32 Hz and scaled to the frame; the
         // effects, the crews and the rope swing step by this frame's dt (frameDt), its fraction carried. Vanilla's dt
@@ -2973,8 +2982,12 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
                 NiPoint3 dizzyPoint;
                 dizzyPoint = GetNodePosition(fighters[i], "fx_dummy_dizzy_fx");
                 if (dizzyPoint != NiPoint3::ZERO) {
+#ifdef PIRATES_MODERN
+                    SceneModel* drawn = DrawModelAt(dizzy, 0, 0, 0, 0, 0, 0, 0, g_currentScaledInputLogTimeMs, 100);
+#else
                     SceneModel* drawn = DrawModelAt(dizzy, 0, 0, 0, 0, 0, 0, 0,
                                                      (int)(g_currentScaledInputLogTimeSecs * 1000.0f), 100);
+#endif
                     drawn->GetRoot()->SetTranslate(dizzyPoint);
                     int opacity = abs(shownAdvantage - 10) * 3;
                     if (opacity < 0) {
@@ -3292,7 +3305,11 @@ DuelOutcome* Duel(int stage, DuelOutcome* pOutcome, int playerCrew, int playerLe
                              ANGLE_DEGREES(enemyFallX), 0, 0, enemyFallAnim, enemyFallTime, 100);
                 if (!(g_gameFlags & GF_Paused)) {
                     if (enemyFallTime == 0 && g_duelEnemyFallStartMs == -1) {
+#ifdef PIRATES_MODERN
+                        g_duelEnemyFallStartMs = (int)GetElapsedTimeMs();  // whole ms: the scream 1.5 s later
+#else
                         g_duelEnemyFallStartMs = GetElapsedTimeMs();
+#endif
                     } else if (g_duelEnemyFallStartMs != -1 && GetElapsedTimeMs() > g_duelEnemyFallStartMs + 1500) {
                         g_duelEnemyFallStartMs = -1;
                         QueuePlaySound3D(S3D_Duel_Scream, faller->GetRoot()->GetWorldTranslate(), -1, -1, -1, -1,
