@@ -88,12 +88,19 @@ struct SneakActor {
     int targetDirection;               // eDirection
     unsigned int flags;                // eSneakPlayerFlags or eSneakGuardFlags
     int animation;
+#ifdef PIRATES_MODERN
+    double animationTime;              // ms, exact (whole ms held the pose above 1000 frames a second)
+#else
     int animationTime;                 // ms
+#endif
     int waitTime;                      // updates
     int guardHeading;                  // a guard's heading as it turns toward targetDirection
     int guardTurnRate;
 };
+// The original's layout; the modern build's animation time is a double (a sneak is never saved).
+#ifndef PIRATES_MODERN
 typedef char _check_size_SneakActor[sizeof(SneakActor) == 0x44 ? 1 : -1];
+#endif
 
 // SneakTownsperson::animation.
 enum eTownspersonAnimation {
@@ -120,9 +127,16 @@ struct SneakTownsperson {
     int partner;                       // the townsperson this one talks to, or SNEAK_NO_PARTNER
     int unused2c;
     int animation;                     // eTownspersonAnimation
+#ifdef PIRATES_MODERN
+    double animationTime;              // ms, exact (whole ms held the pose above 1000 frames a second)
+#else
     int animationTime;                 // ms
+#endif
 };
+// The original's layout; the modern build's animation time is a double (a sneak is never saved).
+#ifndef PIRATES_MODERN
 typedef char _check_size_SneakTownsperson[sizeof(SneakTownsperson) == 0x38 ? 1 : -1];
+#endif
 
 // The player's animations that are the same for both player models.
 enum eSneakPlayerAnimation {
@@ -247,7 +261,11 @@ extern int g_sneakAnimGuardWalk;
 extern int g_sneakIdleEndLength;
 extern int g_sneakIdleLoopLength;
 extern int g_sneakIdleStartLength;
+#ifdef PIRATES_MODERN
+extern double g_sneakIdleTime;  // exact (whole ms held the pose above 1000 frames a second)
+#else
 extern int g_sneakIdleTime;
+#endif
 
 extern int g_sneakNearestGuardDistance;                             // this update's, so far
 extern int g_sneakLastNearestGuardDistance;

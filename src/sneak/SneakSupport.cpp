@@ -59,7 +59,11 @@ int g_sneakAnimGuardWalk = 4;
 int g_sneakIdleEndLength;
 int g_sneakIdleLoopLength;
 int g_sneakIdleStartLength;
+#ifdef PIRATES_MODERN
+double g_sneakIdleTime;
+#else
 int g_sneakIdleTime;
+#endif
 
 int g_sneakNearestGuardDistance;
 int g_sneakLastNearestGuardDistance;
@@ -141,14 +145,11 @@ static double s_sneakTicks;
 static double s_sneakTickCarry;
 static int s_sneakWholeTicks;
 static int s_sneakLastFrame;                              // g_sneakFrame at the last update
-// The fractions of a unit carried from frame to frame: of the steps along a heading (x and y), of the animation times
-// and of the townspeople's walk.
+// The fractions of a unit carried from frame to frame: of the steps along a heading (x and y) and of the townspeople's
+// walk. The animation times are exact (SneakActor::animationTime, SneakTownsperson::animationTime, g_sneakIdleTime).
 static double s_sneakActorCarryX[SNEAK_ACTOR_COUNT];
 static double s_sneakActorCarryY[SNEAK_ACTOR_COUNT];
-static double s_sneakActorTimeCarry[SNEAK_ACTOR_COUNT];
 static double s_sneakTownspersonStepCarry[SNEAK_TOWNSPERSON_COUNT];
-static double s_sneakTownspersonTimeCarry[SNEAK_TOWNSPERSON_COUNT];
-static double s_sneakIdleCarry;
 static double s_sneakFadeCarry;
 // SafeGetAxisAlignedDistance at this length, for a step's fraction along a heading.
 static const int s_sneakUnitDistance = 16384;
@@ -339,7 +340,7 @@ void UpdateSneakTownspeople()
         int speed = SNEAK_CELL_SIZE / (i % 10 + 50);
         int duration = g_sneakTownspersonModels[person.type]->GetAnimationKeyTimeMs(person.animation, NULL);
 #ifdef PIRATES_MODERN
-        person.animationTime += SneakStepsOverFrame(50, s_sneakTicks, s_sneakTownspersonTimeCarry[i]);
+        person.animationTime += 50 * s_sneakTicks;
 #else
         person.animationTime += 50;
 #endif
@@ -436,7 +437,7 @@ static __forceinline void UpdateSneakPlayer()
     } else {
         advance += g_sneakStalking != 0 ? 60 : 40;
     }
-    player.animationTime += SneakStepsOverFrame(advance, s_sneakTicks, s_sneakActorTimeCarry[SNEAK_PLAYER]);
+    player.animationTime += advance * s_sneakTicks;
 #else
     if (player.animation == g_sneakAnimPlayerTurnRight || player.animation == g_sneakAnimPlayerTurnLeft) {
         duration /= 4;
@@ -571,7 +572,7 @@ static __forceinline void UpdateSneakPlayer()
     }
     // Standing still plays the idle animation, start then loop; moving off plays its end from the matching point.
 #ifdef PIRATES_MODERN
-    g_sneakIdleTime += SneakStepsOverFrame(30, s_sneakTicks, s_sneakIdleCarry);
+    g_sneakIdleTime += 30 * s_sneakTicks;
 #else
     g_sneakIdleTime += 30;
 #endif
@@ -579,10 +580,17 @@ static __forceinline void UpdateSneakPlayer()
         if (g_sneakIdleTime > 0) {
             player.animationTime = g_sneakIdleTime;
             player.animation = SPA_IDLE_START;
+#ifdef PIRATES_MODERN
+            double intoLoop = g_sneakIdleTime - g_sneakIdleStartLength;
+            if (intoLoop >= 0) {
+                player.animation = SPA_IDLE;
+                g_sneakIdleTime = fmod(intoLoop, g_sneakIdleLoopLength) + g_sneakIdleStartLength;
+#else
             int intoLoop = g_sneakIdleTime - g_sneakIdleStartLength;
             if (intoLoop >= 0) {
                 player.animation = SPA_IDLE;
                 g_sneakIdleTime = intoLoop % g_sneakIdleLoopLength + g_sneakIdleStartLength;
+#endif
                 player.animationTime = g_sneakIdleTime - g_sneakIdleStartLength;
             }
         }
@@ -597,7 +605,7 @@ static __forceinline void UpdateSneakPlayer()
                 player.animationTime = g_sneakIdleTime - g_sneakIdleLoopLength - g_sneakIdleStartLength;
                 player.animation = SPA_IDLE_END;
 #ifdef PIRATES_MODERN
-                g_sneakIdleTime += SneakStepsOverFrame(10, s_sneakTicks, s_sneakIdleCarry);
+                g_sneakIdleTime += 10 * s_sneakTicks;
 #else
                 g_sneakIdleTime += 10;
 #endif
@@ -806,7 +814,7 @@ static __forceinline void UpdateSneakGuard(int index)
     int speed = pace * SNEAK_CELL_SIZE / 90 / 6;
 #ifdef PIRATES_MODERN
     CountDownOverFrame(guard.waitTime);
-    guard.animationTime += SneakStepsOverFrame(speed * 8 / 2, s_sneakTicks, s_sneakActorTimeCarry[index]);
+    guard.animationTime += speed * 8 / 2 * s_sneakTicks;
 #else
     if (guard.waitTime != 0) {
         guard.waitTime--;

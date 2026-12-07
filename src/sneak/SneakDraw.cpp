@@ -315,7 +315,11 @@ static __forceinline void DrawSneakGuard(int i, int mode)
             animation = guard.animation = g_sneakAnimGuardRun;
         }
     }
+#ifdef PIRATES_MODERN
+    double time = guard.animationTime;
+#else
     int time = guard.animationTime;
+#endif
     if (animation == g_sneakAnimGuardLook && (guard.flags & SGF_SUSPICIOUS)) {
         animation = g_sneakAnimGuardLookAlert;
     }
