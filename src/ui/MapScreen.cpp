@@ -101,6 +101,27 @@ static int s_mapRouteShip;
 static int s_mapRouteFromCity = -1;  // -1 when no route is shown
 static int s_mapRouteToCity = -1;
 static int s_mapRouteDashTime = -1;
+#ifdef PIRATES_MODERN
+// The route's dashes grow by one every s_routeDashIntervalMs of game time, the time past it kept for the next. The
+// original added at most one a frame and dropped what was past the interval, so they grew with the frame rate (a dash
+// every 233 ms at 30 fps, 217 at 60, 201 at 144). A gap of more than a second (a new route, a pause) adds one and
+// starts the count again.
+static void StepRouteDashes() {
+    int elapsedMs = g_currentScaledInputLogTimeMs - s_mapRouteDashTime;
+    if ((unsigned int)elapsedMs <= (unsigned int)s_routeDashIntervalMs) {
+        return;
+    }
+    if ((unsigned int)elapsedMs > 1000u + s_routeDashIntervalMs) {
+        ++s_mapRouteDashCount;
+        s_mapRouteDashTime = g_currentScaledInputLogTimeMs;
+        return;
+    }
+    while (g_currentScaledInputLogTimeMs - s_mapRouteDashTime > s_routeDashIntervalMs) {
+        ++s_mapRouteDashCount;
+        s_mapRouteDashTime += s_routeDashIntervalMs;
+    }
+}
+#endif
 static NameRecord s_mapRouteShipName;
 static PathFinder* s_mapRoutes[MAP_ROUTE_COUNT];
 static SceneModel* s_mapRouteDash;
@@ -273,10 +294,14 @@ bool MapPositionToScreen(int xPosMed, int yPosMed, int zoom, int originX, int or
 int DrawShipRouteOverlay(const MapView* view)
 {
     int shipIndex = s_mapRouteShip;
+#ifdef PIRATES_MODERN
+    StepRouteDashes();
+#else
     if ((unsigned int)(g_currentScaledInputLogTimeMs - s_mapRouteDashTime) > (unsigned int)s_routeDashIntervalMs) {
         ++s_mapRouteDashCount;
         s_mapRouteDashTime = g_currentScaledInputLogTimeMs;
     }
+#endif
     if (s_mapRouteDashCount < 0) {
         s_mapRouteDashCount = 0;
     } else if (s_mapRouteDashCount > s_routeMaxDashes) {
@@ -453,9 +478,14 @@ int DrawCityRouteOverlay(const MapView* view)
     }
     if (s_mapRouteFromCity != -1 && s_mapRouteToCity != -1) {
         DrawMapRoutes(s_mapRouteDashCount, view);
+#ifdef PIRATES_MODERN
+        StepRouteDashes();
+        {
+#else
         if ((unsigned int)(g_currentScaledInputLogTimeMs - s_mapRouteDashTime) > (unsigned int)s_routeDashIntervalMs) {
             ++s_mapRouteDashCount;
             s_mapRouteDashTime = g_currentScaledInputLogTimeMs;
+#endif
             if (s_mapRouteDashCount < 0) {
                 s_mapRouteDashCount = 0;
             } else if (s_mapRouteDashCount > s_routeMaxDashes) {
