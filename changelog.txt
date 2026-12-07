@@ -17,6 +17,11 @@ Fixes (always on)
 - The daughter's happy and sad reactions in the dance play at their real length (1.3 s) instead of in a rush, so a delighted daughter forgives a missed step a little longer. (game)
 - Fixed the dance freezing for good after a few hours of play, with the dancers standing still and no way to finish. (game)
 - Fixed the daughter's head snapping back and forth while dancing on the easier difficulties, and a few other characters twitching between animations. (game)
+- Fixed the plunder screen counting the gold onto the pile faster the faster your PC. (game)
+- Fixed the shipwright's fleet scrolling faster the faster your PC. (game)
+- Fixed the pirate captain fidgeting more often the faster your PC. (game)
+- Fixed the controller's world map cursor racing across the map on a fast PC. (game)
+- Fixed the credits scrolling at your monitor's refresh rate instead of their own pace. (game)
 
 == 0.4.6 (2026-11-25) ==
 

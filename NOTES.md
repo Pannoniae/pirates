@@ -4764,6 +4764,42 @@ shared change is `drawTime` (= animTime in vanilla) in five draw calls.
 - Fixed: pausing a duel on the wrong frame drained the advantage bar while paused.
 - The duel's ending scene behind its message box no longer runs slow at high frame rates.
 
+## 2026-12-07 (evening): the uncap's play-test fixes, the frame-rate sweeps, the audio queue (41f89c2..08b7bd5)
+
+After the scene workers (above), from the user's play-test at 144 / 180 Hz and VSync off, an audit of the helpers, and
+a sweep of `++` / `+=` / per-frame rolls across src/. Each is under PIRATES_MODERN; the commits have the detail.
+
+- **Drawn-frame steps put on the clock**: the shallow-water caustics (41f89c2, a texture every two ~31 ms frames:
+  the user's "foam flicker"), the water sparkles' odds and frames (e9330ad), the clouds' turn (7f7c856), the shadow
+  direction's ease (f0fc962), the shipwright's fleet scroll (96d0bb5; the original's loop has no wait, so vanilla too
+  ran it at the present's rate), the sail trim (407fd08, GetSailTrimTimeOverFrame), the chain and grape shot's tumble
+  (e81db05), the sneak's torch step (f3086e4), the plunder's gold count (8b1fd49, vanilla's loop unpaced as well), the
+  pirate captain's fidget odds (3ac1830, ChanceOverFrame on 60 Hz), the dolphins' turn and the rocking (ddc08f5), the
+  pad's map cursor (6993542: 7 units a read, read once a frame and once a pumped message), the credits (5c95a0b), the
+  map's route dashes (9f45615), the sail and flag picker's repeat (f1573b9), the interface widgets' clock summed in
+  double (4e46451).
+- **Enemy ships choppy** (the user: "your ship is fine, enemy ship isnt"): ships, balls and debris were placed in
+  whole scene units, crossed only every second to fifth frame at 144 fps; now DrawModelAtF / PlaceCameraF with float
+  positions, and the camera placed in the same frame as the ships (e92310a). MoveShip's turn-rate ease cut to whole
+  units stalled ~55 from its goal at 144 fps; the fraction is carried (b6114bc). The smoke, froth and wakes follow to
+  the fraction (ffbb9d9).
+- **g_elapsedScaledInputLogTimeMs** was truncated each frame (lost up to 1 ms a frame, 13% at 144 fps): carried
+  (d029525), then made exact by the entry below.
+- **Audio queue** (1968e14, f02a0e0): the original's 100-command ring, drained every 30 ms by the audio thread,
+  filled within a round at a few hundred frames a second and Post waited for it to empty (stalls up to 30 ms). A ring
+  of 2048 only moved the stall to a higher frame rate; now a locked vector the thread swaps out and carries out outside
+  the lock, with an event that wakes it once 32 commands wait. Post never waits.
+- **Governor's curtain flicker** (08b7bd5; the user: brightness flicker on the study's curtains, first arrival at the
+  starter port, until any video setting changed). Not the glow: a per-frame probe of RenderFrame's glow inputs
+  (screen state, keep-HUD, HUD children, anchoring, glow depth and texture) was identical between a flickering and a
+  clean run, and the frames were ~1.1 ms. The study's floor reflection moved the set and actors between roots with
+  Update(0.0f, true), which put every controller at time 0; SceneModel::Draw puts them back only when its time differs
+  from the last frame's, so frames sharing a millisecond showed the study at time 0 (the window light's texture
+  transform on the curtains). Now Update(0.0f, false) (transforms only), and the same in the dance's two ballroom
+  reflections. Why a settings change stopped it was not established; the cause is gone either way.
+- **WASD at sea**: no turning was build/run64 missing KeyMap_WASD.ini (copied from dist/), not code. Whether WASD
+  should fall back to built-in defaults when the file is missing is not decided.
+
 ## 2026-12-07 (night): no whole milliseconds in the modern build's clocks
 
 Decided with the user (through the lead): instead of hunting millisecond-granularity bugs one pattern at a time, the
