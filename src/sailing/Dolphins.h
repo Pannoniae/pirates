@@ -25,12 +25,23 @@ struct Dolphin {
     int surfacing;    // negative while it comes up (DA_Surface), counted up to 0
     int heading;
     int animation;    // eDolphinAnimation
+#ifdef PIRATES_MODERN
+    double animationMs;  // into the animation, exact (whole ms held the pose above 1000 frames a second)
+#else
     int animationMs;  // into the animation
+#endif
     int splashX;      // where the last leap splashed (hi units)
     int splashY;
+#ifdef PIRATES_MODERN
+    double splashMs;  // into the splash, 0: none; exact
+#else
     int splashMs;     // into the splash, 0: none
+#endif
 };
+// The original's layout; the modern build's times are doubles (g_dolphins is not saved).
+#ifndef PIRATES_MODERN
 typedef char _check_size_Dolphin[sizeof(Dolphin) == 36 ? 1 : -1];
+#endif
 
 extern Dolphin g_dolphins[DOLPHIN_COUNT];
 extern SceneModel g_dolphinModel;          // dolphin.kfm

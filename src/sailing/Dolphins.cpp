@@ -46,12 +46,6 @@ static const int s_dolphinGroupSpacing = 1000000;
 // Within this many cells of land (g_distFromLandMap) a dolphin looks ahead for the shore.
 static const int s_dolphinCoastCells = 1;
 
-#ifdef PIRATES_MODERN
-// The frame's whole ms for the animations and the splash's half-speed ms, their fractions carried to the next frame.
-static double s_dolphinMsCarry;
-static double s_dolphinSplashMsCarry;
-#endif
-
 void UpdateDolphins()
 {
     bool noDolphins = true;
@@ -61,12 +55,6 @@ void UpdateDolphins()
     double ticks = SailingFrameTicks();
     double frameMs = ticks * SAILING_TICK_MS;
     int crossed = SailingTicksCrossed();
-    s_dolphinMsCarry += frameMs;
-    int wholeMs = (int)s_dolphinMsCarry;
-    s_dolphinMsCarry -= wholeMs;
-    s_dolphinSplashMsCarry += frameMs / 2;
-    int splashMs = (int)s_dolphinSplashMsCarry;
-    s_dolphinSplashMsCarry -= splashMs;
     double rate = g_worldRate;
 #else
     int rate = g_worldRate;
@@ -84,7 +72,9 @@ void UpdateDolphins()
         noDolphins = false;
         if (!(g_gameFlags & GF_Paused)) {
 #ifdef PIRATES_MODERN
-            d.animationMs += wholeMs + i * crossed;
+            // Exact (Dolphin's animationMs is a double): whole ms held the poses above 1000 frames a second. The i ms a
+            // tick that keep a group's dolphins apart, over the frame's ticks.
+            d.animationMs += frameMs + i * ticks;
 #else
             d.animationMs += g_sailingFrameMs + i;
 #endif
@@ -158,7 +148,7 @@ void UpdateDolphins()
                                 d.splashY / HI_PER_MED, s_dolphinSplashHeight, DirectionToHeading(i), 0, 0, -1,
                                 d.splashMs, s_dolphinSplashSize);
 #ifdef PIRATES_MODERN
-                    d.splashMs += splashMs;
+                    d.splashMs += frameMs / 2;
 #else
                     d.splashMs += g_sailingFrameMs / 2;
 #endif
