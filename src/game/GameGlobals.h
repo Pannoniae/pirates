@@ -192,8 +192,15 @@ enum eStormLevel {
     STORM_Core = 3,
 };
 extern int g_flagshipStormLevel;
+#ifdef PIRATES_MODERN
+// The scaled clock and the frame's share of it in milliseconds, exact (the double clock times 1000): whole
+// milliseconds made frames under 1 ms advance nothing and frames sharing a millisecond look alike.
+extern double g_elapsedScaledInputLogTimeMs;
+extern double g_currentScaledInputLogTimeMs;
+#else
 extern int g_elapsedScaledInputLogTimeMs;
 extern int g_currentScaledInputLogTimeMs;
+#endif
 extern double g_elapsedScaledInputLogTimeSecs;
 extern double g_elapsedInputLogTimeSecs;
 extern double g_previousInputLogTimeSecs;
@@ -266,7 +273,12 @@ extern LARGE_INTEGER g_qpCounter;
 extern LARGE_INTEGER g_qpFrequency;
 // Milliseconds since the first call (input/Input.h's; here so that every file sees the body: the game inlines it
 // almost everywhere).
+#ifdef PIRATES_MODERN
+// Exact (fractional) milliseconds: whole ones measured the waits and the frames of under a millisecond as 0.
+inline double GetElapsedTimeMs()
+#else
 inline unsigned int GetElapsedTimeMs()
+#endif
 {
 #ifdef PIRATES_MODERN
     // On the performance counter: timeGetTime's resolution is the system timer's (up to 15.6 ms) unless something
@@ -282,7 +294,7 @@ inline unsigned int GetElapsedTimeMs()
     static const Start s_start;
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
-    return (unsigned int)((now.QuadPart - s_start.counter.QuadPart) * 1000 / s_start.frequency.QuadPart);
+    return (double)(now.QuadPart - s_start.counter.QuadPart) * 1000.0 / (double)s_start.frequency.QuadPart;
 #else
     static DWORD s_startTime = timeGetTime();
     return timeGetTime() - s_startTime;
@@ -455,7 +467,11 @@ extern int g_townSceneTextPending;
 extern int g_townSceneAnimation;                 // the animation PlayTownSceneAnimation last started
 // The scenes' clock in ms: the town scene's at its last frame, the plunder scene's at its start (both measure their
 // animations from it), town/TownScene's leader scenes'.
+#ifdef PIRATES_MODERN
+extern double g_sceneTimeMs;
+#else
 extern unsigned int g_sceneTimeMs;
+#endif
 // g_lightDirection as the town and plunder scenes found it, for their ends.
 extern NiPoint3 g_sceneSavedShadow;
 // The room of the plunder scene (scene/PlunderScene) and of town/TownScene's leader scenes.

@@ -394,8 +394,13 @@ BattleShip g_battleShips[BATTLE_SHIP_COUNT];
 char g_bOutOfPrison;
 int g_flagshipStormDistance;
 int g_flagshipStormLevel;
+#ifdef PIRATES_MODERN
+double g_elapsedScaledInputLogTimeMs;
+double g_currentScaledInputLogTimeMs;
+#else
 int g_elapsedScaledInputLogTimeMs;
 int g_currentScaledInputLogTimeMs;
+#endif
 double g_elapsedScaledInputLogTimeSecs;
 double g_elapsedInputLogTimeSecs;
 double g_previousInputLogTimeSecs;

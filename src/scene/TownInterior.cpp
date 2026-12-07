@@ -104,7 +104,11 @@ int g_townSceneAnimationStartMs;
 int g_townSceneAnimation;
 char g_townSceneDialogText[128];
 int g_townSceneTextPending;
+#ifdef PIRATES_MODERN
+double g_sceneTimeMs;
+#else
 unsigned int g_sceneTimeMs;
+#endif
 NiPoint3 g_sceneSavedShadow;
 
 // What BeginTownScene changed, for EndTownScene.
