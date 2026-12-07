@@ -2010,7 +2010,17 @@ bool RunSailsAndFlagsPage(bool standalone, int sailCount, NiTArray<String>* sail
             repeatMs = s_pickerRepeatDelayMs;
         } else if (repeatMs < 1) {
             key = hit + INPUT_KEY_REGION;
+#ifdef PIRATES_MODERN
+            // The time past the repeat kept for the next (no less than 0: a long frame does not bring a burst). The
+            // original started each wait afresh at the frame that fired, so the repeat came every 50 ms rounded up to
+            // whole frames: every 67 ms at 30 fps, 55 at 144.
+            repeatMs += s_pickerRepeatMs;
+            if (repeatMs < 0) {
+                repeatMs = 0;
+            }
+#else
             repeatMs = s_pickerRepeatMs;
+#endif
         } else {
             repeatMs -= frameMs;
         }
