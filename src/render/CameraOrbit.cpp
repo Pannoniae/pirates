@@ -1,6 +1,7 @@
 #include "render/CameraOrbit.h"
 
 #include <limits.h>
+#include <math.h>
 #include <stdlib.h>
 
 #include "core/Angles.h"
@@ -16,6 +17,20 @@ void OrbitCamera(int targetX, int targetY, int targetZ, int heading, int pitch, 
     int x = targetX - SafeGetAxisAlignedDistance(heading, reach);
     PlaceCamera(x, y, z, heading, pitch, roll, fov);
 }
+
+#ifdef PIRATES_MODERN
+void OrbitCameraF(float targetX, float targetY, float targetZ, int heading, int pitch, float distance, int roll,
+                  int fov)
+{
+    // As OrbitCamera, SafeGetAxisAlignedDistance(h, d) being d * sin(h), without rounding to whole units.
+    const double toRadians = 6.283185307179586 / 4294967296.0;
+    double reach = distance * sin((double)(int)(pitch + ANGLE_QUARTER_TURN) * toRadians);
+    double z = distance * sin((double)pitch * toRadians) + targetZ;
+    double y = targetY - reach * sin((double)(int)(heading + ANGLE_QUARTER_TURN) * toRadians);
+    double x = targetX - reach * sin((double)heading * toRadians);
+    PlaceCameraF((float)x, (float)y, (float)z, heading, pitch, roll, fov);
+}
+#endif
 
 void OrbitCameraAlt(int targetX, int targetY, int targetZ, int heading, int pitch, int distance, int roll, int fov)
 {

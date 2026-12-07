@@ -225,6 +225,10 @@ public:
     // animation (-1: the model's own) at timeMs into it. Returns the copy drawn (each draw of a frame takes the next
     // copy from the model's pool; land/LandBattleDraw sets the flag texture on it), NULL while the model is not loaded.
     SceneModel* Draw(int x, int y, int z, const NiMatrix3& rotation, int size, int animation, int timeMs);
+#ifdef PIRATES_MODERN
+    // The same at a position in fractions of a unit (DrawModelAtF); the int one is this one.
+    SceneModel* Draw(float x, float y, float z, const NiMatrix3& rotation, int size, int animation, int timeMs);
+#endif
     // Draws a copy (with its own geometry) of a model with a "ProjectedPlane" strip (land/'s Projected.nif) for this
     // frame: the plane laid on the terrain around the heightmap sample nearest (x, y), the texture (a file name for
     // LoadInterfaceTexture; NULL keeps the one it has) on it centred on (x, y), turned to the heading and larger as
@@ -467,5 +471,11 @@ SceneModel* DrawInterfaceModelAt(int z, int x, int y, SceneModel* model, int ang
 // timeMs into it. Returns the copy drawn.
 SceneModel* DrawModelAt(SceneModel* model, int x, int y, int z, int angleX, int angleY, int angleZ, int animation,
                          int timeMs, int size);
+#ifdef PIRATES_MODERN
+// DrawModelAt at a position in fractions of a unit, for what moves less than a unit a frame at high frame rates (the
+// original's whole units made it step on some frames and stand on others).
+SceneModel* DrawModelAtF(SceneModel* model, float x, float y, float z, int angleX, int angleY, int angleZ,
+                         int animation, int timeMs, int size);
+#endif
 
 #endif

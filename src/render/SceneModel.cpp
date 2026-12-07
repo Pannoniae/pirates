@@ -1022,7 +1022,23 @@ SceneModel* DrawModelAt(SceneModel* model, int x, int y, int z, int angleX, int 
     return model->Draw(x, y, z, rotation, size, animation, timeMs);
 }
 
+#ifdef PIRATES_MODERN
+SceneModel* DrawModelAtF(SceneModel* model, float x, float y, float z, int angleX, int angleY, int angleZ,
+                         int animation, int timeMs, int size) {
+    NiMatrix3 rotation = MakeEulerRotation(HeadingToRadians(angleX), HeadingToRadians(angleY),
+                                           HeadingToRadians(angleZ));
+    return model->Draw(x, y, z, rotation, size, animation, timeMs);
+}
+
 SceneModel* SceneModel::Draw(int x, int y, int z, const NiMatrix3& rotation, int size, int animation, int timeMs) {
+    return Draw((float)x, (float)y, (float)z, rotation, size, animation, timeMs);
+}
+
+SceneModel* SceneModel::Draw(float x, float y, float z, const NiMatrix3& rotation, int size, int animation,
+                             int timeMs) {
+#else
+SceneModel* SceneModel::Draw(int x, int y, int z, const NiMatrix3& rotation, int size, int animation, int timeMs) {
+#endif
     SceneModel* model = this;
     while (model != NULL && model->GetRoot() != NULL) {
         SceneModel* next;

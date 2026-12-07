@@ -160,10 +160,23 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
     double ticks = SailingFrameTicks();
     int crossed = SailingTicksCrossed();
 #endif
+#ifdef PIRATES_MODERN
+    // The point the camera follows to the fraction of a Med unit when it is the flagship's (the landing party's is
+    // drawn in whole units and followed in them): the ships are drawn so (DrawModelAtF), and a ship moves less than a
+    // unit a frame at high frame rates, so in whole units the world stepped against the flagship on some frames.
+    const double toRadians = 6.283185307179586 / 4294967296.0;
+    bool followsFlagship = x == g_ships[0].xPosHi / HI_PER_MED && y == g_ships[0].yPosHi / HI_PER_MED;
+    double exactX = followsFlagship ? g_ships[0].xPosHi / (double)HI_PER_MED : x;
+    double exactY = followsFlagship ? g_ships[0].yPosHi / (double)HI_PER_MED : y;
+#endif
     if (!(g_gameFlags & GF_CloseView)) {
         int heading = g_ships[0].heading;
         x += SafeGetAxisAlignedDistance(heading, 500);
         y += SafeGetAxisAlignedDistance(heading + ANGLE_QUARTER_TURN, 500) - 500;
+#ifdef PIRATES_MODERN
+        exactX += 500 * sin((double)heading * toRadians);
+        exactY += 500 * sin((double)(int)(heading + ANGLE_QUARTER_TURN) * toRadians) - 500;
+#endif
     }
     NiAVObjectPtr unusedObjects[8];
     CheckIfOffTheMap(x, y, false, true, false);
@@ -245,6 +258,12 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
     s_zoomLevelOffset += (g_zoomLevel * 500 - s_zoomLevelOffset) / 10;
 #endif
     int cameraDistance = zoom * 3 / 2 * g_mapViewScale / 2 + s_zoomLevelOffset;
+#ifdef PIRATES_MODERN
+    // The same without the whole units of the zoom's eases: as the camera eases in and out it otherwise moved a unit or
+    // so on some frames and none on others, against the ships drawn to the fraction (DrawModelAtF).
+    double cameraDistanceExact = (s_cameraZoomExact < 100 ? 100 : s_cameraZoomExact) * 3 / 2 * g_mapViewScale / 2
+                                 + s_zoomLevelOffsetExact;
+#endif
     if (placeCamera != NULL) {
         placeCamera();
     } else if (!closeView) {
@@ -269,8 +288,19 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
 #else
         SetCameraNearFar(g_spCamera, (float)(g_zoomLevel * 80 + 1000), (float)(g_zoomLevel * 80 + 75000));
 #endif
+#ifdef PIRATES_MODERN
+        double distanceExact = ((cameraDistanceExact - 2500) / 3 + 2500) * g_mapViewScale / 4;
+        if (distanceExact > 5000) {
+            distanceExact = 5000;
+        } else if (distanceExact < 500) {
+            distanceExact = 500;
+        }
+        PlaceCameraF((float)exactX, (float)(exactY - distanceExact * 128 / 40), (float)(distanceExact * 80 / 40), 0,
+                     ANGLE_DEGREES(30), 0, ANGLE_DEGREES(50));
+#else
         PlaceCamera(g_cameraTargetX, g_cameraTargetY - distance * 128 / 40, distance * 80 / 40, 0, ANGLE_DEGREES(30), 0,
                      ANGLE_DEGREES(50));
+#endif
         g_worldTextHeading = 0;
     } else {
         int inLandingParty = g_gameFlags & GF_InLandingParty;
@@ -308,9 +338,16 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
         } else {
             cameraDistance /= 3;
             SetCameraNearFar(g_spCamera, 500.0f, 30000.0f);
+#ifdef PIRATES_MODERN
+            cameraDistanceExact /= 3;
+            OrbitCameraF((float)exactX, (float)exactY, (float)((cameraDistanceExact + 5000) / 8),
+                         g_sailingCameraHeading, ANGLE_DEGREES(20) - (int)(cameraDistanceExact * 19884),
+                         (float)((cameraDistanceExact + 8000) * 32 / 50), 0, ANGLE_DEGREES(40));
+#else
             OrbitCamera(g_cameraTargetX, g_cameraTargetY, (cameraDistance + 5000) / 8, g_sailingCameraHeading,
                         ANGLE_DEGREES(20) - cameraDistance * 19884, (cameraDistance + 8000) * 32 / 50, 0,
                         ANGLE_DEGREES(40));
+#endif
         }
     }
 
@@ -351,9 +388,16 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
         model = GetShipModel(g_ships[0].type, 0, 1);
         int size = (g_ships[0].type / SHIP_KINDS + 6) * g_mapViewScale * 5
                    / ((g_gameFlags & (GF_HalfScale | GF_InLandingParty)) == GF_HalfScale ? 4 : 2);
+#ifdef PIRATES_MODERN
+        DrawModelAtF(model, (float)(g_ships[0].xPosHi / (double)HI_PER_MED),
+                     (float)(g_ships[0].yPosHi / (double)HI_PER_MED), (float)seaLevel,
+                     g_ships[0].heading + ANGLE_HALF_TURN, roll, pitch - g_ships[0].turnRate * 8 - windHeel, -1,
+                     g_currentScaledInputLogTimeMs, size);
+#else
         DrawModelAt(model, g_ships[0].xPosHi / HI_PER_MED, g_ships[0].yPosHi / HI_PER_MED, seaLevel,
                     g_ships[0].heading + ANGLE_HALF_TURN,
                     roll, pitch - g_ships[0].turnRate * 8 - windHeel, -1, g_currentScaledInputLogTimeMs, size);
+#endif
         model->SetAnimationTime(SHA_SailTrim, g_ships[0].sailTrimTimeMs);
         model->SetOpacity(100, 0);
         model->SetSailSpread((g_player.gameFlags & PGF_FullSails) ? 100 : 50);
@@ -386,17 +430,31 @@ void SailingRender(int x, int y, void (*placeCamera)(), bool updateSounds)
         }
         if (g_ships[0].hullDamage >= s_damageSmokeHull) {
             int hullSize = g_shipTypes[g_ships[0].type].size;
+#ifdef PIRATES_MODERN
+            DrawModelAtF(&g_burningSmokeModels[BURNING_SMOKE_MEDIUM], (float)(g_ships[0].xPosHi / (double)HI_PER_MED),
+                         (float)(g_ships[0].yPosHi / (double)HI_PER_MED), (float)((hullSize * 10 - 10) / 50),
+                         g_ships[0].heading + ANGLE_HALF_TURN, ANGLE_DEGREES(20), 0, -1,
+                         (int)(g_currentScaledInputLogTimeSecs * 1000.0f), hullSize * 8 + 20);
+#else
             DrawModelAt(&g_burningSmokeModels[BURNING_SMOKE_MEDIUM], g_ships[0].xPosHi / HI_PER_MED,
                         g_ships[0].yPosHi / HI_PER_MED,
                         (hullSize * 10 - 10) / 50, g_ships[0].heading + ANGLE_HALF_TURN, ANGLE_DEGREES(20), 0, -1,
                         (int)(g_currentScaledInputLogTimeSecs * 1000.0f), hullSize * 8 + 20);
+#endif
         }
     } else {
         int size = (g_ships[0].type / SHIP_KINDS + 6) * g_mapViewScale * 5 / 2;
+#ifdef PIRATES_MODERN
+        model = DrawModelAtF(&g_shipTypeModels[kind], (float)(g_ships[0].xPosHi / (double)HI_PER_MED),
+                             (float)(g_ships[0].yPosHi / (double)HI_PER_MED), (float)seaLevel,
+                             heading + ANGLE_HALF_TURN,
+                             roll, pitch - g_ships[0].turnRate * 8 - windHeel, -1, 0, size);
+#else
         model = DrawModelAt(&g_shipTypeModels[kind], g_ships[0].xPosHi / HI_PER_MED, g_ships[0].yPosHi / HI_PER_MED,
                             seaLevel,
                             heading + ANGLE_HALF_TURN, roll, pitch - g_ships[0].turnRate * 8 - windHeel, -1, 0,
                             size);
+#endif
         model->SetOpacity(100, 0);
     }
     UpdateShipWake(model, 1, 0, g_elapsedGameTicks);

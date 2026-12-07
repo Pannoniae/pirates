@@ -166,6 +166,87 @@ static double s_chaseCameraCarry;
 static double s_cloudCarryX;
 static double s_cloudCarryY;
 static double s_windCarry;
+
+// The point the frame's camera was placed on (s_cameraAnchor, eCameraAnchor) and where it was: the camera is placed
+// before the ships move, and the frame is drawn after, so the camera is moved on with the point before the frame is
+// drawn (FollowCameraAnchor). The original placed it a step behind the ships it follows; at its fixed step that was
+// the same offset every frame, but on the frame's time it is a frame's time behind, a little more on a long frame
+// and less on a short one, and the ships shook against it.
+enum eCameraAnchor {
+    CA_None,
+    CA_Player,
+    CA_Enemy,
+    CA_Midpoint,
+};
+static int s_cameraAnchor;
+static double s_cameraAnchorX;
+static double s_cameraAnchorY;
+
+static void GetCameraAnchor(int anchor, double* x, double* y)
+{
+    const BattleShip& player = g_battleShips[0];
+    const BattleShip& enemy = g_battleShips[BATTLE_SIDE_SLOTS];
+    if (anchor == CA_Player) {
+        *x = SceneXF(player.xPos);
+        *y = SceneYF(player.yPos);
+    } else if (anchor == CA_Enemy) {
+        *x = SceneXF(enemy.xPos);
+        *y = SceneYF(enemy.yPos);
+    } else {
+        *x = SceneXF((enemy.xPos + player.xPos) / 2);
+        *y = SceneYF((enemy.yPos + player.yPos) / 2);
+    }
+}
+
+static void SetCameraAnchor(int anchor)
+{
+    s_cameraAnchor = anchor;
+    GetCameraAnchor(anchor, &s_cameraAnchorX, &s_cameraAnchorY);
+}
+
+// The overview's camera: on the midpoint to the fraction of a unit, as the ships are drawn, and at the distance without
+// the whole units of the ships' distance / 600 (each a 4-unit step of the camera, several a second).
+static void PlaceOverviewCamera()
+{
+    const BattleShip& player = g_battleShips[0];
+    const BattleShip& enemy = g_battleShips[BATTLE_SIDE_SLOTS];
+    double distance = GetRoughDistanceFromComponents(enemy.xPos - player.xPos, enemy.yPos - player.yPos) / 600.0 + 100;
+    if (distance < 500) {
+        distance = 500;
+    } else if (distance > 10000) {
+        distance = 10000;
+    }
+    if (g_battleShips[BATTLE_SIDE_SLOTS + 1].flags & BSF_InBattle) {
+        distance += 100;
+    }
+    distance *= 4;
+    if (g_bBattleCameraNear) {
+        distance /= 2;
+    }
+    distance += g_zoomLevel * 50;
+    OrbitCameraF(SceneXF((enemy.xPos + player.xPos) / 2), SceneYF((enemy.yPos + player.yPos) / 2), 0.0f, 0,
+                 ANGLE_DEGREES(30), (float)distance, 0, ANGLE_DEGREES(35));
+}
+
+static void FollowCameraAnchor()
+{
+    if (s_cameraAnchor == CA_Midpoint && !g_bFreeCamera) {
+        // Placed again: its distance follows the ships too.
+        PlaceOverviewCamera();
+        s_cameraAnchor = CA_None;
+        return;
+    }
+    if (s_cameraAnchor == CA_None || g_bFreeCamera) {
+        return;
+    }
+    double x;
+    double y;
+    GetCameraAnchor(s_cameraAnchor, &x, &y);
+    g_spCamera->SetTranslate(g_spCamera->GetTranslate()
+                             + NiPoint3((float)(x - s_cameraAnchorX), (float)(y - s_cameraAnchorY), 0.0f));
+    g_placedCameraX = -1000000;
+    s_cameraAnchor = CA_None;
+}
 static double s_effectAgeCarry[BATTLE_EFFECT_COUNT];
 
 // A cannonball on the frame's time: its progress (CannonBall.progress, fractional: the ball's is its floor) and the
@@ -587,6 +668,9 @@ int DoShipBattleCore(int forReal)
             }
 
             // The camera.
+#ifdef PIRATES_MODERN
+            s_cameraAnchor = CA_None;
+#endif
             if (g_boardingCounter != 0) {
                 SetCameraNearFar(g_spCamera, 50.0f, 100000.0f);
 #ifdef PIRATES_MODERN
@@ -621,10 +705,12 @@ int DoShipBattleCore(int forReal)
 #endif
                 g_hudModelCount -= 100;
 #ifdef PIRATES_MODERN
-                OrbitCamera(SceneX(g_battleShips[0].xPos), SceneY(g_battleShips[0].yPos), 50, g_battleShips[0].heading,
-                            SafeGetAxisAlignedDistance(WrapToInt(battleClock * ANGLE_DEGREES(5)), ANGLE_DEGREES(5)) / 2 +
-                                ANGLE_DEGREES(10),
-                            500, 0, ANGLE_DEGREES(50));
+                OrbitCameraF(SceneXF(g_battleShips[0].xPos), SceneYF(g_battleShips[0].yPos), 50.0f,
+                             g_battleShips[0].heading,
+                             SafeGetAxisAlignedDistance(WrapToInt(battleClock * ANGLE_DEGREES(5)), ANGLE_DEGREES(5)) / 2
+                                 + ANGLE_DEGREES(10),
+                             500.0f, 0, ANGLE_DEGREES(50));
+                SetCameraAnchor(CA_Player);
 #else
                 OrbitCamera(SceneX(g_battleShips[0].xPos), SceneY(g_battleShips[0].yPos), 50, g_battleShips[0].heading,
                             SafeGetAxisAlignedDistance(g_battleFrame * ANGLE_DEGREES(5), ANGLE_DEGREES(5)) / 2 +
@@ -644,9 +730,16 @@ int DoShipBattleCore(int forReal)
 #endif
                     int heading = GetHeadingFromVector(g_battleShips[BATTLE_SIDE_SLOTS].xPos - g_battleShips[0].xPos,
                                                        g_battleShips[BATTLE_SIDE_SLOTS].yPos - g_battleShips[0].yPos);
+#ifdef PIRATES_MODERN
+                    OrbitCameraF(SceneXF(g_battleShips[BATTLE_SIDE_SLOTS].xPos),
+                                 SceneYF(g_battleShips[BATTLE_SIDE_SLOTS].yPos), 20.0f,
+                                 heading + ANGLE_HALF_TURN + ANGLE_DEGREES(30), pitch, 600.0f, 0, ANGLE_DEGREES(70));
+                    SetCameraAnchor(CA_Enemy);
+#else
                     OrbitCamera(SceneX(g_battleShips[BATTLE_SIDE_SLOTS].xPos),
                                 SceneY(g_battleShips[BATTLE_SIDE_SLOTS].yPos), 20, heading + ANGLE_HALF_TURN + ANGLE_DEGREES(30), pitch, 600, 0,
                                 ANGLE_DEGREES(70));
+#endif
                 } else if (g_gameFlags & GF_CloseView) {
                     SetCameraNearFar(g_spCamera, 250.0f, 25000.0f);
                     int toEnemy = GetHeadingFromVector(g_battleShips[BATTLE_SIDE_SLOTS].xPos - g_battleShips[0].xPos,
@@ -672,12 +765,26 @@ int DoShipBattleCore(int forReal)
 #endif
                     if (g_bChaseCameraLight) {
                         int distance = g_zoomLevel * 35 + 900;
+#ifdef PIRATES_MODERN
+                        // Behind the ship to the fraction of a unit (SceneXF), d * sin(heading) as
+                        // SafeGetAxisAlignedDistance's.
+                        const double toRadians = 6.283185307179586 / 4294967296.0;
+                        PlaceCameraF((float)(SceneXF(g_battleShips[0].xPos) -
+                                             distance * sin((double)g_chaseCameraHeading * toRadians)),
+                                     (float)(SceneYF(g_battleShips[0].yPos) -
+                                             distance * sin((double)(int)(g_chaseCameraHeading + ANGLE_QUARTER_TURN) *
+                                                            toRadians)),
+                                     (float)((g_zoomLevel * 3 + 75) * 4), g_chaseCameraHeading,
+                                     (int)((g_zoomLevel / 5 + 10) * ANGLE_UNITS_PER_DEGREE), 0, ANGLE_DEGREES(70));
+                        SetCameraAnchor(CA_Player);
+#else
                         PlaceCamera(SceneX(g_battleShips[0].xPos) -
                                          SafeGetAxisAlignedDistance(g_chaseCameraHeading, distance),
                                      SceneY(g_battleShips[0].yPos) -
                                          SafeGetAxisAlignedDistance(g_chaseCameraHeading + ANGLE_QUARTER_TURN, distance),
                                      (g_zoomLevel * 3 + 75) * 4, g_chaseCameraHeading,
                                      (int)((g_zoomLevel / 5 + 10) * ANGLE_UNITS_PER_DEGREE), 0, ANGLE_DEGREES(70));
+#endif
                     }
                     g_unusedBattleCamera = 0;
                 } else {
@@ -691,8 +798,13 @@ int DoShipBattleCore(int forReal)
                         distance /= 2;
                     }
                     g_cameraOrbitDistance = distance + g_zoomLevel * 50;
+#ifdef PIRATES_MODERN
+                    PlaceOverviewCamera();
+                    SetCameraAnchor(CA_Midpoint);
+#else
                     OrbitCamera(g_cameraTargetX, g_cameraTargetY, 0, 0, ANGLE_DEGREES(30), g_cameraOrbitDistance, 0,
                                 ANGLE_DEGREES(35));
+#endif
                 }
             }
 
@@ -882,6 +994,16 @@ int DoShipBattleCore(int forReal)
                         }
                         SceneModel* placedHull = hull;
                         int z = waterZ - (g_shipTypes[ship.type].size - 1) * ship.hullDamage / 50;
+#ifdef PIRATES_MODERN
+                        // To the fraction of a scene unit (SceneXF), as the cameras that follow the ships.
+                        placedHull = DrawModelAtF(placedHull, SceneXF(ship.xPos), SceneYF(ship.yPos), (float)z,
+                                                  ship.heading - ANGLE_HALF_TURN, pitch,
+                                                  roll - ship.turnRate * 8 - heel, -1, 0, ShipModelSize(ship.type));
+                        DrawModelAtF(g_battleDeckModels[side][slot], SceneXF(ship.xPos), SceneYF(ship.yPos),
+                                     (float)(waterZ - (g_shipTypes[ship.type].size - 1) * ship.hullDamage / 50),
+                                     ship.heading - ANGLE_HALF_TURN, pitch, roll - ship.turnRate * 8 - heel, -1, 0,
+                                     ShipModelSize(ship.type));
+#else
                         placedHull = DrawModelAt(placedHull, SceneX(ship.xPos), SceneY(ship.yPos), z,
                                                   ship.heading - ANGLE_HALF_TURN, pitch, roll - ship.turnRate * 8 - heel, -1,
                                                   0, ShipModelSize(ship.type));
@@ -889,6 +1011,7 @@ int DoShipBattleCore(int forReal)
                                      waterZ - (g_shipTypes[ship.type].size - 1) * ship.hullDamage / 50,
                                      ship.heading - ANGLE_HALF_TURN, pitch, roll - ship.turnRate * 8 - heel, -1, 0,
                                      ShipModelSize(ship.type));
+#endif
                         if (slot == 0) {
                             const BattleShip& first = g_battleShips[side * BATTLE_SIDE_SLOTS];
                             g_battleSidePositions[side] =
@@ -910,6 +1033,16 @@ int DoShipBattleCore(int forReal)
                         if (ship.hullDamage > 110 && rand() % 20 == 0 && ship.hullDamage < 400) {
                             rand();
                         }
+#ifdef PIRATES_MODERN
+                        // To the fraction of a scene unit (SceneXF), as the cameras that follow the ships.
+                        DrawModelAtF(hull, SceneXF(ship.xPos), SceneYF(ship.yPos), (float)waterZ,
+                                     ship.heading - ANGLE_HALF_TURN, pitch, roll - ship.turnRate * 8 - heel, -1,
+                                     g_currentScaledInputLogTimeMs, ShipModelSize(ship.type));
+                        SceneModel* placedDeck =
+                            DrawModelAtF(g_battleDeckModels[side][slot], SceneXF(ship.xPos), SceneYF(ship.yPos),
+                                         (float)waterZ, ship.heading - ANGLE_HALF_TURN, pitch,
+                                         roll - ship.turnRate * 8 - heel, -1, 0, ShipModelSize(ship.type));
+#else
                         DrawModelAt(hull, SceneX(ship.xPos), SceneY(ship.yPos), waterZ, ship.heading - ANGLE_HALF_TURN,
                                      pitch, roll - ship.turnRate * 8 - heel, -1, g_currentScaledInputLogTimeMs,
                                      ShipModelSize(ship.type));
@@ -917,6 +1050,7 @@ int DoShipBattleCore(int forReal)
                             DrawModelAt(g_battleDeckModels[side][slot], SceneX(ship.xPos), SceneY(ship.yPos), waterZ,
                                          ship.heading - ANGLE_HALF_TURN, pitch, roll - ship.turnRate * 8 - heel, -1, 0,
                                          ShipModelSize(ship.type));
+#endif
                         unsigned int crewLength = placedDeck->GetAnimationKeyTimeMs(SHA_DeckCrew, NULL);
                         unsigned int crewStep = crewLength / 12;
                         if (crewLength != 0) {
@@ -1182,8 +1316,13 @@ int DoShipBattleCore(int forReal)
                         }
                     }
                     if (ship.shotsRemainingInSalvo > 0 || g_boardingCounter != 0) {
+#ifdef PIRATES_MODERN
+                        DrawModelAtF(&g_smokeExplosionModel, SceneXF(ship.xPos), SceneYF(ship.yPos), 10,
+                                     ship.heading - ANGLE_HALF_TURN, 0, 0, -1, 0, g_shipTypes[ship.type].size * 5 / 4);
+#else
                         DrawModelAt(&g_smokeExplosionModel, SceneX(ship.xPos), SceneY(ship.yPos), 10,
                                      ship.heading - ANGLE_HALF_TURN, 0, 0, -1, 0, g_shipTypes[ship.type].size * 5 / 4);
+#endif
                     }
 
                     // The ship's cannonballs: the muzzle flash, the flight, the splash or the hit.
@@ -1300,19 +1439,38 @@ int DoShipBattleCore(int forReal)
                                 ball.altitude *= 2;
                                 int spinY = paused ? 0 : rand() % 72 * ANGLE_DEGREES(5);
                                 int spinX = (g_gameFlags & GF_Paused) ? 0 : rand() % 72 * ANGLE_DEGREES(5);
+#ifdef PIRATES_MODERN
+                                DrawModelAtF(ballModel, SceneXF(ball.xPos), SceneYF(ball.yPos),
+                                             (ball.altitude / 100 + waterZ) * 10 / 4, spinX, spinY, 0, -1, 0,
+                                             (ball.shotType != SHT_Round ? 10000 : 6000) / 4 / sizeDivisor);
+#else
                                 DrawModelAt(ballModel, SceneX(ball.xPos), SceneY(ball.yPos),
                                              (ball.altitude / 100 + waterZ) * 10 / 4, spinX, spinY, 0, -1, 0,
                                              (ball.shotType != SHT_Round ? 10000 : 6000) / 4 / sizeDivisor);
+#endif
                             } else {
                                 int spinX = paused ? 0 : rand() % 72 * ball.shotType * ANGLE_DEGREES(5);
+#ifdef PIRATES_MODERN
+                                DrawModelAtF(ballModel, SceneXF(ball.xPos), SceneYF(ball.yPos),
+                                             (ball.altitude / 100 + waterZ) * 10 / 4, spinX, 0, 0, -1, 0,
+                                             (ball.shotType != SHT_Round ? 8000 : 5000) / 4 / sizeDivisor);
+#else
                                 DrawModelAt(ballModel, SceneX(ball.xPos), SceneY(ball.yPos),
                                              (ball.altitude / 100 + waterZ) * 10 / 4, spinX, 0, 0, -1, 0,
                                              (ball.shotType != SHT_Round ? 8000 : 5000) / 4 / sizeDivisor);
+#endif
                             }
+#ifdef PIRATES_MODERN
+                            DrawModelAtF(&g_smokeTrailModel, SceneXF(ball.xPos), SceneYF(ball.yPos),
+                                         (ball.altitude / 100 + waterZ) * 10 / 4, 0, 0, 0, -1,
+                                         (int)(g_currentScaledInputLogTimeSecs * 1000.0f),
+                                         (ball.shotType != SHT_Round ? 1000 : 500) / 4);
+#else
                             DrawModelAt(&g_smokeTrailModel, SceneX(ball.xPos), SceneY(ball.yPos),
                                          (ball.altitude / 100 + waterZ) * 10 / 4, 0, 0, 0, -1,
                                          (int)(g_currentScaledInputLogTimeSecs * 1000.0f),
                                          (ball.shotType != SHT_Round ? 1000 : 500) / 4);
+#endif
                             int shadowSize;
                             if (ball.shotType == SHT_Round) {
                                 shadowSize = 16;
@@ -1321,8 +1479,13 @@ int DoShipBattleCore(int forReal)
                             } else {
                                 shadowSize = rand() % 15 + 4;
                             }
+#ifdef PIRATES_MODERN
+                            DrawModelAtF(&g_cannonBallShadowModel, SceneXF(ball.xPos), SceneYF(ball.yPos),
+                                         (float)(waterZ + 10), 0, 0, 0, -1, 0, shadowSize);
+#else
                             DrawModelAt(&g_cannonBallShadowModel, SceneX(ball.xPos), SceneY(ball.yPos), waterZ + 10, 0,
                                          0, 0, -1, 0, shadowSize);
+#endif
                         } else {
                             if (ball.progress <= -53) {
                                 ball.xPos = 0;
@@ -1369,7 +1532,7 @@ int DoShipBattleCore(int forReal)
 #endif
                                 }
 #ifdef PIRATES_MODERN
-                                DrawModelAt(ballModel, SceneX(ball.xPos), SceneY(ball.yPos),
+                                DrawModelAtF(ballModel, SceneXF(ball.xPos), SceneYF(ball.yPos),
                                              (int)floor(clock.progress * 2 + 4), 0, 0, 0, -1, 0,
                                              1250 / ((g_gameFlags & GF_CloseView | 0x80) >> 6));
                                 int fade = (int)(-clock.progress * 2);
@@ -1999,11 +2162,22 @@ int DoShipBattleCore(int forReal)
                 if ((debris.type == DBT_PlayerCrewman || debris.type == DBT_EnemyCrewman) && debris.height > 0) {
                     heightScale = 5;
                 }
+#ifdef PIRATES_MODERN
+                DrawModelAtF(g_debrisModels[i], SceneXF(debris.x), SceneYF(debris.y),
+                             (debris.height / 100 * heightScale - 20) / 4, debris.rotation[2], debris.rotation[1],
+                             debris.rotation[0], animation, debris.animationTimeMs, 30);
+#else
                 DrawModelAt(g_debrisModels[i], SceneX(debris.x), SceneY(debris.y),
                              (debris.height / 100 * heightScale - 20) / 4, debris.rotation[2], debris.rotation[1],
                              debris.rotation[0], animation, debris.animationTimeMs, 30);
+#endif
                 if (debris.height > 10) {
+#ifdef PIRATES_MODERN
+                    DrawModelAtF(&g_cannonBallShadowModel, SceneXF(debris.x), SceneYF(debris.y), 10.0f, 0, 0, 0, -1,
+                                 0, 12);
+#else
                     DrawModelAt(&g_cannonBallShadowModel, SceneX(debris.x), SceneY(debris.y), 10, 0, 0, 0, -1, 0, 12);
+#endif
                 }
             }
 
@@ -2262,6 +2436,9 @@ int DoShipBattleCore(int forReal)
                 DrawMapCells(&townAudible, &townNear, &townFade, true);
             }
             if (g_shipBattleOutcome == SBO_Undecided) {
+#ifdef PIRATES_MODERN
+                FollowCameraAnchor();
+#endif
                 RenderFrame(false, 0.0f, NULL);
             }
 #ifdef PIRATES_MODERN

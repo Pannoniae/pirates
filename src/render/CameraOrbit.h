@@ -4,6 +4,11 @@
 // Places the camera at distance from a target point, swung round by heading and tilted by pitch from the vertical
 // (heading units), then PlaceCamera with the camera's angles (heading, pitch, roll) and field of view.
 void OrbitCamera(int targetX, int targetY, int targetZ, int heading, int pitch, int distance, int roll, int fov);
+#ifdef PIRATES_MODERN
+// OrbitCamera in fractions of a unit (PlaceCameraF): a camera that follows what moves less than a unit a frame.
+void OrbitCameraF(float targetX, float targetY, float targetZ, int heading, int pitch, float distance, int roll,
+                  int fov);
+#endif
 // The same through PlaceCameraTenths.
 void OrbitCameraAlt(int targetX, int targetY, int targetZ, int heading, int pitch, int distance, int roll, int fov);
 

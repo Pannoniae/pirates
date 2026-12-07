@@ -30,6 +30,10 @@ void GetDirectXVersion(DWORD* version);
 // that order, with the field of view (2^32 to a full turn); each part only when it changed since the last call. While
 // g_bFreeCamera is set the free camera's angles and position are used instead.
 void PlaceCamera(int x, int y, int z, int angleY, int angleZ, int angleX, int fov);
+#ifdef PIRATES_MODERN
+// PlaceCamera at a position in fractions of a unit, for a camera that follows what moves less than a unit a frame.
+void PlaceCameraF(float x, float y, float z, int angleY, int angleZ, int angleX, int fov);
+#endif
 // PlaceCamera with the position in tenths.
 void PlaceCameraTenths(int x, int y, int z, int angleY, int angleZ, int angleX, int fov);
 // Draws the camera model at (x, y, z), turned by the three angles, and poses it at the animation's time:

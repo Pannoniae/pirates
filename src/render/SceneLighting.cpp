@@ -164,6 +164,18 @@ void PlaceCamera(int x, int y, int z, int angleY, int angleZ, int angleX, int fo
     }
 }
 
+#ifdef PIRATES_MODERN
+void PlaceCameraF(float x, float y, float z, int angleY, int angleZ, int angleX, int fov) {
+    PlaceCamera((int)x, (int)y, (int)z, angleY, angleZ, angleX, fov);
+    if (g_bFreeCamera) {
+        return;
+    }
+    g_spCamera->SetTranslate(NiPoint3(x, y, z));
+    // Not a whole-unit place: the next PlaceCamera sets its own.
+    g_placedCameraX = -1000000;
+}
+#endif
+
 void PlaceCameraTenths(int x, int y, int z, int angleY, int angleZ, int angleX, int fov) {
     static NiMatrix3 s_basis(NiPoint3::UNIT_Y, NiPoint3::UNIT_Z, NiPoint3::UNIT_X);
     if (g_bFreeCamera) {

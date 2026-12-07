@@ -852,9 +852,17 @@ void DrawMapShip(int shipIndex)
                                               s.sailTrimTimeMs);
 #endif
     SceneModel* model = GetShipModel(s.type, shipIndex, true);
+#ifdef PIRATES_MODERN
+    // To the fraction of a Med unit, as the camera follows the flagship (sailing/SailingRender.cpp): a ship moves
+    // less than a unit a frame at high frame rates, so in whole units it stepped on some frames and stood on others.
+    DrawModelAtF(model, (float)(s.xPosHi / (double)HI_PER_MED), (float)(s.yPosHi / (double)HI_PER_MED),
+                 (float)(seaLevel - s.hullDamage * g_shipTypes[s.type].size / 100), s.heading - ANGLE_HALF_TURN, roll,
+                 pitch - s.turnRate * 8 - windHeel, -1, g_currentScaledInputLogTimeMs, modelSize);
+#else
     DrawModelAt(model, xMed, yMed, seaLevel - s.hullDamage * g_shipTypes[s.type].size / 100,
                 s.heading - ANGLE_HALF_TURN, roll, pitch - s.turnRate * 8 - windHeel, -1,
                 g_currentScaledInputLogTimeMs, modelSize);
+#endif
     model->SetPennant((s.maneuverability > 3 && shipIndex >= FLEET_SIZE) ? (s.maneuverability == 4 ? 80 : 100) : 0);
     model->SetShipNation(g_nationCodes[shipIndex < FLEET_SIZE ? NAT_Pirate : s.nation],
                  FliesCaptainsFlag(shipIndex),

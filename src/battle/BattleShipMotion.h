@@ -128,6 +128,20 @@ __forceinline int SceneY(int battleY)
     return battleY / 100 / 4 + g_battleOriginYPosMed;
 }
 
+#ifdef PIRATES_MODERN
+// The same in fractions of a scene unit, for the ships and the cameras that follow them: a ship moves less than a scene
+// unit a frame at high frame rates, so in whole units it stepped on some frames and stood on others.
+__forceinline float SceneXF(int battleX)
+{
+    return (float)(battleX / 400.0 + g_battleOriginXPosMed);
+}
+
+__forceinline float SceneYF(int battleY)
+{
+    return (float)(battleY / 400.0 + g_battleOriginYPosMed);
+}
+#endif
+
 // How far the ship's guns carry the shot (eShotType), in SHOT_RANGE_UNITs; fine powder carries further.
 __forceinline int GetShotRange(const BattleShip& ship, int shotType)
 {

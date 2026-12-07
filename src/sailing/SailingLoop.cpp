@@ -510,12 +510,25 @@ void PlayCareer(int quickStart)
             DrawHudText(NULL, g_strBuffer, 4, 4, g_hudTextSize, (unsigned int)-1, HUD_ALIGN_LEFT, -1, 0);
         }
         UpdateSeaLife(&g_unusedSeaLifeArg);
+#ifdef PIRATES_MODERN
+        // The camera and the flagship are placed before the frame is drawn, not after: the original drew them as the
+        // last frame placed them, a step behind the other ships (moved and drawn above). At its fixed step that was the
+        // same offset every frame; on the frame's time it is a frame's time, and the other ships shook against the
+        // flagship and the camera as the frames' lengths varied.
+        if (g_gameFlags & GF_InLandingParty) {
+            SailingRender(g_landingParty.xPosHi[0] / HI_PER_MED, g_landingParty.yPosHi[0] / HI_PER_MED, NULL, true);
+        } else {
+            SailingRender(g_ships[0].xPosHi / HI_PER_MED, g_ships[0].yPosHi / HI_PER_MED, NULL, true);
+        }
+        RenderFrame(false, 0.0f, NULL);
+#else
         RenderFrame(false, 0.0f, NULL);
         if (g_gameFlags & GF_InLandingParty) {
             SailingRender(g_landingParty.xPosHi[0] / HI_PER_MED, g_landingParty.yPosHi[0] / HI_PER_MED, NULL, true);
         } else {
             SailingRender(g_ships[0].xPosHi / HI_PER_MED, g_ships[0].yPosHi / HI_PER_MED, NULL, true);
         }
+#endif
 #ifdef PIRATES_MODERN
         // The countdowns are in ticks: by the ticks the frame crosses, done when they reach 0.
         if (g_mostRecentTopPirateDefeated >= 0 && ticksCrossed != 0
