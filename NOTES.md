@@ -4763,3 +4763,56 @@ shared change is `drawTime` (= animTime in vanilla) in five draw calls.
 - Duels run at your frame rate: smooth animation and camera above 32 fps, same pace, same opponent.
 - Fixed: pausing a duel on the wrong frame drained the advantage bar while paused.
 - The duel's ending scene behind its message box no longer runs slow at high frame rates.
+
+## 2026-12-07 (night): no whole milliseconds in the modern build's clocks
+
+Decided with the user (through the lead): instead of hunting millisecond-granularity bugs one pattern at a time, the
+modern build's clocks lose their integer type and the compiler lists what used them. After 08b7bd5 (the study's floor
+reflection reset its controllers to time 0 and SceneModel::Draw skipped the update for a repeated millisecond).
+
+- **Clocks** (67595d3): g_currentScaledInputLogTimeMs, g_elapsedScaledInputLogTimeMs, g_sceneTimeMs and
+  GetElapsedTimeMs() are doubles under PIRATES_MODERN (exact ms: the double clock times 1000, QPC for the wall
+  clock). The elapsed one's carry is gone (it is exact).
+- **SceneModel** (ada2a90): Draw, DrawModelAt(F), DrawInterfaceModelAt, SetAnimationTime, BlendAnimation and
+  PoseSceneCamera(At) take double ms; m_time is a double, wrapped to the animation's length in double and only then
+  narrowed to the engine's float. A float of the clock's seconds steps by more than 1 ms after 2.3 hours and by 4 ms
+  after 9, so the clock-driven animations (flags, froth, smoke) changed at most 256 times a second after 9 hours of
+  play, 128 after 18. Draw still skips the update when the time equals the last one: with exact times that happens
+  only for a held time (paused, a still pose), which is what the original skipped at its 30 ms frames, so a root
+  reset by an Update(0.0f, true) elsewhere shows time 0 only where the original did (the interface root's per-frame
+  Update(0.0f, true) in RenderFrame is one such reset; it was not changed).
+- **Enumeration**: C4244 made an error for one compile only (TreatSpecificWarningsAsErrors in a local copy of
+  pirates.vcxproj, not committed: the tree has 173 other C4244s in faithful shared code, int to short and the like),
+  diffed against the baseline's 173; 80 new sites. Plus what the compiler cannot see: explicit casts of the clocks,
+  `(int)(g_currentScaledInputLogTimeSecs * 1000.0f)` derivations (about 40), and printf formats (one: the headless
+  nav log passed a double to %u).
+- **Resolved as exact**: every animation time from the clock (the flags' /2 and /3 at sea, in battle, in the
+  marooning, the shipwright and the options' picker; the hanging skeleton; smoke trails, burning smoke, the storm;
+  sea life's stamps (SeaLifeMs); the battle's dismasting and sinking with their carried fraction; the cutscene loops
+  of the dance, the duel intro and endings, the marooning, the prison and its rat, the wedding and the lost city
+  (`timeMs = clock - start`); the tavern and study cues (TownSceneCue::startMs); the leader scenes
+  (g_sceneAnimationTimeMs); the plunder; the pirate captain's room; the intro tavern; the Pedia's models; the continue
+  button; the town card; the duel's stage, crowd, dizzy stars and victory scene (its carry gone)). The rumble ramp's
+  start, the battle button label's hover, the pad cursor and the pad zoom are on the double too.
+- **Kept whole ms, as commented casts** (wall-clock intervals where a millisecond is far below what matters): the
+  audio timers' steps (truncated stamps of a monotonic clock telescope), the subtitles, the key / pad / nav / chord
+  repeats, the picker's repeat, the trade screen's repeat, the map's dashes and key scroll, the credits' scroll, the
+  name cursor's blink, the boxes' timeouts, the land fights' deadlines, the crew cheer and the duel scream delays,
+  srand seeds, the SceneModel stamps nothing reads, the sailing debug line. The villain map's blink, the deck crew's
+  stepped animation and the caustics' frame index are integers on purpose and stay.
+- **Land battle**: g_landTimeStep (the edge scroll, 2 units a ms) is now the whole ms between frame-end stamps; it
+  was the whole ms from a frame's top to its end, which in practice telescoped too (the gap between frames is
+  microseconds), so this is a type change, not a visible fix.
+- **Matching build**: unchanged. Every change is under PIRATES_MODERN except two typedefs (SeaLifeMs in
+  sailing/SeaLife.h, SceneMs in scene/MaroonAndPrison.cpp) that are `int` there; a comparison of what the matching
+  build's preprocessor keeps of all 49 files, before and after, differs only by those aliases.
+- **Frame counters**: g_sailingRenderFrame is g_sailingDrawnFrames (drawn frames, not for timing; nothing reads it).
+  g_gameFrameCount (the original's, the FPS readout's) keeps its name, with the comment. The scene ticks
+  (g_sailingFrameCount, g_battleFrame, g_landFrame, g_sneakFrame) are clock-driven after the uncap.
+- **Left as they are** (whole ms with the fraction carried, so no time is lost; the pose is held across frames
+  sharing a millisecond, above 1000 frames a second only): the dance's dancers (their time is the music's, Miles's
+  whole ms) and spectators, the dolphins' animation and splash ms, the study cues' walking steps (cue.timeMs), the
+  sea battle's sail trim (StepWithCarry), the sneak's actors (SneakStepsOverFrame). Each is a field to widen.
+- Smoke runs headless at VSync 0 / FrameRateLimit 0 (build/run64 in the branch's worktree, under cdb): duel, dance,
+  sneak, land battle, quick start (the governor), sea battle, Pedia; each ran and quit cleanly, no fault, and the
+  shots 300 ms apart differ (still moving) except the sneak's, which stood at a message box.
