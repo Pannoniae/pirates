@@ -4295,3 +4295,471 @@ The user: ship "clean" keypad faces and draw the bound keys where the digits wer
   unchanged in every sequence (closes the "not measured" item above, ~2620); float / colour blends ignore keys in both;
   accumulation is never reached by the game's Blend. Latent, not triggered by shipped data:
   NiOldAnimationConverter::ConvertRollController's `while (pkCtlr)` never advances.
+
+## 2026-12-07 (later): the frame-rate uncap, variable frame time (modern build; the 1.0 feature)
+
+User, the same day: "Uncap FPS will be our 1.0"; interpolation over the old ~32 Hz logic rejected ("I don't like 31ms
+of extra input latency"); "vsync should be a toggle"; "fix up the clock resolution / overflow / float imprecision";
+no seed compatibility wanted ("we can call random more or less or call different randoms"), small gameplay changes
+fine, massive ones not; "I'm fine with per-site ifdef". Decided: ships, dolphins and the duel AI keep their
+per-second behaviour at the old ~32 fps; no separate particle RNG; vanilla's own frame-rate dependencies are fixed.
+
+Design: the game draws in immediate mode (a SceneModel not drawn in a frame is detached) and its logic and drawing
+are one pass, so the scenes take a variable frame time with one update a frame, not a fixed faster tick. Each scene
+names its nominal tick (the frame its loop waited for: 30, 31 or 31.25 ms, 10 ms for the dance) and converts its
+per-frame logic by kind, under per-site `#ifdef PIRATES_MODERN` with the original in `#else`:
+
+- per-tick steps scaled by `FrameTicks(nominalMs)` (core/FrameTime.h), the fraction carried in a double;
+- per-tick odds through `ChanceOverFrame` (1 - (1 - p)^ticks);
+- per-tick eases through `EaseOverFrame`; StepTurnRate's accelerating turns through `StepTurnRateFrame`
+  (render/CameraOrbit.h);
+- discrete per-tick processes (countdowns, every-Nth-tick tests, staggers) run once for each whole tick the frame
+  crossed;
+- the busy-waits and the `Sleep(5)` / `Sleep(10)` after RenderFrame removed; frames are paced at the present.
+
+Phase 0 (15fd527, 3c96974):
+
+- The clock: `GetElapsedTimeMs` on QPC from the start of the process (was timeGetTime, whose resolution is the
+  system timer's unless something raises it);
+  `UpdateInputLogTime` keeps the scaled clock in a double without `X87Single` (the original rounded it to 24 bits and
+  restored it from the save, so it grew over the whole career and lost precision after hours of play), the frame
+  clamped to 0.2 s; a loaded save no longer rewinds it (every clock stamp is transient).
+- render/FramePacing: `[Modern] VSync` (default 1) and `FrameRateLimit` (0 = unlimited; 30 .. 240 offered, 10 .. 1000
+  accepted), in Video Settings too. The limiter waits on a high-resolution waitable timer to within 1 ms, then spins;
+  a frame more than a period late restarts the schedule. Engine change 19 (docs/engine_changes.md): Gamebryo forced
+  every windowed device to D3DPRESENT_INTERVAL_IMMEDIATE, so a window never had vsync; and the presentation interval
+  can now be changed at run time (`SetPresentationInterval`, a Recreate).
+
+The seven scenes were converted in parallel worktrees and merged in this order: dance (2d2475e, 2862c28), sneak
+(ada4eed), towns/cutscenes/map (cdc460a), land battle (448fcd5), sailing (0e33090), sea battle (a4ebcc8, bc3c103),
+duel (ff71962); then the sail trim on ticks (82aaedd). Each scene's notes follow. Each was measured headless at
+FrameRateLimit 30, 60, 144 and 0; the per-second rates held at every one.
+
+Left as they are: the scenes' carry helpers differ in kind (sea battle `StepWithCarry` in place, sneak
+`SneakStepsOverFrame` returning the steps, land `RoundFrameShare` rounding at random), so they are not merged into
+core/FrameTime.h. The world map's `g_shipWakeAges` counts drawn frames but only as liveness (0 every frame a ship is
+drawn), not as a clock.
+
+
+## 2026-12-07: the dance on the frame's time (uncap)
+
+- Branch worktree-agent-a82f6a6f581dd1338: 2d2475e, 2862c28. Scope src/dance/Dance.cpp, DanceSupport.cpp.
+- Already on the clock (unchanged): the beats (music position), the dancers' timeMs, the spectators' disapproval,
+  their idle, the intro / outro camera (DanceSupport's PlayDanceCamera), lagMs (the frame's time past the last cue).
+- **Nominal tick 10 ms** (`DANCE_NOMINAL_TICK_MS`): the loop's busy-wait capped it at 100 frames a second, and our
+  build's borderless window had no vertical sync (port's IMMEDIATE, engine change 19), so 100 is how it ran for players
+  of ours and of the original on a fast machine. On it, with the fraction kept in doubles: the camera's x / y follow
+  and heading turn (StepTurnRateFrame; the heading's left turn is the original's wrapped int difference, the move
+  whole units with the fraction carried), the zoom (5 in a tick, 10 out: 500 / 1000 a second).
+- **The keypad's blink** turned over every frame (and so flickered at the frame rate): now every frame up to 100 a
+  second and no faster (a turn when a nominal tick has gone by, the remainder kept but below one tick). A plain count of
+  nominal ticks aliased it below 100 frames a second (9.9 changes a second at 30 instead of every cued frame).
+- **The daughter's reaction** (head_happy / head_sad .kf, start 0.0 / end 1.3 s in every variant) was advanced 25 ms a
+  frame: real time at 40 frames a second, 2.5 times too fast at 100 (0.52 s), 1.5 times at 60 (0.87 s). Now in real
+  time: 1.3 s at any rate (`REACTION_MS_PER_FRAME_MS`). Gameplay: a delighted daughter forgives a missed step on
+  difficulty 1 and up while her reaction plays (Dance.cpp's `reaction == DAUGHTER_ANIM_DELIGHTED && g_difficulty != 0`),
+  so that window is 1.3 s, from 0.52 s at our 100 frames a second. It comes only when the flourish streak passes its
+  goal, which rises by one each time. Chosen as the animation's authored speed (the 25 ms step reads as a 40 fps
+  estimate); the 10 ms nominal instead would keep 0.52 s: one constant.
+- The spectators' disapproval clock kept the int of each frame's ms: now with the fraction (4 % slow at 240 frames a
+  second before).
+- No 10 ms busy-wait and no Sleep(5) in the dance camera (Sleep could take the system timer's 15.6 ms): frames are paced
+  by VSync and FrameRateLimit. The 3 s wait for the music is unchanged. heartPulseCounter (written, never read) left.
+- Measured headless (/mode=dance, trainer, no steps; temporary per-frame log, removed): FrameRateLimit 30 / 60 / 144 /
+  0 with VSync 0 gave 30.0 / 58.9 / 143.6 / 443 frames a second; reaction 1.24-1.30 s at every rate; zoom 492-501 a
+  second at 30-144 (523-535 unlimited, the int's rounding at 1.8 ms frames); the camera's peak speed within its cap
+  (1500 a second at zoom 4000) plus int rounding. Beats per minute differ by the run's random track only.
+
+## 2026-12-07: frame time, the sneak (modern build)
+
+Branch worktree-agent-abf4e8019eedf1654, commit d5db4ad (on main 3c96974). src/sneak/* only; render/SneakLighting.cpp
+steps nothing per frame (static lights, fog times set once) and the sneak's sounds were already on the clock
+(audio/AudioControl.cpp, PIRATES_BUGFIX).
+
+- **Nominal update**: SNEAK_TICK_MS = 31 (sneak/SneakState.h). The original waits until *more than* 30 ms have
+  passed, sleeping 2 ms at a time. The frame's share is FrameTicks(SNEAK_TICK_MS). The update reads the last frame's
+  time, because RenderFrame runs after it. SneakAroundTown's wait is gone under PIRATES_MODERN.
+- **The clock**: g_sneakFrame = the number of updates by the clock (a double from s_sneakFirstFrame, plus FrameTicks
+  each frame). The hints, the guards' street stamps (`> g_sneakFrame - 10` for a knocked-out guard coming to), the
+  partner search's start index and the frame-100 gate for moving far guards all read it unchanged. It stands still
+  while paused; the original counted on through the pause.
+- **Steps with the fraction carried**: SneakStepsOverFrame (sneak/SneakState.h; floor, carry in [0, 1)). It is used
+  for:
+  - the animation times: townspeople +50, player +20/25/40/60, guards +speed*4;
+  - g_sneakIdleTime (+30, +10);
+  - the townspeople's walk;
+  - the exit marker's fade (+-4);
+  - the stalk swing (+50, in the draw);
+  - the camera's point (rate*2) and distance.
+
+  Steps along a heading (the player's stride 16/32/21, the guards' speed) use SneakStepOverFrame: SafeGetAxisAligned at
+  16384, scaled, with an x and a y carry per actor. Otherwise a few units per frame would round to an axis. The carry
+  is dropped on the blocked axis when the player slides along a wall. The carries live in static arrays, because the
+  SneakActor / SneakTownsperson size checks pin the structs.
+- **Counters by whole updates** (CountDownOverFrame, clamped at 0): player/guard waitTime, guard alertTime,
+  g_sneakSpottedTime, the alert's decay (g_sneakAlert--), g_sneakCaughtTime (+= whole updates).
+- **Turn rates**:
+  - The player's acceleration and decay scale with the frame. The top rate is the original's effective one, 11 x 0.5
+    deg = 5.5 deg an update (`rate < max` then `+= accel` overshoots 5). The decay stops at 0.
+  - Guards and the camera use StepTurnRateFrame. A guard's turn is from the wrapped int difference and is clamped so
+    it does not pass the heading it wants.
+  - The angle units are fine enough that angle fractions are not carried.
+- **Odds**: the townspeople's chat start (`rand() % 10 == 0` an update) goes through ChanceOverFrame(0.1). The rolls at
+  the end of an animation, at a cell's middle or on a choice of direction are per event and stay.
+- **Schedules**:
+  - The exit search ran every 16 updates. It now runs when g_sneakFrame passes a multiple of 16 since the last update.
+  - Moving a far guard nearer, retried every update in the original, is tried only on frames that complete an update.
+  - The torch flicker keeps `!(g_sneakFrame & 3)` (the same share of the time), but not while paused. There the frame
+    count stands still, and the steps would random-walk at the frame rate, since the update that clears g_sneakCrowd
+    does not run.
+- **Sampled tests left as they are**:
+  - Sight down the street, the arrest and the knock-out (500 radius) test cells and ranges against steps of at most
+    ~200 units a frame (the 0.2 s clamp), so a finer step cannot skip them.
+  - A step blocked by a wall now stops within a unit of the cell edge rather than up to a stride (16-32) short.
+- **Untouched (cosmetic)**: drawMode's per-frame ramp, and g_sneakCameraHeadingRate (worked out, never applied).
+
+Measured headless (build/run64_sneak in the worktree: run.ps1, walk.txt, ana.py; srand forced to 4242, a breakpoint on
+DrawSneakTown sampling the state; VSync 0):
+
+| limit | fps | updates/s | guard u/s | player walk u/s | player top turn deg/s |
+|---|---|---|---|---|---|
+| 30 | 29.8 | 32.2 | 228 | 516 | 174 |
+| 60 | 59.6 | 32.3 | 228 | 517 | 165 |
+| 144 | 143 | 32.2 | 228 | 517 | 162 |
+| 0 | 182 (capped by the breakpoint) | 32.2 | 228 | 518 | 164 |
+
+Expected values: walking 16 x 32.26 = 516. The top turn is 5.5 deg x 32.26 = 177; the measured maximum depends on how
+long the stick was held. A guard steps 7-9 units a frame at 30 fps and 1-2 at 144, every frame.
+
+Player-visible changes (for the changelog):
+- The town sneak runs at the frame rate; the player, guards, townspeople, camera and exit marker move smoothly above
+  30 fps at the original's speeds.
+- Input latency: the sneak no longer waits out a 30 ms frame of its own.
+- Paused: the hint timer and the torch flicker hold still (the original kept counting them through the pause).
+
+## 2026-12-07: the uncap, towns, cutscenes and the map screen (branch worktree-agent-a7abee45aeded91af, 75cde4b)
+
+- **Town scene, walking mode** (`DrawTownScene`'s cue path, `scene/TownInterior.cpp`): steps on `FrameTicks(TOWN_FRAME_MS)` (30 ms, the tick it was made for). The camera's four values ease through `StepTurnRateFrame` (acceleration 1, max 3 / 3 / 3 / 5 a tick) in doubles, rounded back into the int cues, stopping at the target instead of overshooting in a long frame; a cue value changed from outside (heading wrap, reset) is taken up as it is. The walk's stride (2 units a tick) and the animation time (30 ms a tick) carry their fractions per slot; the idle fidget is `ChanceOverFrame(1/30, ticks)`, the same odds a second as at 33 fps; a fidget started on a frame that adds less than 1 ms starts at 1 ms, so it is not lost.
+- **That path is close to dead in play.** In our source, `g_bTownSceneAnimating` is written only by `PlayTownSceneAnimation` (set to 1, never cleared), and every tavern and governor entrance calls it before its first draw. With a diagnostic in the walking path, a quickstart into the tavern never ran it. The conversion is kept because it is cheap and correct, but it was not exercised at runtime. Whether the original ever clears the flag has not been checked against the binary.
+- **The animated town scenes** (`DrawTownSceneCharacters`, every tavern / governor / daughter scene in practice) were already clock-driven (`GetElapsedTimeMs() - cue.startMs`). Only the 30 ms busy-wait at its end went (in both paths).
+- **Cutscenes and screens paced by Sleep after RenderFrame**: the sleeps are gone under `PIRATES_MODERN` (the limiter / vsync pace at the present). These are MaroonAndPrison (×4, the ship's drift was already `g_elapsedScaledInputLogTimeSecs`-based), WeddingAndLostCity (×2), IntroScene (×2), RetirementScreen, VillainQuests' summary, MessageBox (`Sleep(10)`, timeouts already on `GetElapsedTimeMs`) and ControlsPage (`Sleep(10)`). Left alone, being not frame pacing: the governor's 500 ms route-map pause, the treasure map's 50 ms input poll, the inactive main menu's poll, and the ship-name key poll in NewGame.
+- **Map screen**: the screen edges scrolled a step a frame (vanilla, and still ours), so at 144 fps they ran about 5× the original's speed. They now scroll a step (`s_mapScrollStep / zoom`) every `s_mapKeyScrollMsPerStep` (40 ms) with a carry, as the held keys already did, with a frame counting for at most 100 ms. The on-screen arrow buttons stay one step a press.
+- **Measured** (headless, quickstart to the tavern, 1280×720, VSync 0): `DrawTownSceneCharacters` frames per 2 s were 60 / 120 / 288 / ~2080–2440 at FrameRateLimit 30 / 60 / 144 / 0. The limiter is exact, and uncapped runs at about 1150 fps with no stall. Scene timing is unchanged by construction, the scenes reading the clock. The map's edge rate is arithmetic, not measured (25 steps a second at any rate).
+- **No changes needed** in src/town (Shipwright, TradeScreen, TownMenu), src/menu (MainMenu), the other src/ui screens, or src/quest outside VillainQuests: their `+=` are layout or event-driven.
+
+Changelog:
+- The town scenes, cutscenes, message boxes and the controls page no longer sleep or spin out each frame; they run at the frame-rate limit (or uncapped) with their animations on the clock
+- The map screen's edge scrolling goes at the same speed at any frame rate (it was a step a frame, so a fast machine scrolled several times faster)
+
+## 2026-12-07: the land battle on the frame's time (uncap)
+
+- Branch worktree-agent-a64af019b95e36043: 8f1f037. Scope src/land/ (LandBattle.h, LandBattleLoop, LandBattleCombat,
+  LandBattleDraw, LandBattleScene, LandBattleSetup).
+- Already on the clock (unchanged): the fight's resolve time and the volley's (`g_landCombatResolveTime`,
+  GetElapsedTimeMs), the mouse's edge scroll (`g_landTimeStep` ms, wall time, `s_landScrollMs` a cell).
+- **Nominal tick 30 ms** (`LAND_TICK_MS`): the loop's wait. `g_landTicks` (double) is `g_landFrame` with its fraction;
+  `g_landFrameTicks` is the whole ticks of this frame, the fraction carried (`StepLandFrameTicks`, called once a frame
+  by the battle's loop and the troop placement screen's). The wait is gone: frames are paced by VSync / FrameRateLimit.
+- Counters kept in whole ticks, now advanced by `g_landFrameTicks`: `g_landBattleOutcome` (every unit's and the
+  gate's and the last-standing increments; the 1000 at which the battle ends), `g_landMessageTimer` (clamped at
+  LAND_NO_MESSAGE), a fallen figure's `figureFadeOut`, `g_landFrame` (the blinks, `& 4`).
+- Odds a tick by ChanceOverFrame: the routed defenders' figures starting to fade (1/10), a standing figure out of place
+  setting off (1/6, then a whole tick's step), the reload's random restart (1/16), the selected unit's fidget (1/50), a
+  hidden defender's figures fading out / in (1/2, in the draw).
+- **March**: the step is the original's a tick, with LAND_TICK_MS in the slope's term where the original had the last
+  frame's ms. Figures stop within that step of their place, as before (with a frame's share as the threshold, figures
+  a few units out of place would walk instead of fire); a frame moves step * ticks (rounded at random by the fraction,
+  `RoundFrameShare`, file-static in LandBattleCombat.cpp), no further than the place.
+- **Animation clocks**: frame ms (scaled game time, clamped 0.2 s) in a double, the per-frame `f * 3` terms (they set
+  the figures' paces apart) times ticks, then RoundFrameShare. The original used the last frame's wall ms, unclamped.
+- **Firing cycle**: `figureReload` now holds the cycle's ms (the original counted ticks and read them as 30 ms each),
+  saturating at SHRT_MAX; OrderLandUnit's start offsets (rand1(reload * 10), rand() % 20) are times LAND_TICK_MS.
+  `cycle == 0` still clears the fired flag (only 0 after a reset or a 0 offset, as before).
+- **Camera**: its speed towards the aim (acceleration 10, max 400 a tick) and the zoom (30 / 300) by StepTurnRateFrame,
+  kept in doubles (`s_landCamera*Exact`), the moves' fractions of a world unit carried; a frame goes no further than
+  the aim. `g_landCameraSpeed` is the speed rounded up, so the unit hint (speed 0) waits for the camera to stop.
+- The flag's wave time is (g_landTicks + i * 3) * 30: smooth at any rate.
+- Vanilla frame-rate dependencies gone with it: the troop placement screen had no wait, so its camera glide, the hint
+  countdown and the hidden defenders' fade ran per drawn frame; the step's slope term and the animations followed the
+  measured frame time; the fades and the hint went on while paused (they stop now).
+- **Per second against the original**: the original's frame was 30 ms plus Sleep(2)'s granularity (no
+  timeBeginPeriod: 15.6 ms), so about 31.25 ms, the "about 32 fps". With LAND_TICK_MS 30 the tick-counted logic
+  (march, odds, outcome count, firing cycle, camera) runs 4 % faster a second than the original at 32 fps (the same as
+  it at 33.3). The animations were already on real time. One constant if 31.25 is wanted.
+- Measured headless (/mode=landbattle, placement then Up / Home / PageUp orders every 3.5 s, 64 s a run; temporary
+  file probe every 5 s, removed; run folder build/run64_land in the worktree, run.ps1 = tools/modern/run64.ps1 with
+  its own folder and `-Extra` config lines; the land.txt script needs `down`+`enter` at the main menu, `up`+`enter`
+  in placement, and the unarrowed cursor keys, not numpad): FrameRateLimit 30 / 60 / 144 / 0 with VSync 0 gave
+  30.0 / 60.0 / 144 / 920-1320 frames a second; g_landFrame 33.2-33.4 ticks a second at all four; leaders' march
+  1323-1481 / 1182-1492 / 1305-1398 / 1478-1559 world units per moving second (mixed unit types and random fields:
+  scenario noise, no trend with the rate). No crash. Not exercised: the zoom (camera stayed at 20000), a battle's end.
+- Changelog: "Land battles run at any frame rate (no more 32 fps cap): marching, firing, the camera and the
+  animations keep their speed a second." / "Troop placement's camera no longer glides faster at high refresh rates."
+  / "Hidden defenders' fade and the hint timer no longer run while paused."
+
+## 2026-12-07: frame-rate uncap, sailing (branch worktree-agent-a428812f4f1d41ebe, 0ba8c30)
+
+The world map at sea runs on the frame's time in the modern build; the loop's FRAME_MS wait is gone.
+
+**Mechanism** (sailing/SailingLoop.h, all under PIRATES_MODERN). The nominal tick is `SAILING_TICK_MS` = 31 (FRAME_MS,
+the loop's wait). BeginSailingFrame at the top of PlayCareer's frame takes `FrameTicks(31)` (0 while GF_Paused), adds it
+to a fractional tick clock and counts the whole ticks crossed; EndSailingFrame (before GetInput) adds them to
+g_sailingFrameCount (no longer ++ at the frame's end). Accessors: `SailingFrameTicks()` (motion, easing, odds),
+`SailingTicksCrossed()` (what the original did once a tick), `SailingTickDue(period, phase)` (its
+`(g_sailingFrameCount + phase) % period == 0` tests), `SailingTickClock()` (animation phases, count + fraction).
+Outside Begin..End, and under GF_PassingTime, they answer one tick: PassTime, the deserter's and governor's trader's
+MoveShip loops, the warm-up, the town's and the sea battle's calls run as before. GetSailTrimTime (also the sea
+battle's) is unchanged; DrawMapShip calls it once per crossed tick.
+
+**g_worldRate is a double in the modern build** (GameGlobals): the rate a sailing tick. Eased over the frame
+(`EaseOverFrame(1/16)` plus a step of 1 a tick, no overshoot); the ClampedFrameMs 33 ms floor and frame scaling are
+gone. Hard rates (landing party / spyglass 100 / 50, port 150, landing 100, PassTime 500) set it as before. The
+close-view / shore cap: the original capped at 200 before each frame's easing, so it held at
+200 + (rate - 200) / 16 + 1 (225 at rate 599); that value is the cap now, at any frame rate.
+
+**Game clock**: AdvanceWorldTime adds `crossed * (int)(g_worldRate / 100)` game ticks (the original's integer division
+per tick: none under the spyglass's 50, as before); the new month is the crossing of a multiple of TICKS_PER_MONTH
+inside the loop. Ships' waitTicks step by the same amount per crossed tick, so **the raider's `waitTicks == 1` test
+behaves as at 32 fps**: a raid ends only when the steps land on 1, which at steady world rates 200-599 (steps 2-5 from
+500 or the in-view cap 300) is never; raiders bombard on. A fix (end the raid when the wait runs out) is a FIX_
+candidate, not taken here (gameplay; needs a s_fixOptions entry).
+
+**Per site**:
+- Over the frame's ticks: ship position (`g_worldRate * ticks`), heading (rate a tick * min(worldRate, 200/500) /90,
+  linear in dt; the original's grew with dt twice), turn-rate ease (`EaseOverFrame(33/25/16 or /4)`), coast turn,
+  dolphins (Dolphins.cpp: ms with carry, turn and swim on the tick's world rate), sea life (blends via EaseOverFrame,
+  steps * ticks, heading eased in fractions of a degree instead of whole degrees), landing party walk / turn / follow,
+  member animation (carry), storms' drift (double carry of the vector), camera zoom (StepTurnRateFrame on a double
+  shadow of g_cameraZoom), zoom-level offset, close-view camera heading (StepTurnRateFrame), smoothed heading, wind ease.
+- Per crossed tick: ship speed ease, storm sail damage (flagship and AI), map fights (`StepMapFight`, extracted
+  __forceinline), sinking +10, war canoe goods (`BringWarCanoeGoods`), sight range ±5, sail trim, shore cooldown, the
+  loop's countdowns (top pirate, pending message, attack prompt, bombard, colours), dig progress up and down, time of
+  day toward noon, hail frames (their yells on crossing frames only), transient message life.
+- SailingTickDue: straggler reset (8), AI rescan (8, by ship), reef checks (8 fleet / 16 AI: reef damage per second
+  unchanged), landmark heights (32), town heights (128), wind random walk (16).
+- ChanceOverFrame: trader warning shots, pirate hunter / top pirate / villain shots, fort shots, dolphin spawn (150) and
+  leap (8000 ms / 32 per tick), sea-life spawns, dolphin leaps (50, 100), gull home (20), jitter (50), swoop (50).
+- Map shots (MapShots.cpp, a modern UpdateMapShots): flight from a double progress (drawn where the ball is), effect ms
+  from it, hit tests on the frames that cross one of the shot's ticks, i.e. at the original's sample points (a swept
+  test would raise the hit rate over the original's point sampling).
+- Fades: DrawMapShip's step `frameMs / 10` carries its fraction per ship; the arrival fade starts at a tick's 3. Both
+  were 0 under 10 ms frames: arriving ships never faded and never left.
+- Pad trigger zoom (input/Input.cpp): a level each SAILING_TICK_MS on the real clock (was a level per drawn frame).
+- HUD tooltip delay: 15 * 31 ms of real time (runs while paused, as the frames did).
+- Animation phases (ship bob, wreck rocking, geyser, town flags, harbour): SailingTickClock.
+
+**Measured** (build/run64_sailing in the worktree: run.ps1 -Limit N, measure.txt; quick start, teleport 300 100, cdb
+prints globals at each `where`; srand forced to 12345 for the seeded pair). Straight 6 s, then hold left 3 s + 3 s:
+
+| limit | drawn fps | sailing ticks/s | game ticks/s | cells/s per speed | turn 3 s, 3 s |
+|---|---|---|---|---|---|
+| 30 (seeded) | 30.2 | 32.5 | 162.5 | 0.01794 | -211°, -270° |
+| unlimited (seeded) | 533 | 32.3 | 161.7 | 0.01785 | -202°, -270° |
+| 60 | 60.2 | 32.3 | 161.7 | 0.01783 | - |
+| 144 | 144.2 | 32.5 | 162.5 | 0.01789 | - |
+
+162 game ticks/s = 9,720 a minute = 1.62 months (about 49 days) a real minute at every rate. The first turn window
+includes the turn's ramp (the turn-rate ease differs slightly from the original's integer steps).
+Not measured: shots / events a minute (a spawned pirate hunter fired none in 30 s; the FireMapShot breakpoint may not
+bind if it is inlined), the landing party, map fights.
+
+**Not done / out of scope**:
+- render/FrameRender.cpp: wake ages count drawn frames (`g_shipWakeAges[i]++`), so an unrefreshed wake is deleted
+  after s_wakeMaxAge drawn frames, sooner at high rates; only matters for wakes not refreshed (left as is).
+- DrawMapShip's broadside smoke picks `rand() % 1000` a drawn frame (flickers faster at high rates; visual).
+- The debug route counters (/8 a frame) and the MapShips model cache (in ticks) are unchanged.
+- g_sailingRenderFrame is still counted but nothing reads it now.
+- town/TownMenu.cpp compares g_sailingFrameCount with tick thresholds: unchanged meaning (still sailing ticks).
+- The matching build was not gate-compiled in the worktree (tools/gate/tucheck.py needs the main tree's toolchain);
+  the original code is unchanged except two __forceinline extractions in MoveShip.cpp (StepMapFight,
+  BringWarCanoeGoods) and the original UpdateMapShots now sitting under #else.
+
+**Changelog (player-visible)**:
+- At sea the frame rate is no longer held at about 32: the ships, the sea life, the camera and the shots move every
+  drawn frame, at the same speed a second as before.
+- Ships arriving in port fade out at any frame rate (above 100 fps they never faded and stayed in the harbour).
+- The pad's triggers zoom at the same speed at any frame rate.
+- Dolphins turn smoothly onto their heading (they stopped up to 10 degrees short).
+
+## 2026-12-07: frame time, the sea battle (modern build)
+
+Branch worktree-agent-a1c1d13896ae1970a, commits 2cdaed3 and 3b8c6a0 (the hit test, below) on main 3c96974.
+src/battle/* only.
+
+- **Nominal tick**: BATTLE_TICK_MS = 31 (battle/BattleShipMotion.h), the original's FRAME_MS wait. g_battleTicks =
+  FrameTicks(BATTLE_TICK_MS), taken at the top of DoShipBattleCore's frame (the last frame's time; RenderFrame runs
+  after the update). The wait (FRAME_MS, 100 ms with GF_DebugMode) is gone under PIRATES_MODERN; the frame limiter
+  paces the frames. GF_DebugMode's 100 ms frame no longer slows the game, it only lowers the frame rate.
+- **The frame count**: g_battleFrame stays an int and moves on at the top of the frame by the whole ticks of a double
+  carry (StepWithCarry); g_battleWholeTicks is how many. g_framesSinceCannonFire (the escape range) moves on by the
+  same at the end of the frame. The frame's ticks are the frame numbers g_battleFrame passed through, so the
+  every-N-frames tests count the multiples of N in [frame - whole, frame): the reef checks (every 8 frames for the
+  player's ships, 16 for the enemy's; CheckBattleShipsOnReef) and the wind's wander (every 32). Time of day stays
+  g_battleFrame / 4. The swell and the camera's bob read g_battleFrame plus the carry (WrapToInt, smooth).
+- **Fractional steps, carried** (StepWithCarry / StepDownWithCarry, battle/BattleShipMotion.h; carries in
+  g_battleShipCarry by battle ship index, g_debrisCarry by debris slot, statics for the rest; BattleShip's layout is
+  untouched):
+  - MoveBattleShip: turnRate eases (EaseOverFrame 1/16, or 1/40 with the sails shot away), heading += rate/2 (+rate/3
+    copper; +rate going astern) per tick, speed eases at 1/(16 * handling) plus the creep of a point a tick (never past
+    the target), the move speed * 10/8 (3/8 while boarding) per tick; the land test is on the step's end as before.
+  - the ball's flight: progress is a double per ball (s_ballClocks; the ball's int is its floor and is taken again when
+    the two part: a new shot, a hit); the ball moves a step a tick while the progress is above 2, so the landing frame
+    still flies its part; the arc reads the fractional progress; the sinking ball's drift and the impact's downwind
+    drift per tick. The splash sound plays once, in the frame the progress passes 0 (the original's paused-at-0 -> -1
+    step is dropped).
+  - the debris in the air: rise * t - 5t^2 + 5t (the original's tick sums: rise added, then gravity 10), the rise
+    -10 a tick, x/y velocity * 10, the spins, the animation +20 a tick.
+  - the cloud (20 a tick), the wind's veer (1/32 a tick, EaseOverFrame), the chase camera (StepTurnRateFrame on the
+    int difference, which wraps like the original's), helmShown (a step a tick, not past), the burning wreck's hull
+    +10 a tick, the AI's sail spread (a point a tick), the effects' ages (still once per ship in the battle, as the
+    original's pool loop), the boarding counter (the first touching frame makes it 1 as before, so a touch still
+    latches it; then by ticks), the boarding fade from the fractional count.
+  - counted down so 0 comes when the time is up, not up to a tick early: reloadTimeLeft and the player's
+    sailChangeLeft (StepDownWithCarry; the carry is cleared where FireCannon and the sail keys set them).
+  - wreckTimeMs / sinkTimeMs: the frame's ms with the fraction carried (they were cut to whole ms each frame: at 4 ms
+    frames that loses up to a fifth of the time).
+- **Per-tick odds** (ChanceOverFrame): the reef's hull point (1 in 20/(size-2)) and a crewman off a burning wreck (1
+  in 6).
+- **On the whole ticks** (the original's discrete process run as many times as the frame passed nominal ticks): the
+  original-speed ball's hit test (for each progress the ball's clock passed into this frame, in the window 0..19: the
+  original's roll, 1 in progress/2, then ModelsCollide where the ball is drawn), the broadside's stagger (rand() % left > left/3 breaks, else the next gun), the debris in the water (the sinking rise
+  *3/4 cut to whole units until it turns, then +1 a tick: a continuous decay never reaches 0 and the crewmen would not
+  float up), the wake's history (shifted by the whole ticks, the samples between filled in along the line, the newest
+  following the ship every frame).
+- **The hit test is neither swept nor continuous** for the original-speed ball (the plan said to sweep it with
+  GetFastBallHullEntry). The original's test is a point sample at the ball's tick positions, a step (10 scene units)
+  apart, behind a per-frame roll that always passes from progress 3 down. Swept, or tested every frame with the roll
+  taken over the frame's ticks (2cdaed3), the ball is caught crossing a narrow hull that the tick positions step over:
+  measured, the enemy hit the simulator's sloop at close range (under 3000 hundreds) 12 times in 12 at 144 fps and
+  unlimited, against 10 in 26 at 30 fps. A box sweep would also change the geometry (the fast shot's box with its
+  4-unit reach instead of NiCollision against the hull). So 3b8c6a0 tests once a nominal tick, as the original does,
+  with the ball where it is drawn in the frame its progress ticks over (within a frame's move of the tick position).
+  The fast shot (g_battleShotSpeed > 1) keeps its sweep, from where the ball was at the start of the frame.
+- **The HUD label** (DrawBattleButtons): 15 frames of hover became 15 * 31 ms on the real clock (it shows while paused
+  too, as before).
+- Paused: everything that ran on ticks stands still, as the original's paused frames did, with these differences:
+  the broadside's stagger fired on through a pause in the original, and the chase camera kept turning; both stop now.
+
+Measured headless (build/run64_battle in the worktree, /mode=shipbattle, the simulator's sloop against the AI, 640 x
+480, VSync 0; script: the helm hard over 4 s alternately, then six broadsides asked for 2.5 s apart, 16 cycles):
+
+| run | fps | ticks/s | turn, deg/s per 1000 (speed+300), median / max | distance/s / speed | shots/min P / E | hits/shots P, E | battle |
+|---|---|---|---|---|---|---|---|
+| 2cdaed3, active, 30 | 30 | 32.26 | 21.1 / 43.5 | 40.36 | 30.1 / 6.8 | 12/123, 2/28 | 246 s, player slips away |
+| 2cdaed3, active, 60 | 60 | 32.26 | 21.1 / 43.6 | 40.36 | 33.4 / 25.6 | 14/82, 7/63 | 147 s, player slips away |
+| 2cdaed3, active, 144 | 144 | 32.27 | 23.6 / 46.2 | 40.41 | 32.8 / 20.9 | 5/22, 7/14 | 40 s, boarded |
+| 2cdaed3, active, unlimited | 715 | 32.25 | 18.7 / 46.5 | 40.43 | 28.8 / 30.0 | 2/24, 18/25 | 50 s, boarded |
+| 2cdaed3, passive, 30 | 30 | 32.27 | - | 40.40 | - / 38.5 | -, 14/51 | 79 s |
+| 2cdaed3, passive, unlimited | 771 | 32.25 | - | 40.42 | - / 13.3 | -, 1/8 | 36 s |
+| 3b8c6a0, passive, unlimited | 688 | 32.27 | - | 39.91 | - / 22.8 | -, 6/19 | 50 s |
+| 3b8c6a0, passive, 144 | 144 | 32.25 | - | 40.41 | - / 14.1 | -, 8/16 | 68 s |
+
+- Nominal: 1000/31 = 32.26 ticks/s; a ship covers speed * 10/8 a tick, 40.32 * speed a second. Both hold at every
+  rate (the last log row of each battle, which spans the ending's message box, is left out).
+- Turn: the turn per tick is proportional to (speed + 300), so the turning seconds are divided by it. The medians
+  match; the max is about 6 % higher at 144 and unlimited, from 11 to 13 turning seconds against 63 at 30 fps. Speed
+  changes within the second the turn is averaged over could account for that. Not shown to be a dependency; a
+  controlled run (the same helm from the same state) would settle it.
+- Shots and hits a minute follow how the battle went (the AI's tactic, the range, the endings), not the frame rate.
+  The broadside's reload and stagger are on the ticks. The one dependency the numbers showed: the enemy's hits on the
+  sloop at close range (under 3000 hundreds), 12/12 at 144 and unlimited against 10/26 at 30 with 2cdaed3. That is
+  fixed in 3b8c6a0 (see the hit test above): 6/10 at 144 and 5/13 unlimited.
+- Battle length: in these runs it is set by the ending (slipping away at range against a boarding), which follows
+  the course of the fight. The clocks it depends on, the escape range's g_framesSinceCannonFire and the time of day
+  from g_battleFrame, run on the ticks.
+
+Out of scope, for the sailing worker:
+- GetSailTrimTime (sailing/FleetAndLandmarks.cpp) eases the sail trim by offset/16 a call; the battle calls it each
+  frame for each ship, so the sails' trim catches up faster at higher frame rates (visual only). When it takes the
+  frame's ticks, the battle's call site (ShipBattleCore.cpp, the ship draw) needs them passed: g_battleTicks.
+- input/Input.cpp: the pad's triggers zoom a level a drawn frame (g_sailingRenderFrame); in the battle at 144 fps the
+  trigger zoom runs ~4.5x faster.
+- DrawShipWake keeps its `frame` parameter (the texture phase, frame % 15, on the whole ticks: a 32 Hz step, visual).
+
+Player-visible changelog items:
+- Sea battles run at the frame rate you choose instead of 32 frames a second, with the same speeds, turns, reloads,
+  hit chances and battle length as before.
+- The wrecked ship's dismasting and sinking animations no longer run slow (each frame's time was cut to whole
+  milliseconds: about 1.5 % at 30 fps, up to a fifth at high frame rates).
+- The broadside's remaining guns and the chase camera no longer go on while the game is paused.
+
+## 2026-12-07: the duel on frame time (uncap, duel worker)
+
+Branch `worktree-agent-aeaa12ff9b6935250`, commit 0a1e07d (on 3c96974). Scope src/duel/Duel.cpp and DuelIntro.cpp;
+DuelSetup.cpp has nothing per frame. Everything under `#ifdef PIRATES_MODERN`, the original in `#else`.
+
+The duel's tick is 31.25 ms (32 Hz): the original waited 31 ms a frame plus Sleep(2) granularity, and its dt
+((nowMs - lastMs) * 2 / 5, 2.5 ms units) came out at 12. `ticks = FrameTicks(31.25)`, capped at 20 / 12 (the
+original's dt ceiling: below 19 fps the duel slows down rather than step further). Vanilla's dt floor of 5 is gone
+(harmless behind its own 31 ms wait, but uncapped it would run the duel fast above 80 fps); so is the wait (frame pacing is render/FramePacing's).
+
+- **Fighters' speed.** The speed formula runs unchanged on dt = 12 (so the per-tick terms of level, age, shirt and
+  swords, the clamps and the 11 integer divisions are the original's at 32 Hz exactly), the summed step is then
+  scaled by `ticks` with the fraction carried per fighter (`animCarry`). Linear in dt, so no fixed-point rewrite of
+  the formula was needed. Withdrawing (backwards) the same. The sword clash's "a quarter crossed this step" test uses
+  the scaled step.
+- **Contact and animation end.** Checked once a frame on the frame-start time, so the original saw both on the
+  first tick past them: on average half a tick's step late (10-30 ms of animation time). At high frame rates that
+  lateness disappears, which would shorten every move and move every contact earlier relative to the opponent's
+  animation. `animPad = step * (1 - ticks) / 2` is added to both thresholds: 0 at 32 Hz, half a nominal step at
+  very high rates, negative below 32 Hz; the mean lateness is the original's at any rate. Drawn times are clamped to
+  `animLength - 1` (`drawTime`) since the time can now run a little past the end before it is seen.
+- **AI.** The roll `rand1(14 / level) == 0` a tick is a geometric wait with mean (1 - p) / p ticks. A plain hazard
+  (ChanceOverFrame(p, ticks)) would make that 1 / -ln(1 - p) at high rates, about half a tick longer (p = 1/2: 1.0
+  -> 1.44 ticks). Used instead: chance `t p / (t p + 1 - p)` over a frame of t ticks, which is p at 32 Hz and keeps
+  the mean wait in seconds at any rate. No explicit minimum reaction delay: the brief assumed the AI could not react
+  sooner than a tick, but the opponent is processed after the player in the same frame, so the original already
+  reacted to a new player move in that frame (with chance p). Deterministic paths (difficulty 4, BlockedThrust)
+  decide every frame as before; the 1-in-4 "idle" pick there is retried each frame, so on the hardest level the AI's
+  mean extra wait drops from 1/3 tick (10 ms) to about one frame.
+- **Gameplay counters.** `tick` is the whole part of a fractional `tickTime` (advanced by `ticks`, not while
+  paused). Advantage decay (every 16th tick) and the bar's follow (odd ticks) count the ticks the frame spans, so
+  they happen as often a second at any rate (and no longer every frame while paused on a 16th tick, a vanilla bug).
+  Crew loss (`lastCrewLossTick < tick - 100`), AI start (`tick > 0x47 / level`), practice idle (`tick < 200`),
+  blinks (`tick & 8`, `tick & 4`) and the first-tick camera snap work unchanged on the whole ticks.
+- **Cosmetic.** Rope swing and overboard (1 in 100 a tick) and cannon bursts (1 in 200, twice) are ChanceOverFrame;
+  the rope swing, bursts, crews' animation and the effects' override step on `frameDt` (dt with its fraction carried),
+  the overboard fall on its own carry (dt * 3 / 2); the rope swing's sound start is guarded against frames too short
+  to move its time. Deck sway is on the fractional `tickTime` (smooth). The fade-in counts 70 ticks.
+- **Camera.** Target x and heading through StepTurnRateFrame (x's fraction carried; the heading's difference wrapped
+  as the original's int subtraction), the orbit distance's +2 a tick carried, except on frames where the code set it
+  (swing 0x78, stairs 0x3c): there it still rests at set + 2, which the stairs' `== 0x3e` test relies on. The
+  camera-time eases (/7 a tick, four sites) through EaseOverFrame with a fraction carry (EaseDuelCameraTime).
+  The victory spin (g_duelCameraSpinDegrees) is never started by anything; left alone.
+- **DuelIntro.** The cutscenes already took their time from the scaled clock; their Sleep(5) is gone in the modern
+  build. The victory message box's background (DrawDuelVictoryBackground) added the truncated whole ms of each frame
+  (lost up to 1 ms a frame, 13 % at 144 fps); it now carries the fraction.
+
+### Measurements
+
+Headless (/mode=duel, deck 1, noon, the same scripted random player keys every 250-900 ms, seeds 1 and 2), with
+temporary logging (not committed): every animation change and contact per fighter, every AI decision. Builds: the
+pre-change duel ("old", its 31 ms wait makes it 32 fps whatever the limit) and this one at FrameRateLimit 32, 60,
+144 and 0 (603-684 fps), VSync 0. Ten runs of 170 s; the duels lasted 20-87 s (the random player often loses).
+
+- Whole-duel rates are dominated by how each duel goes (after the first random event the runs diverge): old@32
+  alone gave 78.7 and 52.7 contacts a minute on the two seeds. Seed 1: old32 78.7, new32 79.8, new60 60.4, new144
+  58.8, new0 74.5 contacts/min; player hit share 0.20 / 0.19 / 0.08 / 0.16 / 0.17, opponent's 0.35 / 0.33 / 0.53 /
+  0.32 / 0.41. No trend with the frame rate (unlimited is closest to the baseline); not usable beyond "no
+  blow-up".
+- Animation timing, pooled per configuration (old32 / new32 / new60 / new144 / new0, natural ends into Idle): player
+  taunt 849 / 843 / 853 / 856 / 856 ms; player hit-high 535 / 531 / 516 / 514 / 507; player hit 425 / 424 / 417 /
+  391 / 383. The hits' downward trend is the crews, not the frame rate: the player's speed gets +1/3 once the
+  opponent's crew is down to one man, which the 144 / unlimited runs reached (the logged hit step was 51 at 32 fps,
+  68 at 144). Checked hit by hit against the original's rule (a hit lasts ceil(length / step) ticks): observed minus
+  original is +30 ms at 32 fps and +14 ms at 144 fps, of which one frame (31 / 7 ms) is the logging's (an end is
+  seen at the next frame's top); so within about 7 ms at 144 fps.
+- Contact moments (ms into the animation when the contact flag is first seen), player: parry 462 / 417 / 415 / 423 /
+  424, duck 368 / 350 / 318 / 373 / 394, taunt 526 / 531 / 516 / 520 / 520: no trend.
+- AI reaction (player attack start to the AI's next defensive decision, < 2 s): median 31 ms at 32 fps (one frame),
+  44-99 ms in the high-rate runs with n 4-16; too few to separate from noise.
+
+Not verified: the matching (cl 13.10) compile of the two files (tools/gate/tucheck.py does not run from a worktree:
+the toolchain under artifacts/ is the main tree's); the `#else` branches are the original lines verbatim, and the one
+shared change is `drawTime` (= animTime in vanilla) in five draw calls.
+
+### Changelog (player-visible)
+
+- Duels run at your frame rate: smooth animation and camera above 32 fps, same pace, same opponent.
+- Fixed: pausing a duel on the wrong frame drained the advantage bar while paused.
+- The duel's ending scene behind its message box no longer runs slow at high frame rates.
