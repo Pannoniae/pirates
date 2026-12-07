@@ -15,6 +15,9 @@
 #include "battle/ShipBattleCore.h"
 #include "core/Angles.h"
 #include "core/AssetIndex.h"
+#ifdef PIRATES_MODERN
+#include "core/FrameTime.h"
+#endif
 #include "core/Remarks.h"
 #include "game/GameGlobals.h"
 #include "input/Input.h"
@@ -39,6 +42,10 @@ Mutex g_sceneModelMutex;
 NiTArray<SceneModel*> g_sceneModels;
 // Hash buckets; the engine's default is 37.
 static const unsigned int s_attachedSceneModelsHashSize = 127;
+#ifdef PIRATES_MODERN
+// The frame the models' per-frame eases were tuned at: the scenes' ~31 ms (FRAME_MS).
+static const double SCENE_MODEL_FRAME_MS = 31.0;
+#endif
 NiTPointerMap<SceneModel*, int> g_attachedSceneModels(s_attachedSceneModelsHashSize);
 NiTStringMap<SceneModelPtr> g_effectModels;
 NiTPointerMap<NiAVObject*, SceneModel*> g_sceneModelsByRoot;
@@ -1125,7 +1132,13 @@ void SceneModel::Animate() {
             SetModelLightDirection(model, model->m_pRoot->GetWorldTranslate() - model->m_shadowPoint);
         }
     } else {
+#ifdef PIRATES_MODERN
+        // 0.15 of the way a frame of the scenes' ~31 ms (UpdateSceneModels animates a drawn model once a frame), over
+        // this frame's share of one: the shadows swung round faster the higher the frame rate.
+        model->BlendShadowDirection((float)EaseOverFrame(0.15, FrameTicks(SCENE_MODEL_FRAME_MS)));
+#else
         model->BlendShadowDirection(0.15f);
+#endif
     }
     if (model->m_pShadowProjector != NULL) {
         model->m_pShadowProjector->m_direction = model->m_lightDirection;
