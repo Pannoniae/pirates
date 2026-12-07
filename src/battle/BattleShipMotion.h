@@ -1,6 +1,10 @@
 #ifndef BATTLE_BATTLESHIPMOTION_H
 #define BATTLE_BATTLESHIPMOTION_H
 
+#ifdef PIRATES_MODERN
+#include <math.h>
+#endif
+
 #include "game/GameGlobals.h"
 #include "game/GameTypes.h"
 #include "render/SceneModel.h"
@@ -134,6 +138,71 @@ __forceinline int GetShotRange(const BattleShip& ship, int shotType)
 // The Challenge option's shot speed (g_shotSpeedMultiplier) as it was when the battle began: balls fired in it all fly
 // alike. 1 is the original's flight. Not the original's.
 extern int g_battleShotSpeed;
+
+// The battle on the frame's time (core/FrameTime.h). Not the original's, which steps everything once a frame and waits
+// out FRAME_MS (31 ms) between frames: its frame is the battle's nominal tick.
+static const double BATTLE_TICK_MS = 31.0;
+
+// This frame's length in nominal ticks (0 while paused), and the whole ticks g_battleFrame moved on by this frame: the
+// per-tick processes that are rolled tick by tick (the broadside's stagger, the wind's wander, the reef checks) run
+// that many times.
+extern double g_battleTicks;
+extern int g_battleWholeTicks;
+
+// The fractions the frame's steps leave over on a battle ship's whole-unit fields (by battle ship index).
+struct BattleShipCarry {
+    double xPos;
+    double yPos;
+    double heading;
+    double speed;
+    double turnRate;
+    double helmShown;
+    double reloadTimeLeft;
+    double sailChangeLeft;
+    double hullDamage;
+    double wreckTimeMs;
+    double sinkTimeMs;
+};
+extern BattleShipCarry g_battleShipCarry[2 * BATTLE_SIDE_SLOTS];
+
+// The same for the debris (by debris slot); BlastOverboard clears a slot's.
+struct BattleDebrisCarry {
+    double x;
+    double y;
+    double height;
+    double rise;  // velocity[2]
+    double rotation[3];
+    double animationTimeMs;
+};
+extern BattleDebrisCarry g_debrisCarry[DEBRIS_COUNT];
+
+// A whole-unit field stepped by a fractional amount: the whole part goes into the field, wrapping as the original's int
+// arithmetic does (headings), and the rest is kept in carry for the next frame.
+template <class T>
+inline void StepWithCarry(T& value, double& carry, double step)
+{
+    double total = carry + step;
+    double whole = floor(total);
+    carry = total - whole;
+    value = (T)(int)((unsigned int)(int)value + (unsigned int)(long long)whole);
+}
+
+// A whole-unit count down by a fractional amount: it drops a unit when a whole one has gone (carry is the part of the
+// next unit gone), so that it reaches 0 when the time it counted is up, not up to a unit early.
+template <class T>
+inline void StepDownWithCarry(T& value, double& carry, double step)
+{
+    double total = carry + step;
+    double whole = floor(total);
+    carry = total - whole;
+    value = (T)(int)((unsigned int)(int)value - (unsigned int)(long long)whole);
+}
+
+// A double to an int the way the original's int arithmetic wraps it (an angle from a clock times a rate).
+inline int WrapToInt(double value)
+{
+    return (int)(unsigned int)(long long)floor(value);
+}
 #endif
 
 // How far a cannonball of the type (eShotType) flies in a frame (battle units), at the original's speed.

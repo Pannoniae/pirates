@@ -53,6 +53,7 @@
 #include "ui/MessageBox.h"
 #include "ui/PadGlyphs.h"
 #ifdef PIRATES_MODERN
+#include "core/FrameTime.h"
 #include "ui/PadLegend.h"
 #endif
 
@@ -154,6 +155,27 @@ static __forceinline void SelectShot(int shotType, int sound)
 
 #ifdef PIRATES_MODERN
 int g_battleShotSpeed = SHOT_SPEED_ORIGINAL;
+double g_battleTicks;
+int g_battleWholeTicks;
+BattleShipCarry g_battleShipCarry[BATTLE_SIDES * BATTLE_SIDE_SLOTS];
+
+// The fractions of the frame's steps on the battle's own whole-unit clocks and positions (as g_battleShipCarry).
+static double s_battleFrameCarry;
+static double s_boardingCarry;
+static double s_chaseCameraCarry;
+static double s_cloudCarryX;
+static double s_cloudCarryY;
+static double s_windCarry;
+static double s_effectAgeCarry[BATTLE_EFFECT_COUNT];
+
+// A cannonball on the frame's time: its progress (CannonBall.progress, fractional: the ball's is its floor) and the
+// fractions of its moves. progress is taken again from the ball's when they part: a new shot, or a hit, which sets it.
+struct BallClock {
+    double progress;
+    double carryX;
+    double carryY;
+};
+static BallClock s_ballClocks[BATTLE_SIDES * BATTLE_SIDE_SLOTS * CANNONBALLS_PER_SHIP];
 
 // The fast shot (g_battleShotSpeed above 1). How far the ball reaches around its path when tested against a hull
 // (scene units); a choice, not the ball model's measured size.
@@ -162,10 +184,10 @@ static const float s_fastBallReach = 4.0f;
 // The fast ball's altitude at a progress, before chain shot's doubling: the original's arc over the same distance.
 // The original's peak is 50 per frame of its flight, so the height comes from the frames the original would fly
 // (FireCannon gives the fast ball the original's moving frames in its own steps, and the two that do not move).
-static int GetFastBallArc(const CannonBall& ball, int progress)
+static int GetFastBallArc(const CannonBall& ball, double progress)
 {
     int originalFrames = (ball.maxProgress - 2) * g_battleShotSpeed + 2;
-    return SafeGetAxisAlignedDistance((int)(0x80000000u / (unsigned int)ball.maxProgress) * progress,
+    return SafeGetAxisAlignedDistance(WrapToInt((int)(0x80000000u / (unsigned int)ball.maxProgress) * progress),
                                       originalFrames * 100) / 2;
 }
 
@@ -332,6 +354,18 @@ int DoShipBattleCore(int forReal)
         memset(g_cannonBalls, 0, sizeof(g_cannonBalls));
 #ifdef PIRATES_MODERN
         g_battleShotSpeed = g_shotSpeedMultiplier;
+        g_battleTicks = 0.0;
+        g_battleWholeTicks = 0;
+        memset(g_battleShipCarry, 0, sizeof(g_battleShipCarry));
+        memset(g_debrisCarry, 0, sizeof(g_debrisCarry));
+        memset(s_effectAgeCarry, 0, sizeof(s_effectAgeCarry));
+        memset(s_ballClocks, 0, sizeof(s_ballClocks));
+        s_battleFrameCarry = 0.0;
+        s_boardingCarry = 0.0;
+        s_chaseCameraCarry = 0.0;
+        s_cloudCarryX = 0.0;
+        s_cloudCarryY = 0.0;
+        s_windCarry = 0.0;
 #endif
         memset(g_debris, 0, sizeof(g_debris));
         memset(g_battleEffects, 0, sizeof(g_battleEffects));
@@ -522,7 +556,20 @@ int DoShipBattleCore(int forReal)
         g_unusedBattleX = -1;
 
         for (;;) {
+#ifdef PIRATES_MODERN
+            // The frame in nominal ticks (the last frame's time); the frame count moves on by the whole ones here, not
+            // at the end, so that this frame's ticks are the frame numbers it passed through.
+            g_battleTicks = FrameTicks(BATTLE_TICK_MS);
+            {
+                int frameBefore = g_battleFrame;
+                StepWithCarry(g_battleFrame, s_battleFrameCarry, g_battleTicks);
+                g_battleWholeTicks = g_battleFrame - frameBefore;
+            }
+            // The frame count with its fraction, for what moves with it on the screen (the swell, the camera's bob).
+            double battleClock = g_battleFrame + s_battleFrameCarry;
+#else
             int frameStart = GetElapsedTimeMs();
+#endif
             g_unusedBattleX = 16;
             g_unusedBattleY = 16;
             g_clickRegionCount = 0;
@@ -542,7 +589,11 @@ int DoShipBattleCore(int forReal)
             // The camera.
             if (g_boardingCounter != 0) {
                 SetCameraNearFar(g_spCamera, 50.0f, 100000.0f);
+#ifdef PIRATES_MODERN
+                int alpha = (int)((g_boardingCounter + s_boardingCarry) * 255 / s_boardingFadeFrames);
+#else
                 int alpha = g_boardingCounter * 255 / s_boardingFadeFrames;
+#endif
                 if (alpha >= 255) {
                     alpha = 255;
                 }
@@ -569,16 +620,28 @@ int DoShipBattleCore(int forReal)
                 }
 #endif
                 g_hudModelCount -= 100;
+#ifdef PIRATES_MODERN
+                OrbitCamera(SceneX(g_battleShips[0].xPos), SceneY(g_battleShips[0].yPos), 50, g_battleShips[0].heading,
+                            SafeGetAxisAlignedDistance(WrapToInt(battleClock * ANGLE_DEGREES(5)), ANGLE_DEGREES(5)) / 2 +
+                                ANGLE_DEGREES(10),
+                            500, 0, ANGLE_DEGREES(50));
+#else
                 OrbitCamera(SceneX(g_battleShips[0].xPos), SceneY(g_battleShips[0].yPos), 50, g_battleShips[0].heading,
                             SafeGetAxisAlignedDistance(g_battleFrame * ANGLE_DEGREES(5), ANGLE_DEGREES(5)) / 2 +
                                 ANGLE_DEGREES(10),
                             500, 0, ANGLE_DEGREES(50));
+#endif
             } else {
                 spBoardingFade = NULL;
                 if (g_gameFlags & GF_CloseUpCamera) {
                     SetCameraNearFar(g_spCamera, 100.0f, 10000.0f);
+#ifdef PIRATES_MODERN
+                    int pitch = SafeGetAxisAlignedDistance(WrapToInt(battleClock * ANGLE_DEGREES(5)), ANGLE_DEGREES(5)) / 2 +
+                                ANGLE_DEGREES(10);
+#else
                     int pitch =
                         SafeGetAxisAlignedDistance(g_battleFrame * ANGLE_DEGREES(5), ANGLE_DEGREES(5)) / 2 + ANGLE_DEGREES(10);
+#endif
                     int heading = GetHeadingFromVector(g_battleShips[BATTLE_SIDE_SLOTS].xPos - g_battleShips[0].xPos,
                                                        g_battleShips[BATTLE_SIDE_SLOTS].yPos - g_battleShips[0].yPos);
                     OrbitCamera(SceneX(g_battleShips[BATTLE_SIDE_SLOTS].xPos),
@@ -595,9 +658,18 @@ int DoShipBattleCore(int forReal)
                     } else {
                         target = toEnemy - Sign(off) * ANGLE_DEGREES(30);
                     }
+#ifdef PIRATES_MODERN
+                    // Over the frame's ticks; the turn left is taken as the int difference, which wraps as the
+                    // original's does.
+                    g_chaseCameraTurnRate = (int)StepTurnRateFrame(0.0, (double)(target - g_chaseCameraHeading),
+                                                                   g_chaseCameraTurnRate, ANGLE_DEGREES(0.25),
+                                                                   ANGLE_DEGREES(5), 0.0, g_battleTicks);
+                    StepWithCarry(g_chaseCameraHeading, s_chaseCameraCarry, g_chaseCameraTurnRate * g_battleTicks);
+#else
                     g_chaseCameraTurnRate = StepTurnRate(g_chaseCameraHeading, target, g_chaseCameraTurnRate, ANGLE_DEGREES(0.25),
                                                          ANGLE_DEGREES(5), 0);
                     g_chaseCameraHeading += g_chaseCameraTurnRate;
+#endif
                     if (g_bChaseCameraLight) {
                         int distance = g_zoomLevel * 35 + 900;
                         PlaceCamera(SceneX(g_battleShips[0].xPos) -
@@ -626,8 +698,15 @@ int DoShipBattleCore(int forReal)
 
             // The cloud drifts with the wind; one that is too far from the player is put upwind of the camera.
             if (!(g_gameFlags & GF_Paused)) {
+#ifdef PIRATES_MODERN
+                StepWithCarry(g_battleCloudX, s_cloudCarryX,
+                              -SafeGetAxisAlignedDistance(g_battleWindFromHeading, 20) * g_battleTicks);
+                StepWithCarry(g_battleCloudY, s_cloudCarryY,
+                              SafeGetAxisAlignedDistance(g_battleWindFromHeading + ANGLE_QUARTER_TURN, 20) * g_battleTicks);
+#else
                 g_battleCloudX -= SafeGetAxisAlignedDistance(g_battleWindFromHeading, 20);
                 g_battleCloudY += SafeGetAxisAlignedDistance(g_battleWindFromHeading + ANGLE_QUARTER_TURN, 20);
+#endif
             }
             DrawModelAt(&g_cloudModel, g_battleCloudX, g_battleCloudY, 100, 0, 0, 0, -1, 0, 1000);
             if (g_pWater->m_scale != 50) {
@@ -781,7 +860,12 @@ int DoShipBattleCore(int forReal)
                     }
                     int hullSize = g_shipTypes[ship.type].size;
                     int heel = beam / 20 / hullSize * g_windSpeed;
+#ifdef PIRATES_MODERN
+                    g_battleSwell =
+                        SafeGetAxisAlignedDistance(WrapToInt(battleClock * ANGLE_DEGREES(2.5)), ANGLE_DEGREES(5));
+#else
                     g_battleSwell = SafeGetAxisAlignedDistance(g_battleFrame * ANGLE_DEGREES(2.5), ANGLE_DEGREES(5));
+#endif
                     int roll = SafeGetAxisAlignedDistance(ship.heading + ANGLE_QUARTER_TURN, g_battleSwell);
                     int pitch = SafeGetAxisAlignedDistance(ship.heading, g_battleSwell * 4 / hullSize);
                     int modelIndex = side * BATTLE_MODEL_SLOTS + slot;
@@ -838,7 +922,14 @@ int DoShipBattleCore(int forReal)
                                          (float)SceneY(g_battleShips[side * BATTLE_SIDE_SLOTS].yPos), (float)waterZ);
                         }
                         if (!(g_gameFlags & GF_Paused)) {
+#ifdef PIRATES_MODERN
+                            // A step a nominal tick, not past the helm.
+                            double gap = ship.helm * 16 - (ship.helmShown + g_battleShipCarry[index].helmShown);
+                            double change = gap > g_battleTicks ? g_battleTicks : gap < -g_battleTicks ? -g_battleTicks : gap;
+                            StepWithCarry(ship.helmShown, g_battleShipCarry[index].helmShown, change);
+#else
                             ship.helmShown += Sign(ship.helm * 16 - ship.helmShown);
+#endif
                         }
                         int listTime;
                         if (ship.helmShown < 0) {
@@ -886,7 +977,13 @@ int DoShipBattleCore(int forReal)
                             hull->SetAnimationTime(SHA_Dismasted, ship.wreckTimeMs);
                             placedDeck->SetAnimationTime(SHA_Dismasted, ship.wreckTimeMs);
                             int wreckLength = hull->GetAnimationKeyTimeMs(SHA_Dismasted, NULL);
+#ifdef PIRATES_MODERN
+                            // The frame's time whole, not cut to the ms each frame.
+                            StepWithCarry(ship.wreckTimeMs, g_battleShipCarry[index].wreckTimeMs,
+                                          g_elapsedScaledInputLogTimeSecs * 1000.0);
+#else
                             ship.wreckTimeMs += (int)(g_elapsedScaledInputLogTimeSecs * 1000.0f);
+#endif
                             if (ship.wreckTimeMs < wreckLength - 1) {
                                 if (ship.hullDamage > WRECK_DAMAGE) {
                                     ship.hullDamage = WRECK_DAMAGE;
@@ -920,7 +1017,12 @@ int DoShipBattleCore(int forReal)
                                     hull->MergeParts(0);
                                     placedDeck->SetAnimationTime(SHA_Destruction, ship.sinkTimeMs);
                                     int sinkLength = hull->GetAnimationKeyTimeMs(SHA_Destruction, NULL);
+#ifdef PIRATES_MODERN
+                                    StepWithCarry(ship.sinkTimeMs, g_battleShipCarry[index].sinkTimeMs,
+                                                  g_elapsedScaledInputLogTimeSecs * 1000.0);
+#else
                                     ship.sinkTimeMs += (int)(g_elapsedScaledInputLogTimeSecs * 1000.0f);
+#endif
                                     if (ship.sinkTimeMs >= sinkLength) {
                                         ship.sinkTimeMs = sinkLength - 1;
                                         ship.hullDamage = 9999;
@@ -938,7 +1040,11 @@ int DoShipBattleCore(int forReal)
                     if (ship.hullDamage >= s_burningDamage || (g_boardingCounter != 0 && side != 0)) {
                         if (!(ship.flags & BSF_Sinking)) {
                             if (!(g_gameFlags & GF_Paused) && ship.hullDamage < WRECK_DAMAGE) {
+#ifdef PIRATES_MODERN
+                                ship.burnFrames = (short)(ship.burnFrames + g_battleWholeTicks);
+#else
                                 ship.burnFrames++;
+#endif
                             }
                             int size = g_shipTypes[ship.type].size;
                             int offset = size * 1000 / 40;
@@ -973,10 +1079,18 @@ int DoShipBattleCore(int forReal)
                     // A wreck burns down: crewmen jump overboard; past s_sunkDamage it is gone.
                     if (ship.hullDamage >= WRECK_DAMAGE) {
                         if (!(g_gameFlags & GF_Paused)) {
+#ifdef PIRATES_MODERN
+                            // 10 a nominal tick, and a crewman one tick in 6.
+                            if (!(ship.flags & BSF_Sinking)) {
+                                StepWithCarry(ship.hullDamage, g_battleShipCarry[index].hullDamage, 10 * g_battleTicks);
+                            }
+                            if (ship.crewCount != 0 && ChanceOverFrame(1.0 / 6, g_battleTicks) && ship.hullDamage < 500) {
+#else
                             if (!(ship.flags & BSF_Sinking)) {
                                 ship.hullDamage += 10;
                             }
                             if (ship.crewCount != 0 && rand() % 6 == 0 && ship.hullDamage < 500) {
+#endif
                                 BlastOverboard(side, ship.xPos, ship.yPos, 1000, 1, 1);
                                 ship.crewCount--;
                                 ShowCrewOnDeck(g_battleDeckModels[side][slot], ship.crewCount, ship.type);
@@ -1014,21 +1128,48 @@ int DoShipBattleCore(int forReal)
                         if (effect.x == 0) {
                             continue;
                         }
+#ifdef PIRATES_MODERN
+                        // The age in nominal ticks; it is drawn with its fraction. (As in the original, the pool ages
+                        // once for each ship in the battle.)
+                        int effectTimeMs = (int)((effect.age + s_effectAgeCarry[i]) * 50);
+                        bool effectAges = !(g_gameFlags & GF_Paused);
+                        if (effectAges) {
+                            StepWithCarry(effect.age, s_effectAgeCarry[i], g_battleTicks);
+                        }
+#endif
                         if (effect.kind == BEK_Explosion) {
+#ifdef PIRATES_MODERN
+                            DrawModelAt(&g_shipExplosionModel, SceneX(effect.x), SceneY(effect.y), effect.z,
+                                         effect.angleX, effect.angleY, effect.angleZ, -1, effectTimeMs,
+                                         (i % CANNON_EFFECT_VARIANTS + 3) * 10 / 4 * 10);
+                            if (effectAges && effect.age > s_explosionTicks) {
+                                effect.x = 0;
+                            }
+#else
                             DrawModelAt(&g_shipExplosionModel, SceneX(effect.x), SceneY(effect.y), effect.z,
                                          effect.angleX, effect.angleY, effect.angleZ, -1, effect.age * 50,
                                          (i % CANNON_EFFECT_VARIANTS + 3) * 10 / 4 * 10);
                             if (!(g_gameFlags & GF_Paused) && ++effect.age > s_explosionTicks) {
                                 effect.x = 0;
                             }
+#endif
                         } else {
                             SceneModel* impact = &g_cannonHitImpactModels[i % CANNON_EFFECT_VARIANTS];
                             if (impact != NULL) {
                                 impact->m_bLightsScene = true;
+#ifdef PIRATES_MODERN
+                                DrawModelAt(impact, SceneX(effect.x), SceneY(effect.y), effect.z, effect.angleX,
+                                             effect.angleY, effect.angleZ, -1, effectTimeMs, 12);
+#else
                                 DrawModelAt(impact, SceneX(effect.x), SceneY(effect.y), effect.z, effect.angleX,
                                              effect.angleY, effect.angleZ, -1, effect.age * 50, 12);
+#endif
                             }
+#ifdef PIRATES_MODERN
+                            if (effectAges && effect.age > s_impactTicks) {
+#else
                             if (!(g_gameFlags & GF_Paused) && ++effect.age > s_impactTicks) {
+#endif
                                 effect.x = 0;
                             }
                         }
@@ -1045,12 +1186,30 @@ int DoShipBattleCore(int forReal)
                         if (ball.xPos == 0) {
                             continue;
                         }
+#ifdef PIRATES_MODERN
+                        BallClock& clock = s_ballClocks[index * CANNONBALLS_PER_SHIP + i];
+                        if ((int)floor(clock.progress) != ball.progress) {
+                            clock.progress = ball.progress;
+                            clock.carryX = 0.0;
+                            clock.carryY = 0.0;
+                        }
+#endif
                         g_sidesFiring |= 1 << side;
                         int variant = i % CANNON_EFFECT_VARIANTS;
                         SceneModel* ballModel = g_cannonBallModels[side][slot][i];
                         int fireTicks = (int)(g_cannonFireModels[variant].GetAnimationDuration(-1) * -1000.0f) / -100;
                         if (ball.progress > ball.maxProgress - fireTicks) {
+#ifdef PIRATES_MODERN
+                            // The flash's time with the fraction of the frame.
                             int sinceFired = ball.maxProgress - ball.progress;
+                            double sinceFiredTicks = ball.maxProgress - clock.progress;
+                            int lightTimeMs = (int)(sinceFiredTicks * 25);
+                            int fireTimeMs = (int)(sinceFiredTicks * 60);
+#else
+                            int sinceFired = ball.maxProgress - ball.progress;
+                            int lightTimeMs = sinceFired * 25;
+                            int fireTimeMs = sinceFired * 60;
+#endif
                             int muzzleX = SafeGetAxisAlignedDistance(ball.heading, 12500) + ball.firedFromX * 8 / 8;
                             int muzzleY =
                                 SafeGetAxisAlignedDistance(ball.heading + ANGLE_QUARTER_TURN, 12500) + ball.firedFromY * 8 / 8;
@@ -1061,35 +1220,74 @@ int DoShipBattleCore(int forReal)
                                              g_cannonBalls[index * CANNONBALLS_PER_SHIP].heading,
                                              ANGLE_QUARTER_TURN -
                                                  ((ball.shotType == SHT_Chain) * 4 + 4) * ANGLE_DEGREES(5),
-                                             0, -1, sinceFired * 25, 1);
+                                             0, -1, lightTimeMs, 1);
                                 muzzleLights++;
                             }
                             DrawModelAt(&g_cannonFireModels[variant], SceneX(muzzleX), SceneY(muzzleY), waterZ + 15,
-                                         g_cannonBalls[index * CANNONBALLS_PER_SHIP].heading, 0, 0, -1, sinceFired * 60,
+                                         g_cannonBalls[index * CANNONBALLS_PER_SHIP].heading, 0, 0, -1, fireTimeMs,
                                          ShipModelSize(ship.type));
                         }
                         bool paused = (g_gameFlags & GF_Paused) != 0;
+#ifdef PIRATES_MODERN
+                        // The progress counts down the frame's ticks. The ball flies a step a tick while its progress is
+                        // above 2 (the original's moves on its frames down to 2), so the frame that lands it still
+                        // flies the part of it before.
+                        double fromProgress = clock.progress;
+                        int fromX = ball.xPos;
+                        int fromY = ball.yPos;
+                        double flown = 0.0;
+                        if (!paused) {
+                            clock.progress -= g_battleTicks;
+                            ball.progress = (int)floor(clock.progress);
+                            flown = fromProgress - 2.0;
+                            if (flown < 0.0) {
+                                flown = 0.0;
+                            } else if (flown > g_battleTicks) {
+                                flown = g_battleTicks;
+                            }
+                            if (flown > 0.0) {
+                                StepWithCarry(ball.xPos, clock.carryX,
+                                              SafeGetAxisAlignedDistance(ball.heading, GetShotStep(ball.shotType)) * flown);
+                                StepWithCarry(ball.yPos, clock.carryY,
+                                              SafeGetAxisAlignedDistance(ball.heading + ANGLE_QUARTER_TURN,
+                                                                         GetShotStep(ball.shotType)) *
+                                                  flown);
+                            }
+                        }
+#else
                         if (!paused) {
                             ball.progress--;
                         }
+#endif
                         if (ball.progress > 1) {
+#ifdef PIRATES_MODERN
+                            // (Moved with the progress, above.)
+#else
                             if (!paused) {
                                 ball.xPos += SafeGetAxisAlignedDistance(ball.heading, GetShotStep(ball.shotType));
                                 ball.yPos += SafeGetAxisAlignedDistance(ball.heading + ANGLE_QUARTER_TURN,
                                                                         GetShotStep(ball.shotType));
                             }
+#endif
                             int waterZ = (int)g_pWater->m_height;
 #ifdef PIRATES_MODERN
+                            // On the fractional progress.
                             if (g_battleShotSpeed > 1) {
-                                ball.altitude = GetFastBallArc(ball, ball.progress);
-                            } else
-#endif
+                                ball.altitude = GetFastBallArc(ball, clock.progress);
+                            } else {
+                                ball.altitude = SafeGetAxisAlignedDistance(
+                                                    WrapToInt((int)(0x80000000u / (unsigned int)ball.maxProgress) *
+                                                              clock.progress),
+                                                    ball.maxProgress * 100) / 2;
+                            }
+#else
                             {
                                 ball.altitude =
                                     SafeGetAxisAlignedDistance((int)(0x80000000u / (unsigned int)ball.maxProgress) *
                                                                    ball.progress,
                                                                ball.maxProgress * 100) / 2;
                             }
+#endif
                             int sizeDivisor = (g_gameFlags & GF_CloseView | 0x80) >> 6;
                             if (ball.shotType == SHT_Chain) {
                                 ball.altitude *= 2;
@@ -1124,9 +1322,20 @@ int DoShipBattleCore(int forReal)
                                 continue;
                             }
                             int landed = 1 - ball.progress;
+#ifdef PIRATES_MODERN
+                            // The ticks since it landed with their fraction, for the effects' times.
+                            double landedTicks = 1.0 - clock.progress;
+                            if (landedTicks < 0.0) {
+                                landedTicks = 0.0;
+                            }
+#endif
                             if (ball.hitState == -1) {
                                 // In the water: the splash, the ball sinking and fading.
+#ifdef PIRATES_MODERN
+                                int splashTime = (int)(landedTicks * 32);
+#else
                                 int splashTime = landed * 32;
+#endif
                                 if (splashTime <=
                                     (int)(g_cannonBallSplashModels[variant].GetAnimationDuration(-1) * 1000.0f)) {
                                     DrawModelAt(&g_cannonBallSplashModels[variant], SceneX(ball.xPos), SceneY(ball.yPos),
@@ -1135,25 +1344,49 @@ int DoShipBattleCore(int forReal)
                                 if (!(g_gameFlags & GF_Paused)) {
                                     // At the original's speed whatever the battle's: the sinking ball's drift.
                                     int slowing = landed / 2 + 1;
+#ifdef PIRATES_MODERN
+                                    StepWithCarry(ball.xPos, clock.carryX,
+                                                  SafeGetAxisAlignedDistance(ball.heading,
+                                                                             GetBaseShotStep(ball.shotType) / slowing) *
+                                                      g_battleTicks);
+                                    StepWithCarry(ball.yPos, clock.carryY,
+                                                  SafeGetAxisAlignedDistance(ball.heading + ANGLE_QUARTER_TURN,
+                                                                             GetBaseShotStep(ball.shotType) / slowing) *
+                                                      g_battleTicks);
+#else
                                     ball.xPos += SafeGetAxisAlignedDistance(
                                         ball.heading, GetBaseShotStep(ball.shotType) / slowing);
                                     ball.yPos += SafeGetAxisAlignedDistance(
                                         ball.heading + ANGLE_QUARTER_TURN,
                                         GetBaseShotStep(ball.shotType) / slowing);
+#endif
                                 }
+#ifdef PIRATES_MODERN
+                                DrawModelAt(ballModel, SceneX(ball.xPos), SceneY(ball.yPos),
+                                             (int)floor(clock.progress * 2 + 4), 0, 0, 0, -1, 0,
+                                             1250 / ((g_gameFlags & GF_CloseView | 0x80) >> 6));
+                                int fade = (int)(-clock.progress * 2);
+#else
                                 DrawModelAt(ballModel, SceneX(ball.xPos), SceneY(ball.yPos), ball.progress * 2 + 4, 0,
                                              0, 0, -1, 0, 1250 / ((g_gameFlags & GF_CloseView | 0x80) >> 6));
                                 int fade = -ball.progress * 2;
+#endif
                                 if (fade < 0) {
                                     fade = 0;
                                 } else if (fade > 80) {
                                     fade = 80;
                                 }
                                 ballModel->SetOpacity(80 - fade, 0);
+#ifdef PIRATES_MODERN
+                                // The splash once, in the frame the progress passes 0 (the original's, at 0, steps
+                                // past it when paused there).
+                                if (!paused && (int)floor(fromProgress) > 0 && ball.progress <= 0) {
+#else
                                 if (ball.progress == 0) {
                                     if (g_gameFlags & GF_Paused) {
                                         ball.progress = -1;
                                     }
+#endif
                                     CannonBallSound& sound = g_cannonBallSounds[side][slot][i];
                                     QueueStopSound3D(&sound.sound, sound.script, -1.0f);
                                     sound.script = -1;
@@ -1164,28 +1397,51 @@ int DoShipBattleCore(int forReal)
                             } else if (i & 1) {
                                 // A hit: the flash on the ship.
                                 const BattleShip& hit = g_battleShips[(1 - side) * BATTLE_SIDE_SLOTS + ball.hitState];
+#ifdef PIRATES_MODERN
+                                DrawModelAt(&g_cannonFlashModel, SceneX(ball.xPos), SceneY(ball.yPos),
+                                             ball.altitude / 100 / 4 + 50, 0, 0, 0, -1, (int)(landedTicks * 99),
+                                             g_shipTypes[hit.type].size * 40 / 4);
+#else
                                 DrawModelAt(&g_cannonFlashModel, SceneX(ball.xPos), SceneY(ball.yPos),
                                              ball.altitude / 100 / 4 + 50, 0, 0, 0, -1, landed * 99,
                                              g_shipTypes[hit.type].size * 40 / 4);
+#endif
                                 if (landed > 5) {
                                     ball.xPos = 0;
                                 }
                             } else {
                                 // A hit: the impact, drifting downwind.
                                 if (!paused) {
+#ifdef PIRATES_MODERN
+                                    StepWithCarry(ball.xPos, clock.carryX,
+                                                  -SafeGetAxisAlignedDistance(g_battleWindFromHeading,
+                                                                              GetBaseShotStep(ball.shotType) / 2) *
+                                                      g_battleTicks);
+                                    StepWithCarry(ball.yPos, clock.carryY,
+                                                  -SafeGetAxisAlignedDistance(g_battleWindFromHeading + ANGLE_QUARTER_TURN,
+                                                                              GetBaseShotStep(ball.shotType) / 2) *
+                                                      g_battleTicks);
+#else
                                     ball.xPos -= SafeGetAxisAlignedDistance(g_battleWindFromHeading,
                                                                             GetBaseShotStep(ball.shotType) / 2);
                                     ball.yPos -= SafeGetAxisAlignedDistance(g_battleWindFromHeading + ANGLE_QUARTER_TURN,
                                                                             GetBaseShotStep(ball.shotType) / 2);
+#endif
                                 }
                                 int hitType = g_battleShips[(1 - side) * BATTLE_SIDE_SLOTS + ball.hitState].type;
                                 int size = ((hitType / SHIP_KINDS + 3) * (g_shipTypes[hitType].size + 3) + 50) / 4;
                                 SceneModel* impact = &g_cannonHitImpactModels[variant];
                                 if (impact != NULL) {
                                     impact->m_bLightsScene = true;
+#ifdef PIRATES_MODERN
+                                    DrawModelAt(impact, SceneX(ball.xPos), SceneY(ball.yPos),
+                                                 (ball.altitude / 100 + 150) / 4, ball.heading + ANGLE_QUARTER_TURN,
+                                                 ANGLE_QUARTER_TURN, 0, -1, (int)(landedTicks * 50), size);
+#else
                                     DrawModelAt(impact, SceneX(ball.xPos), SceneY(ball.yPos),
                                                  (ball.altitude / 100 + 150) / 4, ball.heading + ANGLE_QUARTER_TURN,
                                                  ANGLE_QUARTER_TURN, 0, -1, landed * 50, size);
+#endif
                                 }
                                 if (landed > 50) {
                                     ball.xPos = 0;
@@ -1198,12 +1454,9 @@ int DoShipBattleCore(int forReal)
                         // The fast shot hits along the whole flight: its path this frame is tested against each of
                         // the other side's hulls, and the first it enters is hit, where it entered.
                         int fastTarget = -1;
-                        if (g_battleShotSpeed > 1 && !paused && ball.progress > 1) {
-                            int step = GetShotStep(ball.shotType);
-                            int fromX = ball.xPos - SafeGetAxisAlignedDistance(ball.heading, step);
-                            int fromY = ball.yPos - SafeGetAxisAlignedDistance(ball.heading + ANGLE_QUARTER_TURN, step);
+                        if (g_battleShotSpeed > 1 && !paused && flown > 0.0) {
                             int fromAltitude =
-                                GetFastBallArc(ball, ball.progress + 1) * (ball.shotType == SHT_Chain ? 2 : 1);
+                                GetFastBallArc(ball, fromProgress) * (ball.shotType == SHT_Chain ? 2 : 1);
                             int waterZ = (int)g_pWater->m_height;
                             NiPoint3 from = GetFastBallScenePoint(fromX, fromY, fromAltitude, waterZ);
                             NiPoint3 to = GetFastBallScenePoint(ball.xPos, ball.yPos, ball.altitude, waterZ);
@@ -1226,9 +1479,34 @@ int DoShipBattleCore(int forReal)
                                 ball.altitude = fromAltitude + (int)((ball.altitude - fromAltitude) * first);
                             }
                         }
-                        if (g_battleShotSpeed > 1 ? fastTarget != -1
-                                                  : !(g_gameFlags & GF_Paused) && ball.progress < s_ballHitWindow &&
-                                                        ball.progress >= 0) {
+                        // The original's ball is looked at where it is drawn, as the original does each frame, its
+                        // chance a frame (1 in progress / 2) taken over the frame's ticks: at any frame rate the ball
+                        // is as likely to hit a second that it is over the hull.
+                        bool hits[BATTLE_SIDE_SLOTS] = {false, false, false, false};
+                        bool anyHit = false;
+                        if (g_battleShotSpeed > 1) {
+                            if (fastTarget != -1) {
+                                hits[fastTarget] = true;
+                                anyHit = true;
+                            }
+                        } else if (!paused && ball.progress < s_ballHitWindow && ball.progress >= 0) {
+                            int chance = ball.progress / 2;
+                            for (int target = 0; target < BATTLE_SIDE_SLOTS; target++) {
+                                if (!(g_battleShips[(1 - side) * BATTLE_SIDE_SLOTS + target].flags & BSF_InBattle)) {
+                                    continue;
+                                }
+                                if (chance > 0 && !ChanceOverFrame(1.0 / chance, g_battleTicks)) {
+                                    continue;
+                                }
+                                if (!ModelsCollide(g_cannonBallModels[side][slot][i],
+                                                   g_battleHullModels[1 - side][target])) {
+                                    continue;
+                                }
+                                hits[target] = true;
+                                anyHit = true;
+                            }
+                        }
+                        if (anyHit) {
 #else
                         if (!(g_gameFlags & GF_Paused) && ball.progress < s_ballHitWindow && ball.progress >= 0) {
 #endif
@@ -1245,12 +1523,10 @@ int DoShipBattleCore(int forReal)
                                     continue;
                                 }
 #ifdef PIRATES_MODERN
-                                if (g_battleShotSpeed > 1) {
-                                    if (target != fastTarget) {
-                                        continue;
-                                    }
-                                } else
-#endif
+                                if (!hits[target]) {
+                                    continue;
+                                }
+#else
                                 {
                                     int chance = ball.progress / 2;
                                     if (chance > 0 && rand() % chance != 0) {
@@ -1261,6 +1537,7 @@ int DoShipBattleCore(int forReal)
                                         continue;
                                     }
                                 }
+#endif
                                 bool hitSound = true;
 #ifdef PIRATES_MODERN
                                 // Cheat (cheats/CheatCommands.h): the player's ships are not hit.
@@ -1408,7 +1685,15 @@ int DoShipBattleCore(int forReal)
                         if (ship.sailDamage < 100 && side == 0 && g_battleShips[slot].sailChangeLeft != 0) {
                             BattleShip& own = g_battleShips[slot];
                             if (!(g_gameFlags & GF_Paused)) {
+#ifdef PIRATES_MODERN
+                                StepDownWithCarry(own.sailChangeLeft, g_battleShipCarry[slot].sailChangeLeft,
+                                                  g_battleTicks);
+                                if (own.sailChangeLeft < 0) {
+                                    own.sailChangeLeft = 0;
+                                }
+#else
                                 own.sailChangeLeft--;
+#endif
                             }
                             int spread;
                             if (own.flags & BSF_FullSails) {
@@ -1423,7 +1708,15 @@ int DoShipBattleCore(int forReal)
                         } else {
                             if (ship.reloadTimeLeft != 0) {
                                 if (!(g_gameFlags & GF_Paused)) {
+#ifdef PIRATES_MODERN
+                                    StepDownWithCarry(ship.reloadTimeLeft, g_battleShipCarry[index].reloadTimeLeft,
+                                                      g_battleTicks);
+                                    if (ship.reloadTimeLeft < 0) {
+                                        ship.reloadTimeLeft = 0;
+                                    }
+#else
                                     ship.reloadTimeLeft--;
+#endif
                                 }
                                 if (ship.reloadTimeLeft == 0 && side == 0) {
                                     QueuePlaySound2D(S2D_ShipBattle_CannonReload, -1, -1, -1, NULL, -1.0f, -1);
@@ -1437,6 +1730,11 @@ int DoShipBattleCore(int forReal)
                     }
 
                     // The broadside fires a gun at a time, from along the ship's length.
+#ifdef PIRATES_MODERN
+                    // The stagger is rolled once a nominal tick, as the original rolls it once a frame: on each of the
+                    // frame's whole ticks.
+                    for (int tick = 0; tick < g_battleWholeTicks; tick++)
+#endif
                     while (ship.shotsRemainingInSalvo > 0) {
                         if (rand() % ship.shotsRemainingInSalvo > ship.shotsRemainingInSalvo / 3) {
                             break;
@@ -1469,7 +1767,18 @@ int DoShipBattleCore(int forReal)
                      g_boardingCounter != 0) &&
                     enemy.hullDamage < WRECK_DAMAGE && player.hullDamage < WRECK_DAMAGE) {
                     if (!(g_gameFlags & GF_Paused)) {
+#ifdef PIRATES_MODERN
+                        // The first frame of the touch makes it 1 (it holds the ships together from then on, as the
+                        // original's); then a nominal tick a tick.
+                        if (g_boardingCounter == 0) {
+                            g_boardingCounter = 1;
+                            s_boardingCarry = 0.0;
+                        } else {
+                            StepWithCarry(g_boardingCounter, s_boardingCarry, g_battleTicks);
+                        }
+#else
                         g_boardingCounter++;
+#endif
                     }
                     if (g_boardingCounter > s_boardingFrames) {
                         QueuePlaySound2D(S2D_ShipBattle_Crash, -1, -1, -1, NULL, -1.0f, -1);
@@ -1506,6 +1815,9 @@ int DoShipBattleCore(int forReal)
                     }
                 } else {
                     g_boardingCounter = 0;
+#ifdef PIRATES_MODERN
+                    s_boardingCarry = 0.0;
+#endif
                 }
             }
 
@@ -1517,6 +1829,68 @@ int DoShipBattleCore(int forReal)
                     continue;
                 }
                 if (!(g_gameFlags & GF_Paused)) {
+#ifdef PIRATES_MODERN
+                    // In the air, over the frame's ticks: the original's steps summed (each tick the rise is added,
+                    // then gravity takes 10 from it), the moves and spins likewise.
+                    BattleDebrisCarry& carry = g_debrisCarry[i];
+                    double ticks = g_battleTicks;
+                    if (debris.height > 0) {
+                        double rise = debris.velocity[2] + carry.rise;
+                        StepWithCarry(debris.height, carry.height, rise * ticks - 5 * ticks * ticks + 5 * ticks);
+                        StepWithCarry(debris.velocity[2], carry.rise, -10 * ticks);
+                        if (debris.height <= 0) {
+                            debris.rotation[1] = 0;
+                            debris.rotation[0] = 0;
+                            debris.height = -2;
+                            carry.height = 0.0;
+                        } else {
+                            StepWithCarry(debris.x, carry.x, debris.velocity[0] * 10 * ticks);
+                            StepWithCarry(debris.y, carry.y, debris.velocity[1] * 10 * ticks);
+                            if (debris.type != DBT_PlayerCrewman && debris.type != DBT_EnemyCrewman) {
+                                StepWithCarry(debris.rotation[1], carry.rotation[1], debris.spin[1] * ticks);
+                                StepWithCarry(debris.rotation[0], carry.rotation[0], debris.spin[0] * ticks);
+                            }
+                            StepWithCarry(debris.rotation[2], carry.rotation[2], debris.spin[2] / 2 * ticks);
+                        }
+                    }
+                    // In the water, a nominal tick at a time (the sinking slows by a quarter a tick, cut to whole
+                    // units, until it turns and floats up): on the frame's whole ticks; the splash is drawn each frame.
+                    if (debris.height < 0) {
+                        for (int tick = 0; tick < g_battleWholeTicks && debris.height < 0 && debris.x != 0; tick++) {
+                            if (debris.velocity[2] < 0) {
+                                debris.velocity[2] = debris.velocity[2] * 3 / 4;
+                            } else {
+                                debris.velocity[2]++;
+                            }
+                            if (debris.type == DBT_CannonBarrel || debris.type == DBT_CannonTruck) {
+                                debris.velocity[2] = -150;
+                                if (debris.height < -4000) {
+                                    debris.x = 0;
+                                }
+                            }
+                            debris.height += debris.velocity[2];
+                            if (debris.height >= 0) {
+                                debris.height = 0;
+                            }
+                            if (debris.ticksInWater == 0) {
+                                QueuePlaySound3D(S3D_ShipBattle_WaterHit,
+                                          NiPoint3((float)SceneX(debris.x), (float)SceneY(debris.y), 10.0f), -1, -1,
+                                          -1, -1, 0, -1.0f, -1);
+                            }
+                            if (debris.ticksInWater < 53) {
+                                debris.ticksInWater++;
+                            }
+                        }
+                    }
+                    if (debris.height < 0 && debris.ticksInWater > 0 && debris.ticksInWater < 53) {
+                        int splashTime = (int)((debris.ticksInWater + s_battleFrameCarry) * 32);
+                        if (splashTime <=
+                            (int)(g_cannonBallSplashModels[i % CANNON_EFFECT_VARIANTS].GetAnimationDuration(-1) * 1000.0f)) {
+                            DrawModelAt(&g_cannonBallSplashModels[i % CANNON_EFFECT_VARIANTS], SceneX(debris.x),
+                                         SceneY(debris.y), 10, 0, 0, 0, -1, splashTime, 25);
+                        }
+                    }
+#else
                     if (debris.height > 0) {
                         debris.height += debris.velocity[2];
                         debris.velocity[2] -= 10;
@@ -1564,6 +1938,7 @@ int DoShipBattleCore(int forReal)
                             }
                         }
                     }
+#endif
                     if (debris.height == 0) {
                         debris.rotation[1] = 0;
                         debris.rotation[0] = 0;
@@ -1590,7 +1965,11 @@ int DoShipBattleCore(int forReal)
                     }
                     int animation = debris.height == 0 ? (i & 1) + DBA_FloatingOnPlank : DBA_Flying;
                     int length = g_debrisModels[i]->GetAnimationKeyTimeMs(animation, NULL);
+#ifdef PIRATES_MODERN
+                    StepWithCarry(debris.animationTimeMs, carry.animationTimeMs, 20 * ticks);
+#else
                     debris.animationTimeMs += 20;
+#endif
                     if (length != 0) {
                         debris.animationTimeMs %= length;
                     } else {
@@ -1615,8 +1994,18 @@ int DoShipBattleCore(int forReal)
 
             // The wind veers towards its offset (wider at higher difficulty), the offset wanders.
             if (!(g_gameFlags & GF_Paused)) {
+#ifdef PIRATES_MODERN
+                // A 32nd of the way a nominal tick, over the frame's ticks; the wander once each 32 of them, when the
+                // frame passed a frame number the original's would have wandered on.
+                StepWithCarry(g_windFromHeading, s_windCarry,
+                              (double)((g_windOffset * g_difficulty + 0x15555540) * 3 - g_windFromHeading) *
+                                  EaseOverFrame(1.0 / 32, g_battleTicks));
+                int wanders = ((g_battleFrame - 1) >> 5) - ((g_battleFrame - g_battleWholeTicks - 1) >> 5);
+                for (int wander = 0; wander < wanders; wander++) {
+#else
                 g_windFromHeading += ((g_windOffset * g_difficulty + 0x15555540) * 3 - g_windFromHeading) / 32;
                 if ((g_battleFrame & 31) == 0) {
+#endif
                     g_windOffset += g_windOffsetChangeRate * 0x2d82d;
                     int change = rand() % 11;
                     g_windOffsetChangeRate = -(g_windOffsetChangeRate / 16) - g_windOffset / ANGLE_DEGREES(1) / 4 +
@@ -1816,6 +2205,9 @@ int DoShipBattleCore(int forReal)
                             g_battleShips[0].sailChangeLeft =
                                 (short)(g_shipTypes[g_battleShips[0].type].size * 1000 / (g_battleShips[0].crewCount + 1));
                             g_battleShips[0].sailChangeLength = g_battleShips[0].sailChangeLeft;
+#ifdef PIRATES_MODERN
+                            g_battleShipCarry[0].sailChangeLeft = 0.0;
+#endif
                         }
                         break;
                     case BIN_CmdBattleSails:
@@ -1828,6 +2220,9 @@ int DoShipBattleCore(int forReal)
                             g_battleShips[0].sailChangeLeft =
                                 (short)(g_shipTypes[g_battleShips[0].type].size * 250 / (g_battleShips[0].crewCount + 1));
                             g_battleShips[0].sailChangeLength = g_battleShips[0].sailChangeLeft;
+#ifdef PIRATES_MODERN
+                            g_battleShipCarry[0].sailChangeLeft = 0.0;
+#endif
                         }
                         break;
                     case BIN_PadKeypadOff:
@@ -1854,6 +2249,11 @@ int DoShipBattleCore(int forReal)
             if (g_shipBattleOutcome == SBO_Undecided) {
                 RenderFrame(false, 0.0f, NULL);
             }
+#ifdef PIRATES_MODERN
+            // No wait: the battle runs on the frame's time, paced by the frame limiter (render/FramePacing.h). The frame
+            // count moved on at the top; the time since a shot moves on by the same whole ticks.
+            g_framesSinceCannonFire += g_battleWholeTicks;
+#else
             while ((int)(GetElapsedTimeMs() - frameStart) < ((g_gameFlags & GF_DebugMode) ? s_debugFrameMs : FRAME_MS)) {
                 Sleep(2);
             }
@@ -1861,6 +2261,7 @@ int DoShipBattleCore(int forReal)
                 g_battleFrame++;
                 g_framesSinceCannonFire++;
             }
+#endif
             g_worldTimeOfDay = (g_battleFrame / 4 + 1200) % 2400;
             SetTimeOfDay(g_worldTimeOfDay);
             if (g_battleEndCode == BEC_PlayAgain && (!g_bRealShipBattle || g_shipBattleOutcome == SBO_Undecided)) {

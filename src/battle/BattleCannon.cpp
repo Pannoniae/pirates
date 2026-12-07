@@ -10,6 +10,9 @@
 #include "battle/ShipBattleCore.h"
 #include "cheats/CheatCommands.h"
 #include "core/Angles.h"
+#ifdef PIRATES_MODERN
+#include "core/FrameTime.h"
+#endif
 #include "core/TextFormat.h"
 #include "core/TextWrap.h"
 #include "duel/Duel.h"
@@ -176,12 +179,28 @@ void MoveBattleShip(int side, int slot, bool playerSteered)
     } else if (!(ship.flags & BSF_FullSails) && ship.sailDamage < 100) {
         turn += (100 - ship.sailDamage) * turn / 200;
     }
+#ifdef PIRATES_MODERN
+    // The rate eases in, and the heading turns by it, over the frame's ticks.
+    double ticks = g_battleTicks;
+    BattleShipCarry& carry = g_battleShipCarry[side * BATTLE_SIDE_SLOTS + slot];
+    double rateBefore = ship.turnRate + carry.turnRate;
+    StepWithCarry(ship.turnRate, carry.turnRate,
+                  (turn - rateBefore) * EaseOverFrame(1.0 / ((ship.sailDamage >= 100 ? 5 : 2) * 8), ticks));
+    int turnRate = ship.turnRate;
+    double rate = ship.turnRate + carry.turnRate;
+    double turned = rate / 2 * ticks;
+    if (ship.upgrades & SU_CopperPlating) {
+        turned += rate / 3 * ticks;
+    }
+    StepWithCarry(ship.heading, carry.heading, turned);
+#else
     int turnRate = ship.turnRate + (turn - ship.turnRate) / (ship.sailDamage >= 100 ? 5 : 2) / 8;
     ship.turnRate = turnRate;
     ship.heading += turnRate / 2;
     if (ship.upgrades & SU_CopperPlating) {
         ship.heading += turnRate / 3;
     }
+#endif
 
     // The speed: the point of sail, the wind (more for a handy ship), less in a turn and with damage.
     int speed = GetPointOfSailSpeed(ship.heading, g_battleWindFromHeading, (eShipType)ship.type);
@@ -192,7 +211,11 @@ void MoveBattleShip(int side, int slot, bool playerSteered)
     }
     speed += abs(turnRate) * speed * -2 / ANGLE_DEGREES(5);
     if (speed < 0 && ship.helm != 0) {
+#ifdef PIRATES_MODERN
+        StepWithCarry(ship.heading, carry.heading, rate * ticks);
+#else
         ship.heading += turnRate;
+#endif
     }
     if (ship.speed > 0 && speed > 0) {
         speed = (133 - ship.hullDamage / 3 - ship.sailDamage) * speed / 133;
@@ -221,9 +244,43 @@ void MoveBattleShip(int side, int slot, bool playerSteered)
         speed = 0;
     }
     speed += speed / 4;
+#ifdef PIRATES_MODERN
+    // The speed eases towards the new one and creeps the last of the way, a point a tick, over the frame's ticks;
+    // never past it.
+    {
+        double gap = speed - (ship.speed + carry.speed);
+        double change = gap * EaseOverFrame(1.0 / (handling * 16), ticks) + (gap > 0.0 ? ticks : gap < 0.0 ? -ticks : 0.0);
+        if (gap > 0.0 ? change > gap : change < gap) {
+            change = gap;
+        }
+        StepWithCarry(ship.speed, carry.speed, change);
+    }
+#else
     ship.speed += (speed - ship.speed) / handling / 16 + Sign(speed - ship.speed);
+#endif
 
     // The move, slower while the ships are locked together; ahead only where there is no land, astern downwind.
+#ifdef PIRATES_MODERN
+    double step = (g_boardingCounter != 0 ? 3 : 10) / 8.0 * ticks;
+    if (ship.speed > 0) {
+        int x = ship.xPos;
+        int y = ship.yPos;
+        double carryX = carry.xPos;
+        double carryY = carry.yPos;
+        StepWithCarry(x, carryX, SafeGetAxisAlignedDistance(ship.heading, ship.speed) * step);
+        StepWithCarry(y, carryY, SafeGetAxisAlignedDistance(ship.heading + ANGLE_QUARTER_TURN, ship.speed) * step);
+        if (!IsLandAt(SceneX(x), SceneY(y))) {
+            ship.xPos = x;
+            ship.yPos = y;
+            carry.xPos = carryX;
+            carry.yPos = carryY;
+        }
+    } else {
+        int wind = g_windFromHeading;
+        StepWithCarry(ship.xPos, carry.xPos, SafeGetAxisAlignedDistance(wind, ship.speed) * step);
+        StepWithCarry(ship.yPos, carry.yPos, SafeGetAxisAlignedDistance(wind + ANGLE_QUARTER_TURN, ship.speed) * step);
+    }
+#else
     int step = g_boardingCounter != 0 ? 3 : 10;
     if (ship.speed > 0) {
         int x = SafeGetAxisAlignedDistance(ship.heading, ship.speed) * step / 8 + ship.xPos;
@@ -237,6 +294,7 @@ void MoveBattleShip(int side, int slot, bool playerSteered)
         ship.xPos += SafeGetAxisAlignedDistance(wind, ship.speed) * step / 8;
         ship.yPos += SafeGetAxisAlignedDistance(wind + ANGLE_QUARTER_TURN, ship.speed) * step / 8;
     }
+#endif
 
     // On a reef: now and then (more often for a big ship) a point of hull damage, up to 90 (60 for the enemy).
     int x = SceneX(ship.xPos);
@@ -250,9 +308,16 @@ void MoveBattleShip(int side, int slot, bool playerSteered)
         return;
     }
     int chance = 20 / (g_shipTypes[ship.type].size - 2);
+#ifdef PIRATES_MODERN
+    // One in `chance` a nominal tick.
+    if (chance > 0 && !ChanceOverFrame(1.0 / chance, ticks)) {
+        return;
+    }
+#else
     if (chance > 0 && rand() % chance != 0) {
         return;
     }
+#endif
     if (ship.hullDamage < (side != 0 ? 60 : 90)) {
         ship.hullDamage++;
         if (side == 0 && ship.hullDamage % 20 == 1) {
@@ -353,6 +418,7 @@ int FireCannon(int side, int slot, int x, int y)
         }
         ship.reloadTimeLeft = ship.reloadTime = reloadRate * ship.cannons * 8 / (crew + 2);
 #ifdef PIRATES_MODERN
+        g_battleShipCarry[index].reloadTimeLeft = 0.0;
         // Cheat (cheats/CheatCommands.h): the player's guns are loaded again at once.
         if (side == 0 && g_bCheatNoReload) {
             ship.reloadTimeLeft = 0;
@@ -426,9 +492,22 @@ void CheckBattleShipsOnReef(int xLo, int yLo)
             int x = SceneX(ship.xPos);
             int y = SceneY(ship.yPos);
             // The player's ships are checked every 8th frame, the enemy's every 16th.
+#ifdef PIRATES_MODERN
+            // On the nominal ticks: checked when one of the frame's whole ticks (the frame numbers g_battleFrame
+            // passed through) is one of them.
+            {
+                int shift = side != 0 ? 4 : 3;
+                int first = g_battleFrame - g_battleWholeTicks + slot + side;
+                int last = g_battleFrame - 1 + slot + side;
+                if (g_battleWholeTicks <= 0 || (last >> shift) == ((first - 1) >> shift)) {
+                    continue;
+                }
+            }
+#else
             if (((g_battleFrame + slot + side) & (side != 0 ? 15 : 7)) != 0) {
                 continue;
             }
+#endif
             int reefX = xLo * 1000;
             int reefY = yLo * 1000;
             if (GetRoughDistanceFromComponents(x - reefX, (y - reefY) * (side == 0 ? 4 : 2)) >= (side != 0 ? 1000 : 500)) {
@@ -1034,6 +1113,23 @@ int RunBattleShipAI(int side, int slot)
     if (ship.crewCount == 0) {
         ship.helm = 0;
     }
+#ifdef PIRATES_MODERN
+    // A point of spread a nominal tick.
+    BattleShipCarry& carry = g_battleShipCarry[index];
+    if (ship.flags & BSF_FullSails) {
+        if (ship.sailChangeLeft < s_fullSailSpread) {
+            StepWithCarry(ship.sailChangeLeft, carry.sailChangeLeft, g_battleTicks);
+            if (ship.sailChangeLeft > s_fullSailSpread) {
+                ship.sailChangeLeft = s_fullSailSpread;
+            }
+        }
+    } else if (ship.sailChangeLeft > s_battleSailSpread) {
+        StepWithCarry(ship.sailChangeLeft, carry.sailChangeLeft, -g_battleTicks);
+        if (ship.sailChangeLeft < s_battleSailSpread) {
+            ship.sailChangeLeft = s_battleSailSpread;
+        }
+    }
+#else
     if (ship.flags & BSF_FullSails) {
         if (ship.sailChangeLeft < s_fullSailSpread) {
             ship.sailChangeLeft++;
@@ -1041,6 +1137,7 @@ int RunBattleShipAI(int side, int slot)
     } else if (ship.sailChangeLeft > s_battleSailSpread) {
         ship.sailChangeLeft--;
     }
+#endif
     if (fire) {
         FireCannon(side, slot, -1, -1);
     }

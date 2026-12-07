@@ -3,6 +3,7 @@
 #include <NiAVObject.h>
 #include <NiPoint3.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "audio/AudioScripts.h"
 #include "audio/GameAudio.h"
@@ -41,6 +42,10 @@ static const int s_wakeFoamAlpha = 255;
 
 // A crewman's scream is placed this much lower (in tenths of the height's hundreds).
 static const int s_crewmanScreamDepth = 40;
+
+#ifdef PIRATES_MODERN
+BattleDebrisCarry g_debrisCarry[DEBRIS_COUNT];
+#endif
 
 static __forceinline unsigned int WakeColour(int age, int alpha)
 {
@@ -129,7 +134,17 @@ void DrawBattleButtons()
         }
     }
     if (g_battleButtonHoverFrames > hoverFramesBefore) {
+#ifdef PIRATES_MODERN
+        // The delay in time, the original's frames of FRAME_MS, at any frame rate (and while paused).
+        static unsigned int s_hoverStartMs;
+        if (hoverFramesBefore == 0) {
+            s_hoverStartMs = GetElapsedTimeMs();
+        }
+        if (GetElapsedTimeMs() - s_hoverStartMs > (unsigned int)(s_battleButtonLabelDelay * BATTLE_TICK_MS) &&
+            label.Length() != 0) {
+#else
         if (g_battleButtonHoverFrames > s_battleButtonLabelDelay && label.Length() != 0) {
+#endif
             g_hudTextSize = s_buttonLabelTextSize;
             DrawHudText(NULL, label.m_chars, labelX, labelY - 16, g_hudTextSize, -1, HUD_ALIGN_CENTRED, -1, 0);
         }
@@ -162,6 +177,38 @@ void DrawShipWake(SceneModel* model, int side, int slot, int frame)
     if (model != NULL) {
         DrawBowFroth(model, side, slot);
     }
+#ifdef PIRATES_MODERN
+    // The history keeps a sample each nominal tick, as the original's does each frame: the frame's whole ticks shift it
+    // (the samples between the last and the ship's place filled in along the way), and the newest follows the ship.
+    {
+        BattleShip& ship = g_battleShips[side * BATTLE_SIDE_SLOTS + slot];
+        int heading = ship.heading;
+        int offset = g_shipTypes[ship.type].size * 1000 / 25 / 4;
+        int x = ship.xPos / 100 / 4 + SafeGetAxisAlignedDistance(heading, offset) + g_battleOriginXPosMed;
+        int y = ship.yPos / 100 / 4 + SafeGetAxisAlignedDistance(heading + ANGLE_QUARTER_TURN, offset) +
+                g_battleOriginYPosMed;
+        int shift = g_battleWholeTicks < WAKE_LENGTH - 1 ? g_battleWholeTicks : WAKE_LENGTH - 1;
+        if (shift > 0) {
+            int lastX = ship.wakeX[0];
+            int lastY = ship.wakeY[0];
+            int lastHeading = ship.wakeHeading[0];
+            for (int i = WAKE_LENGTH - 1; i >= shift; i--) {
+                ship.wakeX[i] = ship.wakeX[i - shift];
+                ship.wakeY[i] = ship.wakeY[i - shift];
+                ship.wakeHeading[i] = ship.wakeHeading[i - shift];
+            }
+            for (int i = 1; i < shift; i++) {
+                double along = (double)(shift - i) / shift;
+                ship.wakeX[i] = lastX + (int)((x - lastX) * along);
+                ship.wakeY[i] = lastY + (int)((y - lastY) * along);
+                ship.wakeHeading[i] = lastHeading + (int)((heading - lastHeading) * along);
+            }
+        }
+        ship.wakeX[0] = x;
+        ship.wakeY[0] = y;
+        ship.wakeHeading[0] = heading;
+    }
+#else
     if (!(g_gameFlags & GF_Paused)) {
         BattleShip& ship = g_battleShips[side * BATTLE_SIDE_SLOTS + slot];
         for (int i = WAKE_LENGTH - 1; i > 0; i--) {
@@ -176,6 +223,7 @@ void DrawShipWake(SceneModel* model, int side, int slot, int frame)
             ship.yPos / 100 / 4 + SafeGetAxisAlignedDistance(heading + ANGLE_QUARTER_TURN, offset) + g_battleOriginYPosMed;
         ship.wakeHeading[0] = heading;
     }
+#endif
 
     int phase = frame % s_wakeSegment;
     int shipIndex = side * BATTLE_SIDE_SLOTS + slot;
@@ -314,6 +362,9 @@ void BlastOverboard(int type, int x, int y, int height, int slow, int screamSome
     debris.spin[0] = rand() % 10 * ANGLE_DEGREES(5) / 2;
     debris.spin[2] = rand() % 10 * ANGLE_DEGREES(5) / 3;
     debris.ticksInWater = 0;
+#ifdef PIRATES_MODERN
+    memset(&g_debrisCarry[i], 0, sizeof(g_debrisCarry[i]));
+#endif
     if (debris.type == DBT_CannonBarrel) {
         debris.velocity[2] /= 2;
         debris.velocity[0] /= 2;
