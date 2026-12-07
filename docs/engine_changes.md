@@ -461,6 +461,16 @@ filter LINEAR included (`_DAT_00728d28 = 2`), when the renderer is made, which i
 `FILTER_TRILERP` texture was trilinear whatever Config.ini said. The modern build applies its setting after
 `CreateRenderer` (platform/WinMain.cpp InitEngine) and whenever it changes.
 
+## 19. Vertical sync in a window, and a run-time presentation interval (Pirates! port, modern build only; 2026-12-07)
+
+Not a Firaxis change: the modern build's VSync setting (render/FramePacing.h, Config.ini `[Modern] VSync`).
+1.2.2's `NiDX9Renderer` made every windowed device `D3DPRESENT_INTERVAL_IMMEDIATE` whatever was asked (the
+present-parameter validation), so the game never had vertical sync in a window or borderless; the scenes' frame
+waits capped it. Now a window keeps `D3DPRESENT_INTERVAL_ONE` when asked for it (any other interval still becomes
+IMMEDIATE there, as D3D9 allows only those two windowed). `NiDX9Renderer::SetPresentationInterval(e)` resets the
+device with another interval as `Recreate(uiWidth, uiHeight)` does with another size (and puts the old one back if the
+reset fails). port.patch: NiDX9Renderer.h, NiDX9Renderer.cpp.
+
 ## 9. NiFile: the game's files by default (2026-11-13, build lane; missed by the first inventory)
 
 `NiFile::GetFile` (fcad0) is `jmp [326594]`, and 326594 holds fcaa0 (`AssetFile::Create`, core/AssetIndex) in

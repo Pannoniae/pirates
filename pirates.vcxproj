@@ -399,6 +399,7 @@
     <ClCompile Include="src\render\FShadowManager.cpp" />
     <ClCompile Include="src\render\SneakLighting.cpp" />
     <ClCompile Include="src\render\FrameRender.cpp" />
+    <ClCompile Include="src\render\FramePacing.cpp" />
     <ClCompile Include="src\render\AdvancedLighting.cpp" />
     <ClCompile Include="src\render\TimedEffects.cpp" />
     <ClCompile Include="src\render\Wake.cpp" />

@@ -29,6 +29,7 @@
 #include "render/FShadowManager.h"
 #include "render/FTrail.h"
 #include "render/FrameRender.h"
+#include "render/FramePacing.h"
 #include "render/GameCamera.h"
 #include "render/HudDraw.h"
 #include "render/InterfaceTexture.h"
@@ -238,6 +239,10 @@ static const char* const CONFIG_SCENE_FADES = "SceneFades";
 // anisotropic). It takes over from TrilinearFiltering, which is still written to agree with it (0 for bilinear only).
 // A file without it gets anisotropic 16x, whatever TrilinearFiltering says.
 static const char* const CONFIG_TEXTURE_FILTERING = "TextureFiltering";
+// Frame pacing, in [Modern] (render/FramePacing.h): VSync 1 waits for the display's refresh (in a window too), and
+// FrameRateLimit is the most frames a second (0 none). A file without them gets vertical sync and no limit.
+static const char* const CONFIG_VSYNC = "VSync";
+static const char* const CONFIG_FRAME_RATE_LIMIT = "FrameRateLimit";
 // How long each line of a ship's hail at sea is shown, in [Modern]: sailing/SailingRender.h's g_shipHailPercent
 // (100 the original's time, up to 400).
 static const char* const CONFIG_SHIP_HAIL_TIME = "ShipHailTime";
@@ -755,6 +760,17 @@ static void LoadModernOptions(IniFile* ini, const String& path) {
         missing = true;
     }
     g_bTrilinearFiltering = g_textureFiltering != TEXFILTER_Bilinear;
+    // Applied when the renderer is made (render/Renderer's CreateRenderer).
+    if (ini->GetInt(CONFIG_VSYNC, &value)) {
+        g_bVsync = value != 0;
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_FRAME_RATE_LIMIT, &value)) {
+        g_frameRateLimit = ToFrameRateLimit(value);
+    } else {
+        missing = true;
+    }
     if (ini->GetInt(CONFIG_SHIP_HAIL_TIME, &value)) {
         g_shipHailPercent = value < SHIP_HAIL_PERCENT_DEFAULT ? SHIP_HAIL_PERCENT_DEFAULT
                             : value > SHIP_HAIL_PERCENT_MAX ? SHIP_HAIL_PERCENT_MAX : value;
@@ -815,6 +831,8 @@ static void WriteModernOptions(IniFile* ini) {
     WriteConfigBool(ini, CONFIG_HUD_ANCHOR, g_bHudAnchor);
     WriteConfigBool(ini, CONFIG_SCENE_FADES, g_bSceneFades);
     WriteConfigInt(ini, CONFIG_TEXTURE_FILTERING, g_textureFiltering);
+    WriteConfigBool(ini, CONFIG_VSYNC, g_bVsync);
+    WriteConfigInt(ini, CONFIG_FRAME_RATE_LIMIT, g_frameRateLimit);
     WriteConfigInt(ini, CONFIG_SHIP_HAIL_TIME, g_shipHailPercent);
     WriteConfigBool(ini, CONFIG_GAMEPAD, g_bGamepadEnabled);
     WriteConfigBool(ini, CONFIG_VIBRATION, g_bGamepadVibration);

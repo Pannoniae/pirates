@@ -24,6 +24,9 @@
 #include "render/AdvancedLighting.h"
 #include "render/FShadowManager.h"
 #include "render/FTrail.h"
+#ifdef PIRATES_MODERN
+#include "render/FramePacing.h"
+#endif
 #include "render/GameCamera.h"
 #include "render/Renderer.h"
 #include "render/SceneLighting.h"
@@ -317,6 +320,7 @@ void RenderFrame(bool keepHud, float flashDuration, const NiPoint3* lightCentre)
             DrawScreenFlashOverlay();
             BeginFramePillarbox();
             HeadlessCaptureFrame();
+            LimitFrameRate();
 #endif
             g_spCamera->SwapBuffers();
 #ifdef PIRATES_MODERN
@@ -461,6 +465,7 @@ void PresentOverlayFrame() {
     }
     DrawLastFrameAspectBars();
     HeadlessCaptureFrame();
+    LimitFrameRate();
     g_spCamera->SwapBuffers();
     NoteFrameForHangWatchdog(g_app.m_hWnd);
     g_spInterfaceRoot->SetAt(0, new NiNode);

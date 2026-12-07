@@ -27,6 +27,7 @@
 #include "platform/Gamepad.h"
 #endif
 #include "render/FrameRender.h"
+#include "render/FramePacing.h"
 #include "render/HudDraw.h"
 #include "render/HudPanel.h"
 #include "render/InterfaceTexture.h"
@@ -399,6 +400,12 @@ void SetOptionLabel(int row)
     case OPT_TextureFiltering:
         g_textFormatter.SetText("Texture Filtering");
         break;
+    case OPT_VSync:
+        g_textFormatter.SetText("Vertical Sync");
+        break;
+    case OPT_FrameRateLimit:
+        g_textFormatter.SetText("Frame Rate Limit");
+        break;
 #else
     case OPT_TrilinearFiltering:
         g_textFormatter.SetText("Enable Trilinear Filtering");
@@ -635,6 +642,10 @@ void DrawOptionValue(int row, NiPointer<FxWidget>* widgets, int x, int y)
         g_textFormatter.SetText(GetTextureFilteringName(g_textureFiltering));
         g_hudTextSize = 100;
         DrawHudText(NULL, g_strBuffer, x, y, 100, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
+    } else if (row == OPT_FrameRateLimit) {
+        g_textFormatter.SetText(GetFrameRateLimitName(g_frameRateLimit));
+        g_hudTextSize = 100;
+        DrawHudText(NULL, g_strBuffer, x, y, 100, 0xffffffff, HUD_ALIGN_LEFT, -1, 0);
     } else if (row == OPT_Aging || row == OPT_ShotSpeed || row == OPT_PromotionDifficulty
                || row == OPT_AttackCostsRank) {
         const char* value;
@@ -820,6 +831,9 @@ void ShowOptionRows(int first, int last, int centreX, NiPointer<FxWidget>* widge
             widgets[row] = AddOptionCheckBox("ClipCursorCheckbox", "CheckBox24_24.kfm", OPT_ClipCursor, g_bClipCursor,
                                              x, y + 4.0f);
             break;
+        case OPT_VSync:
+            widgets[row] = AddOptionCheckBox("VSyncCheckbox", "CheckBox24_24.kfm", OPT_VSync, g_bVsync, x, y + 4.0f);
+            break;
 #endif
         case OPT_MasterVolume:
             widgets[row] = AddOptionSlider("MasterVolume", "ScrollThumb.kfm", OPT_MasterVolume, x, y, 118.75f, 19);
@@ -965,6 +979,9 @@ void ApplyOptionRows(int first, int last, NiPointer<FxWidget>* widgets)
 #ifdef PIRATES_MODERN
         case OPT_ClipCursor:
             checkBox->SetChecked(g_bClipCursor);
+            break;
+        case OPT_VSync:
+            checkBox->SetChecked(g_bVsync);
             break;
 #endif
         case OPT_MasterVolume:
@@ -1511,6 +1528,31 @@ void RunOptionsPage(bool filesEnabled)
             ClipCursorToWindow(g_app.m_hWnd, true);
             QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
             break;
+        case INPUT_KEY_REGION + OPT_VSync:
+            // A device reset, at once; written to Config.ini when the page closes.
+            SetVsync(!g_bVsync);
+            QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
+            break;
+        case INPUT_KEY_REGION + OPT_FrameRateLimit: {
+            // One limit per line; the one taken applies at once and is written to Config.ini when the page closes.
+            PlayMenuSound(MNS_Select2);
+            g_textFormatter.SetText("Select the Frame Rate Limit\n");
+            for (int i = 0; i < FRAME_RATE_LIMIT_CHOICES; i++) {
+                strcat(g_strBuffer, " ");
+                strcat(g_strBuffer, GetFrameRateLimitName(g_frameRateLimitChoices[i]));
+                strcat(g_strBuffer, "\n");
+            }
+            SetPauseMenuWidgetsHidden(g_pPauseMenu, true);
+            g_hudTextSize = 100;
+            g_clickRegionCount = 0;
+            int choice = ShowMessageBox(g_hudWidth / 4, g_hudHeight / 8 + 1, "pauseMenuBG.dds", 0,
+                                        MESSAGE_BOX_NO_TIMEOUT, NULL, NULL, -1, 0, 0);
+            SetPauseMenuWidgetsHidden(g_pPauseMenu, false);
+            if (choice >= 0 && choice < FRAME_RATE_LIMIT_CHOICES) {
+                g_frameRateLimit = g_frameRateLimitChoices[choice];
+            }
+            break;
+        }
         case INPUT_KEY_REGION + OPT_IronMan:
         case INPUT_KEY_REGION + OPT_CrewHappiness:
         case INPUT_KEY_REGION + OPT_TenaciousTopPirates:

@@ -368,7 +368,14 @@ bool LoadOrSaveGameCore(int mode) {
     ok &= LoadOrSaveData(&g_landingParty, sizeof(g_landingParty));
     ok &= LoadOrSaveData(&inputLogTime, sizeof(inputLogTime));
     if (g_bLoadingSave) {
+#ifdef PIRATES_MODERN
+        // The clock goes on from this session's time: carried on from the save it grew over a whole career, and the
+        // engine is given it in single precision (whose steps reached milliseconds after hours). Nothing kept in the
+        // save is stamped with it; what is stamped (animations, blinks, a scene's timers) is this session's.
+        ResetInputLogTime(g_currentScaledInputLogTimeSecs);
+#else
         ResetInputLogTime(inputLogTime);
+#endif
     }
     ok &= LoadOrSaveData(&g_inputLogTimerCounter, sizeof(g_inputLogTimerCounter));
     ok &= LoadOrSaveStrings(g_playerShipNames, FLEET_SIZE);

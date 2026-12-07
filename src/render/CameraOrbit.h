@@ -12,4 +12,14 @@ void OrbitCameraAlt(int targetX, int targetY, int targetZ, int heading, int pitc
 // caller adds to current. Works on headings or on any other quantity.
 int StepTurnRate(int current, int target, int rate, int acceleration, int maxRate, int deadZone);
 
+#ifdef PIRATES_MODERN
+// StepTurnRate over a frame that lasts `ticks` of the caller's nominal tick (fractional; 1 is the original's step):
+// the rate speeds up or slows down by acceleration per tick, so by acceleration * ticks over the frame, and the
+// caller moves by the returned rate * ticks. Kept in double so that short frames lose nothing to truncation; at
+// ticks == 1 with whole numbers it is StepTurnRate. The difference is taken as current - target would wrap for
+// headings (callers pass the wrapped difference through target = current + difference).
+double StepTurnRateFrame(double current, double target, double rate, double acceleration, double maxRate,
+                         double deadZone, double ticks);
+#endif
+
 #endif

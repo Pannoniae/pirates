@@ -29,6 +29,8 @@ enum eOptionRow {
     OPT_AdvancedLighting,
 #ifdef PIRATES_MODERN
     OPT_TextureFiltering,     // render/Renderer.h's eTextureFiltering, a list; in place of the Trilinear check box
+    OPT_VSync,                // render/FramePacing.h's g_bVsync, a check box; applied at once (a device reset)
+    OPT_FrameRateLimit,       // render/FramePacing.h's g_frameRateLimit, a list; applied at once
 #else
     OPT_TrilinearFiltering,
 #endif

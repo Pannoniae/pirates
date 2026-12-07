@@ -58,3 +58,32 @@ int StepTurnRate(int current, int target, int rate, int acceleration, int maxRat
     }
     return Sign(difference) * speed;
 }
+
+#ifdef PIRATES_MODERN
+double StepTurnRateFrame(double current, double target, double rate, double acceleration, double maxRate,
+                         double deadZone, double ticks)
+{
+    double difference = target - current;
+    double remaining = difference < 0.0 ? -difference : difference;
+    if (remaining < deadZone) {
+        remaining = 0.0;
+    }
+    double speed = rate < 0.0 ? -rate : rate;
+    double change = acceleration * ticks;
+    double faster = speed + change;
+    // As StepTurnRate: speed up while the turn left is longer than it takes to slow down again (faster / acceleration
+    // steps of about faster each).
+    if (acceleration > 0.0 && faster / acceleration * faster < remaining) {
+        speed = faster > maxRate ? maxRate : faster;
+    } else {
+        speed -= change;
+        if (speed < 0.0) {
+            speed = 0.0;
+        }
+        if (speed > maxRate) {
+            speed = maxRate;
+        }
+    }
+    return difference > 0.0 ? speed : difference < 0.0 ? -speed : 0.0;
+}
+#endif

@@ -70,9 +70,14 @@ double GetElapsedSeconds() {
     }
     LARGE_INTEGER now;
     QueryPerformanceCounter(&now);
+#ifdef PIRATES_MODERN
+    // In full: the frames' times come from the differences, which the 24-bit rounding made 0 or 2 ms after hours.
+    return (double)(now.QuadPart - g_qpCounter.QuadPart) / (double)g_qpFrequency.QuadPart;
+#else
     // X87Single: the original's double arithmetic runs at 24-bit precision (core/MathUtil.h); the game clock's
     // frame times jitter by its rounding, and every timed effect's age follows them.
     return X87Single((double)(now.QuadPart - g_qpCounter.QuadPart) / (double)g_qpFrequency.QuadPart);
+#endif
 }
 
 void ResetInputLogTime(double currentScaledTimeSecs) {
@@ -88,6 +93,24 @@ void ResetInputLogTime(double currentScaledTimeSecs) {
 
 void UpdateInputLogTime(bool paused) {
     double now = GetInputLogTime();
+#ifdef PIRATES_MODERN
+    // Double precision throughout: rounded to 24 bits as the original's x87 did, the clock (which the original also
+    // carried on from the save) advanced by 0 or 2 ms a frame past 4.5 hours and not at all past 9 at high frame
+    // rates. The clock is not taken back to the save's on a load (SaveGame), so it counts this session only.
+    g_elapsedInputLogTimeSecs = g_previousInputLogTimeSecs != 0.0 ? now - g_previousInputLogTimeSecs : 0.0;
+    g_previousInputLogTimeSecs = now;
+    if (paused) {
+        g_elapsedScaledInputLogTimeSecs = 0.0;
+    } else {
+        g_elapsedScaledInputLogTimeSecs = g_inputLogTimeScale * g_elapsedInputLogTimeSecs;
+        if (g_elapsedScaledInputLogTimeSecs > s_maxFrameSeconds) {
+            g_elapsedScaledInputLogTimeSecs = s_maxFrameSeconds;
+        }
+    }
+    g_currentScaledInputLogTimeSecs += g_elapsedScaledInputLogTimeSecs;
+    g_currentScaledInputLogTimeMs = (int)(g_currentScaledInputLogTimeSecs * 1000.0);
+    g_elapsedScaledInputLogTimeMs = (int)(g_elapsedScaledInputLogTimeSecs * 1000.0);
+#else
     // Each double operation rounded as the original's 24-bit x87 rounds it (0xaafd0; core/MathUtil.h X87Single).
     g_elapsedInputLogTimeSecs = g_previousInputLogTimeSecs != 0.0 ? X87Single(now - g_previousInputLogTimeSecs) : 0.0;
     g_previousInputLogTimeSecs = now;
@@ -102,6 +125,7 @@ void UpdateInputLogTime(bool paused) {
     g_currentScaledInputLogTimeSecs = X87Single(g_currentScaledInputLogTimeSecs + g_elapsedScaledInputLogTimeSecs);
     g_currentScaledInputLogTimeMs = (int)X87Single(g_currentScaledInputLogTimeSecs * 1000.0);
     g_elapsedScaledInputLogTimeMs = (int)X87Single(g_elapsedScaledInputLogTimeSecs * 1000.0);
+#endif
     ++g_gameFrameCount;
     g_inputLogTimeStamps[g_inputLogTimeStampIndex] = now;
     ++g_inputLogTimeStampIndex;

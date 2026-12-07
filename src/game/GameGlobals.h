@@ -268,8 +268,25 @@ extern LARGE_INTEGER g_qpFrequency;
 // almost everywhere).
 inline unsigned int GetElapsedTimeMs()
 {
+#ifdef PIRATES_MODERN
+    // On the performance counter: timeGetTime's resolution is the system timer's (up to 15.6 ms) unless something
+    // raises it, and the frame waits and frame times are measured with this.
+    struct Start {
+        LARGE_INTEGER frequency;
+        LARGE_INTEGER counter;
+        Start() {
+            QueryPerformanceFrequency(&frequency);
+            QueryPerformanceCounter(&counter);
+        }
+    };
+    static const Start s_start;
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    return (unsigned int)((now.QuadPart - s_start.counter.QuadPart) * 1000 / s_start.frequency.QuadPart);
+#else
     static DWORD s_startTime = timeGetTime();
     return timeGetTime() - s_startTime;
+#endif
 }
 extern int g_lastWatchdogTime;
 extern int g_bWatchdogInitialized;

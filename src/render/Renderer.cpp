@@ -30,6 +30,9 @@
 #include "render/FAnimation.h"
 #include "core/Profiler.h"
 #include "render/FEntity.h"
+#ifdef PIRATES_MODERN
+#include "render/FramePacing.h"
+#endif
 #include "render/SceneModel.h"
 #include "terrain/FLandscape.h"
 #include "terrain/FLandscapeCells.h"
@@ -308,7 +311,13 @@ int CreateRenderer(NiDX9Renderer* renderer, int fullscreen, HWND hWnd, int width
         }
         g_spRenderer = NiDX9Renderer::Create(width, height, (NiDX9Renderer::FlagType)flags, hWnd, hWnd, adapter,
             ChooseDeviceDesc(), NiDX9Renderer::FBFMT_X8R8G8B8, NiDX9Renderer::DSFMT_D24S8,
-            NiDX9Renderer::PRESENT_INTERVAL_ONE, NiDX9Renderer::SWAPEFFECT_DISCARD,
+#ifdef PIRATES_MODERN
+            // Config.ini's [Modern] VSync (render/FramePacing.h); the port keeps ONE for a window too.
+            g_bVsync ? NiDX9Renderer::PRESENT_INTERVAL_ONE : NiDX9Renderer::PRESENT_INTERVAL_IMMEDIATE,
+#else
+            NiDX9Renderer::PRESENT_INTERVAL_ONE,
+#endif
+            NiDX9Renderer::SWAPEFFECT_DISCARD,
             (NiDX9Renderer::FramebufferMode)(lockableBackBuffer != 0), s_backBufferCount,
             NiDX9Renderer::REFRESHRATE_DEFAULT);
     }
