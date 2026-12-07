@@ -179,7 +179,11 @@ struct PediaPicture {
     int offset[3];          // a model's, from its place on the page: across, up, and a third DrawArticle does not use
     int angles[3];          // degrees
     int animation;          // -1 when reset: the model's own
+#ifdef PIRATES_MODERN
+    double startTime;       // ms, GetElapsedTimeMs when the picture was read (exact: the model's animation clock)
+#else
     int startTime;          // ms, GetElapsedTimeMs when the picture was read
+#endif
     NiPoint3 rootPosition;  // the model's "Bip01 NonAccum" (or "Bip01 Pelvis") node's world position
     NiObjectPtr object;
     NiMatrix3 rotation;

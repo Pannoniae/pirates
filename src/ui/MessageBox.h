@@ -88,7 +88,11 @@ extern int g_bMessagePictureIsModel;            // set for the PIC_MODEL picture
 extern SceneModel g_messagePictureModels[];
 extern SceneModel g_continueButtonModel;
 extern int g_continueButtonAnimation;           // 7 while the cursor is over it, else 0
+#ifdef PIRATES_MODERN
+extern double g_continueButtonAnimationMs;  // exact ms (whole ms held the pose above 1000 frames a second)
+#else
 extern int g_continueButtonAnimationMs;
+#endif
 extern bool g_bNoCopyrightNotice;               // the pause menu's boxes leave out the copyright lines
 
 #endif

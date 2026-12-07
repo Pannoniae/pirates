@@ -29,7 +29,11 @@ struct IntroTavernScene {
     NiLight* captainLights[4];            // the candle by each captain, lighting only that captain
     NiTexturePtr background;              // the picture behind the scene
     int animation;                        // the animation the scene plays, the same id in every model
+#ifdef PIRATES_MODERN
+    double animationMs;                   // how far into it, exact (whole ms held the pose above 1000 frames a second)
+#else
     int animationMs;                      // how far into it
+#endif
 };
 
 // The models of the tavern scene, its camera and lights. Shows the wait cursor meanwhile.

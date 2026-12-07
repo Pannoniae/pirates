@@ -1766,7 +1766,12 @@ bool RunSailsAndFlagsPage(bool standalone, int sailCount, NiTArray<String>* sail
     int lastCursorY = 0;
     int hit = -1;
     int repeatMs = 0;
+#ifdef PIRATES_MODERN
+    // Whole ms: the stamps' differences add up to the clock's time (the repeat's countdown loses none).
+    int lastMs = (int)GetElapsedTimeMs();
+#else
     int lastMs = GetElapsedTimeMs();
+#endif
     GetElapsedTimeMs();
     FlushInput();
     g_clickRegionCount = 0;
@@ -1846,7 +1851,11 @@ bool RunSailsAndFlagsPage(bool standalone, int sailCount, NiTArray<String>* sail
             done = true;
             quit = true;
         }
+#ifdef PIRATES_MODERN
+        int now = (int)GetElapsedTimeMs();
+#else
         int now = GetElapsedTimeMs();
+#endif
         int frameMs = now - lastMs;
         lastMs = now;
         if (standalone) {
@@ -1931,7 +1940,11 @@ bool RunSailsAndFlagsPage(bool standalone, int sailCount, NiTArray<String>* sail
         int shipY = (int)(spShip->m_height * 15.0f * 0.005f + shipTop);
         int shipX = (int)(spShip->m_width * 15.0f * 0.005f + shipLeft);
         SceneModel* drawn = DrawHudModel(spShip, shipX, shipY, 15.0f, 0.0f);
+#ifdef PIRATES_MODERN
+        drawn->SetAnimationTime(9, g_currentScaledInputLogTimeMs / 2);  // exact: whole ms stepped the flag
+#else
         drawn->SetAnimationTime(9, (unsigned int)g_currentScaledInputLogTimeMs / 2);
+#endif
         drawn->SetZRotation(-0x20000000);
         drawn->GetRoot()->SetRotate(MakeEulerRotation(s_pickerShipTilt, 0.0f, 0.0f));
 

@@ -513,7 +513,11 @@ void EnterPlayerName()
 #endif
     bool cursorShown = true;
     String name(g_playerName.text.m_chars);
+#ifdef PIRATES_MODERN
+    int startMs = (int)GetElapsedTimeMs();  // whole ms: the cursor's blink
+#else
     int startMs = GetElapsedTimeMs();
+#endif
     int key;
     do {
         DrawSignupSheet(true);
@@ -634,7 +638,11 @@ void EnterShipName(int shipIndex)
         }
         cursorShown = !cursorShown;
         RenderFrame(false, 0.0f, NULL);
+#ifdef PIRATES_MODERN
+        int waitStartMs = (int)GetElapsedTimeMs();  // whole ms: a wait for a key
+#else
         int waitStartMs = GetElapsedTimeMs();
+#endif
         while (!g_bQuitting) {
             key = GetInput("Menu");
             if (key != 0) {

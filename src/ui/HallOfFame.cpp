@@ -597,7 +597,7 @@ void ShowCredits()
         // original stepped at most once a frame and dropped what was past the 15 ms, so the speed went with the frame
         // rate: a unit a frame at 60 Hz, every third frame (48 a second) at 144, 30 a second at 30 fps. A frame of
         // more than 100 ms late (the first, a hitch) takes one step and starts the count again.
-        unsigned int creditsNowMs = GetElapsedTimeMs();
+        unsigned int creditsNowMs = (unsigned int)GetElapsedTimeMs();  // whole ms: steps of 16
         if ((int)(creditsNowMs - lastStepMs) > s_creditsScrollStepMs) {
             if (creditsNowMs - (unsigned int)lastStepMs > 100u + s_creditsScrollStepMs) {
                 --scrollY;

@@ -107,13 +107,14 @@ static int s_mapRouteDashTime = -1;
 // every 233 ms at 30 fps, 217 at 60, 201 at 144). A gap of more than a second (a new route, a pause) adds one and
 // starts the count again.
 static void StepRouteDashes() {
-    int elapsedMs = g_currentScaledInputLogTimeMs - s_mapRouteDashTime;
+    // Whole ms: the dashes come 200 ms apart, the time past each kept.
+    int elapsedMs = (int)g_currentScaledInputLogTimeMs - s_mapRouteDashTime;
     if ((unsigned int)elapsedMs <= (unsigned int)s_routeDashIntervalMs) {
         return;
     }
     if ((unsigned int)elapsedMs > 1000u + s_routeDashIntervalMs) {
         ++s_mapRouteDashCount;
-        s_mapRouteDashTime = g_currentScaledInputLogTimeMs;
+        s_mapRouteDashTime = (int)g_currentScaledInputLogTimeMs;
         return;
     }
     while (g_currentScaledInputLogTimeMs - s_mapRouteDashTime > s_routeDashIntervalMs) {
@@ -1289,7 +1290,8 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
 #ifdef PIRATES_MODERN
     MapDrag drag = {};
     // The scroll keys' timing (s_mapKeyScrollMsPerStep): the time of the last frame and the part of a step owed.
-    unsigned int keyScrollTimeMs = GetElapsedTimeMs();
+    // Whole ms: the stamps' differences add up to the clock's time, and the owed parts carry the rest.
+    unsigned int keyScrollTimeMs = (unsigned int)GetElapsedTimeMs();
     float keyScrollOwed = 0.0f;
     // The same for the screen's edges.
     float edgeScrollOwed = 0.0f;
@@ -1346,7 +1348,11 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
         break;
     }
     s_mapRouteDashCount = 0;
+#ifdef PIRATES_MODERN
+    s_mapRouteDashTime = (int)g_currentScaledInputLogTimeMs;  // whole ms (StepRouteDashes)
+#else
     s_mapRouteDashTime = g_currentScaledInputLogTimeMs;
+#endif
     g_framesToSkip = 1;
     LoadMapLabels();
 
@@ -2180,7 +2186,7 @@ void ShowMap(int xPosLo, int yPosLo, int zoom, int mode, MapOverlayFn overlay, b
             bool edges = !drag.dragging;
             // A held key moves by time, not by frame: a key's step every s_mapKeyScrollMsPerStep, whatever the frame
             // rate (the page draws as fast as it can, so a step a frame made a tap jump).
-            unsigned int nowMs = GetElapsedTimeMs();
+            unsigned int nowMs = (unsigned int)GetElapsedTimeMs();
             unsigned int elapsedMs = nowMs - keyScrollTimeMs;
             keyScrollTimeMs = nowMs;
             int keyStep = 0;

@@ -183,7 +183,11 @@ void Pedia::DrawArticle() {
     if (m_spPictureModel != NULL) {
         if (m_pictureKind == PEDIA_PICTURE_MODEL) {
             int animation = -1;
+#ifdef PIRATES_MODERN
+            double time = 0.0;  // exact: whole ms held the pose above 1000 frames a second
+#else
             int time = 0;
+#endif
             if (m_picture.animation != -1) {
                 animation = m_picture.animation;
                 time = GetElapsedTimeMs() - m_picture.startTime;

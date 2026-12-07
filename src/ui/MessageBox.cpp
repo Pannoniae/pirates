@@ -382,8 +382,7 @@ void DrawContinueButton(int y, bool noHover, int x, int regionId)
         g_continueButtonAnimation = animation;
     } else {
 #ifdef PIRATES_MODERN
-        // The frame's whole ms with the fraction carried (platform/MovieAndGamepad.cpp's UpdateInputLogTime).
-        g_continueButtonAnimationMs += g_elapsedScaledInputLogTimeMs;
+        g_continueButtonAnimationMs += g_elapsedScaledInputLogTimeMs;  // exact
 #else
         g_continueButtonAnimationMs += (int)(g_elapsedScaledInputLogTimeSecs * 1000.0f);
 #endif
@@ -562,7 +561,11 @@ int ShowMessageBox(int x, int y, const char* image, unsigned int disabledOptions
     int lastCursorX = 0;
     int lastCursorY = 0;
     bool noChoice = true;
+#ifdef PIRATES_MODERN
+    g_messageBoxStartMs = (unsigned int)GetElapsedTimeMs();  // whole ms: a timeout of seconds
+#else
     g_messageBoxStartMs = GetElapsedTimeMs();
+#endif
     if (firstOption != -1) {
         highlighted = defaultOption;
     }
