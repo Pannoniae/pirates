@@ -24,6 +24,8 @@ __pycache__/
 /build/
 /out/
 /bin/
+# tools/modern/c4244.py's temporary copy of the project (it deletes it after each run)
+/pirates.c4244.vcxproj
 
 # Decompiler / RE tool project files
 # (idb is tracked — it's our annotated starting state; the .id0/.id1/.id2/.nam/.til

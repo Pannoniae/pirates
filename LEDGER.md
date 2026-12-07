@@ -53,6 +53,11 @@ released (`changelog.txt`). Gate, 2026-12-03 (`python tools/gate/progress.py`): 
 Working on a function: `python tools/ghidra/decomp.py <rva|name> [--asm]`, then
 `python tools/gate/tucheck.py <file.cpp> [--diff NAME]`.
 
+The modern build's narrowings: `python tools/modern/c4244.py [--update]` compiles Release|x64 with C4244 an error
+and fails on any site not in `checks/c4244_baseline.tsv` (keyed by file, warning text and source line text, not line
+numbers). The baseline only shrinks: `--update` takes out the sites that went; a new narrowing gets a type or a cast
+that says it is meant, not a row.
+
 ## Settled
 
 | | |
