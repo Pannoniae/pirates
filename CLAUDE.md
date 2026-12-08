@@ -15,10 +15,11 @@ What gets delivered, in priority order (when the first two conflict, the source 
 1. **The source**: one tree that builds the complete game. Game code is ours, vendor libraries are linked, assets come from the player's own install.
 2. **A game that works on a modern machine**, for other people to download and run, not only for us.
 
-Two build configurations of the same tree:
+Build configurations of the same tree (a third, native macOS, decided 2026-12-08; see below):
 
 - **Matching build**: cl 13.10, x86, against the original libraries. **It is an oracle only** (user, 2026-11-13): the gate compiles files with it and compares each function with the original. It will never be the complete game: Firaxis linked a modified Gamebryo (two added virtual functions and more, NOTES 2026-11-12 night) and the SDK's prebuilt libraries cannot be given them. Do not spend effort making it link or run as the whole game.
 - **Modern build**: current MSVC, **x64**. **This is the build the game runs in, for the first time and from then on**; its engine is Gamebryo 1.2.2 from source with our patch, into which Firaxis's engine changes are ported. Behaviour is compared by running it against the original exe. Miles and Bink have x64 DLLs (9.x, from the med2 project); the audio calls need porting from the 6.6a API in this configuration only.
+- **macOS build** (user, 2026-12-08: "build both a native macos and the current targets it supports. We should build and code based on target OS"): Apple clang, arm64, CMake, `PIRATES_MACOS`. Windows code paths stay as they are; macOS gets its own renderer (Metal), audio (miniaudio behind our own `mss.h`), movies (FFmpeg) and platform layer. Plan: `docs/features/macos_port.md`; decisions: `docs/features/DECISIONS.md`.
 
 Method: **rebuild, do not swap.** Decompile the whole game band, build it (the modern build), then compare against the original. No reconstructed functions hosted inside the original process (the PEMF approach); the per-function gates from the earlier projects (structural audit against the original function, differential tracing) carry the correctness instead.
 
