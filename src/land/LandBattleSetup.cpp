@@ -24,7 +24,7 @@
 #include "render/Sky.h"
 #include "render/Widescreen.h"
 #include "ui/PadGlyphs.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 #ifdef PIRATES_MODERN
@@ -49,7 +49,7 @@ static const int s_landGridOffset = LAND_GRID_SIZE / 2 * LAND_CELL_SIZE + LAND_C
 #ifdef PIRATES_MODERN
 static bool IsLandKeyHeld(int virtualKey, int trigger)
 {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     if (SdlKeyState(virtualKey) != 0) {
 #else
     if (GetAsyncKeyState(virtualKey) != 0) {
@@ -86,7 +86,7 @@ void DrawLandModifierKeys()
     // vanilla's are in the 640 x 480 layout.
     HudAnchorScope anchor(HUD_ANCHOR_RIGHT | HUD_ANCHOR_BOTTOM);
 #endif
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     bool ctrl = SdlKeyState(VK_CONTROL) != 0;
     bool shift = SdlKeyState(VK_SHIFT) != 0;
 #else

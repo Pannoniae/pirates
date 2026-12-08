@@ -276,7 +276,7 @@ int TextFormatter::FindVariable(const char* text) {
     return -1;
 }
 
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 char* TextFormatter::SetTextArgs(const char* format, ...) {
 #else
 char* TextFormatter::SetText(const char* format, ...) {
@@ -286,7 +286,7 @@ char* TextFormatter::SetText(const char* format, ...) {
     return FormatV(format, args, false);
 }
 
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 char* TextFormatter::AppendTextArgs(const char* format, ...) {
 #else
 char* TextFormatter::AppendText(const char* format, ...) {
@@ -442,7 +442,7 @@ void TextFormatter::ExpandTokens(String** in, String** out, va_list args) {
             case TTK_NEUTER_PLURAL:
             case TTK_SINGULAR:
             case TTK_PLURAL: {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
                 const NameRecord* record = va_arg(args, const NameRecord*);
 #else
                 const NameRecord* record = &va_arg(args, NameRecord);

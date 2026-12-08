@@ -3,7 +3,7 @@
 #include <string.h>
 
 AccessibilityKeys::AccessibilityKeys() {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     // Mouse Keys and Sticky Keys are the desktop's own business here: nothing is turned off or restored.
     memset(&mouseKeys, 0, sizeof(mouseKeys));
     memset(&stickyKeys, 0, sizeof(stickyKeys));

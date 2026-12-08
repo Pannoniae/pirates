@@ -33,7 +33,7 @@
 #include "render/SceneModel.h"
 #include "render/Widescreen.h"
 #include "ui/FFont.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 
@@ -437,7 +437,7 @@ bool BinkMovie::CreateFrameSurface() {
 CursorHider::~CursorHider() {
     if (m_hideCount > 0) {
         for (unsigned int i = 0; i < m_hideCount; ++i) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlShowCursor(TRUE);
 #else
             ShowCursor(TRUE);

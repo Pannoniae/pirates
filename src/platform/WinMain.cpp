@@ -45,7 +45,7 @@
 #include "sailing/SeaLife.h"
 #include "terrain/FLandscapeCells.h"
 #include "ui/FFont.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 
@@ -269,7 +269,7 @@ static const float s_deadZoneMatch = 0.0005f;
 // g_duelLeniency (0 the original's).
 static const char* const CONFIG_DANCE_LENIENCY = "DanceLeniency";
 static const char* const CONFIG_DUEL_LENIENCY = "DuelLeniency";
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 // The on-screen keyboard at a name field, in [Modern]: platform/SdlHost.h's g_bSteamKeyboard.
 static const char* const CONFIG_STEAM_KEYBOARD = "SteamKeyboard";
 #endif
@@ -471,7 +471,7 @@ void LoadConfigFile(const char* fileName) {
 #ifdef PIRATES_MODERN
         // Widescreen: the first run takes the desktop's size (the registered mode of the monitor the game runs on,
         // Config.ini's Monitor, whatever the display is at now); vanilla takes 800 x 600.
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         int desktopWidth;
         int desktopHeight;
         int desktopRate;
@@ -876,7 +876,7 @@ static void LoadModernOptions(IniFile* ini, const String& path) {
     } else {
         missing = true;
     }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     if (ini->GetInt(CONFIG_STEAM_KEYBOARD, &value)) {
         g_bSteamKeyboard = value != 0;
     } else {
@@ -918,7 +918,7 @@ static void WriteModernOptions(IniFile* ini) {
     WriteConfigInt(ini, CONFIG_DANCE_AUDIO_OFFSET, g_danceAudioOffsetMs);
     WriteConfigInt(ini, CONFIG_DANCE_LENIENCY, g_danceLeniency);
     WriteConfigInt(ini, CONFIG_DUEL_LENIENCY, g_duelLeniency);
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     WriteConfigBool(ini, CONFIG_STEAM_KEYBOARD, g_bSteamKeyboard);
 #endif
 }
@@ -993,7 +993,7 @@ void LoadWaitCursor() {
             path = folder->m_chars + entry->name;
         }
     }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     // The animated wait cursor is a Windows .ani file: the system's own wait cursor is used (InitEngine).
     g_hWaitCursor = NULL;
 #else
@@ -1014,13 +1014,13 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
     LoadWaitCursor();
     HCURSOR waitCursor = g_hWaitCursor;
     if (waitCursor == NULL) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         waitCursor = SdlLoadCursor(IDC_WAIT);
 #else
         waitCursor = LoadCursorA(NULL, IDC_WAIT);
 #endif
     }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     HCURSOR previousCursor = SdlGetCursor();
     SdlSetCursor(waitCursor);
 #else
@@ -1037,7 +1037,7 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
         DWORD directXVersion;
         GetDirectXVersion(&directXVersion);
         if (directXVersion < DIRECTX_VERSION_9_0C) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlMessageBox(
                         g_textFormatter.SetText("Pirates! requires DirectX 9.0c.  Please Install and try again."), NULL,
                         MB_OK);
@@ -1046,7 +1046,7 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
                         g_textFormatter.SetText("Pirates! requires DirectX 9.0c.  Please Install and try again."), NULL,
                         MB_OK);
 #endif
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlSetCursor(previousCursor);
 #else
             SetCursor(previousCursor);
@@ -1068,7 +1068,7 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
                 "Unable to initialize DirectX.\n\nView the readme file for possible solutions to this error.");
 #endif
             text = g_strBuffer;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlMessageBox(text.m_chars, caption.m_chars, MB_OK);
 #else
             MessageBoxA(hWnd, text.m_chars, caption.m_chars, MB_OK);
@@ -1076,7 +1076,7 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
             ShutdownAssetIndexes();
             DestroyRenderer();
         }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         SdlSetCursor(previousCursor);
 #else
         SetCursor(previousCursor);
@@ -1196,7 +1196,7 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
     g_shaderChoices[SHADER_CHOICE_ENVIRONMENT_MAP] = new EnvironmentMapShaderChoice;
     LoadWakeSettings("Wake.ini");
     spFog = NULL;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     SdlSetCursor(previousCursor);
 #else
     SetCursor(previousCursor);
@@ -1276,7 +1276,7 @@ static bool s_bInSizeMove;     // the player is dragging the window's border or 
 static void FitWindowToResolution(int width, int height) {
     HWND hWnd = g_app.m_hWnd;
     RECT client;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     SdlGetClientRect(&client);
 #else
     GetClientRect(hWnd, &client);
@@ -1285,7 +1285,7 @@ static void FitWindowToResolution(int width, int height) {
         return;
     }
     s_bFittingWindow = true;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     if (SdlIsMaximized()) {
         SdlShowWindow(SW_RESTORE);
 #else
@@ -1293,7 +1293,7 @@ static void FitWindowToResolution(int width, int height) {
         ShowWindow(hWnd, SW_RESTORE);
 #endif
     }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     SdlPlaceWindow(0, 0, width, height, false, true);
 #else
     SIZE frame;
@@ -1309,7 +1309,7 @@ static void FitWindowToResolution(int width, int height) {
 // during a drag: Windows' modal sizing loop holds the thread.
 static void OnWindowResized(HWND hWnd) {
     if (g_windowMode != WMODE_Windowed || s_bFittingWindow || s_bInSizeMove || g_spRenderer == NULL ||
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         SdlIsMinimized()) {
 #else
         IsIconic(hWnd)) {
@@ -1317,7 +1317,7 @@ static void OnWindowResized(HWND hWnd) {
         return;
     }
     RECT client;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     SdlGetClientRect(&client);
 #else
     GetClientRect(hWnd, &client);
@@ -1376,7 +1376,7 @@ void SetResolution(int width, int height) {
         if (g_windowMode == WMODE_Windowed) {
             FitWindowToResolution(width, height);
         } else if (g_windowMode == WMODE_Exclusive) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             RECT monitor;
             if (!SdlGetMonitorRects(SdlMonitorOfWindow(), &monitor, NULL)) {
                 SetRect(&monitor, 0, 0, width, height);
@@ -1454,7 +1454,7 @@ static LPARAM ScaleMouseToBackBuffer(HWND hWnd, UINT msg, LPARAM lParam) {
         return lParam;
     }
     RECT client;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     SdlGetClientRect(&client);
 #else
     GetClientRect(hWnd, &client);
@@ -1466,7 +1466,7 @@ static LPARAM ScaleMouseToBackBuffer(HWND hWnd, UINT msg, LPARAM lParam) {
     POINT point = {(short)LOWORD(lParam), (short)HIWORD(lParam)};
     bool onScreen = msg == WM_MOUSEWHEEL || msg == WM_MOUSEHWHEEL;
     if (onScreen) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         SdlScreenToClient(&point);
 #else
         ScreenToClient(hWnd, &point);
@@ -1475,7 +1475,7 @@ static LPARAM ScaleMouseToBackBuffer(HWND hWnd, UINT msg, LPARAM lParam) {
     point.x = MulDiv(point.x, g_windowWidth, client.right);
     point.y = MulDiv(point.y, g_windowHeight, client.bottom);
     if (onScreen) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         SdlClientToScreen(&point);
 #else
         ClientToScreen(hWnd, &point);
@@ -1567,7 +1567,7 @@ void PiratesApp::OnSessionLogon() {
 // ---- The program
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nShowCmd) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     bool numLockOn = (SdlKeyToggle(VK_NUMLOCK) & 1) != 0 && SdlKeyState(VK_NUMLOCK) == 0;
 #else
     bool numLockOn = (GetKeyState(VK_NUMLOCK) & 1) != 0 && GetAsyncKeyState(VK_NUMLOCK) == 0;
@@ -1585,7 +1585,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 #ifdef PIRATES_MODERN
     // The release is unpacked into the game's folder; everything below reads the install's Assets\ from here.
     if (GetFileAttributesA("Assets\\Pak0.FPK") == INVALID_FILE_ATTRIBUTES) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         SdlMessageBox(
                     "Assets\\Pak0.FPK was not found beside this program.\n\nUnpack this release into the folder of "
                     "an installed Sid Meier's Pirates! (the one that holds Pirates!.exe and Assets) and run it from "
@@ -1628,7 +1628,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         g_bClipCursor = false;
     }
 #endif
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     HICON icon = NULL;
 #else
     HICON icon = LoadIconA(hInstance, "PiratesIcon");

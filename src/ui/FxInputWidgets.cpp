@@ -9,7 +9,7 @@
 #include "render/FAnimation.h"
 #include "ui/FxText.h"
 #include "ui/FxWidgets.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 
@@ -540,7 +540,7 @@ char FxEditBox::KeyToChar(int key, bool shift) {
     if (key == VK_OEM_NEC_EQUAL) {
         c = '=';
     } else {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         c = (char)SdlMapVirtualKey(key, MAPVK_VK_TO_CHAR);
 #else
         c = (char)MapVirtualKeyA(key, MAPVK_VK_TO_CHAR);

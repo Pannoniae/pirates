@@ -30,7 +30,7 @@
 #include "sailing/SailingLoop.h"
 #include "terrain/LandscapeConfig.h"
 #include "ui/FFont.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 

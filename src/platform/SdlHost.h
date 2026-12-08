@@ -1,7 +1,7 @@
 #ifndef PLATFORM_SDLHOST_H
 #define PLATFORM_SDLHOST_H
 
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 
 #include <windows.h>
 
@@ -96,6 +96,6 @@ bool SdlGetMonitorRects(HMONITOR monitor, RECT* whole, RECT* work);
 // The desktop's own mode on a monitor (NULL: the primary).
 bool SdlGetDesktopMode(HMONITOR monitor, int* width, int* height, int* refreshRate);
 
-#endif  // PIRATES_LINUX
+#endif  // PIRATES_LINUX or PIRATES_MACOS
 
 #endif

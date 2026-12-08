@@ -5,17 +5,19 @@
 add_library(bink STATIC bink.cpp)
 target_include_directories(bink PUBLIC include)
 target_include_directories(bink PRIVATE ../miles/src)
-target_include_directories(bink SYSTEM PRIVATE ${DEPS}/include)
+target_include_directories(bink SYSTEM PRIVATE ${FFMPEG_PREFIX}/include ${SDL3_PREFIX}/include)
 target_compile_options(bink PRIVATE -Wall -Wextra)
 # Static FFmpeg, so whatever links bink has to link these too, in this order.
-target_link_libraries(bink PUBLIC
-  ${DEPS}/lib/libavformat.a ${DEPS}/lib/libavcodec.a ${DEPS}/lib/libswscale.a ${DEPS}/lib/libswresample.a
-  ${DEPS}/lib/libavutil.a ${DEPS}/lib/libSDL3.so pthread m atomic)
+# (The prefixes and the library lists are set by common.cmake, or by the macOS build's CMake before it.)
+target_link_libraries(bink PUBLIC ${FFMPEG_LIBRARIES} ${SDL3_LIBRARY} pthread m)
+if(NOT APPLE)
+  target_link_libraries(bink PUBLIC atomic)
+endif()
 
 # build/<dir>/bink/bink_test <game folder>: plays the game's movies and checks the picture, and the sound in the
 # mixer's output.
 add_executable(bink_test test/bink_test.cpp)
 target_include_directories(bink_test PRIVATE ../miles/include ../miles/src)
-target_include_directories(bink_test SYSTEM PRIVATE ${DEPS}/include)
+target_include_directories(bink_test SYSTEM PRIVATE ${FFMPEG_PREFIX}/include ${SDL3_PREFIX}/include)
 target_compile_options(bink_test PRIVATE -Wall -Wextra)
 target_link_libraries(bink_test PRIVATE bink miles)

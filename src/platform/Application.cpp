@@ -10,7 +10,7 @@
 
 #ifdef PIRATES_MODERN
 #include <shellscalingapi.h>
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 #endif
@@ -79,7 +79,7 @@ int GameApp::Run() {
     MSG msg;
     msg.message = WM_USER;
     do {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         if (SdlPollMessage(&msg)) {
             if (msg.message == WM_QUIT) {
                 break;
@@ -121,7 +121,7 @@ void GameApp::Quit(int exitCode) {
 #ifdef PIRATES_MODERN
         m_exitCode = exitCode;
 #endif
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         // What DestroyWindow does on Windows: the window's last message, then the window.
         if (m_hWnd != NULL && g_pApp != NULL) {
             WndProc(m_hWnd, WM_DESTROY, 0, 0);
@@ -170,7 +170,7 @@ void GameApp::GetWindowSize(SIZE* windowSize, int clientWidth, int clientHeight)
     rect.top = 0;
     rect.right = clientWidth;
     rect.bottom = clientHeight;
-#ifndef PIRATES_LINUX
+#if !defined(PIRATES_LINUX) && !defined(PIRATES_MACOS)
     // (On Linux a window is its client area: the frame around it is the window manager's.)
     AdjustWindowRectEx(&rect, m_windowStyle, FALSE, m_windowExStyle);
 #endif
@@ -306,7 +306,7 @@ void GameApp::OnCreate() {
 
 // ---- The game window
 
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 int GetMonitorList(HMONITOR* monitors, int capacity) {
     return SdlGetMonitors(monitors, capacity);
 }
@@ -463,7 +463,7 @@ static void SetGameActive(HWND hWnd, bool active) {
 }
 #endif
 
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 // The same three kinds of window as on Windows, made with SDL. m_windowStyle is kept up as the Windows build has
 // it, for the code that asks it what kind of window this is.
 bool CreateGameWindow(GameApp* app, HINSTANCE hInstance, const char* title, int clientWidth, int clientHeight, HICON,
@@ -610,7 +610,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 #ifdef PIRATES_MODERN
     case WM_ACTIVATEAPP:
         s_bAppForeground = wParam != FALSE;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         SetGameActive(hWnd, s_bAppForeground && !SdlIsMinimized());
 #else
         SetGameActive(hWnd, s_bAppForeground && !IsIconic(hWnd));
@@ -630,7 +630,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         // The desktop's resolution changed: a borderless window covers its monitor again.
         if (g_windowMode == WMODE_Borderless) {
             RECT frame;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             if (SdlGetMonitorRects(SdlMonitorOfWindow(), &frame, NULL)) {
                 SdlPlaceWindow(frame.left, frame.top, frame.right - frame.left, frame.bottom - frame.top, true, true);
             }
@@ -642,7 +642,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 #endif
         }
         break;
-#ifndef PIRATES_LINUX
+#if !defined(PIRATES_LINUX) && !defined(PIRATES_MACOS)
     // (Sizes are pixels throughout on Linux, and the smallest size is the window's own property there:
     // CreateGameWindow.)
     case WM_DPICHANGED:
@@ -705,7 +705,7 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         }
         break;
     }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     return 0;
 #else
     return DefWindowProcA(hWnd, msg, wParam, lParam);

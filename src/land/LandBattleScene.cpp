@@ -26,7 +26,7 @@
 #include "render/Water.h"
 #include "terrain/LandscapeConfig.h"
 #include "terrain/Terrain.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 

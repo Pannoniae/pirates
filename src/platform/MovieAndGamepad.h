@@ -6,7 +6,7 @@
 
 #include "core/String.h"
 #include "game/GameTypes.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 
@@ -164,7 +164,7 @@ public:
     void Hide() {
         do {
             ++m_hideCount;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         } while (SdlShowCursor(FALSE) >= 0);
 #else
         } while (ShowCursor(FALSE) >= 0);
@@ -173,7 +173,7 @@ public:
     // Undoes every ShowCursor(FALSE) of Hide.
     void Show() {
         for (unsigned int i = 0; i < m_hideCount; i++) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlShowCursor(TRUE);
 #else
             ShowCursor(TRUE);

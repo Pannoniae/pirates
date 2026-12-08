@@ -1,5 +1,5 @@
 #include "platform/HeadlessScript.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 
@@ -138,14 +138,14 @@ void HeadlessLog(const char* format, ...) {
 }
 
 void HeadlessKey(int key, bool down) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     UINT scan = SdlMapVirtualKey(key, MAPVK_VK_TO_VSC);
 #else
     UINT scan = MapVirtualKeyA(key, MAPVK_VK_TO_VSC);
 #endif
     LPARAM lParam = 1 | (scan << 16) | (down ? 0 : (3u << 30));
     InterlockedExchange(&s_headlessHeld[key & 0xff], down ? 1 : 0);
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     SdlPostMessage(down ? WM_KEYDOWN : WM_KEYUP, key, lParam);
 #else
     PostMessageA(s_headlessWindow, down ? WM_KEYDOWN : WM_KEYUP, key, lParam);
@@ -188,7 +188,7 @@ DWORD WINAPI HeadlessScriptThread(void*) {
             }
             HeadlessKey(key, true);
             if (key >= '0' && key <= 'Z' && strcmp(action.verb, "key") == 0) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
                 SdlPostMessage(WM_CHAR, action.arg[0], 1);
 #else
                 PostMessageA(s_headlessWindow, WM_CHAR, action.arg[0], 1);
@@ -204,14 +204,14 @@ DWORD WINAPI HeadlessScriptThread(void*) {
                 HeadlessLog("headless: unknown key %s", action.arg);
                 continue;
             }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             UINT scan = SdlMapVirtualKey(key, MAPVK_VK_TO_VSC);
 #else
             UINT scan = MapVirtualKeyA(key, MAPVK_VK_TO_VSC);
 #endif
             InterlockedExchange(&s_headlessHeld[key & 0xff], 1);
             for (DWORD began = GetTickCount(); GetTickCount() - began < (DWORD)action.x;) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
                 SdlPostMessage(WM_KEYDOWN, key, 1 | (scan << 16) | (1u << 30));
 #else
                 PostMessageA(s_headlessWindow, WM_KEYDOWN, key, 1 | (scan << 16) | (1u << 30));
@@ -220,32 +220,32 @@ DWORD WINAPI HeadlessScriptThread(void*) {
             }
             HeadlessKey(key, false);
         } else if (strcmp(action.verb, "char") == 0) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlPostMessage(WM_CHAR, (unsigned char)action.arg[0], 1);
 #else
             PostMessageA(s_headlessWindow, WM_CHAR, (unsigned char)action.arg[0], 1);
 #endif
         } else if (strcmp(action.verb, "click") == 0) {
             LPARAM point = MAKELPARAM(action.x, action.y);
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlPostMessage(WM_MOUSEMOVE, 0, point);
 #else
             PostMessageA(s_headlessWindow, WM_MOUSEMOVE, 0, point);
 #endif
             Sleep(50);
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlPostMessage(WM_LBUTTONDOWN, MK_LBUTTON, point);
 #else
             PostMessageA(s_headlessWindow, WM_LBUTTONDOWN, MK_LBUTTON, point);
 #endif
             Sleep(50);
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlPostMessage(WM_LBUTTONUP, 0, point);
 #else
             PostMessageA(s_headlessWindow, WM_LBUTTONUP, 0, point);
 #endif
         } else if (strcmp(action.verb, "move") == 0) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlPostMessage(WM_MOUSEMOVE, 0, MAKELPARAM(action.x, action.y));
 #else
             PostMessageA(s_headlessWindow, WM_MOUSEMOVE, 0, MAKELPARAM(action.x, action.y));
@@ -253,14 +253,14 @@ DWORD WINAPI HeadlessScriptThread(void*) {
         } else if (strcmp(action.verb, "wheel") == 0) {
             // WM_MOUSEWHEEL carries the screen point; one notch per message, negative: towards the user (down).
             POINT point = {action.x, action.y};
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlClientToScreen(&point);
 #else
             ClientToScreen(s_headlessWindow, &point);
 #endif
             int notches = atoi(action.arg);
             for (int notch = 0; notch < abs(notches); notch++) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
                 SdlPostMessage(WM_MOUSEWHEEL,
 #else
                 PostMessageA(s_headlessWindow, WM_MOUSEWHEEL,
@@ -335,7 +335,7 @@ DWORD WINAPI HeadlessScriptThread(void*) {
                 InterlockedExchange(&s_padAxes[axis], SDL_JOYSTICK_AXIS_MIN);
             }
         } else if (strcmp(action.verb, "quit") == 0) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlPostMessage(WM_CLOSE, 0, 0);
 #else
             PostMessageA(s_headlessWindow, WM_CLOSE, 0, 0);
@@ -371,7 +371,7 @@ SHORT WINAPI HeadlessGetAsyncKeyState(int key) {
     return s_systemGetAsyncKeyState(key);
 }
 
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 // There is no import to redirect: platform/SdlHost's key state asks the script first.
 SHORT HeadlessHeldKey(int key) {
     return s_headlessHeld[key & 0xff] != 0 ? (SHORT)0x8000 : 0;

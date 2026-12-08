@@ -4,6 +4,7 @@
     python build.py [-b] [-d] [--no-pdb]
     python build.py --dev [-p x64|Win32] [--debug] [--compile] [-v]
     python build.py --matching [--compile] [-v]
+    python build.py --mac [-v] [-- <ninja or make arguments>]
       -b, --build     build Release|x64 first
       -d, --dir       stage release/Pirates64/ only, no archive
       --no-pdb        leave pirates64.pdb out (it ships by default)
@@ -14,6 +15,8 @@
       --matching      Release|Win32 with the original toolchain (cl 13.10 /GL, link 7.10 /LTCG): the gate's oracle,
                       not a game
       --compile       with --dev or --matching: compile only, no link
+      --mac           the native macOS (arm64) build: macos/CMakeLists.txt into build/macos (Ninja when installed),
+                      after the engine working copy is made (docs/features/macos_port.md); extra arguments go to the build
       -v              MSBuild's normal verbosity instead of minimal
 
 The package (release/Pirates64.7z) is self-contained and unpacks straight into a Sid Meier's Pirates! install:
@@ -76,6 +79,28 @@ def build(configuration, platform, matching=False, compile_only=False, verbose=F
     return subprocess.run(cmd, cwd=ROOT).returncode
 
 
+def mac(args, verbose=False):
+    """The native macOS build (macos/CMakeLists.txt), as linux/build.sh does the Linux one: the engine working copy
+    (port.py prepare, then the Linux patch) when it is missing, cmake once, then the build tool. CMAKE_ARGS adds
+    cmake options, e.g. -DPIRATES_MAC_DEPS=<dir>."""
+    import shutil
+    if not (ROOT / 'build' / 'gamebryo' / 'src').is_dir():
+        for script in ('tools/gamebryo/port.py prepare', 'linux/tools/enginepatch.py apply'):
+            print('engine: ' + script)
+            if subprocess.run([sys.executable] + [str(ROOT / script.split()[0])] + script.split()[1:], cwd=ROOT).returncode:
+                sys.exit('engine: %s failed' % script)
+    out = ROOT / 'build' / 'macos'
+    ninja = shutil.which('ninja')
+    if not (out / ('build.ninja' if ninja else 'Makefile')).exists():
+        cmd = ['cmake', '-S', str(ROOT / 'macos'), '-B', str(out), '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON']
+        cmd += ['-G', 'Ninja'] if ninja else []
+        cmd += os.environ.get('CMAKE_ARGS', '').split()
+        if subprocess.run(cmd, cwd=ROOT).returncode:
+            sys.exit('cmake failed')
+    cmd = ['cmake', '--build', str(out)] + (['-v'] if verbose else []) + (['--'] + args if args else [])
+    return subprocess.run(cmd, cwd=ROOT).returncode
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     p.add_argument('-b', '--build', action='store_true')
@@ -86,8 +111,13 @@ def main():
     p.add_argument('--debug', action='store_true')
     p.add_argument('--matching', action='store_true')
     p.add_argument('--compile', action='store_true')
+    p.add_argument('--mac', action='store_true')
     p.add_argument('-v', '--verbose', action='store_true')
-    a = p.parse_args()
+    a, rest = p.parse_known_args()
+    if a.mac:
+        sys.exit(mac([r for r in rest if r != '--'], a.verbose))
+    if rest:
+        p.error('unrecognized arguments: ' + ' '.join(rest))
 
     if a.matching:
         if a.dev or a.build or a.dir or a.no_pdb or a.debug or a.platform != 'x64':

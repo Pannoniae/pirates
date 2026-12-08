@@ -1,5 +1,5 @@
 // The Linux build's window, events, keys, mouse cursor and monitors, on SDL3 (platform/SdlHost.h).
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 
 #include "platform/SdlHost.h"
 
@@ -938,4 +938,4 @@ bool SdlGetDesktopMode(HMONITOR monitor, int* width, int* height, int* refreshRa
     return true;
 }
 
-#endif  // PIRATES_LINUX
+#endif  // PIRATES_LINUX or PIRATES_MACOS

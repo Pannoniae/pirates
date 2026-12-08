@@ -19,7 +19,7 @@
 #include "render/SceneLighting.h"
 #include "render/SceneModel.h"
 #include "render/Sky.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 
@@ -504,7 +504,7 @@ static __forceinline void UpdateSneakPlayer()
         float move = GetInputAxis(INPUT_AXIS_Y, s_sneakInputSection);
         if (move > 0.0f && move > s_sneakAxisThreshold) {
             GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             if (SdlKeyState(VK_SHIFT) < 0 || pad.channels[GPAD_LEFT_TRIGGER].value != 0.0f
 #else
             if (GetAsyncKeyState(VK_SHIFT) < 0 || pad.channels[GPAD_LEFT_TRIGGER].value != 0.0f

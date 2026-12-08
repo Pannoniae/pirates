@@ -1,0 +1,9 @@
+prefix=${pcfiledir}/../..
+includedir=${prefix}/include
+libdir=${prefix}/lib
+
+Name: dxvk_d3d9
+Description: dxvk: dxvk_d3d9
+Version: 3.1.1
+Libs: -L${libdir} -ldxvk_d3d9
+Cflags: -I${includedir}/dxvk

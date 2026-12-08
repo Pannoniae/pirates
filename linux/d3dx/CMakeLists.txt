@@ -48,15 +48,33 @@ set(D3DX_SOURCES
 # LTO). Everything but the vkd3d_shader_* API is then made local: the rest are generic names
 # (list, string buffer and byte code helpers) that should not meet other libraries' symbols.
 set(D3DX_VKD3D_OBJECT ${D3DX_GEN}/vkd3d_shader.o)
-add_custom_command(OUTPUT ${D3DX_VKD3D_OBJECT}
-  COMMAND gcc -r -nostdlib -O2 -fPIC -flinker-output=nolto-rel
-          -Wl,--whole-archive ${DEPS}/lib/libvkd3d-shader.a -Wl,--no-whole-archive -o ${D3DX_VKD3D_OBJECT}.tmp.o
-  COMMAND objcopy --wildcard --keep-global-symbol=vkd3d_shader_* ${D3DX_VKD3D_OBJECT}.tmp.o ${D3DX_VKD3D_OBJECT}
-  COMMAND ${CMAKE_COMMAND} -E rm -f ${D3DX_VKD3D_OBJECT}.tmp.o
-  DEPENDS ${DEPS}/lib/libvkd3d-shader.a
-  COMMENT "Linking libvkd3d-shader into one object"
-  VERBATIM)
+set(D3DX_VKD3D_ARCHIVE ${VKD3D_PREFIX}/lib/libvkd3d-shader.a)
+if(APPLE)
+  # ld64: "clang -r -Wl,-all_load" makes the one relocatable object, and nmedit makes the symbols that are not the
+  # vkd3d_shader_* API local (-s takes the list of those to leave global; link_vkd3d_macos.cmake writes it).
+  set(D3DX_VKD3D_EXPORTS ${D3DX_GEN}/vkd3d_shader.exports)
+  add_custom_command(OUTPUT ${D3DX_VKD3D_OBJECT}
+    COMMAND ${CMAKE_COMMAND} -DARCHIVE=${D3DX_VKD3D_ARCHIVE} -DOUT=${D3DX_VKD3D_OBJECT}
+            -DEXPORTS=${D3DX_VKD3D_EXPORTS} -DARCH=${CMAKE_OSX_ARCHITECTURES} -DMIN=${CMAKE_OSX_DEPLOYMENT_TARGET}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/link_vkd3d_macos.cmake
+    DEPENDS ${D3DX_VKD3D_ARCHIVE} ${CMAKE_CURRENT_SOURCE_DIR}/link_vkd3d_macos.cmake
+    COMMENT "Linking libvkd3d-shader into one object"
+    VERBATIM)
+else()
+  add_custom_command(OUTPUT ${D3DX_VKD3D_OBJECT}
+    COMMAND gcc -r -nostdlib -O2 -fPIC -flinker-output=nolto-rel
+            -Wl,--whole-archive ${D3DX_VKD3D_ARCHIVE} -Wl,--no-whole-archive -o ${D3DX_VKD3D_OBJECT}.tmp.o
+    COMMAND objcopy --wildcard --keep-global-symbol=vkd3d_shader_* ${D3DX_VKD3D_OBJECT}.tmp.o ${D3DX_VKD3D_OBJECT}
+    COMMAND ${CMAKE_COMMAND} -E rm -f ${D3DX_VKD3D_OBJECT}.tmp.o
+    DEPENDS ${D3DX_VKD3D_ARCHIVE}
+    COMMENT "Linking libvkd3d-shader into one object"
+    VERBATIM)
+endif()
 set_source_files_properties(${D3DX_VKD3D_OBJECT} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+if(APPLE AND NOT EXISTS ${D3DX_VKD3D_ARCHIVE})
+  message(WARNING "${D3DX_VKD3D_ARCHIVE} does not exist: libd3dx is built without vkd3d-shader (the link will lack vkd3d_shader_*)")
+  set(D3DX_VKD3D_OBJECT)
+endif()
 
 add_library(d3dx STATIC ${D3DX_SOURCES} ${D3DX_VKD3D_OBJECT})
 # win_compat turns -ffast-math on for the game. Wine's code (NaN handling in the preshader interpreter,
@@ -72,11 +90,16 @@ target_include_directories(d3dx BEFORE PRIVATE
   ${D3DX_WINE}/d3dcompiler_43
   ${CMAKE_CURRENT_SOURCE_DIR}/port
   ${D3DX_GEN})
-target_include_directories(d3dx SYSTEM PRIVATE ${DEPS}/include/vkd3d)
+target_include_directories(d3dx SYSTEM PRIVATE ${VKD3D_PREFIX}/include/vkd3d)
 # The d3dx9_43 flavour of Wine's shared d3dx9 source.
 target_compile_definitions(d3dx PRIVATE D3DX_SDK_VERSION=43 D3D_COMPILER_VERSION=43 __WINESRC__ _GNU_SOURCE)
 target_compile_options(d3dx PRIVATE "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/port/d3dx_port.h"
   -w)
+if(APPLE)
+  # Apple's <wchar.h> poisons the wide C functions in C under 16-bit wchar_t (-fshort-wchar), which breaks
+  # pirates_crt.h's #defines of them (the wide functions are winshim's).
+  target_compile_options(d3dx PRIVATE -U__WCHAR_MAX__)
+endif()
 target_link_libraries(d3dx PRIVATE win_compat)
 target_link_libraries(d3dx INTERFACE pthread m)
 

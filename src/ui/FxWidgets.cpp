@@ -14,7 +14,7 @@
 #include "ui/FxInputWidgets.h"
 #include "ui/FxPane.h"
 #include "ui/FxText.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 
@@ -53,7 +53,7 @@ bool FInterface::OnMouse(UINT msg, WPARAM wParam, LPARAM lParam) {
         POINT point;
         point.x = x;
         point.y = y;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         SdlScreenToClient(&point);
 #else
         ScreenToClient(g_hRenderWindow, &point);
