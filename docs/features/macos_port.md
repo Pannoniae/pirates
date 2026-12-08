@@ -52,9 +52,10 @@ Facts this plan rests on (from surveys, 2026-12-08):
 - **Floating point** (user, 2026-12-08): no fast-math on macOS. Compile strictly with `-ffp-contract=off -fno-math-errno`; relax a flag only if a measured need appears. The bit-exact paths stay in `X87Single` / `X87Ftol` / `IsNanUnderFastMath` (`core/MathUtil.h`).
 - **3D audio** (user, 2026-12-08): the Mac shim follows the original's Fast 2D formulas exactly (Phase 4), not the Windows build's Miles 9.3 behaviour; it can then serve as a reference for checking the Windows build's audio.
 
-## Phase 0 — Spike (1 week)
+## Phase 0 — Spikes (1 week)
 
 - **Compile spike**: CMake + Apple clang over `src/` and the Gamebryo libs `port.py` builds, with Windows pieces stubbed. Output: error census per subsystem. **The stubs live on a throwaway branch and are not kept; only the census goes into this plan** (user, 2026-12-08).
+- **Original under CrossOver**: does the Steam copy run from the command line, does its unpacked image match the GOG layout, does `tools/oracle/dbg.py` attach under wine, does apitrace trace. Details and the fallback: Verification below.
 
 ## Phase 1 — Build system (1–2 weeks)
 
