@@ -17,7 +17,7 @@ What the Linux port gives us (`linux/README.md`; read it first):
 | `linux/tools/gensources.py` (source lists from the VS projects), `enginepatch.py` + `gamebryo-linux.patch` (engine clang fixes) | generalised / as is |
 | DXVK built natively | **tested first on MoltenVK** (Phase 0) |
 
-Estimate: **~1.5–2.5 person-months if the DXVK test passes** (Mac-only code about 10–14 files, ~1,000–1,600 lines); **~3–5 if the Metal fallback is needed**. Confidence ~40%: surveys of the tree, the engine, the assets and the Linux port, no trial build; the DXVK-on-MoltenVK outcome is the big unknown. (History: 4–8 months, then 4.5–6.5 for a Metal-only plan, before the Linux port landed.)
+Estimate: **~1.5–2.5 person-months (the DXVK case, now the estimate)** (Mac-only code about 10–14 files, ~1,000–1,600 lines); **~3–5 if the Metal fallback is needed**. Confidence ~50%: surveys of the tree, the engine, the assets and the Linux port; the DXVK-on-MoltenVK test passed (Phase 0), but the game's own renderer on it is untried. (History: 4–8 months, then 4.5–6.5 for a Metal-only plan, before the Linux port landed.)
 
 Facts this plan rests on (surveys, 2026-12-08):
 - `src/`: 376 files; 34 include `<windows.h>`. **Window, events and input are SDL3 on Linux** (`src/platform/SdlHost.*`, written under `#ifdef PIRATES_LINUX`; the window loop and monitors in `platform/Application.cpp` and `WinMain.cpp` are SDL there; ~168 `PIRATES_LINUX` sites in ~40 files). The game's input vocabulary stays Windows' (WM_ numbers, VK_ codes); SdlHost translates. The gamepad is SDL3 on all targets.
@@ -43,7 +43,7 @@ Facts this plan rests on (surveys, 2026-12-08):
 Taken in discussion and kept (2026-12-08 unless noted):
 
 - **Per-OS code** (user): Windows code paths are unchanged; macOS-only code is selected by target OS.
-- **Binary**: arm64 only; no Intel, no universal. **Minimum macOS: macOS 11 Big Sur** (the oldest on Apple Silicon) **until the DXVK test**: MoltenVK's minimum macOS may be higher; re-evaluate then (Phase 0).
+- **Binary**: arm64 only; no Intel, no universal. **Minimum macOS: macOS 12 Monterey** (user, 2026-12-08, after the DXVK test: Homebrew MoltenVK 1.4.2's `libMoltenVK.dylib` has `minos` 12.0; every Apple Silicon Mac runs 12); `CMAKE_OSX_DEPLOYMENT_TARGET=12.0`, `-mmacosx-version-min=12.0`.
 - **Signing**: the user has an Apple Developer ID; the build is signed and notarized (Xcode project from CMake, `-G Xcode`, or `codesign`/`notarytool` over the Ninja build; decide in Phase 6).
 - **Steam**: no Steamworks on macOS; `SteamPresence` excluded (as Linux). Assets come from the Windows version of the game from any store, taken as identical; no hash check.
 - **Assets and folders**: a first-run folder picker (`SDL_ShowOpenFolderDialog`, validated by finding `Pak0.FPK`) whenever no valid folder is configured, saved to the config, hand-editable. Config and saves in `~/Library/Application Support/`, never in the game folder (read-only or inside a CrossOver bottle). The picker is new Mac work; Linux runs from the current directory or `PIRATES_GAME_DIR`.
@@ -61,7 +61,7 @@ Taken in discussion and kept (2026-12-08 unless noted):
 
 Changed by the Linux port (user, 2026-12-08), reversing or replacing earlier choices:
 
-- **Renderer: DXVK on MoltenVK is tested first; Metal is the fallback** (Phase 0). If it works, the Mac draws through unchanged `NiDX9Renderer` → D3D9 → DXVK → MoltenVK and the whole Metal phase is dropped. The earlier "Metal directly" decision stands only as the fallback.
+- **Renderer: DXVK on MoltenVK (decided 2026-12-08, the Phase 0 test passed); Metal is the fallback only.** The Mac draws through unchanged `NiDX9Renderer` → D3D9 → DXVK → MoltenVK and the whole Metal phase is dropped. The earlier "Metal directly" decision stands only as the fallback. The MoltenVK libraries and the Vulkan loader join SDL3, FFmpeg, vkd3d-shader and DXVK in the `macos/` dependency script; the `.app` bundles `libMoltenVK` with its ICD json (or links MoltenVK directly) and `libvulkan`.
 - **Audio: reuse `linux/miles`; miniaudio dropped.** The earlier miniaudio `mss.h` is not written. 3D follows Linux's Miles 9.3-style panning (constant-power pan, cones, doppler), **reversing the earlier "Fast 2D formulas" decision**: the modern Windows build runs real Miles 9.3 and cannot use Fast 2D, so all modern builds sound alike; in practice the game sends no velocity and z = 0. The milessrc Fast 2D findings stay below as a note.
 - **Bink**: reuse `linux/bink` over an arm64 FFmpeg (the Dockerfile's configure line); `BinkMac.cpp` dropped.
 - **Platform**: reuse `SdlHost` and `winshim`; the POSIX `NiSystem` layer, thread/atomic/file rewrites, the path-resolve helper (`PiratesUnixPath`) and `WindowMac.cpp` are dropped.
@@ -70,11 +70,18 @@ Changed by the Linux port (user, 2026-12-08), reversing or replacing earlier cho
 
 ## Phase 0 — Spikes (3–4 weeks)
 
-1. **DXVK on MoltenVK (1–2 weeks; decides the renderer).** Build DXVK 3.1.1 (the tag `linux/docker/Dockerfile` pins) natively for macOS arm64 against MoltenVK, with `-Dnative_sdl3=enabled` and d3d9 only, plus a patch making `VK_EXT_transform_feedback` optional (used only by D3D11 stream output; MoltenVK lacks it; d3d9 does not need it). Get the **unchanged** `NiDX9Renderer`, with `linux/d3dx` (Wine d3dx9 + vkd3d-shader), to draw the game's menu, the sea and a town scene via `HeadlessScript` `shot`. Go: renderer settled. No-go: the Metal fallback below. Risks:
+1. **DONE 2026-12-08: DXVK on MoltenVK (decided the renderer: DXVK).** Results below the list. Original brief: Build DXVK 3.1.1 (the tag `linux/docker/Dockerfile` pins) natively for macOS arm64 against MoltenVK, with `-Dnative_sdl3=enabled` and d3d9 only, plus a patch making `VK_EXT_transform_feedback` optional (used only by D3D11 stream output; MoltenVK lacks it; d3d9 does not need it). Get the **unchanged** `NiDX9Renderer`, with `linux/d3dx` (Wine d3dx9 + vkd3d-shader), to draw the game's menu, the sea and a town scene via `HeadlessScript` `shot`. Go: renderer settled. No-go: the Metal fallback below. Risks:
    - DXVK native is Linux-targeted: futex/eventfd (`util_sync`, threading), library loading (`dlopen` of `libvulkan`, `.so` naming), SSE intrinsics on arm64.
    - Feature reporting on Apple Silicon: `shaderInt64`, `scalarBlockLayout`, `nullDescriptor` (robustness2), push constants, descriptor indexing (MoltenVK argument buffers), `VK_EXT_depth_clip_enable`, `VK_EXT_extended_dynamic_state`, `customBorderColor`; each missing feature needs an optional path or an emulation, and DXVK's own device-selection checks may reject MoltenVK.
-   - MoltenVK's minimum macOS may exceed 11: **re-evaluate the macOS 11 decision after the test** (`CMAKE_OSX_DEPLOYMENT_TARGET`, and the packaged Vulkan loader or static MoltenVK).
+   - MoltenVK's minimum macOS exceeded 11: now 12 (Decisions).
    - Performance of D3D9 → SPIR-V → MSL for a 52k-LOC fixed-function/ps1.1 game: measure frame times at Retina resolution.
+
+   **DXVK test results (2026-12-08; patch `macos/dxvk-macos.patch`, README beside it).**
+   - DXVK 3.1.1 d3d9 builds natively on macOS arm64 (Apple clang 21, meson, SDL3 WSI with `DXVK_WSI_DRIVER=SDL3`, `SDL_Window*` as `HWND`) against MoltenVK 1.4.2 + vulkan-loader 1.4.363 (Homebrew) on an Apple M4 Max; Vulkan API 1.4.
+   - The patch: 10 files, ~78 lines added, 14 removed. `__APPLE__` beside `__unix__` in `util_win32_compat.h`; `pthread_setname_np` one-argument form and `_NSGetExecutablePath` in `util_env.cpp`; `<cstddef>` in `util_math.h`; no `-Wl,--version-script` on darwin; `libvulkan.1.dylib` names and `/opt/homebrew`, `/usr/local` paths; `VK_KHR_portability_enumeration` + the `ENUMERATE_PORTABILITY` bit; five required features made optional (`geometryShader`, `shaderCullDistance`, `depthClipEnable`, `robustBufferAccess2`, `nullDescriptor`); a zeroed 64 KB dummy buffer (`DxvkContext::getNullBuffer`, `#ifdef __APPLE__`) at five sites in `dxvk_context.cpp` where DXVK binds `VK_NULL_HANDLE` buffers (MoltenVK crashed in `MVKBuffer::getMTLBuffer`). Transform feedback was already optional.
+   - MoltenVK lacks: transform_feedback, depth_clip_enable (it has depthClipControl), custom_border_color, robustBufferAccess2, nullDescriptor, geometryShader, shaderCullDistance, depthBounds, logicOp, wideLines.
+   - Drawn and verified (pixel read-back + screenshot): fixed function (XYZRHW and transformed XYZ), ps_1_1, vs_1_1 / vs_2_0 with `dcl`; ~120 fps at vsync. A `dcl`-less vs_1_1 drew nothing (unresolved), but all 38 of the game's `.vsh` files declare their inputs (checked), so the game does not hit it.
+   - Still untested: null image and buffer views (unbound textures; likely needs dummy image views like the buffer one), clip planes with depthClip / cullDistance disabled, MSAA, odd formats, performance, and the game's `NiDX9Renderer` itself (needs the compile test first). libc++ is linked dynamically (`-static-libstdc++` is ignored on macOS).
 2. **Compile test (about 1 week).** Apple clang over `src/` and the engine libs through the Linux CMake project (`macos/` CMake pointing into `linux/`), with Windows pieces as on Linux. Output: error census per subsystem (the stubs live on a throwaway branch; only the census goes into this plan). Checks inside it:
    - **`-fshort-wchar` with libc++**: libc++ and Apple's SDK headers assume 32-bit `wchar_t`; verify `<cwchar>`, `<string>`, `std::wstring` and `winshim/crt.cpp`'s wide functions compile and link together, or confine `-fshort-wchar` to the game and engine TUs and keep libc++ headers out of them.
    - **Wine's headers on Apple clang** (`WINE_UNICODE_NATIVE`, `__vectorcall=`, the `ms_abi` overrule in `pirates_linux.h`, `windef.h` under `-isystem`), `linux/tools/casefix.py` on a case-insensitive volume, `static_assert(sizeof(DWORD) == 4)` and kin.
@@ -120,7 +127,7 @@ Reuse `SdlHost` and `winshim`; the Mac deltas only:
 
 ## Phase 5 — Renderer
 
-**If the DXVK test passes: nothing new.** `NiDX9Renderer` unchanged → `d3d9` (DXVK, `libdxvk_d3d9.dylib` or static) → MoltenVK → Metal; D3DX from `linux/d3dx`. Work left (about 1–2 weeks): the Mac patch to DXVK (optional transform feedback and whatever Phase 0 found), swapchain and Retina/render scale (above), MoltenVK in the bundle, frame-time tuning, shader cache location (`~/Library/Caches`), and the `.fx` ocean through vkd3d-shader (already how Linux compiles `TOceanWaterEMBM_11`; check `texbem` and the inline `asm ps_1_1` path in `linux/d3dx/port/fx_compiler.c` on arm64).
+**The DXVK test passed: a small integration phase.** `NiDX9Renderer` unchanged → `d3d9` (DXVK, `libdxvk_d3d9.dylib` or static) → MoltenVK → Metal; D3DX from `linux/d3dx`. Work left (about 1–2 weeks): the Mac patch to DXVK (optional transform feedback and whatever Phase 0 found), swapchain and Retina/render scale (above), MoltenVK in the bundle, frame-time tuning, shader cache location (`~/Library/Caches`), and the `.fx` ocean through vkd3d-shader (already how Linux compiles `TOceanWaterEMBM_11`; check `texbem` and the inline `asm ps_1_1` path in `linux/d3dx/port/fx_compiler.c` on arm64).
 
 ### Fallback — Metal (only on a no-go; condensed from the earlier plan; adds ~2–3 months)
 
@@ -132,7 +139,7 @@ Reuse `SdlHost` and `winshim`; the Mac deltas only:
 
 ## Phase 6 — Packaging and release (≤1 week)
 
-- `.app` bundle (`macos/Info.plist`, icon): `pirates64` in `Contents/MacOS`; SDL3, DXVK, MoltenVK, `KeyMap_WASD.ini`, `pirates64_assets` in `Contents/Frameworks` / `Resources`; hardened runtime, signed with the Developer ID, notarized, arm64 only, deployment target from Phase 0. No assets inside; the folder picker finds them.
+- `.app` bundle (`macos/Info.plist`, icon): `pirates64` in `Contents/MacOS`; SDL3, DXVK, MoltenVK, `KeyMap_WASD.ini`, `pirates64_assets` in `Contents/Frameworks` / `Resources`; hardened runtime, signed with the Developer ID, notarized, arm64 only, deployment target 12.0; `libMoltenVK` + ICD json (or MoltenVK linked) and `libvulkan` inside. No assets inside; the folder picker finds them.
 - **Release workflow**: a macOS job (a `macos-14` runner or the user's machine) beside the existing release workflow, building the dependencies with the `macos/` script and publishing the `.app` zip. Later, after the first working build.
 
 ## Verification
@@ -150,5 +157,4 @@ Fact (user, 2026-12-08): no GOG exe, no Windows machine or VM. The only original
 
 ## Open questions
 
-- The DXVK-on-MoltenVK test result (Phase 0), and with it the renderer, the minimum macOS and the effort estimate.
 - Signing flow in Phase 6: Xcode project vs scripted `codesign`/`notarytool` (Xcode was the earlier choice, from before the Linux CMake base).
