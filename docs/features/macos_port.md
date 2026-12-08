@@ -51,6 +51,7 @@ Facts this plan rests on (from surveys, 2026-12-08):
 - **Third-party code** (user, 2026-12-08): no submodules; a clone still builds on its own. miniaudio and stb_image are checked in as source (single headers). SDL3 and a Bink-only FFmpeg are checked in as arm64 libraries built for macOS 11, with the script that builds them, like the Windows libraries in `third_party/`.
 - **Floating point** (user, 2026-12-08): no fast-math on macOS. Compile strictly with `-ffp-contract=off -fno-math-errno`; relax a flag only if a measured need appears. The bit-exact paths stay in `X87Single` / `X87Ftol` / `IsNanUnderFastMath` (`core/MathUtil.h`).
 - **3D audio** (user, 2026-12-08): the Mac shim follows the original's Fast 2D formulas exactly (Phase 4), not the Windows build's Miles 9.3 behaviour; it can then serve as a reference for checking the Windows build's audio.
+- **No decompiling for the port** (user, 2026-12-08): work from the current `src/` on a best-effort basis; Ghidra / `decomp.py` only when something cannot be settled from the source and is absolutely necessary.
 
 ## Phase 0 — Spikes (1 week)
 
