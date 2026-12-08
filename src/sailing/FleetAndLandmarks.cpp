@@ -46,6 +46,9 @@
 #include "sailing/WorldLocations.h"
 #include "terrain/LandscapeConfig.h"
 #include "town/TownMenu.h"
+#ifdef PIRATES_MODERN
+#include "platform/MovieAndGamepad.h"
+#endif
 
 // Headings are binary angles: a full turn is 2^32, 0 is north, clockwise.
 // World text angles are in degrees; this makes them binary angles.
@@ -79,8 +82,6 @@ static const int s_sceneryTreasureClearance = 8;
 static const int s_hideoutDigRange = 500;
 static const int s_digDone = 500;
 
-static const int s_sinkingHull = 100;
-static const int s_daysPerMonth = 30;
 static const int s_shipRemovalDays = 200;
 // More ships than this in view and a newly sighted trader is removed instead.
 static const int s_maxShipsInView = 5;
@@ -93,7 +94,6 @@ static const int s_bobPerTick = ANGLE_DEGREES(6);
 static const int s_bobAmplitude = ANGLE_DEGREES(7);
 static const int s_sinkingListPerHull = 750;
 static const int s_capturedSailSpread = 33;
-static const int s_damageSmokeHull = 50;
 static const int s_fadedForWake = 50;
 // Ships of these kinds stay on the map however long they have been out of view.
 static const int s_lastingShipFlags = (int)SF_FollowingPlayer | SF_TippedOff | SF_HasTopPirate
@@ -282,6 +282,10 @@ void CheckShipsOnReef(int xLo, int yLo, int fleetRange, int otherRange, bool ste
             s.hullDamage += (short)(damage / (10 - g_shipTypes[s.type].size));
 #endif
             QueuePlayOrResume3D(&g_reefSound, S3D_Sailing_ReefHit, position, -1, -1, -1, -1, -1.0f, -1);
+#ifdef PIRATES_MODERN
+            // The pad: the keel on the reef.
+            PulseGamepadRumble(i == 0 ? 0.7f : 0.35f, 300);
+#endif
             if (i == 0) {
                 g_ships[0].speed -= g_ships[0].speed / 4;
             }

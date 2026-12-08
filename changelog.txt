@@ -1,5 +1,32 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== 1.1 (2026-12-08) ==
+
+Features
+- Linux: the game runs natively, packaged as an AppImage that finds your own Pirates! install (GOG, Steam or CD). Runs on the Steam Deck. (linux, feature)
+- Linux: a Steam Deck guide ships with the AppImage (`--steamdeck` prints it): adding the game to Steam, the controller layout, the back grips, where the saves are. (linux, feature)
+- Linux: on a Steam Deck in Gaming Mode, Steam's on-screen keyboard comes up at a name field, not at launch. `SteamKeyboard = 0` in `Config.ini`'s `[Modern]` group turns it off. (linux, feature)
+- Added a "Controls and Timing" page in Options: stick dead zone and its shape, vibration strength, Nintendo button layout, the duel's button chord time, Dance Timing and Duel Timing. The Controller Vibration row moved there. (game, feature)
+- Added opt-in timing leniency for the dance and the duel, for laggy TVs and Bluetooth headphones: `DanceLeniency` and `DuelLeniency` (0 original, 1 relaxed, 2 very relaxed). Off by default. (game, feature)
+- Names can be entered with a controller: a letter grid shows on the captain's and ship's name screens (A picks, X deletes, Y switches capitals, Start accepts). (game, feature)
+- Controller, land battles: every order has a button. LB next unit, RB next target, R3 centres the view, d-pad for the close view, grid and pause, right stick scrolls. Hold RT to turn a unit in place, LT for the keypad's other orders. B retreats, after asking. (game, feature)
+- Controller, sea battles: the triggers and right stick zoom, the d-pad sets full or battle sails, d-pad left pauses. (game, feature)
+- Controller: quick save and quick load on Back + LB and Back + RB, at sea and on land. Back now opens the map when you let go of it. (game, feature)
+- Controller: L3 shows and hides the on-screen keypad. Back paddles default to quick save, the map, the keypad and pause; the touchpad click opens the map. (game, feature)
+- Controller: at sea and on land the right stick zooms. (game, feature)
+- Controller: steering, walking and sneaking use a round 0.2 dead zone instead of the cross-shaped 0.375, so a stick a little off straight still steers. `GamepadDeadZoneShape = 0` brings the old one back. (game, feature)
+- Controller: added rumble in duels, the dance, land battles, sneaking and at sea, and a `VibrationStrength` setting (0 to 100). (game, feature)
+- Controller: moving the mouse no longer flips the button prompts to the keyboard's, so Deck trackpads and gyro leave them alone. A key, a click or the wheel still does. (game, feature)
+- Controller: quick taps are no longer missed. (game, feature)
+- Controller: Nintendo pads can confirm with the button labelled A, `GamepadNintendoLayout = 1`. (game, feature)
+- Controller: the Steam Deck and Steam Controllers get their own button pictures, and the Controller Layout page has a drawing of the Deck. (game, feature)
+- Controller: the button legend is bigger, readable on the Deck's screen. (game, feature)
+- Controller: a `gamecontrollerdb.txt` in the game or saves folder is read for pads SDL doesn't know. (game, feature)
+
+Fixes (always on)
+- Fixed button legends with nine buttons dropping the last one. (game)
+- Fixed a rumble that started while paused buzzing until you unpaused. (game)
+
 == 1.0 (2026-12-07) ==
 
 Features

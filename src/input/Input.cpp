@@ -46,7 +46,13 @@
 #include "sailing/SailingRender.h"
 #include "ui/FxWidgets.h"
 #include "ui/MessageBox.h"
+#ifdef PIRATES_MODERN
+#include "ui/NamePicker.h"
+#endif
 #include "menu/PauseMenu.h"
+#ifdef PIRATES_LINUX
+#include "platform/SdlHost.h"
+#endif
 
 short g_clickRegionY1[CLICK_REGION_MAX];
 short g_clickRegionX1[CLICK_REGION_MAX];
@@ -96,6 +102,15 @@ static const GamepadChannel* s_pGamepadLastPress;
 // The poll's presses are spent: a key came without a press under it (a timed or held one), so another read of the
 // same poll could give it again.
 static bool s_bGamepadPollSpent;
+// FlushInput is running. It throws away the keys and clicks that are waiting, but not the pads' presses: a poll's are
+// given out once each (above) and gone at the next poll, so there is nothing of the pads' waiting. The original's
+// flush polled the pads again, which threw away the presses made since the frame's poll that no read had been
+// offered: a press made while a box was opening, and at a low frame rate one a good while before it showed.
+static bool s_bInputFlushing;
+
+void SetInputFlushing(bool flushing) {
+    s_bInputFlushing = flushing;
+}
 
 bool IsGamepadPressTaken(const GamepadChannel& channel) {
     if (!s_bGamepadTaking) {
@@ -206,7 +221,9 @@ bool FilterInputMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     int mouseX = 0;  // the HUD point
     int mouseY = 0;
     // The keyboard and mouse as the device in use (platform/Gamepad.h): a key, a button, the wheel, or a real move.
-    if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_MOUSEWHEEL
+    if (IsTextEntryActive() && (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN)) {
+        // A name being typed (ui/NamePicker.h): an on-screen keyboard's keys come while the player holds the pad.
+    } else if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_MOUSEWHEEL
         || (msg >= WM_LBUTTONDOWN && msg <= WM_XBUTTONDBLCLK)) {
         NoteKeyboardMouseInput();
     } else if (msg == WM_MOUSEMOVE) {
@@ -225,7 +242,11 @@ bool FilterInputMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_KEYDOWN:
         g_lastVKeyPressed = wParam;
 #ifdef PIRATES_MODERN
+#ifdef PIRATES_LINUX
+        s_keyDownTimeMs = (unsigned int)SdlMessageTime();
+#else
         s_keyDownTimeMs = (unsigned int)GetMessageTime();
+#endif
         s_bKeyDownRepeat = (lParam & (1 << 30)) != 0;
 #endif
         break;
@@ -306,7 +327,11 @@ bool FilterInputMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
     default:
         return false;
     }
+#ifdef PIRATES_LINUX
+    if ((SdlKeyToggle(VK_NUMLOCK) & 1) != 0 && SdlKeyState(VK_NUMLOCK) == 0) {
+#else
     if ((GetKeyState(VK_NUMLOCK) & 1) != 0 && GetAsyncKeyState(VK_NUMLOCK) == 0) {
+#endif
         SetNumLock(false);
     }
     if (button != 0 || g_mouseDown != s_mouseButtons) {
@@ -325,8 +350,13 @@ bool FilterInputMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
 #endif
         g_lastVKeyPressed = button;
         s_mouseClick = button;
+#ifdef PIRATES_LINUX
+        s_mouseCtrl = HIBYTE(SdlKeyState(VK_CONTROL));
+        s_mouseShift = HIBYTE(SdlKeyState(VK_SHIFT));
+#else
         s_mouseCtrl = HIBYTE(GetAsyncKeyState(VK_CONTROL));
         s_mouseShift = HIBYTE(GetAsyncKeyState(VK_SHIFT));
+#endif
     }
     if (s_bForceEscape) {
         g_lastCharTyped = '\x1b';
@@ -800,6 +830,64 @@ int WithPlainPauseKey(const char* inputType, int key) {
 static int GetPadStartKey() {
     return (g_gameFlags & GF_Paused) ? 'P' : VK_ESCAPE;
 }
+
+// The channel went up since the previous read.
+static bool WasReleased(const GamepadChannel& channel) {
+    return channel.value == 0.0f && (unsigned int)channel.releaseTimeMs > g_gamepadPrevTimeMs;
+}
+
+// The pad's zoom, held: true when a level is due, one a sailing tick (sailing/SailingLoop.h's SAILING_TICK_MS, the
+// original's frame), as the original meant to: it stepped a level per read, and GetRawInput reads once per window
+// message, so the zoom jumped with bursts of messages; a level a drawn frame would zoom faster at higher frame rates.
+// Held, a level each tick on average (the next one a tick after this one was due); pressed anew, at once.
+static bool IsPadZoomStepDue(int zoomStep) {
+    static double s_zoomNextMs;
+    double nowMs = GetElapsedTimeMs();
+    if (zoomStep == 0 || nowMs < s_zoomNextMs) {
+        return false;
+    }
+    s_zoomNextMs = (nowMs - s_zoomNextMs < SAILING_TICK_MS ? s_zoomNextMs : nowMs) + SAILING_TICK_MS;
+    return true;
+}
+
+// The way the triggers zoom (1: out, the right one), else the right stick pushed up (out, as on the map) or down.
+static const float s_padZoomStick = 0.5f;
+static int GetPadZoomStep(const GamepadInput& pad, bool rightStick) {
+    int zoomStep = (pad.channels[GPAD_RIGHT_TRIGGER].value != 0.0f ? 1 : 0)
+                   - (pad.channels[GPAD_LEFT_TRIGGER].value != 0.0f ? 1 : 0);
+    if (zoomStep == 0 && rightStick) {
+        float stick = pad.channels[GPAD_RIGHT_Y].value;
+        zoomStep = stick > s_padZoomStick ? 1 : stick < -s_padZoomStick ? -1 : 0;
+    }
+    return zoomStep;
+}
+
+// The pad's extra buttons (platform/Gamepad.h's eGamepadExtraButton), where a pad has them, as the scene's keys: the
+// keypad overlay and the scene's bare pause on the second pair of paddles; at sea and on land, a quick save on the
+// right paddle and the map on the left one and on the touchpad's click. No quick load: a paddle is pressed by a
+// hand shifting its grip (that is Back + RB). Share / Capture is left to the system.
+enum ePadExtraKeys {
+    PXK_SCENE = 0,    // pause only
+    PXK_KEYPAD = 1,   // and the keypad overlay
+    PXK_SAILING = 2,  // and the quick save and the map
+};
+static int GetPadExtraKey(int keys) {
+    if (keys >= PXK_SAILING) {
+        if (WasGamepadExtraPressed(GPX_RIGHT_PADDLE1)) {
+            return 'S';
+        }
+        if (WasGamepadExtraPressed(GPX_LEFT_PADDLE1) || WasGamepadExtraPressed(GPX_TOUCHPAD)) {
+            return INPUT_KEY_VIRTUAL + VK_F6;
+        }
+    }
+    if (keys >= PXK_KEYPAD && WasGamepadExtraPressed(GPX_RIGHT_PADDLE2)) {
+        return 'h';
+    }
+    if (WasGamepadExtraPressed(GPX_LEFT_PADDLE2)) {
+        return 'P';
+    }
+    return 0;
+}
 #endif
 
 static int GetDanceGamepadKey() {
@@ -849,44 +937,9 @@ static int GetDanceGamepadKey() {
 static int GetSailGamepadKey() {
     const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
 #ifdef PIRATES_MODERN
-    // Only a moving stick moves the cursor, and it runs over the whole HUD, which on a wide screen reaches past the 4:3
-    // box (HUD anchoring). The original clamped it to the box on every read: with a pad connected, a mouse over the
-    // HUD's edges was pinned to the box's edge, so the quest icon left of it answered for the next one.
-    // The cursor moves 7 units a sailing tick at full tilt (SAILING_TICK_MS, the original's frame), by the clock: the
-    // original moved it 7 a read, so once a frame and again for each window message pumped in it; a move a read
-    // went faster the higher the frame rate (about 1000 units a second at 144 fps, from about 230). The fraction of a
-    // unit is carried while the stick is held; a frame counts for at most 100 ms.
-    static double s_padCursorLastMs;
-    static double s_padCursorCarryX;
-    static double s_padCursorCarryY;
-    double cursorNowMs = GetElapsedTimeMs();
-    double cursorStepMs = cursorNowMs - s_padCursorLastMs;
-    s_padCursorLastMs = cursorNowMs;
-    if (cursorStepMs > 100) {
-        cursorStepMs = 100;
-    }
-    float stickX = pad.channels[GPAD_RIGHT_X].value;
-    float stickY = pad.channels[GPAD_RIGHT_Y].value;
-    if (stickX == 0.0f && stickY == 0.0f) {
-        s_padCursorCarryX = 0.0;
-        s_padCursorCarryY = 0.0;
-    } else {
-        double ticks = cursorStepMs / SAILING_TICK_MS;
-        s_padCursorCarryX += stickX * 7.0 * ticks;
-        s_padCursorCarryY += stickY * -7.0 * ticks;
-        int moveX = (int)s_padCursorCarryX;
-        int moveY = (int)s_padCursorCarryY;
-        s_padCursorCarryX -= moveX;
-        s_padCursorCarryY -= moveY;
-        g_cursorX += moveX;
-        g_cursorY += moveY;
-        int left = GetHudAnchorShiftX(HUD_ANCHOR_LEFT);
-        int right = (int)g_interfaceWidth + GetHudAnchorShiftX(HUD_ANCHOR_RIGHT);
-        int top = GetHudAnchorShiftY(HUD_ANCHOR_TOP);
-        int bottom = (int)g_interfaceHeight + GetHudAnchorShiftY(HUD_ANCHOR_BOTTOM);
-        g_cursorX = g_cursorX < left ? left : g_cursorX > right ? right : g_cursorX;
-        g_cursorY = g_cursorY < top ? top : g_cursorY > bottom ? bottom : g_cursorY;
-    }
+    // The right stick does not move the cursor: the pad has no pointer (the mouse's is hidden while the pad is in
+    // use), so it moved a hover nobody saw, which lit the HUD's icons and the keypad's keys under it. It zooms, as on
+    // the map.
 #else
     g_cursorX += (int)(pad.channels[GPAD_RIGHT_X].value * 7.0f);
     g_cursorY += (int)(pad.channels[GPAD_RIGHT_Y].value * -7.0f);
@@ -904,24 +957,15 @@ static int GetSailGamepadKey() {
     }
 #endif
 #ifdef PIRATES_MODERN
-    // The triggers zoom a level a sailing tick (sailing/SailingLoop.h's SAILING_TICK_MS, the original's frame), as
-    // the original meant to: it stepped a level per read, and GetRawInput reads once per window message, so the zoom
-    // jumped with bursts of messages; a level a drawn frame would zoom faster at higher frame rates. Not past where
-    // the camera stops (CanStepSeaZoom): the levels beyond changed nothing on screen, and zooming back took as long to
-    // come through them (up to a second, with the pad's deeper range).
-    static double s_zoomNextMs;
-    int zoomStep = (pad.channels[GPAD_RIGHT_TRIGGER].value != 0.0f ? 1 : 0)
-                   - (pad.channels[GPAD_LEFT_TRIGGER].value != 0.0f ? 1 : 0);
-    double nowMs = GetElapsedTimeMs();
-    if (zoomStep != 0 && nowMs >= s_zoomNextMs) {
-        // Held, a level each tick on average (the next one a tick after this one was due); pressed anew, at once.
-        s_zoomNextMs = (nowMs - s_zoomNextMs < SAILING_TICK_MS ? s_zoomNextMs : nowMs) + SAILING_TICK_MS;
-        if (CanStepSeaZoom(zoomStep)) {
-            g_zoomLevel += zoomStep;
-            g_zoomLevel = g_zoomLevel < ZOOM_LEVEL_MIN_GAMEPAD ? ZOOM_LEVEL_MIN_GAMEPAD
-                          : g_zoomLevel > ZOOM_LEVEL_MAX     ? ZOOM_LEVEL_MAX
-                                                              : g_zoomLevel;
-        }
+    // The triggers (and the right stick) zoom a level a sailing tick (IsPadZoomStepDue). Not past where the camera
+    // stops (CanStepSeaZoom): the levels beyond changed nothing on screen, and zooming back took as long to come
+    // through them (up to a second, with the pad's deeper range).
+    int zoomStep = GetPadZoomStep(pad, true);
+    if (IsPadZoomStepDue(zoomStep) && CanStepSeaZoom(zoomStep)) {
+        g_zoomLevel += zoomStep;
+        g_zoomLevel = g_zoomLevel < ZOOM_LEVEL_MIN_GAMEPAD ? ZOOM_LEVEL_MIN_GAMEPAD
+                      : g_zoomLevel > ZOOM_LEVEL_MAX     ? ZOOM_LEVEL_MAX
+                                                          : g_zoomLevel;
     }
 #else
     if (pad.channels[GPAD_LEFT_TRIGGER].value != 0.0f && --g_zoomLevel < ZOOM_LEVEL_MIN_GAMEPAD) {
@@ -953,7 +997,12 @@ static int GetSailGamepadKey() {
 #endif
     }
     if (WasPressed(pad.channels[GPAD_X])) {
+#ifdef PIRATES_MODERN
+        // The original's 'x' with a trigger held is no key of the scene's: X attacks either way.
+        return 'a';
+#else
         return trigger ? 'x' : 'a';
+#endif
     }
     if (g_gameFlags & GF_InLandingParty) {
         if (WasPressed(pad.channels[GPAD_Y])) {
@@ -964,9 +1013,30 @@ static int GetSailGamepadKey() {
     }
 #ifdef PIRATES_MODERN
     // Back (View) opens the map, as modern games have it (D36), in place of the Xbox's Black (RB); RB the fleet
-    // page, beside LB's personal status (D39).
+    // page, beside LB's personal status (D39). Back held with LB is the quick save and with RB the quick load (the
+    // keyboard's Shift+S and Shift+L): two buttons no hand presses together by accident. So Back opens the map as it
+    // is let go, if neither was pressed meanwhile; only a Back that went down here counts (the one that closed the
+    // map is let go here too).
+    static bool s_bBackDownHere;
+    static bool s_bBackChordUsed;
     if (WasPressed(pad.channels[GPAD_BACK])) {
-        return INPUT_KEY_VIRTUAL + VK_F6;
+        s_bBackDownHere = true;
+        s_bBackChordUsed = false;
+    }
+    if (pad.channels[GPAD_BACK].value != 0.0f && s_bBackDownHere) {
+        if (WasPressed(pad.channels[GPAD_WHITE])) {
+            s_bBackChordUsed = true;
+            return 'S';
+        }
+        if (WasPressed(pad.channels[GPAD_BLACK])) {
+            s_bBackChordUsed = true;
+            return 'L';
+        }
+    } else if (s_bBackDownHere) {
+        s_bBackDownHere = false;
+        if (WasReleased(pad.channels[GPAD_BACK]) && !s_bBackChordUsed) {
+            return INPUT_KEY_VIRTUAL + VK_F6;
+        }
     }
     if (WasPressed(pad.channels[GPAD_BLACK])) {
         return INPUT_KEY_VIRTUAL + VK_F2;
@@ -994,9 +1064,21 @@ static int GetSailGamepadKey() {
     if (WasPressed(pad.channels[GPAD_RIGHT_THUMB])) {
         return 's';
     }
+#ifdef PIRATES_MODERN
+    // L3 shows and hides the keypad (the keyboard's 'h'). The original's 'w' for both triggers is no key of the
+    // scene's, and the triggers zoom.
+    if (WasPressed(pad.channels[GPAD_LEFT_THUMB])) {
+        return 'h';
+    }
+    int extraKey = GetPadExtraKey(PXK_SAILING);
+    if (extraKey != 0) {
+        return extraKey;
+    }
+#else
     if (TriggerChordPressed(pad)) {
         return 'w';
     }
+#endif
     return FirstPressedChannel(pad);
 }
 
@@ -1026,12 +1108,40 @@ static int GetBattleGamepadKey() {
     if (WasPressed(pad.channels[GPAD_BLACK])) {
         return 'v';
     }
+#ifdef PIRATES_MODERN
+    // The triggers zoom as at sea, within the battle's range (the keyboard's + and -). The d-pad sets the sails
+    // (up full, down battle sails: the keypad's 8 and 2; Y still swaps them) and left is the bare pause, as at sea
+    // (D52); L3 shows and hides the keypad. The original's 'x' on LB and 'w' for both triggers are no keys of the
+    // battle's: LB has no job.
+    int zoomStep = GetPadZoomStep(pad, true);
+    if (IsPadZoomStepDue(zoomStep)) {
+        g_zoomLevel += zoomStep;
+        g_zoomLevel = g_zoomLevel < ZOOM_LEVEL_MIN ? ZOOM_LEVEL_MIN : g_zoomLevel > ZOOM_LEVEL_MAX ? ZOOM_LEVEL_MAX : g_zoomLevel;
+    }
+    if (WasPressed(pad.channels[GPAD_DPAD_UP])) {
+        return INPUT_KEY_VIRTUAL + VK_UP;
+    }
+    if (WasPressed(pad.channels[GPAD_DPAD_DOWN])) {
+        return INPUT_KEY_VIRTUAL + VK_DOWN;
+    }
+    if (WasPressed(pad.channels[GPAD_DPAD_LEFT])) {
+        return 'P';
+    }
+    if (WasPressed(pad.channels[GPAD_LEFT_THUMB])) {
+        return 'h';
+    }
+    int extraKey = GetPadExtraKey(PXK_KEYPAD);
+    if (extraKey != 0) {
+        return extraKey;
+    }
+#else
     if (WasPressed(pad.channels[GPAD_WHITE])) {
         return 'x';
     }
     if (TriggerChordPressed(pad)) {
         return 'w';
     }
+#endif
     return FirstPressedChannel(pad);
 }
 
@@ -1088,10 +1198,38 @@ static int GetFightGamepadKey() {
     if (WasPressed(pad.channels[GPAD_BLACK])) {
         return '\t';
     }
-#endif
+    // The rest of the keyboard's orders: LB the next unit ('n'), R3 centres the view on the unit ('c'), the d-pad up
+    // the close view ('v'), down the grid ('g'), left the bare pause, L3 the keypad ('h'). B is the retreat, which
+    // the battle asks about first (land/LandBattleLoop.cpp takes the button itself). A held LT is the keyboard's
+    // Shift and a held RT its Ctrl (land/LandBattleSetup.h's IsLandShiftHeld), so RT with A turns the unit where it
+    // stands; the original's 'w' for both triggers is no key of the battle's.
+    if (WasPressed(pad.channels[GPAD_WHITE])) {
+        return 'n';
+    }
+    if (WasPressed(pad.channels[GPAD_RIGHT_THUMB])) {
+        return 'c';
+    }
+    if (WasPressed(pad.channels[GPAD_DPAD_UP])) {
+        return 'v';
+    }
+    if (WasPressed(pad.channels[GPAD_DPAD_DOWN])) {
+        return 'g';
+    }
+    if (WasPressed(pad.channels[GPAD_DPAD_LEFT])) {
+        return 'P';
+    }
+    if (WasPressed(pad.channels[GPAD_LEFT_THUMB])) {
+        return 'h';
+    }
+    int extraKey = GetPadExtraKey(PXK_KEYPAD);
+    if (extraKey != 0) {
+        return extraKey;
+    }
+#else
     if (TriggerChordPressed(pad)) {
         return 'w';
     }
+#endif
     return FirstPressedChannel(pad);
 }
 
@@ -1200,6 +1338,8 @@ static int GetDuelGamepadKey() {
 
 static int GetSneakGamepadKey() {
     const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
+#ifndef PIRATES_MODERN
+    // No keys of the scene's: left out of the modern build's map, which names every button it takes.
     if (WasPressed(pad.channels[GPAD_A])) {
         return ' ';
     }
@@ -1209,6 +1349,7 @@ static int GetSneakGamepadKey() {
     if (WasPressed(pad.channels[GPAD_WHITE])) {
         return 'z';
     }
+#endif
     if (WasPressed(pad.channels[GPAD_START])) {
 #ifdef PIRATES_MODERN
         // Start opens the pause menu, as Escape does in this scene (the Xbox's "Pause/Menu"); the original's 'P'
@@ -1218,9 +1359,20 @@ static int GetSneakGamepadKey() {
         return 'P';
 #endif
     }
+#ifdef PIRATES_MODERN
+    // The bare pause on the d-pad's left, as at sea (D52). The original's 'w' for both triggers is no key here.
+    if (WasPressed(pad.channels[GPAD_DPAD_LEFT])) {
+        return 'P';
+    }
+    int extraKey = GetPadExtraKey(PXK_SCENE);
+    if (extraKey != 0) {
+        return extraKey;
+    }
+#else
     if (TriggerChordPressed(pad)) {
         return 'w';
     }
+#endif
     return FirstPressedChannel(pad);
 }
 
@@ -1245,6 +1397,11 @@ static int TakeGamepadKey(const char* inputType) {
 #endif
 
 static int GetGamepadKey(const char* inputType) {
+#ifdef PIRATES_MODERN
+    if (s_bInputFlushing) {
+        return 0;
+    }
+#endif
     // A second read in the same tick polls the pads again.
     int port = g_activeGamepadPort;
 #ifdef PIRATES_MODERN
@@ -1325,7 +1482,11 @@ static int GetBoundKey(int key, const char* inputType) {
         g_gameKeyToBoundKey->GetAt(name, key);
     }
     if (key < INPUT_KEY_VIRTUAL) {
+#ifdef PIRATES_LINUX
+        key = SdlVkKeyScan((CHAR)key);
+#else
         key = VkKeyScanA((CHAR)key);
+#endif
     }
     return key & 0xff;
 }
@@ -1334,13 +1495,36 @@ static int GetBoundKey(int key, const char* inputType) {
 // The WASD key map binds the arrows' held reads to letters, which takes them off the arrow keys and the number pad
 // (Num Lock is kept off, so its 8 4 6 2 are the arrows); in that scheme they are read as well.
 static bool IsArrowHeldBesides(int arrow) {
+#ifdef PIRATES_LINUX
+    return g_controlScheme == CTRL_SCHEME_Wasd && SdlKeyState(arrow) < 0;
+#else
     return g_controlScheme == CTRL_SCHEME_Wasd && GetAsyncKeyState(arrow) < 0;
+#endif
+}
+#endif
+
+#ifdef PIRATES_MODERN
+// The scenes that take the left stick as an amount (the helm at sea and in a ship battle, walking on land and
+// sneaking, the map's scroll): they read it with the analog dead zone (platform/Gamepad.h's GamepadDeadZoneShape).
+// The others ask whether it is pushed, and get the channel's digital read.
+static bool IsAnalogInputType(const char* inputType) {
+    static const char* const s_analogTypes[] = {"Sail", "Battle", "Sneak", "Map"};
+    for (const char* type : s_analogTypes) {
+        if (IsInputType(inputType, type)) {
+            return true;
+        }
+    }
+    return false;
 }
 #endif
 
 float GetInputAxis(int key, const char* inputType) {
     if (key == INPUT_AXIS_X) {
+#ifdef PIRATES_LINUX
+        if (SdlKeyState(GetBoundKey(INPUT_KEY_VIRTUAL + VK_RIGHT, inputType)) < 0) {
+#else
         if (GetAsyncKeyState(GetBoundKey(INPUT_KEY_VIRTUAL + VK_RIGHT, inputType)) < 0) {
+#endif
             return 1.0f;
         }
 #ifdef PIRATES_MODERN
@@ -1348,7 +1532,11 @@ float GetInputAxis(int key, const char* inputType) {
             return 1.0f;
         }
 #endif
+#ifdef PIRATES_LINUX
+        if (SdlKeyState(GetBoundKey(INPUT_KEY_VIRTUAL + VK_LEFT, inputType)) < 0) {
+#else
         if (GetAsyncKeyState(GetBoundKey(INPUT_KEY_VIRTUAL + VK_LEFT, inputType)) < 0) {
+#endif
             return -1.0f;
         }
 #ifdef PIRATES_MODERN
@@ -1365,10 +1553,19 @@ float GetInputAxis(int key, const char* inputType) {
                 return 1.0f;
             }
         }
+#ifdef PIRATES_MODERN
+        if (IsAnalogInputType(inputType)) {
+            return GetGamepadAnalogThumb(g_activeGamepadPort, GPAD_LEFT_X);
+        }
+#endif
         return g_gamepads.pads[g_activeGamepadPort].channels[GPAD_LEFT_X].value;
     }
     if (key == INPUT_AXIS_Y) {
+#ifdef PIRATES_LINUX
+        if (SdlKeyState(GetBoundKey(INPUT_KEY_VIRTUAL + VK_UP, inputType)) < 0) {
+#else
         if (GetAsyncKeyState(GetBoundKey(INPUT_KEY_VIRTUAL + VK_UP, inputType)) < 0) {
+#endif
             return 1.0f;
         }
 #ifdef PIRATES_MODERN
@@ -1376,7 +1573,11 @@ float GetInputAxis(int key, const char* inputType) {
             return 1.0f;
         }
 #endif
+#ifdef PIRATES_LINUX
+        if (SdlKeyState(GetBoundKey(INPUT_KEY_VIRTUAL + VK_DOWN, inputType)) < 0) {
+#else
         if (GetAsyncKeyState(GetBoundKey(INPUT_KEY_VIRTUAL + VK_DOWN, inputType)) < 0) {
+#endif
             return -1.0f;
         }
 #ifdef PIRATES_MODERN
@@ -1393,6 +1594,11 @@ float GetInputAxis(int key, const char* inputType) {
                 return 1.0f;
             }
         }
+#ifdef PIRATES_MODERN
+        if (IsAnalogInputType(inputType)) {
+            return GetGamepadAnalogThumb(g_activeGamepadPort, GPAD_LEFT_Y);
+        }
+#endif
         return g_gamepads.pads[g_activeGamepadPort].channels[GPAD_LEFT_Y].value;
     }
     if (key == INPUT_KEY_VIRTUAL + VK_UP) {
@@ -1413,7 +1619,11 @@ float GetInputAxis(int key, const char* inputType) {
     }
     if (key == INPUT_KEY_VIRTUAL + VK_SHIFT) {
         const GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
+#ifdef PIRATES_LINUX
+        if (SdlKeyState(VK_SHIFT) < 0 || pad.channels[GPAD_LEFT_TRIGGER].value != 0.0f
+#else
         if (GetAsyncKeyState(VK_SHIFT) < 0 || pad.channels[GPAD_LEFT_TRIGGER].value != 0.0f
+#endif
             || pad.channels[GPAD_RIGHT_TRIGGER].value != 0.0f) {
             return 1.0f;
         }
@@ -1428,7 +1638,11 @@ float GetInputAxis(int key, const char* inputType) {
     if (key > INPUT_KEY_VIRTUAL + 0xff) {
         return 0.0f;
     }
+#ifdef PIRATES_LINUX
+    if (SdlKeyState(key - INPUT_KEY_VIRTUAL) < 0) {
+#else
     if (GetAsyncKeyState(key - INPUT_KEY_VIRTUAL) < 0) {
+#endif
         return 1.0f;
     }
     return 0.0f;
@@ -1464,37 +1678,63 @@ static void ShowKeyHistory(int key) {
 // The arrow keys (Shift + up or down: up), the left mouse button (turns) and the right one (forward and back) move
 // the free camera.
 static void UpdateFreeCamera() {
+#ifdef PIRATES_LINUX
+    if (SdlKeyState(VK_LBUTTON) != 0) {
+#else
     if (GetAsyncKeyState(VK_LBUTTON) != 0) {
+#endif
         g_freeCameraAngles[0] += (int)((g_cursorX - s_freeCameraLastX) / 2 * ANGLE_UNITS_PER_DEGREE);
         g_freeCameraAngles[1] += (int)((g_cursorY - s_freeCameraLastY) / 2 * ANGLE_UNITS_PER_DEGREE);
     }
+#ifdef PIRATES_LINUX
+    if (SdlKeyState(VK_RBUTTON) != 0) {
+#else
     if (GetAsyncKeyState(VK_RBUTTON) != 0) {
+#endif
         NiPoint3 forward;
         g_spCamera->GetRotate().GetCol(0, forward);
         float dy = (float)(g_cursorY - s_freeCameraLastY);
         g_freeCameraPosition -= forward * dy * 2.0f;
     }
+#ifdef PIRATES_LINUX
+    if (SdlKeyState(VK_UP) != 0) {
+        if (SdlKeyState(VK_SHIFT) != 0) {
+#else
     if (GetAsyncKeyState(VK_UP) != 0) {
         if (GetAsyncKeyState(VK_SHIFT) != 0) {
+#endif
             g_freeCameraPosition.z += FREE_CAMERA_STEP;
         } else {
             NiPoint3 forward;
             g_spCamera->GetRotate().GetCol(0, forward);
             g_freeCameraPosition += forward * FREE_CAMERA_STEP * 2.0f;
         }
+#ifdef PIRATES_LINUX
+    } else if (SdlKeyState(VK_DOWN) != 0) {
+        if (SdlKeyState(VK_SHIFT) != 0) {
+#else
     } else if (GetAsyncKeyState(VK_DOWN) != 0) {
         if (GetAsyncKeyState(VK_SHIFT) != 0) {
+#endif
             g_freeCameraPosition.z += FREE_CAMERA_STEP;
         } else {
             NiPoint3 forward;
             g_spCamera->GetRotate().GetCol(0, forward);
             g_freeCameraPosition -= forward * FREE_CAMERA_STEP * 2.0f;
         }
+#ifdef PIRATES_LINUX
+    } else if (SdlKeyState(VK_LEFT) != 0) {
+#else
     } else if (GetAsyncKeyState(VK_LEFT) != 0) {
+#endif
         NiPoint3 right;
         g_spCamera->GetRotate().GetCol(2, right);
         g_freeCameraPosition -= right * FREE_CAMERA_STEP * 2.0f;
+#ifdef PIRATES_LINUX
+    } else if (SdlKeyState(VK_RIGHT) != 0) {
+#else
     } else if (GetAsyncKeyState(VK_RIGHT) != 0) {
+#endif
         NiPoint3 right;
         g_spCamera->GetRotate().GetCol(2, right);
         g_freeCameraPosition += right * FREE_CAMERA_STEP * 2.0f;
@@ -1516,20 +1756,36 @@ int GetRawInput(const char* inputType) {
         }
         MSG msg;
         for (;;) {
+#ifdef PIRATES_LINUX
+            if (SdlPollMessage(&msg)) {
+#else
             if (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
+#endif
                 if (msg.message == WM_QUIT) {
+#ifdef PIRATES_LINUX
+                    SdlPostQuit(msg.wParam);
+#else
                     PostQuitMessage(msg.wParam);
+#endif
                     return 0;
                 }
+#ifdef PIRATES_LINUX
+                WndProc(msg.hwnd, msg.message, msg.wParam, msg.lParam);
+#else
                 TranslateMessage(&msg);
                 DispatchMessageA(&msg);
+#endif
                 messages++;
             }
             if (!g_app.m_bLoggedOff) {
                 break;
             }
             if (!g_bQuitting) {
+#ifdef PIRATES_LINUX
+                SdlWaitMessage();
+#else
                 WaitMessage();
+#endif
             }
             if (!g_app.m_bLoggedOff || g_bQuitting) {
                 break;

@@ -9,6 +9,11 @@
 #include <string.h>
 #include <wchar.h>
 
+// VC 7.1's <stdarg.h> has no va_copy (C99); its va_list is a plain pointer, so a copy is an assignment.
+#ifndef va_copy
+#define va_copy(dst, src) ((dst) = (src))
+#endif
+
 // Never written: an empty string's length stays 0 and its characters stay a terminator.
 EmptyStringBlock g_emptyStringBlock = {};
 
@@ -495,7 +500,8 @@ void String::Format(const char* format, ...) {
 // Sizes the buffer from an upper bound of the formatted length, then prints into it.
 template <>
 void String::FormatV(const char* format, va_list args) {
-    va_list argsSave = args;
+    va_list argsSave;
+    va_copy(argsSave, args);
     int maxLength = 0;
     for (const char* p = format; *p != '\0'; p++) {
         if (*p != '%' || *++p == '%') {
@@ -904,7 +910,8 @@ void WideString::Format(const wchar_t* format, ...) {
 // As String::FormatV. Narrow characters and strings in the arguments are converted in the "C" locale.
 template <>
 void WideString::FormatV(const wchar_t* format, va_list args) {
-    va_list argsSave = args;
+    va_list argsSave;
+    va_copy(argsSave, args);
     bool narrowArgs = false;
     int maxLength = 0;
     for (const wchar_t* p = format; *p != L'\0'; p++) {

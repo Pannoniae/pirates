@@ -19,6 +19,9 @@
 #include "render/SceneLighting.h"
 #include "render/SceneModel.h"
 #include "render/Sky.h"
+#ifdef PIRATES_LINUX
+#include "platform/SdlHost.h"
+#endif
 
 SneakActor g_sneakActors[SNEAK_ACTOR_COUNT];
 SneakTownsperson g_sneakTownspeople[SNEAK_TOWNSPERSON_COUNT];
@@ -501,7 +504,11 @@ static __forceinline void UpdateSneakPlayer()
         float move = GetInputAxis(INPUT_AXIS_Y, s_sneakInputSection);
         if (move > 0.0f && move > s_sneakAxisThreshold) {
             GamepadInput& pad = g_gamepads.pads[g_activeGamepadPort];
+#ifdef PIRATES_LINUX
+            if (SdlKeyState(VK_SHIFT) < 0 || pad.channels[GPAD_LEFT_TRIGGER].value != 0.0f
+#else
             if (GetAsyncKeyState(VK_SHIFT) < 0 || pad.channels[GPAD_LEFT_TRIGGER].value != 0.0f
+#endif
                 || pad.channels[GPAD_RIGHT_TRIGGER].value != 0.0f) {
                 player.flags |= SPF_RUNNING;
                 g_sneakHints |= SH_RUN;
@@ -1039,6 +1046,12 @@ static __forceinline void UpdateSneakGuard(int index)
             if (step <= 1 && g_sneakPlayerCellX == x && g_sneakPlayerCellY == y && distance < s_sneakArrestRange
                 && !(player.flags & SPF_CLIMBING)) {
                 guard.flags |= SGF_ARRESTING;
+#ifdef PIRATES_MODERN
+                // The pad: the guard's hand on the collar.
+                if (g_sneakCaughtTime == 0) {
+                    PulseGamepadRumble(0.8f, 300);
+                }
+#endif
                 g_sneakCaughtTime = 1;
             }
         }
