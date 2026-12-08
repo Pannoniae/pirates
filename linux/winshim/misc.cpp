@@ -52,9 +52,13 @@ BOOL WINAPI SHGetSpecialFolderPathA(HWND, LPSTR out, INT, BOOL) {
     if (documents != NULL && documents[0] != '\0') {
         path = documents;
     } else {
-        const char* data = getenv("XDG_DATA_HOME");
         const char* home = getenv("HOME");
+#if defined(PIRATES_MACOS)
+        path = std::string(home != NULL ? home : ".") + "/Library/Application Support";
+#else
+        const char* data = getenv("XDG_DATA_HOME");
         path = data != NULL && data[0] != '\0' ? std::string(data) : std::string(home != NULL ? home : ".") + "/.local/share";
+#endif
         path += "/pirates64/Documents";
     }
     SDL_CreateDirectory(path.c_str());  // with its parents

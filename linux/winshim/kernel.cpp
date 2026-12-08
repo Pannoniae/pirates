@@ -12,6 +12,9 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#if defined(PIRATES_MACOS)
+#include <crt_externs.h>
+#endif
 
 #include <string>
 #include <vector>
@@ -979,8 +982,18 @@ HANDLE WINAPI CreateMutexA(LPSECURITY_ATTRIBUTES, BOOL owned, LPCSTR name) {
     }
     SetLastError(ERROR_SUCCESS);
     if (name != NULL) {
+#if defined(PIRATES_MACOS)
+        // No XDG_RUNTIME_DIR: the per-user temporary folder ($TMPDIR, /var/folders/..., private to the user).
+        const char* runtime = getenv("TMPDIR");
+        std::string path = std::string(runtime != NULL ? runtime : "/tmp");
+        if (path.back() != '/') {
+            path += '/';
+        }
+        path += "pirates64-";
+#else
         const char* runtime = getenv("XDG_RUNTIME_DIR");
         std::string path = std::string(runtime != NULL ? runtime : "/tmp") + "/pirates64-";
+#endif
         for (const char* c = name; *c != '\0'; ++c) {
             path += isalnum((unsigned char)*c) ? *c : '_';
         }
@@ -1276,7 +1289,12 @@ static ModuleObject s_mainModule;
 
 HMODULE WINAPI LoadLibraryA(LPCSTR name) {
     if (SDL_strcasecmp(name, "d3d9.dll") == 0) {
+#if defined(PIRATES_MACOS)
+        // @rpath/libdxvk_d3d9.0.dylib is its install name; the executable's rpaths find it.
+        SDL_SharedObject* library = SDL_LoadObject("@rpath/libdxvk_d3d9.0.dylib");
+#else
         SDL_SharedObject* library = SDL_LoadObject("libdxvk_d3d9.so.0");
+#endif
         if (library == NULL) {
             fprintf(stderr, "pirates64: %s\n", SDL_GetError());
             SetLastError(ERROR_MOD_NOT_FOUND);
@@ -1352,7 +1370,18 @@ LPSTR WINAPI GetCommandLineA(void) {
     std::string& line = CommandLine();
     if (line.empty()) {
         line = "pirates64.exe";
+#if defined(PIRATES_MACOS)
+        // No /proc: dyld's copy of argc and argv (valid in static initialisers too).
+        int argc = *_NSGetArgc();
+        char** argv = *_NSGetArgv();
+        for (int i = 1; i < argc; ++i) {
+            line += ' ';
+            line += argv[i];
+        }
+        FILE* file = NULL;
+#else
         FILE* file = fopen("/proc/self/cmdline", "rb");
+#endif
         if (file != NULL) {
             std::string all;
             char buffer[4096];
@@ -1405,7 +1434,26 @@ BOOL WINAPI GetVersionExA(LPOSVERSIONINFOA version) {
 
 // The game's language follows the system's, as on Windows: LANG's two letters.
 LANGID WINAPI GetUserDefaultLangID(void) {
+#if defined(PIRATES_MACOS)
+    // A GUI program has no LANG; the preferred language list is the system's setting. SDL gives the
+    // language and country separately; they are joined as "en_GB", which the table below matches.
+    static char s_preferred[16];
+    if (s_preferred[0] == '\0') {
+        int count = 0;
+        SDL_Locale** locales = SDL_GetPreferredLocales(&count);
+        if (locales != NULL && count > 0 && locales[0]->language != NULL) {
+            snprintf(s_preferred, sizeof(s_preferred), locales[0]->country != NULL ? "%s_%s" : "%s",
+                     locales[0]->language, locales[0]->country);
+        }
+        SDL_free(locales);
+    }
+    const char* language = s_preferred[0] != '\0' ? s_preferred : NULL;
+    if (language == NULL) {
+        language = getenv("LC_ALL");
+    }
+#else
     const char* language = getenv("LC_ALL");
+#endif
     if (language == NULL || language[0] == '\0') {
         language = getenv("LC_MESSAGES");
     }

@@ -81,7 +81,7 @@ def build(configuration, platform, matching=False, compile_only=False, verbose=F
 
 def mac(args, verbose=False):
     """The native macOS build (macos/CMakeLists.txt), as linux/build.sh does the Linux one: the engine working copy
-    (port.py prepare, then the Linux patch) when it is missing, cmake once, then the build tool. CMAKE_ARGS adds
+    (port.py prepare, then the Linux patch; the macOS patch always, it skips itself) when it is missing, cmake once, then the build tool. CMAKE_ARGS adds
     cmake options, e.g. -DPIRATES_MAC_DEPS=<dir>."""
     import shutil
     if not (ROOT / 'build' / 'gamebryo' / 'src').is_dir():
@@ -89,6 +89,9 @@ def mac(args, verbose=False):
             print('engine: ' + script)
             if subprocess.run([sys.executable] + [str(ROOT / script.split()[0])] + script.split()[1:], cwd=ROOT).returncode:
                 sys.exit('engine: %s failed' % script)
+    # the macOS additions (macos/gamebryo-macos.patch, all under __aarch64__), skipped when already in
+    if subprocess.run([sys.executable, str(ROOT / 'linux/tools/enginepatch.py'), 'apply-mac'], cwd=ROOT).returncode:
+        sys.exit('engine: apply-mac failed')
     out = ROOT / 'build' / 'macos'
     ninja = shutil.which('ninja')
     if not (out / ('build.ninja' if ninja else 'Makefile')).exists():

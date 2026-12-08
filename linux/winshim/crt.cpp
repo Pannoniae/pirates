@@ -5,9 +5,16 @@
 #include <fcntl.h>
 #include <io.h>
 #include <limits.h>
+#if defined(PIRATES_MACOS)
+#include <malloc/malloc.h>
+#else
 #include <malloc.h>
+#endif
 #include <string>
 #include <unistd.h>
+#if defined(PIRATES_MACOS)
+#include <mach-o/dyld.h>
+#endif
 
 #include "winshim.h"
 
@@ -51,6 +58,22 @@ static bool FindNameInDirectory(const std::string& directory, const char* name, 
     return SDL_EnumerateDirectory(directory.empty() ? "." : directory.c_str(), MatchName, &search) && !found->empty();
 }
 
+// The program's own file, which opens to read it. Linux: the system's link to it; macOS has none, so the path dyld
+// holds (a relative or symlinked one is resolved).
+static std::string ExecutablePath() {
+#if defined(PIRATES_MACOS)
+    char buffer[4096];
+    uint32_t size = sizeof(buffer);
+    char resolved[4096];
+    if (_NSGetExecutablePath(buffer, &size) == 0 && realpath(buffer, resolved) != NULL) {
+        return resolved;
+    }
+    return "";
+#else
+    return "/proc/self/exe";
+#endif
+}
+
 std::string UnixPath(const char* windowsPath) {
     std::string path(windowsPath != NULL ? windowsPath : "");
     for (char& c : path) {
@@ -67,7 +90,7 @@ std::string UnixPath(const char* windowsPath) {
     // The program itself, as GetModuleFileName names it (kernel.cpp): the game opens it for its build time. SDL
     // knows the program's folder (SDL_GetBasePath) but not its name; the system's link to it has both.
     if (path == g_gameFolder + "/pirates64.exe") {
-        return "/proc/self/exe";
+        return ExecutablePath();
     }
     std::string result = path[0] == '/' ? "/" : "";
     size_t start = path[0] == '/' ? 1 : 0;
@@ -389,7 +412,11 @@ extern "C" void _makepath(char* path, const char* drive, const char* dir, const 
 // ---- Memory, floating point, bits
 
 extern "C" size_t _msize(void* block) {
+#if defined(PIRATES_MACOS)
+    return malloc_size(block);
+#else
     return malloc_usable_size(block);
+#endif
 }
 
 extern "C" void* _aligned_malloc(size_t size, size_t alignment) {
