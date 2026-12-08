@@ -242,6 +242,7 @@ build_vkloader() {
   cmake --install "$SRC/vulkan-loader/b"
   # the real file is libvulkan.1.4.363.dylib; the soname consumers dlopen/link is libvulkan.1.dylib
   install_name_tool -id @rpath/libvulkan.1.dylib "$dest"/lib/libvulkan.1.*.*.dylib
+  rm -rf "$dest/loader"        # vulkan.framework: the loader has no option to skip it; we use libvulkan.1.dylib
   rm -rf "$dest/include"       # Vulkan headers come with DXVK / the loader consumer's own; not part of this package
   relocate_pc "$dest"
   done_ vkloader "$key"
