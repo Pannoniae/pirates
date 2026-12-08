@@ -281,7 +281,7 @@ Challenge list ("Exit Challenge Settings") and the Load list's Cancel (the origi
 
 ## Steam Deck: glyphs, layout picture, text size (2026-12-07)
 
-The owner plays the native Linux AppImage on a Steam Deck, added to Steam as a non-Steam game
+ratherDashing (PR #1) plays the native Linux AppImage on a Steam Deck, added to Steam as a non-Steam game
 (linux/README-steamdeck.md).
 
 - D54. **A Steam family** (PAD_FAMILY_Steam: the Deck's own controls and Valve's Steam Controllers) with its own
@@ -359,7 +359,7 @@ So nothing is under 9 px by its capitals and digits, the size-50 texts by half a
 everything set at size 72 or less are 6 to 7.5 px. Read strictly (every character, small letters too), those fail.
 Nothing was changed: the sizes are in some forty places in files of the screens (OverworldHud, StatusScreen,
 FleetStatusScreen, CareerScreen, TradeScreen, Shipwright, ShipBattleCore, MapScreen, MessageBox, PadLegend), each
-with a layout fitted to it. Proposal for the owner, smallest first: (1) the legend to size 84 (12 px capitals) in
+with a layout fitted to it. Proposal, smallest first: (1) the legend to size 84 (12 px capitals) in
 ui/PadLegend.cpp, checking the widest legends still fit the 4:3 page; (2) a floor in DrawHudText for small screens
 (a size under 60 drawn as 60 when the screen is under 900 px high: capitals 11.5 px), which needs every size-50
 text's box looked at, at 1280 x 800 and at 1024 x 768.
@@ -442,7 +442,7 @@ globals in platform/Gamepad.h with their `[Modern]` key names; the keys and an o
   place the battle now reads the modifiers): RT with the stick and A turns the unit where it stands; LT shows the
   keypad's Shift face with each order's own button on its key, and A with the stick pointing at a key gives that
   order too. LT shifts only the direction keys: the pad's other buttons are their own keys with or without it.
-- D69. **Land battle: B retreats, after asking** (the owner's choice). "Sound the retreat and give up the battle?"
+- D69. **Land battle: B retreats, after asking** (ratherDashing's choice). "Sound the retreat and give up the battle?"
   in the game's message box over a still of the field, No selected first, the pad's A / B / d-pad or the mouse
   answer it. The keyboard's Q and Shift+3 retreat at once as before. B is not "back" anywhere in the battle's loop
   (the troop placement and the boxes read the menu map).
@@ -479,7 +479,7 @@ globals in platform/Gamepad.h with their `[Modern]` key names; the keys and an o
   nothing twitchy. With the axial shape both are `GamepadDeadZone`, as in 0.4.x. **Known limit:** the helm itself has
   three positions a side ((int)(x * 2), the original's), so the smaller zone moves where the first one starts (0.6
   of the travel instead of 0.69) and ends the cross, but does not make steering proportional: that would be a
-  change to sailing/MoveShip.cpp and battle/BattleCannon.cpp, the owner's to ask for.
+  change to sailing/MoveShip.cpp and battle/BattleCannon.cpp, not asked for.
 - D75. **Rumble: a strength and more of it** (`VibrationStrength` 0..100, default 100, applied where the motors are
   set; `Vibration = 0` is still off). Short pulses, strength falling to nothing, at most 300 ms
   (platform/MovieAndGamepad.h's PulseGamepadRumble, on the sea battle's ramp, never over a stronger one running):

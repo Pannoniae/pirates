@@ -1,6 +1,6 @@
 # Timing leniency for the dance and the duel (2026-12-08)
 
-The owner plays on a Steam Deck, often on a TV or with Bluetooth sound: the picture and the sound arrive 100 to 150 ms
+ratherDashing (PR #1) plays on a Steam Deck, often on a TV or with Bluetooth sound: the picture and the sound arrive 100 to 150 ms
 late, and the two minigames that are won on timing get harder for a reason that is not the player's. Two opt-in
 settings, **off by default; off is the original's code path, value for value** (each site is
 `window = original; if (level) window = scaled`, under `PIRATES_MODERN`).

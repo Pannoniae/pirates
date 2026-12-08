@@ -9,6 +9,11 @@
 #include <string.h>
 #include <wchar.h>
 
+// VC 7.1's <stdarg.h> has no va_copy (C99); its va_list is a plain pointer, so a copy is an assignment.
+#ifndef va_copy
+#define va_copy(dst, src) ((dst) = (src))
+#endif
+
 // Never written: an empty string's length stays 0 and its characters stay a terminator.
 EmptyStringBlock g_emptyStringBlock = {};
 
