@@ -14,6 +14,7 @@
 #include "core/String.h"
 #include "core/TextFormat.h"
 #include "dance/Dance.h"
+#include "duel/Duel.h"
 #include "game/Challenge.h"
 #include "game/CityEconomy.h"
 #include "input/Input.h"
@@ -44,6 +45,9 @@
 #include "sailing/SeaLife.h"
 #include "terrain/FLandscapeCells.h"
 #include "ui/FFont.h"
+#ifdef PIRATES_LINUX
+#include "platform/SdlHost.h"
+#endif
 
 PiratesApp g_app;
 char g_windowTitle[] = "Sid Meier's ~ Pirates!";
@@ -254,6 +258,21 @@ static const char* const CONFIG_VIBRATION = "Vibration";
 // the travel) and g_duelChordMs.
 static const char* const CONFIG_GAMEPAD_DEAD_ZONE = "GamepadDeadZone";
 static const char* const CONFIG_DUEL_CHORD_TIME = "DuelChordTime";
+// The dead zone's shape, the rumble's strength and the Nintendo pads' reading, in [Modern]: platform/Gamepad.h's
+// g_gamepadDeadZoneShape, g_gamepadRumbleStrength (percent) and g_gamepadNintendoLayout.
+static const char* const CONFIG_GAMEPAD_DEAD_ZONE_SHAPE = "GamepadDeadZoneShape";
+static const char* const CONFIG_VIBRATION_STRENGTH = "VibrationStrength";
+static const char* const CONFIG_GAMEPAD_NINTENDO_LAYOUT = "GamepadNintendoLayout";
+// A GamepadDeadZone within this of the axial default is that default (the file holds six decimals).
+static const float s_deadZoneMatch = 0.0005f;
+// The dance's and the duel's timing leniency, in [Modern]: dance/Dance.h's g_danceLeniency and duel/Duel.h's
+// g_duelLeniency (0 the original's).
+static const char* const CONFIG_DANCE_LENIENCY = "DanceLeniency";
+static const char* const CONFIG_DUEL_LENIENCY = "DuelLeniency";
+#ifdef PIRATES_LINUX
+// The on-screen keyboard at a name field, in [Modern]: platform/SdlHost.h's g_bSteamKeyboard.
+static const char* const CONFIG_STEAM_KEYBOARD = "SteamKeyboard";
+#endif
 // Steam told the game is Sid Meier's Pirates!, in [Modern]: platform/SteamPresence.h's g_bSteamPresence.
 static const char* const CONFIG_STEAM_PRESENCE = "SteamPresence";
 // The dance's audio offset, in [Modern]: dance/Dance.h's g_danceAudioOffsetMs (ms the sound takes past Miles's own
@@ -452,6 +471,16 @@ void LoadConfigFile(const char* fileName) {
 #ifdef PIRATES_MODERN
         // Widescreen: the first run takes the desktop's size (the registered mode of the monitor the game runs on,
         // Config.ini's Monitor, whatever the display is at now); vanilla takes 800 x 600.
+#ifdef PIRATES_LINUX
+        int desktopWidth;
+        int desktopHeight;
+        int desktopRate;
+        if (SdlGetDesktopMode(GetGameMonitor(), &desktopWidth, &desktopHeight, &desktopRate) &&
+            desktopWidth >= 640 && desktopHeight >= 480) {
+            g_windowWidth = desktopWidth;
+            g_windowHeight = desktopHeight;
+        }
+#else
         MONITORINFOEXA monitor;
         monitor.cbSize = sizeof(monitor);
         if (!GetMonitorInfoA(GetGameMonitor(), &monitor)) {
@@ -467,6 +496,7 @@ void LoadConfigFile(const char* fileName) {
             g_windowWidth = desktop.dmPelsWidth;
             g_windowHeight = desktop.dmPelsHeight;
         }
+#endif
 #endif
     }
     g_frustumWindowWidth = g_windowWidth;
@@ -787,9 +817,33 @@ static void LoadModernOptions(IniFile* ini, const String& path) {
     } else {
         missing = true;
     }
+    // The shape first: the dead zone's default follows it. A file from before the shape existed always holds the
+    // axial default (it was written whether set or not), which is not a choice of the player's: it gets the new
+    // shape's default. Such a file with another value keeps it.
+    bool hasDeadZoneShape = ini->GetInt(CONFIG_GAMEPAD_DEAD_ZONE_SHAPE, &value);
+    if (hasDeadZoneShape) {
+        g_gamepadDeadZoneShape = value == GAMEPAD_DEAD_ZONE_AXIAL ? GAMEPAD_DEAD_ZONE_AXIAL : GAMEPAD_DEAD_ZONE_RADIAL;
+    } else {
+        missing = true;
+    }
     float deadZone;
-    if (ini->GetFloat(CONFIG_GAMEPAD_DEAD_ZONE, &deadZone)) {
+    if (!ini->GetFloat(CONFIG_GAMEPAD_DEAD_ZONE, &deadZone)) {
+        SetGamepadDeadZone(GetGamepadDeadZoneDefault(g_gamepadDeadZoneShape));
+        missing = true;
+    } else if (!hasDeadZoneShape && deadZone > GAMEPAD_DEAD_ZONE_AXIAL_DEFAULT - s_deadZoneMatch
+               && deadZone < GAMEPAD_DEAD_ZONE_AXIAL_DEFAULT + s_deadZoneMatch) {
+        SetGamepadDeadZone(GetGamepadDeadZoneDefault(g_gamepadDeadZoneShape));
+    } else {
         SetGamepadDeadZone(deadZone);
+    }
+    if (ini->GetInt(CONFIG_VIBRATION_STRENGTH, &value)) {
+        g_gamepadRumbleStrength = value < 0 ? 0 : value > GAMEPAD_RUMBLE_STRENGTH_MAX ? GAMEPAD_RUMBLE_STRENGTH_MAX
+                                                                                       : value;
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_GAMEPAD_NINTENDO_LAYOUT, &value)) {
+        g_gamepadNintendoLayout = value != 0;
     } else {
         missing = true;
     }
@@ -810,6 +864,25 @@ static void LoadModernOptions(IniFile* ini, const String& path) {
     } else {
         missing = true;
     }
+    if (ini->GetInt(CONFIG_DANCE_LENIENCY, &value)) {
+        g_danceLeniency = value < DANCE_LENIENCY_OFF ? DANCE_LENIENCY_OFF
+                          : value > DANCE_LENIENCY_MAX ? DANCE_LENIENCY_MAX : value;
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_DUEL_LENIENCY, &value)) {
+        g_duelLeniency = value < DUEL_LENIENCY_OFF ? DUEL_LENIENCY_OFF
+                         : value > DUEL_LENIENCY_MAX ? DUEL_LENIENCY_MAX : value;
+    } else {
+        missing = true;
+    }
+#ifdef PIRATES_LINUX
+    if (ini->GetInt(CONFIG_STEAM_KEYBOARD, &value)) {
+        g_bSteamKeyboard = value != 0;
+    } else {
+        missing = true;
+    }
+#endif
     if (missing) {
         WriteModernOptions(ini);
         ini->Save(path.m_chars, false);
@@ -836,10 +909,18 @@ static void WriteModernOptions(IniFile* ini) {
     WriteConfigInt(ini, CONFIG_SHIP_HAIL_TIME, g_shipHailPercent);
     WriteConfigBool(ini, CONFIG_GAMEPAD, g_bGamepadEnabled);
     WriteConfigBool(ini, CONFIG_VIBRATION, g_bGamepadVibration);
+    WriteConfigInt(ini, CONFIG_VIBRATION_STRENGTH, g_gamepadRumbleStrength);
+    WriteConfigInt(ini, CONFIG_GAMEPAD_DEAD_ZONE_SHAPE, g_gamepadDeadZoneShape);
     WriteConfigFloat(ini, CONFIG_GAMEPAD_DEAD_ZONE, GetGamepadDeadZone());
+    WriteConfigInt(ini, CONFIG_GAMEPAD_NINTENDO_LAYOUT, g_gamepadNintendoLayout);
     WriteConfigInt(ini, CONFIG_DUEL_CHORD_TIME, g_duelChordMs);
     WriteConfigBool(ini, CONFIG_STEAM_PRESENCE, g_bSteamPresence);
     WriteConfigInt(ini, CONFIG_DANCE_AUDIO_OFFSET, g_danceAudioOffsetMs);
+    WriteConfigInt(ini, CONFIG_DANCE_LENIENCY, g_danceLeniency);
+    WriteConfigInt(ini, CONFIG_DUEL_LENIENCY, g_duelLeniency);
+#ifdef PIRATES_LINUX
+    WriteConfigBool(ini, CONFIG_STEAM_KEYBOARD, g_bSteamKeyboard);
+#endif
 }
 
 // Reads the [Cheats] group; a file without it gets it written back, as LoadFixOptions does.
@@ -912,7 +993,12 @@ void LoadWaitCursor() {
             path = folder->m_chars + entry->name;
         }
     }
+#ifdef PIRATES_LINUX
+    // The animated wait cursor is a Windows .ani file: the system's own wait cursor is used (InitEngine).
+    g_hWaitCursor = NULL;
+#else
     g_hWaitCursor = LoadCursorFromFileA(path.m_chars);
+#endif
 }
 
 bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockableBackBuffer) {
@@ -928,10 +1014,19 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
     LoadWaitCursor();
     HCURSOR waitCursor = g_hWaitCursor;
     if (waitCursor == NULL) {
+#ifdef PIRATES_LINUX
+        waitCursor = SdlLoadCursor(IDC_WAIT);
+#else
         waitCursor = LoadCursorA(NULL, IDC_WAIT);
+#endif
     }
+#ifdef PIRATES_LINUX
+    HCURSOR previousCursor = SdlGetCursor();
+    SdlSetCursor(waitCursor);
+#else
     HCURSOR previousCursor = GetCursor();
     SetCursor(waitCursor);
+#endif
     if (g_textFormatter.LoadTokens("Text.INI")) {
         g_textFormatter.m_output = g_strBuffer;
         g_textFormatter.m_outputSize = sizeof(g_strBuffer);
@@ -942,10 +1037,20 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
         DWORD directXVersion;
         GetDirectXVersion(&directXVersion);
         if (directXVersion < DIRECTX_VERSION_9_0C) {
+#ifdef PIRATES_LINUX
+            SdlMessageBox(
+                        g_textFormatter.SetText("Pirates! requires DirectX 9.0c.  Please Install and try again."), NULL,
+                        MB_OK);
+#else
             MessageBoxA(g_app.m_hWnd,
                         g_textFormatter.SetText("Pirates! requires DirectX 9.0c.  Please Install and try again."), NULL,
                         MB_OK);
+#endif
+#ifdef PIRATES_LINUX
+            SdlSetCursor(previousCursor);
+#else
             SetCursor(previousCursor);
+#endif
             return false;
         }
         {
@@ -963,11 +1068,19 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
                 "Unable to initialize DirectX.\n\nView the readme file for possible solutions to this error.");
 #endif
             text = g_strBuffer;
+#ifdef PIRATES_LINUX
+            SdlMessageBox(text.m_chars, caption.m_chars, MB_OK);
+#else
             MessageBoxA(hWnd, text.m_chars, caption.m_chars, MB_OK);
+#endif
             ShutdownAssetIndexes();
             DestroyRenderer();
         }
+#ifdef PIRATES_LINUX
+        SdlSetCursor(previousCursor);
+#else
         SetCursor(previousCursor);
+#endif
         return false;
     }
     SetGamma(g_gamma);
@@ -1083,7 +1196,11 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
     g_shaderChoices[SHADER_CHOICE_ENVIRONMENT_MAP] = new EnvironmentMapShaderChoice;
     LoadWakeSettings("Wake.ini");
     spFog = NULL;
+#ifdef PIRATES_LINUX
+    SdlSetCursor(previousCursor);
+#else
     SetCursor(previousCursor);
+#endif
     return true;
 }
 
@@ -1159,17 +1276,30 @@ static bool s_bInSizeMove;     // the player is dragging the window's border or 
 static void FitWindowToResolution(int width, int height) {
     HWND hWnd = g_app.m_hWnd;
     RECT client;
+#ifdef PIRATES_LINUX
+    SdlGetClientRect(&client);
+#else
     GetClientRect(hWnd, &client);
+#endif
     if (client.right == width && client.bottom == height) {
         return;
     }
     s_bFittingWindow = true;
+#ifdef PIRATES_LINUX
+    if (SdlIsMaximized()) {
+        SdlShowWindow(SW_RESTORE);
+#else
     if (IsZoomed(hWnd)) {
         ShowWindow(hWnd, SW_RESTORE);
+#endif
     }
+#ifdef PIRATES_LINUX
+    SdlPlaceWindow(0, 0, width, height, false, true);
+#else
     SIZE frame;
     GetFrameForClient(hWnd, g_app.m_windowStyle, g_app.m_windowExStyle, width, height, &frame);
     SetWindowPos(hWnd, NULL, 0, 0, frame.cx, frame.cy, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+#endif
     s_bFittingWindow = false;
 }
 
@@ -1179,11 +1309,19 @@ static void FitWindowToResolution(int width, int height) {
 // during a drag: Windows' modal sizing loop holds the thread.
 static void OnWindowResized(HWND hWnd) {
     if (g_windowMode != WMODE_Windowed || s_bFittingWindow || s_bInSizeMove || g_spRenderer == NULL ||
+#ifdef PIRATES_LINUX
+        SdlIsMinimized()) {
+#else
         IsIconic(hWnd)) {
+#endif
         return;
     }
     RECT client;
+#ifdef PIRATES_LINUX
+    SdlGetClientRect(&client);
+#else
     GetClientRect(hWnd, &client);
+#endif
     if (client.right <= 0 || client.bottom <= 0 ||
         (client.right == g_windowWidth && client.bottom == g_windowHeight)) {
         return;
@@ -1238,6 +1376,13 @@ void SetResolution(int width, int height) {
         if (g_windowMode == WMODE_Windowed) {
             FitWindowToResolution(width, height);
         } else if (g_windowMode == WMODE_Exclusive) {
+#ifdef PIRATES_LINUX
+            RECT monitor;
+            if (!SdlGetMonitorRects(SdlMonitorOfWindow(), &monitor, NULL)) {
+                SetRect(&monitor, 0, 0, width, height);
+            }
+            SdlPlaceWindow(monitor.left, monitor.top, width, height, true, true);
+#else
             SIZE frame;
             GetFrameForClient(g_app.m_hWnd, g_app.m_windowStyle, g_app.m_windowExStyle, width, height, &frame);
             MONITORINFO monitor;
@@ -1246,6 +1391,7 @@ void SetResolution(int width, int height) {
                 SetRect(&monitor.rcMonitor, 0, 0, width, height);
             }
             MoveWindow(g_app.m_hWnd, monitor.rcMonitor.left, monitor.rcMonitor.top, frame.cx, frame.cy, TRUE);
+#endif
         }
 #else
         RECT window;
@@ -1308,7 +1454,11 @@ static LPARAM ScaleMouseToBackBuffer(HWND hWnd, UINT msg, LPARAM lParam) {
         return lParam;
     }
     RECT client;
+#ifdef PIRATES_LINUX
+    SdlGetClientRect(&client);
+#else
     GetClientRect(hWnd, &client);
+#endif
     if (client.right <= 0 || client.bottom <= 0 ||
         (client.right == g_windowWidth && client.bottom == g_windowHeight)) {
         return lParam;
@@ -1316,12 +1466,20 @@ static LPARAM ScaleMouseToBackBuffer(HWND hWnd, UINT msg, LPARAM lParam) {
     POINT point = {(short)LOWORD(lParam), (short)HIWORD(lParam)};
     bool onScreen = msg == WM_MOUSEWHEEL || msg == WM_MOUSEHWHEEL;
     if (onScreen) {
+#ifdef PIRATES_LINUX
+        SdlScreenToClient(&point);
+#else
         ScreenToClient(hWnd, &point);
+#endif
     }
     point.x = MulDiv(point.x, g_windowWidth, client.right);
     point.y = MulDiv(point.y, g_windowHeight, client.bottom);
     if (onScreen) {
+#ifdef PIRATES_LINUX
+        SdlClientToScreen(&point);
+#else
         ClientToScreen(hWnd, &point);
+#endif
     }
     return MAKELPARAM(point.x, point.y);
 }
@@ -1409,7 +1567,11 @@ void PiratesApp::OnSessionLogon() {
 // ---- The program
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nShowCmd) {
+#ifdef PIRATES_LINUX
+    bool numLockOn = (SdlKeyToggle(VK_NUMLOCK) & 1) != 0 && SdlKeyState(VK_NUMLOCK) == 0;
+#else
     bool numLockOn = (GetKeyState(VK_NUMLOCK) & 1) != 0 && GetAsyncKeyState(VK_NUMLOCK) == 0;
+#endif
     HANDLE exe = CreateFileA(__argv[0], GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
     GetFileTime(exe, NULL, NULL, &g_exeFileTime);
     FormatFileTime(&g_exeFileTime, g_buildVersion);
@@ -1423,11 +1585,19 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 #ifdef PIRATES_MODERN
     // The release is unpacked into the game's folder; everything below reads the install's Assets\ from here.
     if (GetFileAttributesA("Assets\\Pak0.FPK") == INVALID_FILE_ATTRIBUTES) {
+#ifdef PIRATES_LINUX
+        SdlMessageBox(
+                    "Assets\\Pak0.FPK was not found beside this program.\n\nUnpack this release into the folder of "
+                    "an installed Sid Meier's Pirates! (the one that holds Pirates!.exe and Assets) and run it from "
+                    "there.",
+                    "Sid Meier's Pirates!", MB_OK | MB_ICONERROR);
+#else
         MessageBoxA(NULL,
                     "Assets\\Pak0.FPK was not found beside this program.\n\nUnpack this release into the folder of "
                     "an installed Sid Meier's Pirates! (the one that holds Pirates!.exe and Assets) and run it from "
                     "there.",
                     "Sid Meier's Pirates!", MB_OK | MB_ICONERROR);
+#endif
         return 1;
     }
     ResolveConfigPath();
@@ -1458,7 +1628,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         g_bClipCursor = false;
     }
 #endif
+#ifdef PIRATES_LINUX
+    HICON icon = NULL;
+#else
     HICON icon = LoadIconA(hInstance, "PiratesIcon");
+#endif
 #ifdef PIRATES_MODERN
     // A test run beside the user's own game: no single-instance check (it would bring that game's window forward).
     if (g_app.Create(g_bHeadlessTest ? NULL : "Sid Meier's Pirates! 21031", g_windowTitle, hInstance, g_windowWidth,

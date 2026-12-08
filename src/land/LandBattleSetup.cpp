@@ -24,6 +24,9 @@
 #include "render/Sky.h"
 #include "render/Widescreen.h"
 #include "ui/PadGlyphs.h"
+#ifdef PIRATES_LINUX
+#include "platform/SdlHost.h"
+#endif
 #ifdef PIRATES_MODERN
 #include "ui/PadLegend.h"
 #endif
@@ -43,14 +46,38 @@ static const int s_landSightRange = 10 * LAND_CELL_SIZE;
 // The world position of grid cell 0's corner, from the grid's origin cell, plus the half cell that rounds.
 static const int s_landGridOffset = LAND_GRID_SIZE / 2 * LAND_CELL_SIZE + LAND_CELL_SIZE / 2;
 
+#ifdef PIRATES_MODERN
+static bool IsLandKeyHeld(int virtualKey, int trigger)
+{
+#ifdef PIRATES_LINUX
+    if (SdlKeyState(virtualKey) != 0) {
+#else
+    if (GetAsyncKeyState(virtualKey) != 0) {
+#endif
+        return true;
+    }
+    return g_gamepads.pads[g_activeGamepadPort].channels[trigger].value != 0.0f;
+}
+
+bool IsLandCtrlHeld()
+{
+    return IsLandKeyHeld(VK_CONTROL, GPAD_RIGHT_TRIGGER);
+}
+
+bool IsLandShiftHeld()
+{
+    return IsLandKeyHeld(VK_SHIFT, GPAD_LEFT_TRIGGER);
+}
+#endif
+
 void DrawLandModifierKeys()
 {
     if (!g_bKeypadExpanded) {
         return;
     }
 #ifdef PIRATES_MODERN
-    // With the pad, the keypad is its own (DrawKeypad), which has no Ctrl or Shift.
-    if (UsePadPrompts()) {
+    // With the pad, the keypad is its own (DrawKeypad), whose line names the triggers that stand for Ctrl and Shift.
+    if (ShowPadPrompts()) {
         return;
     }
 #endif
@@ -59,8 +86,13 @@ void DrawLandModifierKeys()
     // vanilla's are in the 640 x 480 layout.
     HudAnchorScope anchor(HUD_ANCHOR_RIGHT | HUD_ANCHOR_BOTTOM);
 #endif
+#ifdef PIRATES_LINUX
+    bool ctrl = SdlKeyState(VK_CONTROL) != 0;
+    bool shift = SdlKeyState(VK_SHIFT) != 0;
+#else
     bool ctrl = GetAsyncKeyState(VK_CONTROL) != 0;
     bool shift = GetAsyncKeyState(VK_SHIFT) != 0;
+#endif
     int width;
     int height;
     if (ctrl) {
