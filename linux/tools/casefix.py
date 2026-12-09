@@ -3,7 +3,7 @@ has on disk (Windows does not care; Linux does). Run after port.py prepare.
 
     python3 linux/tools/casefix.py [extra include dir ...]
 """
-import os, re, sys
+import os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 OUT = os.path.join(ROOT, 'build', 'casefix')
@@ -21,6 +21,13 @@ for d in HEADER_DIRS:
         for n in os.listdir(d):
             have.setdefault(n.lower(), os.path.join(d, n))
 
+# Where the system's own headers are: a name found there is not ours to shadow (macOS: the SDK, not /usr/include).
+SYSTEM_DIRS = ['/usr/include']
+if sys.platform == 'darwin':
+    sdk = subprocess.run(['xcrun', '--show-sdk-path'], capture_output=True, text=True).stdout.strip()
+    if sdk:
+        SYSTEM_DIRS += [sdk + '/usr/include', sdk + '/usr/include/c++/v1']
+
 os.makedirs(OUT, exist_ok=True)
 for n in os.listdir(OUT):
     os.unlink(os.path.join(OUT, n))
@@ -35,7 +42,7 @@ for top in SOURCES:
                 if '/' in inc or '\\' in inc:
                     continue
                 real = have.get(inc.lower())
-                if os.path.exists('/usr/include/' + inc):
+                if any(os.path.exists(d + '/' + inc) for d in SYSTEM_DIRS):
                     continue
                 if real and os.path.basename(real) != inc and not os.path.lexists(os.path.join(OUT, inc)):
                     os.symlink(real, os.path.join(OUT, inc))

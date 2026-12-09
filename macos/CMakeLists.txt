@@ -83,6 +83,12 @@ include(${LINUX}/common.cmake)
 # EXCLUDE_FROM_ALL: the libraries' test programs are Linux's; the libraries themselves are built as pirates64 needs them.
 pirates_add_libraries(EXCLUDE_FROM_ALL)
 
+# linux/winshim's Windows-1252 text narrowing (%S, %C, MultiByteToWideChar): build with --target cp1252check and run.
+add_executable(cp1252check EXCLUDE_FROM_ALL tests/cp1252check.cpp)
+target_include_directories(cp1252check PRIVATE ${LINUX}/winshim)
+target_link_libraries(cp1252check PRIVATE win_compat winshim ${SDL3_LIBRARY})
+set_target_properties(cp1252check PROPERTIES BUILD_RPATH "${SDL3_PREFIX}/lib")
+
 # DXVK's d3d9 (Direct3DCreate9) when it is built; without it the link census lists what is missing.
 set(PIRATES_RPATHS @loader_path/lib ${SDL3_PREFIX}/lib)
 if(EXISTS ${DXVK_PREFIX}/lib/libdxvk_d3d9.dylib)

@@ -476,7 +476,9 @@ void StartHeadlessScript(HWND window, const char* commandLine) {
     s_headlessActions = (HeadlessAction*)malloc(capacity * sizeof(HeadlessAction));
     DWORD previous = 0;
     char line[256];
+    int lineNumber = 0;
     while (fgets(line, sizeof(line), file) != NULL) {
+        lineNumber++;
         char* comment = strchr(line, '#');
         if (comment != NULL) {
             *comment = '\0';
@@ -503,6 +505,18 @@ void StartHeadlessScript(HWND window, const char* commandLine) {
         }
         DWORD time = (DWORD)strtoul(timeText + (timeText[0] == '+'), NULL, 10);
         action.timeMs = timeText[0] == '+' ? previous + time : time;
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+        // Actions run in file order, so a time before the previous one's would only wait (a linger, or a burst
+        // collapsed): a script error instead (equal times are fine).
+        if (action.timeMs < previous) {
+            char what[96];
+            snprintf(what, sizeof(what), "line %d: time %lu ms is before the previous action's %lu ms", lineNumber,
+                     (unsigned long)action.timeMs, (unsigned long)previous);
+            fclose(file);
+            HeadlessFail("timestamp out of order,", what);
+            return;
+        }
+#endif
         previous = action.timeMs;
         if (s_headlessActionCount == capacity) {
             capacity *= 2;
