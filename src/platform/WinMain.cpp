@@ -247,6 +247,9 @@ static const char* const CONFIG_TEXTURE_FILTERING = "TextureFiltering";
 // FrameRateLimit is the most frames a second (0 none). A file without them gets vertical sync and no limit.
 static const char* const CONFIG_VSYNC = "VSync";
 static const char* const CONFIG_FRAME_RATE_LIMIT = "FrameRateLimit";
+// The gameplay cameras' field of view, in [Modern]: render/GameCamera.h's g_fieldOfView, degrees (41 the original's,
+// 35 to 70). A file without it gets the original's.
+static const char* const CONFIG_FIELD_OF_VIEW = "FieldOfView";
 // How long each line of a ship's hail at sea is shown, in [Modern]: sailing/SailingRender.h's g_shipHailPercent
 // (100 the original's time, up to 400).
 static const char* const CONFIG_SHIP_HAIL_TIME = "ShipHailTime";
@@ -801,6 +804,11 @@ static void LoadModernOptions(IniFile* ini, const String& path) {
     } else {
         missing = true;
     }
+    if (ini->GetInt(CONFIG_FIELD_OF_VIEW, &value)) {
+        g_fieldOfView = ToFieldOfView(value);
+    } else {
+        missing = true;
+    }
     if (ini->GetInt(CONFIG_SHIP_HAIL_TIME, &value)) {
         g_shipHailPercent = value < SHIP_HAIL_PERCENT_DEFAULT ? SHIP_HAIL_PERCENT_DEFAULT
                             : value > SHIP_HAIL_PERCENT_MAX ? SHIP_HAIL_PERCENT_MAX : value;
@@ -906,6 +914,7 @@ static void WriteModernOptions(IniFile* ini) {
     WriteConfigInt(ini, CONFIG_TEXTURE_FILTERING, g_textureFiltering);
     WriteConfigBool(ini, CONFIG_VSYNC, g_bVsync);
     WriteConfigInt(ini, CONFIG_FRAME_RATE_LIMIT, g_frameRateLimit);
+    WriteConfigInt(ini, CONFIG_FIELD_OF_VIEW, g_fieldOfView);
     WriteConfigInt(ini, CONFIG_SHIP_HAIL_TIME, g_shipHailPercent);
     WriteConfigBool(ini, CONFIG_GAMEPAD, g_bGamepadEnabled);
     WriteConfigBool(ini, CONFIG_VIBRATION, g_bGamepadVibration);
