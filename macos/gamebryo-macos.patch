@@ -26,3 +26,17 @@ index 53689c9..ec071c5 100644
  #else
      // fistp rounds in the current mode (to nearest); so does cvtss2si.
      return _mm_cvtss_si32(_mm_set_ss(fValue));
+diff --git a/a/CoreLibs/NiMain/NiStream.cpp b/b/CoreLibs/NiMain/NiStream.cpp
+index 499ebe7..02b389c 100644
+--- a/a/CoreLibs/NiMain/NiStream.cpp
++++ b/b/CoreLibs/NiMain/NiStream.cpp
+@@ -639,7 +639,8 @@ bool NiStream::Load(const char* pcFileName)
+     // save filename & convert to Mac format if needed
+     assert(pcFileName);
+ 
+-    strcpy(m_acFileName, pcFileName);
++    // pcFileName may be m_acFileName itself (an overlapping strcpy is undefined)
++    memmove(m_acFileName, pcFileName, strlen(pcFileName) + 1);
+     NiStandardizeFilePath(m_acFileName);
+     m_pkSearchPath->SetReferencePath(m_acFileName);
+ 

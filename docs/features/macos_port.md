@@ -138,11 +138,12 @@ Changed by the Linux port (user, 2026-12-08), reversing or replacing earlier cho
 - **Mutex abort, root cause:** at exit the global `PiratesApp`'s destructor → `Quit` → `SdlPostQuit` locked `SdlHost.cpp`'s `static std::mutex s_queueLock` after it was destroyed; glibc tolerates this, macOS throws EINVAL. Fix: a never-destroyed `*new std::mutex` (all OSes; harmless on Linux).
 - **Dev launcher `macos/run.sh`:** sets `SDL_VULKAN_LIBRARY` (vulkan-loader dylib), `VK_DRIVER_FILES` (MoltenVK ICD json), `DXVK_LOG_PATH`=build/macos; inherits `SDL_AUDIO_DRIVER` (tests use `dummy` to mute), `PIRATES64_DEBUG`, `PIRATES_GAME_DIR` (default: repo root).
 - **Window:** `SDL_WINDOW_HIGH_PIXEL_DENSITY` is not set on macOS (the game sizes in pixels, SDL takes points; with the flag the size doubled on each read-back, up to 10240x5760). The game renders at point size and the compositor upscales. **Render scale / full Retina backing resolution: DEFERRED** (needs pixel→point in `SdlPlaceWindow`, mouse scaling, swapchain scaling). This departs from the Display decision's "rendered at full Retina resolution" for now.
-- **Heap corruption** (found with an ASAN build, `build/macos-asan`): with `-fshort-wchar`, clang's loop-idiom pass turned `PiratesWcslen` (`linux/winshim/crt.cpp`) into a libc `wcslen` call (32-bit wchar) → overrun. Fix: `__attribute__((no_builtin("wcslen")))` (clang only; latent on Linux too, same clang). Hardening: `pirates_macos.h` includes `<cwchar>` / `<cwctype>` first so libc++ cannot `#undef` the `wcs*` / `iswdigit` redirect macros. `main.cpp` installs the crash handler for SIGTRAP on macOS. ASAN also flagged a harmless strcpy overlap in the engine's `NiStream::Load` (silenced with `ASAN_OPTIONS=replace_str=0`; not fixed).
+- **Heap corruption** (found with an ASAN build, `build/macos-asan`): with `-fshort-wchar`, clang's loop-idiom pass turned `PiratesWcslen` (`linux/winshim/crt.cpp`) into a libc `wcslen` call (32-bit wchar) → overrun. Fix: `__attribute__((no_builtin("wcslen")))` (clang only; latent on Linux too, same clang). Hardening: `pirates_macos.h` includes `<cwchar>` / `<cwctype>` first so libc++ cannot `#undef` the `wcs*` / `iswdigit` redirect macros. `main.cpp` installs the crash handler for SIGTRAP on macOS. ASAN also flagged a strcpy overlap in the engine's `NiStream::Load`: **FIXED 2026-12-08** in `macos/gamebryo-macos.patch` (callers pass the stream's own `m_acFileName`, so `strcpy(m_acFileName, pcFileName)` overlapped; now `memmove(m_acFileName, pcFileName, strlen(pcFileName) + 1)`). The ASAN build runs to the main menu with zero reports and no `ASAN_OPTIONS`.
 - **Keyboard** (`SdlHost.cpp`, `PIRATES_MACOS`): Cmd (`SDL_KMOD_GUI`, LGUI/RGUI) counts as Control (modifier checks, `MK_CONTROL`, Ctrl+letter chars, `GetAsyncKeyState` `VK_CONTROL` / `VK_LCONTROL` / `VK_RCONTROL`); `TypedCharacter` already drops chars while GUI is held; Cmd+Q via the existing `SDL_EVENT_QUIT`. Built; **UNTESTED by hand**.
 - **Config:** `ResolveConfigPath` (`WinMain.cpp`, macOS) → always `~/Library/Application Support/pirates64/Config.ini`; verified.
 - **Game folder** (`linux/winshim/main.cpp`, `__APPLE__`): `PIRATES_GAME_DIR` → cwd with `Assets/Pak0.FPK` → `[Modern] GameFolder` in the config → folder picker (`SDL_ShowOpenFolderDialog`; accepts the install dir or its `Assets`, checks `Pak0.FPK`, saves to the config, re-prompts). The config route was tested from /tmp; the picker is **UNTESTED** (needs a human); whether the game's own config rewrite preserves `GameFolder` is not checked.
 - **`OpenInputLog`** on macOS: bare name in `GetUserGameDirectory()`; `/So` `/Si` not run.
+- **Cleanup pass (DONE 2026-12-08, after Phase 3):** (a) the headless hang was not reproduced in ~25 runs: the `quit` verb at 0.5-40 s always exits 0; SIGTERM ends a run within 8 s via SDL_EVENT_QUIT -> WM_CLOSE; a script without `quit` never ends by design (the likely leftover process). Why a process survived SIGTERM is unexplained; quitting deeper than the main menu is untested (scripts cannot get past it). If it recurs: `lldb -p <pid>`, `bt all` before killing; possible fallback: `_exit` on a second SIGTERM. (b) The gate cannot run on this Mac: no `artifacts/` (cl 13.10 toolchain, GOG exe), no repo-root `Pirates!.exe`, the Ghidra path is a Windows one, no wine.
 - **Open:** MoltenVK warns "Metal does not support disabling primitive restart" x10 (non-fatal, unfixed). DXVK patch unchanged.
 - **Shared files touched:** `src/platform/SdlHost.cpp` (mutex change all OSes; the rest `PIRATES_MACOS`), `linux/winshim/crt.cpp` (clang attribute), `linux/winshim/main.cpp` (`__APPLE__` only). Only the Mac build was compiled; Linux, Windows and the gate were not run.
 - **Remaining work:** manual test of the Cmd keys, Cmd+Q and the folder picker; render scale (Retina backing resolution); the primitive-restart warning.
@@ -199,6 +200,34 @@ Fact (user, 2026-12-08): no GOG exe, no Windows machine or VM. The only original
 - **Audio**: recorded output of scripted scenes vs the modern Windows build (same mixer family) and, by ear, the original; `linux/miles/test` and `linux/bink/test` as unit checks.
 - **Saves**: load Steam-game saves on Mac and vice versa; round-trip byte compare.
 - **FP**: dump runs over long sessions to catch arm64 FP drift (the strict flags and the `X87*` helpers are why this should hold).
+
+## Follow-ups for the Linux and Windows builds
+
+- The `NiStream::Load` strcpy overlap fix (`memmove`, above) belongs in `linux/gamebryo-linux.patch` and the Windows `third_party/gamebryo-1.2.2/port.patch` too: it is undefined behaviour on every platform and is applied only in the Mac patch so far.
+- Also check `NiStream::Save` and `BackgroundLoadBegin`'s `strcpy` on `m_acFileName` for the same overlap (not checked).
+
+## Cross-platform verification of the shared changes
+
+50 shared files changed since `macos-port-plan`. Most are pure `|| PIRATES_MACOS` swaps or Mac-only / `__aarch64__` branches (Windows and Linux preprocess the same text). Only the Mac build was compiled.
+
+Can affect Linux:
+
+- `src/platform/SdlHost.cpp`: never-destroyed `s_queueLock` (`*new std::mutex`).
+- `linux/winshim/crt.cpp`: `__attribute__((no_builtin("wcslen")))` on `PiratesWcslen` under clang (codegen change for Linux clang builds).
+- `linux/CMakeLists.txt` -> `linux/common.cmake`.
+- `linux/bink/CMakeLists.txt`: `FFMPEG_PREFIX` / `SDL3_PREFIX` / `FFMPEG_LIBRARIES` / `SDL3_LIBRARY`; `atomic` not linked on Apple.
+- `linux/d3dx/CMakeLists.txt`: `VKD3D_PREFIX`, `D3DX_VKD3D_ARCHIVE`; gcc -r + objcopy kept in the else branch.
+- `linux/tools/enginepatch.py`: adds apply-mac / save-mac only.
+
+Can affect Windows:
+
+- `build.py`: `parse_known_args`; non-mac still errors on unknown args.
+- `src/core/MathUtil.h`: `#ifdef _M_X64` became `#elif defined(_M_X64)` after the new `__aarch64__` branch.
+
+To run:
+
+- **Windows:** cl 13.10 compile of the changed `src/` files (`MathUtil.h` first); `python build.py --dev -p x64 --compile`; `python build.py --help` and `--matching`.
+- **Linux:** clean configure + build; `/headlesstest` with a `quit` script (clean exit); a Bink movie; `bink_test`.
 
 ## Open questions
 
