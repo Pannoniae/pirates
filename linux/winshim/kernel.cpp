@@ -1484,7 +1484,7 @@ LANGID WINAPI GetUserDefaultLangID(void) {
     return MAKELANGID(LANG_ENGLISH, SUBLANG_ENGLISH_US);
 }
 
-// Text between the game's 8-bit strings (Windows-1252) and 16-bit ones: Latin-1 covers what the game has.
+// Text between the game's 8-bit strings (Windows-1252) and 16-bit ones.
 INT WINAPI MultiByteToWideChar(UINT, DWORD, LPCSTR in, INT inLength, LPWSTR out, INT outSize) {
     int count = inLength < 0 ? (int)strlen(in) + 1 : inLength;
     if (outSize == 0) {
@@ -1494,7 +1494,7 @@ INT WINAPI MultiByteToWideChar(UINT, DWORD, LPCSTR in, INT inLength, LPWSTR out,
         count = outSize;
     }
     for (int i = 0; i < count; ++i) {
-        out[i] = (WCHAR)(unsigned char)in[i];
+        out[i] = (WCHAR)Windows1252ToWide((unsigned char)in[i]);
     }
     return count;
 }
@@ -1519,7 +1519,7 @@ INT WINAPI WideCharToMultiByte(UINT, DWORD, LPCWSTR in, INT inLength, LPSTR out,
         count = outSize;
     }
     for (int i = 0; i < count; ++i) {
-        out[i] = in[i] < 256 ? (char)in[i] : '?';
+        out[i] = WideToWindows1252(in[i]);
     }
     return count;
 }

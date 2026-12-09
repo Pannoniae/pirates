@@ -411,6 +411,16 @@ void Mix(_DIG_DRIVER* dig, float* out, int frames) {
     }
 }
 
+// The last thing before the device, after SDL has converted the mix to the device's rate: saturates to full scale
+// the way Miles' mixer saturates its 16-bit output. Converting 22.05 kHz to the device's rate rings around a mix
+// that was already clamped, and without this the over-range samples (1.07 and more in a busy battle) go to the
+// hardware as they are.
+void SDLCALL SaturateOutput(void* userdata, const SDL_AudioSpec* spec, float* buffer, int bytes) {
+    for (int i = 0; i < bytes / (int)sizeof(float); i++) {
+        buffer[i] = buffer[i] < -1.0f ? -1.0f : buffer[i] > 1.0f ? 1.0f : buffer[i];
+    }
+}
+
 void SDLCALL AudioCallback(void* userdata, SDL_AudioStream* stream, int additionalBytes, int totalBytes) {
     float block[1024 * 2];
     int frames = additionalBytes / (int)(2 * sizeof(float));
@@ -580,6 +590,7 @@ HDIGDRIVER AILCALL AIL_open_digital_driver(U32 frequency, S32 bits, S32 channel,
         m.driver = dig;
     }
     if (dig->output != NULL) {
+        SDL_SetAudioPostmixCallback(SDL_GetAudioStreamDevice(dig->output), SaturateOutput, NULL);
         SDL_ResumeAudioStreamDevice(dig->output);
     }
     return dig;
