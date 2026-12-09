@@ -243,3 +243,7 @@ The Mac renders at the full Retina backing resolution by default, with `[Modern]
 ## 2026-12-09 (macOS): a relative `/script=` is the launch folder's
 
 A relative `/script=` is made absolute against the launch directory in `main()` (`linux/winshim/main.cpp`, before any chdir, so Linux's `PIRATES_GAME_DIR` too), rather than recording the original cwd for `HeadlessScript.cpp`: no change to `src/`, Windows untouched. A script that cannot be opened is a script error (exit 3). `shot` paths and `/FXSLOAD` stay game-folder relative.
+
+## 2026-12-09 (macOS): DXVK loads the Vulkan library SDL uses
+
+`macos/dxvk-macos.patch`'s `vulkan_loader.cpp` tries `SDL_VULKAN_LIBRARY` before its own list, so DXVK and SDL's window use one Vulkan library. Before, the list ended at Homebrew's `libvulkan.1.dylib`, and the dev build ran DXVK on that loader instead of the one `run.sh` sets (the "two MoltenVKs" objc warning). The patch hash is part of `PIRATES_DXVK_KEY`, so the DXVK shader cache is discarded once.

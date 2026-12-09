@@ -453,10 +453,16 @@ index b706dca..7a4b4a1 100644
  #include <windows.h>
  #include <dlfcn.h>
 diff --git a/src/vulkan/vulkan_loader.cpp b/src/vulkan/vulkan_loader.cpp
-index f9d1e98..25d3069 100644
+index f9d1e98..18a8861 100644
 --- a/src/vulkan/vulkan_loader.cpp
 +++ b/src/vulkan/vulkan_loader.cpp
-@@ -7,13 +7,24 @@
+@@ -1,3 +1,5 @@
++#include <algorithm>
++#include <cstdlib>
+ #include <tuple>
+ 
+ #include "vulkan_loader.h"
+@@ -7,20 +9,45 @@
  #include "../util/util_string.h"
  #include "../util/util_win32_compat.h"
  
@@ -482,3 +488,25 @@ index f9d1e98..25d3069 100644
  #else
        "libvulkan.so",
        "libvulkan.so.1",
+ #endif
+     }};
+ 
+-    for (auto dllName : dllNames) {
++#ifdef __APPLE__
++    // The library SDL was told to use (SDL_VULKAN_LIBRARY, set by the game for the .app's MoltenVK, or by run.sh for the
++    // dev loader), so that the window's Vulkan and ours are one library; the names below are the fallbacks.
++    const char* given = std::getenv("SDL_VULKAN_LIBRARY");
++    std::array<const char*, DXVK_VK_LIB_COUNT + 1> candidates;
++    candidates[0] = given != nullptr && given[0] != '\0' ? given : nullptr;
++    std::copy(dllNames.begin(), dllNames.end(), candidates.begin() + 1);
++#else
++    const auto& candidates = dllNames;
++#endif
++
++    for (auto dllName : candidates) {
++      if (!dllName)
++        continue;
++
+       HMODULE library = LoadLibraryA(dllName);
+ 
+       if (!library)
