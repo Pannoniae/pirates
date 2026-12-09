@@ -247,3 +247,7 @@ A relative `/script=` is made absolute against the launch directory in `main()` 
 ## 2026-12-09 (macOS): DXVK loads the Vulkan library SDL uses
 
 `macos/dxvk-macos.patch`'s `vulkan_loader.cpp` tries `SDL_VULKAN_LIBRARY` before its own list, so DXVK and SDL's window use one Vulkan library. Before, the list ended at Homebrew's `libvulkan.1.dylib`, and the dev build ran DXVK on that loader instead of the one `run.sh` sets (the "two MoltenVKs" objc warning). The patch hash is part of `PIRATES_DXVK_KEY`, so the DXVK shader cache is discarded once.
+
+## 2026-12-09 (macOS): DXVK log and shader cache in ~/Library
+
+`SetMacEnvironment` (`linux/winshim/main.cpp`) sets `DXVK_LOG_PATH` to `~/Library/Logs/pirates64` and `DXVK_SHADER_CACHE_PATH` to `~/Library/Caches/pirates64/dxvk`, unless the user has set them, instead of the current directory (the player's game folder, or `/` from Finder) and `~/.cache/dxvk`. `run.sh` sets `DXVK_LOG_PATH` itself, so the dev build's log stays in `build/macos`.
