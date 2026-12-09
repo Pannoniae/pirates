@@ -161,7 +161,20 @@ Reuse `SdlHost` and `winshim`; the Mac deltas only:
 - Cursor and message boxes: already SDL in `SdlHost`.
 - **Rest of the engine**: the Linux patch (`gamebryo-linux.patch`) covers the clang/POSIX fixes (pointer-size casts, atomics, threads, `WIN32` define policy: the engine builds with `WIN32` defined, as Linux does); Mac needs only what Phase 0's compile test finds.
 
-## Phase 4 — Audio and movies (1 week)
+## Phase 4 — Audio and movies (1 week): DONE 2026-12-08
+
+**DONE 2026-12-08.** Result first: `miles_test` passes; `bink_test` decodes all 4 movies and fails only its real-time SDL-device sync checks; the game plays the two startup movies and reaches the main menu with sound recorded by the SDL disk driver. Nothing was heard by ear.
+
+- **miles_test: PASSED, 0 failed** (EOS callbacks once, from the mixer thread; loop counts; rate/position; wav streams; 3D pan/distance/cone/doppler; SDL device). `AIL_digital_latency` 47 ms.
+- **bink_test:** all 4 movies decode to the last frame, `ReadError` 0, exact pacing (60 frames / 2.00 s), sound reaches the mixer with correct volume scaling. **4 FAIL, all in the real-time SDL-device section:** sound lags the clock by 150-170 ms against a 100 ms limit, then the post-stall sound/picture checks. Likely cause: the SDL dummy/disk drivers run about 3% slower than real time on macOS (a 1069 ms sample took 1106 ms); unproven; real CoreAudio untested (confidence medium).
+- **In-game disk recording** (`SDL_AUDIO_DRIVER=disk`): 44100 Hz stereo F32, 60 s, peak 0.812, 0 clipped, per-second RMS deterministic between runs. Movie sound for the first ~14 s, a silent gap while the main menu loads (~14-19 s), then the menu music. Sound effects unconfirmed.
+- **Movies:** FFmpeg dylibs load through the rpath. Startup sequence (`PIRATES64_DEBUG=1` run with a temporary log of each `BinkOpen`, plus `shot` every 1.5 s, `build/macos/p4/order/`): `firaxis_logo.bik` opens at 0.1 s and runs to ~9 s (the young man tipping his hat, then the Firaxis Games chest/logo, fading out), `logos.bik` opens at 9.1 s (2K Games animation, still the 2K logo at 13 s), then no frame is presented for ~14.5-18.5 s (load; three `shot`s fell in it and were not taken), main menu from ~19 s. `PiratesOpening1/2.bik` play from `StartNewCareer` and `Pirates!.bik` from `ReplayIntroMovie` (main menu); none ran at startup. The hat-tipping scene is the first seconds of `Firaxis_Logo.bik`, not PiratesOpening. `g_bSkipIntro` skips the two startup movies.
+- **Fixes:** `linux/miles/CMakeLists.txt` (`miles_test` uses `SDL3_PREFIX`, falling back to `DEPS`; `BUILD_RPATH`; shared with Linux, Linux unchanged); `src/platform/MovieAndGamepad.cpp` (`BinkMovie::ShowFrame` calls `HeadlessCaptureFrame()` before `Present`, Linux and Mac only, so headless `shot` works during movies).
+- **Notes:** the SDL3 environment variable is `SDL_AUDIO_DRIVER` (not `SDL_AUDIODRIVER`, which the tests use and SDL3 ignores); `SDL_AUDIO_DISK_OUTPUT_FILE` sets the disk driver's path (default `sdlaudio.raw` in the cwd: point it under `build/`).
+- **Untested:** by ear; real CoreAudio (including the sync lag); in-game 3D sound; in-game playback of the movies not shown at startup (`PiratesOpening1/2`, `Pirates!.bik`).
+- **Open:** headless scripts cannot get past the main menu (Return and click do not start a game), which blocks testing 3D audio, in-game movies and the hang; a way to start a game from a script is needed.
+
+Plan as written, for reference:
 
 - Audio: `linux/miles` as is (own `mss.h`, software mixer on one SDL3 audio stream, dr_wav for PCM and IMA-ADPCM, dr_mp3 present but unused by these assets). CoreAudio is behind SDL3. Verify latency (`AIL_digital_latency`), EOS callbacks, loop counts and stream behaviour with `linux/miles/test`.
 - **3D**: Linux's Miles 9.3-style panning (constant-power, cones, doppler), identical to the modern Windows build in intent. In practice the game sends no velocity and z = 0, and sets the distance factor to 0.001 and doppler to 0.
@@ -218,6 +231,8 @@ Can affect Linux:
 - `linux/bink/CMakeLists.txt`: `FFMPEG_PREFIX` / `SDL3_PREFIX` / `FFMPEG_LIBRARIES` / `SDL3_LIBRARY`; `atomic` not linked on Apple.
 - `linux/d3dx/CMakeLists.txt`: `VKD3D_PREFIX`, `D3DX_VKD3D_ARCHIVE`; gcc -r + objcopy kept in the else branch.
 - `linux/tools/enginepatch.py`: adds apply-mac / save-mac only.
+- `linux/miles/CMakeLists.txt`: `miles_test` include/link path `SDL3_PREFIX` (falls back to `DEPS`) and `BUILD_RPATH`.
+- `src/platform/MovieAndGamepad.cpp`: `HeadlessCaptureFrame()` in `BinkMovie::ShowFrame` (Linux + Mac).
 
 Can affect Windows:
 
@@ -231,4 +246,5 @@ To run:
 
 ## Open questions
 
+- Headless scripts cannot start a game (Return and click on the main menu do nothing): needed to test 3D audio, in-game movies and the hang.
 - Signing flow in Phase 6: Xcode project vs scripted `codesign`/`notarytool` (Xcode was the earlier choice, from before the Linux CMake base).

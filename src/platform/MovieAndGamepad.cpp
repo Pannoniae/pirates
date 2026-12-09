@@ -34,6 +34,7 @@
 #include "render/Widescreen.h"
 #include "ui/FFont.h"
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#include "platform/HeadlessScript.h"
 #include "platform/SdlHost.h"
 #endif
 
@@ -353,6 +354,10 @@ bool BinkMovie::ShowFrame() {
         g_spInterfaceCamera->Click();
         ClearHudNodes(false);
     }
+#endif
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    // The movie never goes through RenderFrame, so a headless `shot` is taken here, before the Present.
+    HeadlessCaptureFrame();
 #endif
     GetD3DDevice()->Present(NULL, NULL, NULL, NULL);
 nextFrame:
