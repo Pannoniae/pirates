@@ -7,6 +7,7 @@ Features
 
 Fixes (always on)
 - Fixed the sea reflecting only the sky at Water Detail 2 and 3. Ships, ports and clouds show in the water again. (game)
+- Fixed textures at sea and in land battles turning blocky up close, depending on where you'd been before. (game)
 
 == 1.1 (2026-12-08) ==
 

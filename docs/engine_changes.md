@@ -359,8 +359,8 @@ cache and the next LINEAR request is real. Oracle: the original is POINT in sail
 LINEAR in tavern, shipwright, town menu. Ours: `NiD3DRenderState::ReapplyCachedStates()` (new) sends the cached
 render, stage and sampler states to the device after effect creation (NiD3DXEffectFactory) and validation
 (NiD3DXEffectTechnique, which also validates without the state manager): LINEAR everywhere, what the game asks for.
-**Open decision for the user**: keep LINEAR (a visual fix, then under PIRATES_BUGFIX with a changelog line) or
-reproduce the original's accidental POINT.
+**Decided (user, 2026-12-09): keep LINEAR**, not the original's accidental POINT ("Whatever we can, we should filter
+properly"). The engine is built only for the modern build, so no PIRATES_BUGFIX guard; changelog line in 1.2.
 Proven 2026-11-13 (NOTES, render lane third round): the same leftovers are the original's CLAMP addressing on samplers
 0..3, stage 1 PROJECTED (dance) and FOGENABLE TRUE with black table fog (sneak menu). With
 `ms_bResyncAfterD3DX = false` (test runs: `PIRATES_D3DX_RESYNC=0` under /headlesstest) and §15, five views match the
