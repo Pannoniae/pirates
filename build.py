@@ -92,6 +92,10 @@ def mac(args, verbose=False):
     # the macOS additions (macos/gamebryo-macos.patch, all under __aarch64__), skipped when already in
     if subprocess.run([sys.executable, str(ROOT / 'linux/tools/enginepatch.py'), 'apply-mac'], cwd=ROOT).returncode:
         sys.exit('engine: apply-mac failed')
+    # DXVK (patched, so not checked in): built into build/macos-deps/dxvk, a no-op when its hash stamp is current
+    if not os.environ.get('CMAKE_ARGS', '').count('DXVK_PREFIX'):
+        if subprocess.run(['bash', str(ROOT / 'macos/deps/build-deps.sh'), 'dxvk'], cwd=ROOT).returncode:
+            sys.exit('dxvk: build failed (needs git, meson, ninja, glslang; network the first time)')
     out = ROOT / 'build' / 'macos'
     ninja = shutil.which('ninja')
     if not (out / ('build.ninja' if ninja else 'Makefile')).exists():

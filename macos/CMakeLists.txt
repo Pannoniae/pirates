@@ -12,7 +12,7 @@ set(LINUX ${ROOT}/linux)
 
 # Third-party libraries: <PIRATES_MAC_DEPS>/<library>/{include,lib}, made by macos/deps/build-deps.sh. A library that is
 # not there is taken from Homebrew when PIRATES_MAC_HOMEBREW is set (headers and shared libraries only; the dev stopgap).
-set(PIRATES_MAC_DEPS ${ROOT}/third_party/macos-arm64 CACHE PATH "arm64 SDL3, FFmpeg, vkd3d-shader, DXVK, MoltenVK, Vulkan loader")
+set(PIRATES_MAC_DEPS ${ROOT}/third_party/macos-arm64 CACHE PATH "arm64 SDL3, FFmpeg, vkd3d-shader, MoltenVK, Vulkan loader")
 set(PIRATES_MAC_HOMEBREW "" CACHE PATH "fallback prefix (e.g. /opt/homebrew) for a library missing from PIRATES_MAC_DEPS; empty for none")
 set(WINE_INCLUDE ${ROOT}/build/macos-deps/wine/include/wine/windows CACHE PATH
     "Wine's Windows SDK headers (macos/deps/wine-headers.sh)")
@@ -33,7 +33,10 @@ endmacro()
 pirates_dep(SDL3 SDL3)
 pirates_dep(FFMPEG ffmpeg)
 pirates_dep(VKD3D vkd3d-shader)
-pirates_dep(DXVK dxvk)
+# DXVK is the one patched library: built at build time into build/macos-deps/dxvk (build.py --mac, macos/deps/build-deps.sh dxvk).
+if(NOT DEFINED DXVK_PREFIX)
+  set(DXVK_PREFIX ${ROOT}/build/macos-deps/dxvk)
+endif()
 pirates_dep(MOLTENVK moltenvk)
 pirates_dep(VULKAN vulkan-loader)
 set(DEPS ${PIRATES_MAC_DEPS})

@@ -5,9 +5,13 @@
 #     SDL3/          dylib       release-3.4.22  (as linux/docker/Dockerfile)
 #     ffmpeg/        dylibs      n7.1.1          Bink decode only, LGPL, as the Dockerfile's configure line
 #     vkd3d-shader/  static .a   vkd3d-2.2       HLSL compiler behind linux/d3dx (D3DXCompileShader, .fx)
-#     dxvk/          dylib       v3.1.1          d3d9 only + macos/dxvk-macos.patch, built against SDL3/ above
 #     moltenvk/      dylib+json  v1.4.2          OFFICIAL RELEASE ARTIFACT (sha256 pinned), thinned to arm64
 #     vulkan-loader/ dylib       sdk-1.4.363.0   built from source (small, plain CMake)
+#
+# DXVK is NOT in third_party: it is the one library we patch, so it is built at build time from the pinned commit +
+# macos/dxvk-macos.patch into build/macos-deps/dxvk (the cache; `build-deps.sh dxvk`, run by build.py --mac), keyed by a
+# hash of the pinned commit, the patch, the recipe (build_dxvk below) and the SDL3 commit. v3.1.1, d3d9 only, built
+# against third_party/macos-arm64/SDL3. Needs git, meson, ninja, glslang (Homebrew) and network on the first build.
 #
 # Layout: one directory per library with the usual include/ + lib/ (+ lib/pkgconfig with a relocatable prefix), so a
 # CMake/pkg-config consumer needs only the directory. In the repo (like third_party/SDL3 etc.) so a clone builds
@@ -23,7 +27,7 @@
 # cmake, autoconf, automake, pkg-config. Xcode command line tools. Not linked against: nothing from Homebrew goes
 # into the outputs. Sources and scratch go to build/macos-deps/ (gitignored). Each library is idempotent via a stamp.
 #
-# usage: macos/deps/build-deps.sh [lib ...]      (default: all; libs: sdl3 ffmpeg widl vkd3d dxvk moltenvk vkloader)
+# usage: macos/deps/build-deps.sh [lib ...]      (default: all but dxvk; libs: sdl3 ffmpeg widl vkd3d moltenvk vkloader; dxvk on request)
 #        macos/deps/build-deps.sh verify         (only the checks)
 set -euo pipefail
 
@@ -32,6 +36,7 @@ HERE="$ROOT/macos/deps"
 OUT="$ROOT/third_party/macos-arm64"
 WORK="$ROOT/build/macos-deps"
 SRC="$WORK/src"
+DXVK_OUT="${DXVK_OUT:-$WORK/dxvk}"
 STAMPS="$WORK/stamps"
 JOBS="$(sysctl -n hw.ncpu)"
 
@@ -188,8 +193,13 @@ build_vkd3d() {
 
 # ---------------------------------------------------------------- DXVK (d3d9 only) against our SDL3
 build_dxvk() {
-  build_sdl3
-  local key="$DXVK_SHA-$(shasum -a 256 "$HERE/../dxvk-macos.patch" | cut -c1-12)-$SDL_SHA" dest="$OUT/dxvk"
+  local m; for m in git meson ninja glslangValidator; do
+    command -v "$m" >/dev/null || { echo "dxvk: '$m' not found (brew install meson ninja glslang git)" >&2; exit 1; }
+  done
+  [ -f "$OUT/SDL3/lib/pkgconfig/sdl3.pc" ] || build_sdl3
+  # key: pinned commit, patch content, this recipe (the text of this function), the SDL3 it links
+  local recipe; recipe="$(sed -n '/^build_dxvk() {/,/^}/p' "${BASH_SOURCE[0]}" | shasum -a 256 | cut -c1-12)"
+  local key="$DXVK_SHA-$(shasum -a 256 "$HERE/../dxvk-macos.patch" | cut -c1-12)-$recipe-$SDL_SHA" dest="$DXVK_OUT"
   need dxvk "$key" "$dest/lib" || return 0
   clone https://github.com/doitsujin/dxvk "$DXVK_TAG" "$DXVK_SHA" "$SRC/dxvk" --recurse-submodules --shallow-submodules
   rm -rf "$dest"
@@ -263,7 +273,7 @@ verify() {
     awk -v m="$minos" 'BEGIN{split(m,a,".");exit !(a[1]+0<12 || (a[1]+0==12 && a[2]+0==0))}' || { echo "  BAD minos"; bad=1; }
     case "$id" in @rpath/*) ;; *) echo "  BAD install name"; bad=1;; esac
     if otool -L "$f" | tail -n +2 | grep -E '/opt/homebrew|/usr/local|/Users/' ; then echo "  BAD links a non-system path"; bad=1; fi
-  done < <(find "$OUT" -name '*.dylib')
+  done < <(find "$OUT" $( [ -d "$DXVK_OUT/lib" ] && echo "$DXVK_OUT" ) -name '*.dylib')
   while IFS= read -r f; do
     local arch minos
     arch="$(lipo -archs "$f")"
@@ -278,7 +288,7 @@ verify() {
   [ $bad = 0 ] && echo "verify: OK" || { echo "verify: FAILED"; return 1; }
 }
 
-targets=("$@"); [ ${#targets[@]} -gt 0 ] || targets=(sdl3 ffmpeg vkd3d dxvk moltenvk vkloader verify)
+targets=("$@"); [ ${#targets[@]} -gt 0 ] || targets=(sdl3 ffmpeg vkd3d moltenvk vkloader verify)
 for t in "${targets[@]}"; do
   case "$t" in
     sdl3) build_sdl3;; ffmpeg) build_ffmpeg;; widl) build_widl;; vkd3d) build_vkd3d;; dxvk) build_dxvk;;
