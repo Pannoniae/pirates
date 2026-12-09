@@ -217,6 +217,17 @@ int main(int argc, char** argv) {
         ::signal(signal, CrashSignal);
     }
 
+    // A relative /script= is the launch folder's, not the game folder's (entered below): make it absolute first.
+    static std::string s_scriptArgument;
+    for (int i = 1; i < argc; ++i) {
+        char launch[4096];
+        if (strncmp(argv[i], "/script=", 8) == 0 && argv[i][8] != '/' && argv[i][8] != '\0' &&
+            getcwd(launch, sizeof(launch)) != NULL) {
+            s_scriptArgument = std::string("/script=") + launch + "/" + (argv[i] + 8);
+            argv[i] = (char*)s_scriptArgument.c_str();
+        }
+    }
+
     const char* folder = getenv("PIRATES_GAME_DIR");
     if (folder != NULL && folder[0] != '\0' && chdir(folder) != 0) {
         fprintf(stderr, "pirates64: cannot enter PIRATES_GAME_DIR %s\n", folder);

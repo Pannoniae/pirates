@@ -469,7 +469,7 @@ void StartHeadlessScript(HWND window, const char* commandLine) {
     path[length] = '\0';
     FILE* file = fopen(path, "r");
     if (file == NULL) {
-        HeadlessLog("headless: cannot open %s", path);
+        HeadlessFail("cannot open script", path);  // exit code 3, not a silent run without input
         return;
     }
     int capacity = 64;

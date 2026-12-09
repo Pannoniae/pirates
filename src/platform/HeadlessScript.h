@@ -40,6 +40,9 @@
 // The script's gamepad is an SDL virtual pad, attached when the pads start (platform/Gamepad.cpp) and the only pad a
 // /headlesstest run reads (none of the machine's own); its rumble is written as "headless: pad rumble <low> <high>".
 // Key names also take "console" (the console's key, VK_OEM_3).
+// A relative /script= path is taken against the folder the game was launched from (the winshim makes it absolute
+// before it enters the game folder); a script that cannot be opened is a script error (exit code 3). The paths
+// inside the script stay relative to the game folder: `shot` files, and /FXSLOAD.
 // <ms> is the time since the script started; "+<ms>" is the time after the previous action. Each action is
 // written to the debugger output ("headless: ...").
 // The signals are raised from outside, by a debugger breakpoint at the event waited for, e.g.

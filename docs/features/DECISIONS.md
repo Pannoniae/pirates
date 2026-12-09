@@ -239,3 +239,7 @@ User: DXVK, the only library we patch, is no longer checked in prebuilt. `python
 ## 2026-12-08 (macOS): render scale and the DXVK cache key
 
 The Mac renders at the full Retina backing resolution by default, with `[Modern] RenderScale` (default 1.0, clamped 0.25-1.0) to render smaller and let DXVK upscale on Present; this replaces the interim point-size rendering. The DXVK shader-cache version includes the first 12 hex of `macos/dxvk-macos.patch`'s sha256 (`PIRATES_DXVK_KEY`), so a patch change discards caches written by an older patch (stale SPIR-V had kept the grey sea and terrain after the depth-compare fix).
+
+## 2026-12-09 (macOS): a relative `/script=` is the launch folder's
+
+A relative `/script=` is made absolute against the launch directory in `main()` (`linux/winshim/main.cpp`, before any chdir, so Linux's `PIRATES_GAME_DIR` too), rather than recording the original cwd for `HeadlessScript.cpp`: no change to `src/`, Windows untouched. A script that cannot be opened is a script error (exit 3). `shot` paths and `/FXSLOAD` stay game-folder relative.
