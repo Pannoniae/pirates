@@ -29,6 +29,13 @@ BOOL SdlIsForeground();
 void SdlRaiseWindow();
 BOOL SdlGetClientRect(RECT* rect);  // in pixels, as the back buffer is
 BOOL SdlGetWindowRect(RECT* rect);
+#if defined(PIRATES_MACOS)
+// The window's drawable in pixels as it will be (a desktop full screen asked for counts), and Config.ini's [Modern]
+// RenderScale: the share of that the back buffer is (WinMain.cpp); DXVK's Present stretches it to the drawable.
+bool SdlGetBackingSize(int* width, int* height);
+extern float g_renderScale;
+#endif
+
 BOOL SdlClientToScreen(POINT* point);
 BOOL SdlScreenToClient(POINT* point);
 // Keeps the mouse inside the window, or lets it go.

@@ -28,6 +28,9 @@ static std::deque<MSG> s_queue;
 static SHORT (*s_keyHook)(int virtualKey);
 
 bool g_bSteamKeyboard = true;
+#if defined(PIRATES_MACOS)
+float g_renderScale = 1.0f;
+#endif
 // SdlBeginTextEntry calls not yet ended.
 static int s_textEntryDepth;
 
@@ -573,6 +576,14 @@ static bool CoversDisplay(int x, int y, int width, int height) {
            bounds.y == y && bounds.w == width && bounds.h == height;
 }
 
+#if defined(PIRATES_MACOS)
+// Pixels per point of the window's display (2 on a Retina one). The game's sizes are pixels, SDL's are points.
+static float PixelDensity() {
+    float density = s_window != NULL ? SDL_GetWindowPixelDensity(s_window) : 0.0f;
+    return density >= 1.0f ? density : 1.0f;
+}
+#endif
+
 void SdlPlaceWindow(int x, int y, int width, int height, bool move, bool resize) {
     if (s_window == NULL) {
         return;
@@ -602,6 +613,11 @@ void SdlPlaceWindow(int x, int y, int width, int height, bool move, bool resize)
         s_bFullscreenDesktop = false;
     }
     if (resize) {
+#if defined(PIRATES_MACOS)
+        // A size that is not a monitor's (which is in points already) is the client area in pixels.
+        width = (int)lroundf((float)width / PixelDensity());
+        height = (int)lroundf((float)height / PixelDensity());
+#endif
         SDL_SetWindowSize(s_window, width, height);
     }
     if (move) {
@@ -630,13 +646,9 @@ HWND SdlCreateWindow(const char* title, const RECT* frame, bool bordered, bool r
     }
     // SDL_WINDOW_VULKAN: Direct3D is DXVK, which makes its Vulkan surface on this window.
     SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN;
-#if !defined(PIRATES_MACOS)
-    // Not on macOS: every size the game asks for is in pixels and SDL_SetWindowSize takes points, so on a Retina
-    // display the game's pixel size doubled each time it read the window back. There the drawable is the window's
-    // size in points and the compositor scales it up (render scale 1 of the points; a finer backing is Phase 3's
-    // render scale work).
+    // On macOS the game's sizes are pixels and SDL's are points: SdlPlaceWindow converts, and SdlGetClientRect and the
+    // mouse are in pixels (the drawable, which DXVK's swapchain takes the size of).
     flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
-#endif
     if (resizable) {
         flags |= SDL_WINDOW_RESIZABLE;
     }
@@ -788,6 +800,22 @@ BOOL SdlGetClientRect(RECT* rect) {
     SetRect(rect, 0, 0, width, height);
     return s_window != NULL;
 }
+
+#if defined(PIRATES_MACOS)
+bool SdlGetBackingSize(int* width, int* height) {
+    if (s_window == NULL) {
+        return false;
+    }
+    SDL_Rect bounds;
+    if (s_bFullscreenDesktop && SDL_GetDisplayBounds(SDL_GetDisplayForWindow(s_window), &bounds)) {
+        // The desktop full screen the window has asked for (it may not have arrived yet): the display, not the window.
+        *width = (int)lroundf((float)bounds.w * PixelDensity());
+        *height = (int)lroundf((float)bounds.h * PixelDensity());
+        return true;
+    }
+    return SDL_GetWindowSizeInPixels(s_window, width, height);
+}
+#endif
 
 BOOL SdlGetWindowRect(RECT* rect) {
     int x = 0, y = 0, width = 0, height = 0;

@@ -40,6 +40,41 @@ index e0f77eb..1e9a715 100644
            } break;
  
            case ir::LegacySamplerStateLayout::eDrefScale: {
+diff --git a/src/d3d9/d3d9_util.cpp b/src/d3d9/d3d9_util.cpp
+--- a/src/d3d9/d3d9_util.cpp
++++ b/src/d3d9/d3d9_util.cpp
+@@ -136,6 +136,14 @@
+   }
+ 
+ 
++#ifdef __APPLE__
++  // Metal always restarts a strip at the maximum index and MoltenVK warns when a pipeline says otherwise; D3D9 has no
++  // restart (an index of 0xFFFF / 0xFFFFFFFF is a vertex), which Metal cannot do for a strip anyway: say so.
++  constexpr bool STRIP_RESTART = true;
++#else
++  constexpr bool STRIP_RESTART = false;
++#endif
++
+   DxvkInputAssemblyState DecodeInputAssemblyState(D3DPRIMITIVETYPE type) {
+     switch (type) {
+       default:
+@@ -149,13 +157,13 @@
+         return DxvkInputAssemblyState(VK_PRIMITIVE_TOPOLOGY_LINE_LIST, false);
+ 
+       case D3DPT_LINESTRIP:
+-        return DxvkInputAssemblyState(VK_PRIMITIVE_TOPOLOGY_LINE_STRIP, false);
++        return DxvkInputAssemblyState(VK_PRIMITIVE_TOPOLOGY_LINE_STRIP, STRIP_RESTART);
+ 
+       case D3DPT_TRIANGLESTRIP:
+-        return DxvkInputAssemblyState(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, false);
++        return DxvkInputAssemblyState(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, STRIP_RESTART);
+ 
+       case D3DPT_TRIANGLEFAN:
+-        return DxvkInputAssemblyState(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN, false);
++        return DxvkInputAssemblyState(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN, STRIP_RESTART);
+     }
+   }
+ 
 diff --git a/src/d3d9/meson.build b/src/d3d9/meson.build
 index 53d23a6..387ff4c 100644
 --- a/src/d3d9/meson.build
@@ -271,6 +306,42 @@ index 1b0263e..258aa08 100644
      VkExtensionProperties khrSurface                  = vk::makeExtension(VK_KHR_SURFACE_EXTENSION_NAME);
      VkExtensionProperties khrSurfaceMaintenance1      = vk::makeExtension(VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
    };
+diff --git a/src/dxvk/dxvk_swapchain_blitter.cpp b/src/dxvk/dxvk_swapchain_blitter.cpp
+--- a/src/dxvk/dxvk_swapchain_blitter.cpp
++++ b/src/dxvk/dxvk_swapchain_blitter.cpp
+@@ -805,6 +805,9 @@
+ 
+     VkPipelineInputAssemblyStateCreateInfo iaState = { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
+     iaState.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
++#ifdef __APPLE__
++    iaState.primitiveRestartEnable = VK_TRUE;  // Metal restarts strips; MoltenVK warns otherwise
++#endif
+ 
+     VkPipelineColorBlendAttachmentState cbAttachment = { };
+     cbAttachment.blendEnable = VK_TRUE;
+diff --git a/src/dxvk/hud/dxvk_hud_item.cpp b/src/dxvk/hud/dxvk_hud_item.cpp
+--- a/src/dxvk/hud/dxvk_hud_item.cpp
++++ b/src/dxvk/hud/dxvk_hud_item.cpp
+@@ -506,6 +506,9 @@
+ 
+     VkPipelineInputAssemblyStateCreateInfo iaState = { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
+     iaState.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
++#ifdef __APPLE__
++    iaState.primitiveRestartEnable = VK_TRUE;  // Metal restarts strips; MoltenVK warns otherwise
++#endif
+ 
+     VkPipelineColorBlendAttachmentState cbAttachment = { };
+     cbAttachment.blendEnable = VK_TRUE;
+@@ -1133,6 +1136,9 @@
+ 
+     VkPipelineInputAssemblyStateCreateInfo iaState = { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
+     iaState.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
++#ifdef __APPLE__
++    iaState.primitiveRestartEnable = VK_TRUE;  // Metal restarts strips; MoltenVK warns otherwise
++#endif
+ 
+     VkPipelineColorBlendAttachmentState cbAttachment = { };
+     cbAttachment.blendEnable = VK_TRUE;
 diff --git a/src/util/util_env.cpp b/src/util/util_env.cpp
 index 556327c..b49c29e 100644
 --- a/src/util/util_env.cpp

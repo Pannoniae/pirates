@@ -276,6 +276,11 @@ static const char* const CONFIG_DUEL_LENIENCY = "DuelLeniency";
 // The on-screen keyboard at a name field, in [Modern]: platform/SdlHost.h's g_bSteamKeyboard.
 static const char* const CONFIG_STEAM_KEYBOARD = "SteamKeyboard";
 #endif
+#if defined(PIRATES_MACOS)
+// The back buffer's share of the window's drawable (the Retina backing resolution) in borderless mode, in [Modern]:
+// platform/SdlHost.h's g_renderScale. 1 is the full backing resolution, less is rendered smaller and stretched.
+static const char* const CONFIG_RENDER_SCALE = "RenderScale";
+#endif
 // Steam told the game is Sid Meier's Pirates!, in [Modern]: platform/SteamPresence.h's g_bSteamPresence.
 static const char* const CONFIG_STEAM_PRESENCE = "SteamPresence";
 // The dance's audio offset, in [Modern]: dance/Dance.h's g_danceAudioOffsetMs (ms the sound takes past Miles's own
@@ -901,6 +906,14 @@ static void LoadModernOptions(IniFile* ini, const String& path) {
         missing = true;
     }
 #endif
+#if defined(PIRATES_MACOS)
+    float scale;
+    if (ini->GetFloat(CONFIG_RENDER_SCALE, &scale)) {
+        g_renderScale = scale < 0.25f ? 0.25f : scale > 1.0f ? 1.0f : scale;
+    } else {
+        missing = true;
+    }
+#endif
     if (missing) {
         WriteModernOptions(ini);
         ini->Save(path.m_chars, false);
@@ -938,6 +951,9 @@ static void WriteModernOptions(IniFile* ini) {
     WriteConfigInt(ini, CONFIG_DUEL_LENIENCY, g_duelLeniency);
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     WriteConfigBool(ini, CONFIG_STEAM_KEYBOARD, g_bSteamKeyboard);
+#endif
+#if defined(PIRATES_MACOS)
+    WriteConfigFloat(ini, CONFIG_RENDER_SCALE, g_renderScale);
 #endif
 }
 
@@ -1327,6 +1343,9 @@ static void FitWindowToResolution(int width, int height) {
 // during a drag: Windows' modal sizing loop holds the thread.
 static void OnWindowResized(HWND hWnd) {
     if (g_windowMode != WMODE_Windowed || s_bFittingWindow || s_bInSizeMove || g_spRenderer == NULL ||
+#if defined(PIRATES_MACOS)
+        g_bHeadlessTest ||
+#endif
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         SdlIsMinimized()) {
 #else
@@ -1674,6 +1693,21 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 #endif
     g_versionText = g_app.m_version.text;
     g_bUpdate = strstr(lpCmdLine, "/UPDATE") != NULL;
+#if defined(PIRATES_MACOS)
+    // (A scripted run's hidden window is windowed, its drawable the Config.ini size: the scale applies there too, so
+    // that it can be tested.)
+    if (g_windowMode == WMODE_Borderless || g_bHeadlessTest) {
+        // The back buffer is the drawable (Retina backing pixels) times RenderScale, whatever Config.ini's size was.
+        int backingWidth, backingHeight;
+        if (SdlGetBackingSize(&backingWidth, &backingHeight) && backingWidth > 0 && backingHeight > 0) {
+            g_windowWidth = (int)lroundf((float)backingWidth * g_renderScale);
+            g_windowHeight = (int)lroundf((float)backingHeight * g_renderScale);
+            g_frustumWindowWidth = g_windowWidth;
+        }
+        OutputMainRemarksF(RL_Info, "Render scale %.2f: drawable %d x %d, back buffer %d x %d", g_renderScale,
+                           backingWidth, backingHeight, g_windowWidth, g_windowHeight);
+    }
+#endif
 #ifdef PIRATES_MODERN
     StartSteamPresence();
     // Borderless is a popup window (g_bFullscreen) over a windowed device: only exclusive mode makes a full-screen one.
