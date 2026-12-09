@@ -235,3 +235,7 @@ Then, macOS Phase 3 (platform, 2026-12-08): the macOS config is always `~/Librar
 ## 2026-12-08 (macOS): DXVK is built at build time, not checked in
 
 User: DXVK, the only library we patch, is no longer checked in prebuilt. `python build.py --mac` builds it from the pinned v3.1.1 commit + `macos/dxvk-macos.patch` into `build/macos-deps/dxvk`, cached by a hash of commit, patch, recipe and SDL3. Why: the patch is then the single source of truth (no binary that can drift from it), and Linux already builds DXVK from source (in Docker). SDL3, FFmpeg, vkd3d-shader, MoltenVK and the Vulkan loader stay prebuilt in `third_party/macos-arm64/`. Reverses "prebuilt checked in" for DXVK only.
+
+## 2026-12-08 (macOS): render scale and the DXVK cache key
+
+The Mac renders at the full Retina backing resolution by default, with `[Modern] RenderScale` (default 1.0, clamped 0.25-1.0) to render smaller and let DXVK upscale on Present; this replaces the interim point-size rendering. The DXVK shader-cache version includes the first 12 hex of `macos/dxvk-macos.patch`'s sha256 (`PIRATES_DXVK_KEY`), so a patch change discards caches written by an older patch (stale SPIR-V had kept the grey sea and terrain after the depth-compare fix).

@@ -206,11 +206,13 @@ build_dxvk() {
   ( cd "$SRC/dxvk"
     git apply "$HERE/../dxvk-macos.patch"
     # Only our SDL3 (pkg-config), not Homebrew's. macOS-12 deployment target via the env/flags above.
+    # The patch's hash goes into DXVK's shader-cache version so a cache written by an older patch is discarded.
+    local pkey; pkey="$(shasum -a 256 "$HERE/../dxvk-macos.patch" | cut -c1-12)"
     PKG_CONFIG_PATH="$OUT/SDL3/lib/pkgconfig" \
     meson setup b --buildtype=release --prefix="$dest" --libdir=lib \
       -Dnative_sdl3=enabled -Dnative_sdl2=disabled -Dnative_glfw=disabled \
       -Denable_d3d8=false -Denable_d3d9=true -Denable_d3d10=false -Denable_d3d11=false -Denable_dxgi=false \
-      -Dc_args="$MINVER" -Dcpp_args="$MINVER" -Dc_link_args="$MINVER" -Dcpp_link_args="$MINVER"
+      -Dc_args="$MINVER" -Dcpp_args="$MINVER -DPIRATES_DXVK_KEY=\\\"$pkey\\\"" -Dc_link_args="$MINVER" -Dcpp_link_args="$MINVER"
     ninja -C b
     ninja -C b install )
   for f in "$dest"/lib/*.dylib; do [ -L "$f" ] || fix_id "$f"; done

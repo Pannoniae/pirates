@@ -41,9 +41,10 @@ index e0f77eb..1e9a715 100644
  
            case ir::LegacySamplerStateLayout::eDrefScale: {
 diff --git a/src/d3d9/d3d9_util.cpp b/src/d3d9/d3d9_util.cpp
+index 037b9d4..500401d 100644
 --- a/src/d3d9/d3d9_util.cpp
 +++ b/src/d3d9/d3d9_util.cpp
-@@ -136,6 +136,14 @@
+@@ -136,6 +136,14 @@ namespace dxvk {
    }
  
  
@@ -58,7 +59,7 @@ diff --git a/src/d3d9/d3d9_util.cpp b/src/d3d9/d3d9_util.cpp
    DxvkInputAssemblyState DecodeInputAssemblyState(D3DPRIMITIVETYPE type) {
      switch (type) {
        default:
-@@ -149,13 +157,13 @@
+@@ -149,13 +157,13 @@ namespace dxvk {
          return DxvkInputAssemblyState(VK_PRIMITIVE_TOPOLOGY_LINE_LIST, false);
  
        case D3DPT_LINESTRIP:
@@ -306,10 +307,52 @@ index 1b0263e..258aa08 100644
      VkExtensionProperties khrSurface                  = vk::makeExtension(VK_KHR_SURFACE_EXTENSION_NAME);
      VkExtensionProperties khrSurfaceMaintenance1      = vk::makeExtension(VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
    };
+diff --git a/src/dxvk/dxvk_shader_cache.cpp b/src/dxvk/dxvk_shader_cache.cpp
+index 0bec839..85eaebf 100644
+--- a/src/dxvk/dxvk_shader_cache.cpp
++++ b/src/dxvk/dxvk_shader_cache.cpp
+@@ -5,6 +5,15 @@
+ 
+ #include "../util/util_time.h"
+ 
++// The cache holds compiled shaders; patched translation (macos/dxvk-macos.patch) must not reuse a cache written before
++// the patch changed, so build-deps.sh passes a hash of the patch as PIRATES_DXVK_KEY (stale cached SPIR-V once kept the
++// depth-compare typing that the patch removes: grey ocean and terrain).
++#ifdef PIRATES_DXVK_KEY
++#define DXVK_CACHE_VERSION DXVK_VERSION "+" PIRATES_DXVK_KEY
++#else
++#define DXVK_CACHE_VERSION DXVK_VERSION
++#endif
++
+ namespace dxvk {
+ 
+   DxvkShaderCache::Instance DxvkShaderCache::s_instance;
+@@ -186,7 +195,7 @@ namespace dxvk {
+ 
+     LutHeader header = { };
+     header.magic = { 'D', 'X', 'V', 'K' };
+-    header.versionString = DXVK_VERSION;
++    header.versionString = DXVK_CACHE_VERSION;
+ 
+     if (!writeHeader(m_lutFile, header)) {
+       Logger::warn(str::format("Failed to write cache header: ", path + m_filePaths.lutFile));
+@@ -209,9 +218,9 @@ namespace dxvk {
+       return false;
+     }
+ 
+-    if (header.versionString != DXVK_VERSION) {
++    if (header.versionString != DXVK_CACHE_VERSION) {
+       Logger::warn(str::format("Cache was created with DXVK version ", header.versionString,
+-        ", but current version is ", DXVK_VERSION, ". Discarding old cache."));
++        ", but current version is ", DXVK_CACHE_VERSION, ". Discarding old cache."));
+       return false;
+     }
+ 
 diff --git a/src/dxvk/dxvk_swapchain_blitter.cpp b/src/dxvk/dxvk_swapchain_blitter.cpp
+index 1bcdafa..5ef3e08 100644
 --- a/src/dxvk/dxvk_swapchain_blitter.cpp
 +++ b/src/dxvk/dxvk_swapchain_blitter.cpp
-@@ -805,6 +805,9 @@
+@@ -805,6 +805,9 @@ namespace dxvk {
  
      VkPipelineInputAssemblyStateCreateInfo iaState = { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
      iaState.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
@@ -320,9 +363,10 @@ diff --git a/src/dxvk/dxvk_swapchain_blitter.cpp b/src/dxvk/dxvk_swapchain_blitt
      VkPipelineColorBlendAttachmentState cbAttachment = { };
      cbAttachment.blendEnable = VK_TRUE;
 diff --git a/src/dxvk/hud/dxvk_hud_item.cpp b/src/dxvk/hud/dxvk_hud_item.cpp
+index 39098ab..da56796 100644
 --- a/src/dxvk/hud/dxvk_hud_item.cpp
 +++ b/src/dxvk/hud/dxvk_hud_item.cpp
-@@ -506,6 +506,9 @@
+@@ -506,6 +506,9 @@ namespace dxvk::hud {
  
      VkPipelineInputAssemblyStateCreateInfo iaState = { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
      iaState.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
@@ -332,7 +376,7 @@ diff --git a/src/dxvk/hud/dxvk_hud_item.cpp b/src/dxvk/hud/dxvk_hud_item.cpp
  
      VkPipelineColorBlendAttachmentState cbAttachment = { };
      cbAttachment.blendEnable = VK_TRUE;
-@@ -1133,6 +1136,9 @@
+@@ -1133,6 +1136,9 @@ namespace dxvk::hud {
  
      VkPipelineInputAssemblyStateCreateInfo iaState = { VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO };
      iaState.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
