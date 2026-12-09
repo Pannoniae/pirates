@@ -636,6 +636,11 @@ void SdlSetWindowBorder(bool bordered, bool resizable) {
 
 void SdlSetMinimumSize(int width, int height) {
     if (s_window != NULL) {
+#if defined(PIRATES_MACOS)
+        // The game's sizes are pixels, SDL's points.
+        width = (int)lroundf((float)width / PixelDensity());
+        height = (int)lroundf((float)height / PixelDensity());
+#endif
         SDL_SetWindowMinimumSize(s_window, width, height);
     }
 }
@@ -997,6 +1002,13 @@ bool SdlGetMonitorRects(HMONITOR monitor, RECT* whole, RECT* work) {
     }
     return true;
 }
+
+#if defined(PIRATES_MACOS)
+float SdlGetMonitorPixelDensity(HMONITOR monitor) {
+    const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode((SDL_DisplayID)(uintptr_t)monitor);
+    return mode != NULL && mode->pixel_density >= 1.0f ? mode->pixel_density : 1.0f;
+}
+#endif
 
 bool SdlGetDesktopMode(HMONITOR monitor, int* width, int* height, int* refreshRate) {
     SDL_DisplayID display = monitor != NULL ? (SDL_DisplayID)(uintptr_t)monitor : SDL_GetPrimaryDisplay();

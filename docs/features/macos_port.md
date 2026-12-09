@@ -1,5 +1,61 @@
 # Native macOS (arm64) build — plan (draft for iteration)
 
+## Open items
+
+Single list of open items; update it when an item is done (tick it, add date) or added.
+
+**Needs the user (manual)**
+
+- [ ] Cmd as Ctrl and Cmd+Q: test by hand (→ Phase 3, Keyboard)
+- [ ] Folder picker (`SDL_ShowOpenFolderDialog`): first run, invalid folder, re-prompt (→ Phase 3, Game folder)
+- [ ] Real borderless fullscreen and render scale (other scales too) (→ Phase 4 follow-ups, Render scale)
+- [ ] Real mouse path (not the scripted mouse) at fullscreen and at a render scale (→ Phase 4 follow-ups, Render scale)
+- [ ] Listen by ear and on real CoreAudio, including the bink_test sync lag (150-170 ms vs 100 ms; dummy/disk-driver cause unproven) (→ Phase 4)
+- [ ] Phase 0 third spike, original under CrossOver (deferred 2026-12-08; verification uses the "If it doesn't" path until it runs) (→ Verification)
+
+**Mac, in progress / to do**
+
+- [x] Render scale: `Config.ini` stored the derived WindowWidth/Height (e.g. 5120x2880) in borderless mode, so switching to windowed used it (→ Phase 4 follow-ups, Render scale) (done 2026-12-08)
+- [x] Render scale: windowed frames sat slightly off-centre on Retina (pixels vs a points work area, shared `Application.cpp`) (→ Phase 4 follow-ups, Render scale) (done 2026-12-08)
+- [ ] 3D audio in a sea battle or duel (inconclusive so far) (→ Phase 4 follow-ups, 3D audio)
+- [ ] Reach duel, sneak, dance and ship-battle gameplay from scripts (`/mode=shipbattle` stops at the instructions screen; `cmd spawn sloop spain pirate` errors) (→ Phase 4 follow-ups, Scripted play)
+- [ ] Recheck the governor's mansion and the main-menu map after the shader-cache fix (→ Phase 4, Verified/Unverified; Phase 4 follow-ups, Scripted play)
+- [ ] Index 0xFFFF in a 16-bit indexed strip: vertex on D3D9, restart on Metal; unlikely, unchecked (→ Phase 4 follow-ups, Primitive restart)
+- [ ] Watch `VK_ERROR_DEVICE_LOST` ("Invalid Resource"; not recurred in ~20 runs) (→ Phase 4, Open; Phase 4 follow-ups)
+- [ ] Check `NiStream::Save` and `BackgroundLoadBegin` `strcpy` on `m_acFileName` for the same overlap as `NiStream::Load` (→ Follow-ups for the Linux and Windows builds)
+- [ ] Phase 0 untested: null image and buffer views, clip planes with depthClip/cullDistance off, MSAA, odd formats (→ Phase 0, DXVK test results; Phase 4, Open)
+- [ ] Performance at Retina resolution: measure frame times, tune (→ Phase 0 item 1; Phase 5)
+- [ ] Phase 5: shader cache location (`~/Library/Caches`); check the `.fx` ocean through vkd3d-shader on arm64 (`texbem`, inline `asm ps_1_1` in `linux/d3dx/port/fx_compiler.c`); `-U__WCHAR_MAX__` d3dx C sources are runtime-untested (→ Phase 5; Phase 0 item 2)
+- [ ] Game's own config rewrite: does it preserve `[Modern] GameFolder`? (→ Phase 3, Game folder)
+- [ ] `/So` `/Si` input log (`OpenInputLog` on macOS) not run (→ Phase 3)
+- [ ] In-game playback of `PiratesOpening1/2.bik` (from `StartNewCareer`) and `Pirates!.bik` (from `ReplayIntroMovie`) (→ Phase 4, Movies and Untested)
+- [ ] Headless: why a process once survived SIGTERM is unexplained; quitting deeper than the main menu was only tested in career/at sea; if it recurs `lldb -p <pid>`, `bt all` (→ Phase 3, Cleanup pass; Phase 4 follow-ups, Hang)
+- [ ] `NameSearch` (winshim) on macOS and `casefix.py` on a case-sensitive volume untested (→ Context, Case)
+- [ ] Verification plan against the Steam game under CrossOver: scenes, saves cross-load, audio, long-session FP drift (→ Verification)
+
+**Phase 6 (packaging)**
+
+- [ ] `.app` bundle: `macos/Info.plist`, icon, `pirates64` in `Contents/MacOS`; SDL3, DXVK, MoltenVK, `KeyMap_WASD.ini`, `pirates64_assets` in `Frameworks` / `Resources`; no assets inside (→ Phase 6)
+- [ ] MoltenVK ICD (`MoltenVK_icd.json`, `VK_DRIVER_FILES`) and `libvulkan` inside the bundle, or MoltenVK linked directly (→ Phase 6, ICD and rpaths)
+- [ ] Replace the absolute dev-path rpaths (`third_party/macos-arm64/{SDL3,ffmpeg}/lib` and the DXVK build cache `build/macos-deps/dxvk/lib`) with bundle-relative ones; FFmpeg dylibs need an rpath from the consumer (→ Phase 2; Phase 6)
+- [ ] Hardened runtime, Developer ID signing, notarization (→ Phase 6; Decisions, Signing)
+- [ ] Release workflow: macOS job building the dependencies with the `macos/` script and publishing the `.app` zip; later (→ Phase 6, Release workflow)
+
+**Linux and Windows machines**
+
+- [ ] Apply the `NiStream::Load` `memmove` fix to `linux/gamebryo-linux.patch` and `third_party/gamebryo-1.2.2/port.patch` (→ Follow-ups for the Linux and Windows builds)
+- [ ] Correct NOTES.md's "headless, quickstart to the tavern" claim (`/mode=quickstart` applies only after a menu choice) (→ Follow-ups for the Linux and Windows builds)
+- [ ] Windows: run the gate (`tucheck.py` / `strict.py`) on the shared `src/` changes (preprocessor swaps, `MathUtil.h`; not run on Phase 1/2/3 changes) (→ Phase 1, `src/` rewrite; Phase 2; Verification, Gate)
+- [ ] Windows: cl 13.10 compile of the changed `src/` files (`MathUtil.h` first), including `HeadlessScript.cpp` and `WinMain.cpp` (→ Cross-platform verification, To run)
+- [ ] Windows: a valid headless script runs unchanged; an invalid script (unknown key) exits 3 (→ Cross-platform verification, To run)
+- [ ] Windows: `python build.py --dev -p x64 --compile`; `python build.py --help` and `--matching` (→ Cross-platform verification, To run)
+- [ ] Linux: clean configure + build (the real Linux build was not run; `common.cmake` refactor, bink/d3dx/miles CMake edits) (→ Phase 1; Cross-platform verification, To run)
+- [ ] Linux: `/headlesstest` with a `quit` script (clean exit); a Bink movie; `bink_test` (→ Cross-platform verification, To run)
+
+**Open questions / decisions**
+
+- [ ] Signing flow in Phase 6: Xcode project (`-G Xcode`) vs scripted `codesign`/`notarytool` (→ Open questions; Decisions, Signing)
+
 ## Context
 
 The modern build (MSVC x64, Gamebryo 1.2.2 from source, D3D9 via DXVK, Miles 9.3, Bink 1, SDL3, Steamworks) runs on Windows; the **native Linux build** (upstream PR #1, merged 2026-12-08; `linux/`) already compiles the same `src/` with clang on SDL3 and POSIX. This plan adds a **native macOS arm64 build** by reusing the Linux port, so the Mac-only source is as small as possible. **Decided (user, 2026-12-08): the repo builds native macOS alongside its current targets, and code is built and written per target OS** (`DECISIONS.md`, CLAUDE.md Goals). **Governing rule (user, 2026-12-08): reuse as much existing code as possible.** The Windows builds and the Linux build are unchanged.
@@ -120,7 +176,7 @@ Changed by the Linux port (user, 2026-12-08), reversing or replacing earlier cho
 
 ## Phase 2 — Portability (1–2 weeks): DONE 2026-12-08
 
-**DONE 2026-12-08.** Result first: a clean `python3 build.py --mac` compiles all 706 build steps and links `build/macos/pirates64` with no stand-ins and no warnings. `otool -L`: SDL3, DXVK, five FFmpeg libs (`@rpath`), libSystem, libc++; no Homebrew. Rpaths: `@loader_path/lib` plus absolute dev paths to `third_party/macos-arm64/{SDL3,dxvk,ffmpeg}/lib` (packaging must replace them). A stale `build/macos` cache (`VKD3D_PREFIX` pointing at the compile-test dir / Homebrew) broke the vkd3d link; a fresh configure fixed it. **Nothing beyond `--help` has been run.**
+**DONE 2026-12-08.** Result first: a clean `python3 build.py --mac` compiles all 706 build steps and links `build/macos/pirates64` with no stand-ins and no warnings. `otool -L`: SDL3, DXVK, five FFmpeg libs (`@rpath`), libSystem, libc++; no Homebrew. Rpaths: `@loader_path/lib` plus absolute dev paths to `third_party/macos-arm64/{SDL3,ffmpeg}/lib` and, since DXVK is built at build time (b1ead2c), the DXVK build cache `build/macos-deps/dxvk/lib` (packaging must replace them). A stale `build/macos` cache (`VKD3D_PREFIX` pointing at the compile-test dir / Homebrew) broke the vkd3d link; a fresh configure fixed it. **Nothing beyond `--help` has been run.**
 
 - **`X87Single` / `X87Ftol`** (`src/core/MathUtil.h`, `#if defined(__aarch64__)`): `X87Single` is `(double)(float)v`; `X87Ftol` gives 0 for NaN and outside [-2^63, 2^63), else truncates via `long long` and keeps the low 32 bits (matches the x64 `_mm_cvttsd_si64` branch). `macos/tests/x87check.cpp` (+ `macos/tests/stub/`): 33 hand edge cases and 20M random doubles pass; expected values come from x86 semantics (fistp qword, low 32 bits) with an independent integer-only bit decoder.
 - **`FastFloatToInt`**: `macos/gamebryo-macos.patch` (all under `__aarch64__`): `0x80000000` for NaN/out-of-range, else `vcvtns_s32_f32` (round-to-nearest-even, like `cvtss2si`). `linux/tools/enginepatch.py` gained `apply-mac` (idempotent) and `save-mac`; `build.py --mac` runs `apply-mac`.
@@ -146,7 +202,7 @@ Changed by the Linux port (user, 2026-12-08), reversing or replacing earlier cho
 - **Cleanup pass (DONE 2026-12-08, after Phase 3):** (a) the headless hang was not reproduced in ~25 runs: the `quit` verb at 0.5-40 s always exits 0; SIGTERM ends a run within 8 s via SDL_EVENT_QUIT -> WM_CLOSE; a script without `quit` never ends by design (the likely leftover process). Why a process survived SIGTERM is unexplained; quitting deeper than the main menu is untested (scripts cannot get past it). If it recurs: `lldb -p <pid>`, `bt all` before killing; possible fallback: `_exit` on a second SIGTERM. (b) The gate cannot run on this Mac: no `artifacts/` (cl 13.10 toolchain, GOG exe), no repo-root `Pirates!.exe`, the Ghidra path is a Windows one, no wine.
 - **Primitive restart: FIXED 2026-12-08** (see "Phase 4 follow-ups" below).
 - **Shared files touched:** `src/platform/SdlHost.cpp` (mutex change all OSes; the rest `PIRATES_MACOS`), `linux/winshim/crt.cpp` (clang attribute), `linux/winshim/main.cpp` (`__APPLE__` only). Only the Mac build was compiled; Linux, Windows and the gate were not run.
-- **Remaining work:** see "Phase 4 follow-ups" below.
+- **Remaining work:** → Open items at the top.
 
 Plan as written, for reference:
 
@@ -190,14 +246,18 @@ Reuse `SdlHost` and `winshim`; the Mac deltas only:
 ### Phase 4 follow-ups (2026-12-08)
 
 - **Depth-compare / Fetch4 audit (confidence ~95%: Pirates! never uses them).** No depth-format texture is created or sampled: rendered textures are colour (`Water.cpp` / `Reflection.cpp` HIGH_COLOR_16, `ShadowProjector.cpp` 256x256 TRUE_COLOR_32, `FShadowManager.cpp`); depth buffers are surfaces (`CreateDepthStencilSurface`), not textures. DXVK marks a texture as a shadow texture only for depth formats other than INTZ/DF16/DF24 (`d3d9_common_texture.cpp`, `DetermineShadowState`). No Fetch4 (GET4) anywhere. Shadows are a projected colour texture (`ShadowProjector`) plus stencil volumes (`FShadowManager`); none of the 169 files under `Assets/Shaders/FX` has a shadow sampler. Gap: `.nif` / `.dds` assets not searched. The red-only bug came from the depth-compare branch existing in DXVK's shaders, not from game depth textures.
-- **Render scale (DONE, Phase 3).** `SDL_WINDOW_HIGH_PIXEL_DENSITY` is set on macOS again (`SdlHost.cpp`, now unconditional like Linux). `SdlPlaceWindow` converts pixels to points via `SDL_GetWindowPixelDensity` on the non-fullscreen path. `SdlGetBackingSize()` returns drawable pixels (display bounds x density for a pending desktop fullscreen). `[Modern] RenderScale` (default 1.0, clamped 0.25-1.0): back buffer = backing x scale, before `InitEngine`, in borderless mode; DXVK's SDL3 WSI sizes the swapchain from `SDL_GetWindowSizeInPixels` and upscales a smaller back buffer on Present. Verified headless at 2560x1440 px: scale 1.0 gives 2560x1440, 0.5 gives 1280x720, menu correct, scripted mouse highlights the right items at both. Untested: real borderless fullscreen, the real mouse path, other scales. Follow-ups: `Config.ini` stores the derived WindowWidth/Height (e.g. 5120x2880) in borderless mode, so switching to windowed uses it; windowed frames sit slightly off-centre on Retina (pixel sizes against a points work area, shared `Application.cpp`).
+- **Render scale (DONE, Phase 3).** `SDL_WINDOW_HIGH_PIXEL_DENSITY` is set on macOS again (`SdlHost.cpp`, now unconditional like Linux). `SdlPlaceWindow` converts pixels to points via `SDL_GetWindowPixelDensity` on the non-fullscreen path. `SdlGetBackingSize()` returns drawable pixels (display bounds x density for a pending desktop fullscreen). `[Modern] RenderScale` (default 1.0, clamped 0.25-1.0): back buffer = backing x scale, before `InitEngine`, in borderless mode; DXVK's SDL3 WSI sizes the swapchain from `SDL_GetWindowSizeInPixels` and upscales a smaller back buffer on Present. Verified headless at 2560x1440 px: scale 1.0 gives 2560x1440, 0.5 gives 1280x720, menu correct, scripted mouse highlights the right items at both. Untested: real borderless fullscreen, the real mouse path, other scales. Follow-ups, both FIXED 2026-12-08:
+  - (a) Oversized size: `WriteConfigFile` wrote `g_windowWidth/Height` unconditionally, and in borderless/headless runs those hold the derived back buffer (backing x RenderScale). Fix (`PIRATES_MACOS`, `WinMain.cpp`): the windowed size is held in `s_windowedWidth/Height`; `s_bBackBufferDerived` marks a derived back buffer; `WriteConfigFile` writes `g_window*` only when Windowed and not derived, else the held size; `/SAFEMODE` resets it. All writers go through `WriteConfigFile` (options/pause menu close, `OnWindowResized`, `CityEconomy` reset, safe mode). At load, a saved size larger than the monitor work area in pixels (points x density) resets to 800x600 (file rewritten on the next normal write).
+  - (b) Off-centre: `CreateGameWindow` (`Application.cpp`, SDL branch shared Linux/Mac) centred a pixel-sized rect on a points work area; now uses points under `#if PIRATES_MACOS` via new `SdlGetMonitorPixelDensity()` (desktop mode `pixel_density`); `#else` unchanged.
+  - (c) Extra: `SdlSetMinimumSize` passed 640x480 px as points (effective 1280x960 px on Retina, clamping a 1024x768 window); now converted by density (Mac only).
+  - Verified (scratch HOME, display 2560x1410 usable points at y=30, density 2.0): windowed 1600x1000 -> 800x500 pt at (880,485) = exact centre; 2400x1500 -> 1200x750 at (680,360); scale 0.5, 1024x768 -> 512x384 at (1024,543); borderless-setting headless runs saved 800x600 (from oversized 5120x2880) and 1600x1000 (unchanged) while the back buffer was derived. Untested: real borderless fullscreen, the real options-menu write, multi-monitor, non-Retina; a hand-edited 400x300 is clamped to the 640x480 minimum and sits slightly off-centre.
 - **Primitive restart (FIXED).** DXVK `DecodeInputAssemblyState` (`d3d9_util.cpp`) disabled restart for strips/fans; Metal always restarts strips at 0xFFFF / 0xFFFFFFFF, so MoltenVK warned (~60 per run). Patch: restart enabled for line strip, triangle strip and triangle fan under `__APPLE__`, and on the swapchain blitter's and HUD's strip pipelines. Warning gone; menu screenshots byte-identical. Remaining difference: an index 0xFFFF in a 16-bit indexed strip is a vertex on D3D9 but a restart on Metal (needs exactly 65536 vertices; unlikely, unchecked).
 - **Stale DXVK shader cache (FIXED).** Grey sea (`TOceanWaterEMBM`, ps_1_1 texbem) and greyscale terrain (`TTerrain_*`) / land-battle ground were stale SPIR-V from `~/.cache/dxvk/<hash>.dxvk.bin`, keyed only on bytecode and `DXVK_VERSION` (`v3.1.1+` before and after our patch), so shaders compiled before the depth-compare fix were reused; fixed-function draws are not cached, hence ships and HUD were fine. Proven: an empty `DXVK_SHADER_CACHE_PATH` rendered correctly on the unmodified build. Fix: `dxvk_shader_cache.cpp` uses `DXVK_CACHE_VERSION` = `DXVK_VERSION "+" PIRATES_DXVK_KEY`; `build-deps.sh` passes the first 12 hex of the patch's sha256, so old caches are discarded on first run. After: blue sea, green/tan land, land-battle grass/rocks/troops in colour. The sea3 seam is gone in the after shot (likely a side effect; not diagnosed).
 - **Scripted play.** Sailing reached: town menu (Talk, Tavern, Merchant, Shipwright, Divide, Status, Sail away), `key escape` leaves town; the hidden cursor hovers the last item, so press `key down` (wraps to the first) before Enter in menus. Governor's mansion in colour (before the cache fix; not rechecked). Duel/sneak/dance menus correct, their gameplay not reached. `/mode=shipbattle` sits at the instructions screen in `WaitForKey`, no battle frame. `cmd spawn sloop spain pirate` gives 'No nation "spain"'.
 - **Hang: not reproduced in-career either.** `quit` at sea and in the mansion exits 0 within ~0.3 s; SIGTERM ends runs within 1 s.
 - **3D audio: inconclusive.** Disk recording at sea, 80 s, F32 stereo 48 kHz, peak 0.717, no NaN or clipping, L/R RMS ratio 0.57-1.72 swinging while turning, but music/ambience mixed in and no hostile ship. Needs a sea battle or duel.
 - **`VK_ERROR_DEVICE_LOST`:** not recurred in ~20 runs; watch item.
-- **Remaining work:** manual tests (Cmd keys, Cmd+Q, folder picker, real fullscreen and render scale, real mouse); 3D audio in a battle/duel; reach duel/sneak/dance/ship-battle gameplay from scripts; the two render-scale follow-ups above; recheck the governor's mansion and the main-menu map after the cache fix; the 0xFFFF strip-index note.
+- **Remaining work:** → Open items at the top.
 
 Plan as written, for reference:
 
@@ -241,11 +301,15 @@ Fact (user, 2026-12-08): no GOG exe, no Windows machine or VM. The only original
 
 ## Follow-ups for the Linux and Windows builds
 
+Detail for the items under "Open items" at the top (tick them there; this section is not a second list).
+
 - The `NiStream::Load` strcpy overlap fix (`memmove`, above) belongs in `linux/gamebryo-linux.patch` and the Windows `third_party/gamebryo-1.2.2/port.patch` too: it is undefined behaviour on every platform and is applied only in the Mac patch so far.
 - NOTES.md's "headless, quickstart to the tavern" claim, that quickstart skips the main menu, does not hold for the current code: `/mode=quickstart` applies only after a menu choice (see Phase 4). NOTES.md is not edited here.
 - Also check `NiStream::Save` and `BackgroundLoadBegin`'s `strcpy` on `m_acFileName` for the same overlap (not checked).
 
 ## Cross-platform verification of the shared changes
+
+The "To run" checks are tracked under "Open items" at the top.
 
 50 shared files changed since `macos-port-plan`. Most are pure `|| PIRATES_MACOS` swaps or Mac-only / `__aarch64__` branches (Windows and Linux preprocess the same text). Only the Mac build was compiled.
 
@@ -260,11 +324,13 @@ Can affect Linux:
 - `linux/tools/enginepatch.py`: adds apply-mac / save-mac only.
 - `linux/miles/CMakeLists.txt`: `miles_test` include/link path `SDL3_PREFIX` (falls back to `DEPS`) and `BUILD_RPATH`.
 - `src/platform/MovieAndGamepad.cpp`: `HeadlessCaptureFrame()` in `BinkMovie::ShowFrame` (Linux + Mac).
+- `src/platform/Application.cpp`: window centring in points and the `<math.h>` include, both under `PIRATES_MACOS`; the `#else` branch is unchanged (Mac-guarded; Windows/Linux preprocess identically).
 
 Can affect Windows:
 
 - `build.py`: `parse_known_args`; non-mac still errors on unknown args.
 - `src/platform/HeadlessScript.cpp` / `.h`, `src/platform/WinMain.cpp`: `return` alias, `f10`-`f12`, unknown key/verb exits 3 (`HeadlessExitCode()`); Windows compiles these, not compile-checked.
+- `src/platform/WinMain.cpp`: the config-write change (`s_windowedWidth/Height`, `s_bBackBufferDerived`, `WriteConfigFile`) is `PIRATES_MACOS`-guarded (Mac-guarded; Windows/Linux preprocess identically).
 - `src/core/MathUtil.h`: `#ifdef _M_X64` became `#elif defined(_M_X64)` after the new `__aarch64__` branch.
 
 To run:
@@ -274,5 +340,7 @@ To run:
 
 ## Open questions
 
-- Town-scene rendering defect: fixed 2026-12-08 (red-only texture sampling) and the stale shader cache behind the grey sea/terrain; see Phase 4 and its follow-ups. Remaining work is listed under "Phase 4 follow-ups".
+Tracked under "Open items" at the top; detail only here.
+
+- Town-scene rendering defect: fixed 2026-12-08 (red-only texture sampling) and the stale shader cache behind the grey sea/terrain; see Phase 4 and its follow-ups. Remaining work: → Open items at the top.
 - Signing flow in Phase 6: Xcode project vs scripted `codesign`/`notarytool` (Xcode was the earlier choice, from before the Linux CMake base).

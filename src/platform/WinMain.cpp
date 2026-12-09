@@ -98,6 +98,14 @@ static const char* const CONFIG_FILE_NAME = "Config.ini";
 static const char* const CONFIG_GROUP = "User Settings";
 static const char* const CONFIG_WINDOW_WIDTH = "WindowWidth";
 static const char* const CONFIG_WINDOW_HEIGHT = "WindowHeight";
+#if defined(PIRATES_MACOS)
+// The windowed size (Config.ini's WindowWidth / WindowHeight), in pixels. g_windowWidth / g_windowHeight are the back
+// buffer's: in a borderless window (and a scripted run's) it is derived from the drawable at start (InitEngine's
+// size), and that is never saved; the user's windowed size is kept here meanwhile.
+static int s_windowedWidth;
+static int s_windowedHeight;
+static bool s_bBackBufferDerived;
+#endif
 static const char* const CONFIG_AUDIO_SYSTEM = "AudioSystem";
 static const char* const CONFIG_FULL_SCREEN = "FullScreen";
 static const char* const CONFIG_GAMESPY = "GameSpy";
@@ -522,6 +530,21 @@ void LoadConfigFile(const char* fileName) {
 #endif
 #endif
     }
+#if defined(PIRATES_MACOS)
+    // A windowed size larger than the monitor's work area (in pixels) cannot be a window the player chose: older
+    // builds saved the borderless back buffer's size (the whole drawable times RenderScale) here. Back to the default.
+    RECT work;
+    if (SdlGetMonitorRects(GetGameMonitor(), NULL, &work)) {
+        float density = SdlGetMonitorPixelDensity(GetGameMonitor());
+        if ((float)g_windowWidth > (float)(work.right - work.left) * density ||
+            (float)g_windowHeight > (float)(work.bottom - work.top) * density) {
+            g_windowWidth = DEFAULT_WINDOW_WIDTH;
+            g_windowHeight = DEFAULT_WINDOW_HEIGHT;
+        }
+    }
+    s_windowedWidth = g_windowWidth;
+    s_windowedHeight = g_windowHeight;
+#endif
     g_frustumWindowWidth = g_windowWidth;
 }
 
@@ -587,8 +610,17 @@ void WriteConfigFile(const char* fileName) {
     WriteConfigBool(&ini, CONFIG_TRILINEAR_FILTERING, g_bTrilinearFiltering != 0);
     WriteConfigBool(&ini, CONFIG_DISABLE_SHADERS, g_bDisableShaders != 0);
     WriteConfigBool(&ini, CONFIG_ADVANCED_LIGHTING, g_bEnableAdvLighting != 0);
+#if defined(PIRATES_MACOS)
+    if (g_windowMode == WMODE_Windowed && !s_bBackBufferDerived) {
+        s_windowedWidth = g_windowWidth;
+        s_windowedHeight = g_windowHeight;
+    }
+    WriteConfigInt(&ini, CONFIG_WINDOW_WIDTH, s_windowedWidth);
+    WriteConfigInt(&ini, CONFIG_WINDOW_HEIGHT, s_windowedHeight);
+#else
     WriteConfigInt(&ini, CONFIG_WINDOW_WIDTH, g_windowWidth);
     WriteConfigInt(&ini, CONFIG_WINDOW_HEIGHT, g_windowHeight);
+#endif
     WriteConfigInt(&ini, CONFIG_WATER_DETAIL, g_waterDetail);
     WriteConfigInt(&ini, CONFIG_WORLD_DETAIL, g_worldDetail);
     WriteConfigInt(&ini, CONFIG_OBJECT_DETAIL, g_objectDetail);
@@ -1655,6 +1687,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         g_windowWidth = DEFAULT_WINDOW_WIDTH;
         g_frustumWindowWidth = DEFAULT_WINDOW_WIDTH;
         g_windowHeight = DEFAULT_WINDOW_HEIGHT;
+#if defined(PIRATES_MACOS)
+        s_windowedWidth = DEFAULT_WINDOW_WIDTH;
+        s_windowedHeight = DEFAULT_WINDOW_HEIGHT;
+#endif
         WriteConfigFile(CONFIG_FILE_NAME);
     }
     const char* breakOption = strstr(lpCmdLine, BREAK_OPTION);
@@ -1703,6 +1739,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
             g_windowWidth = (int)lroundf((float)backingWidth * g_renderScale);
             g_windowHeight = (int)lroundf((float)backingHeight * g_renderScale);
             g_frustumWindowWidth = g_windowWidth;
+            s_bBackBufferDerived = true;
         }
         OutputMainRemarksF(RL_Info, "Render scale %.2f: drawable %d x %d, back buffer %d x %d", g_renderScale,
                            backingWidth, backingHeight, g_windowWidth, g_windowHeight);

@@ -2,6 +2,9 @@
 
 #include <objbase.h>
 #include <shlobj.h>
+#if defined(PIRATES_MACOS)
+#include <math.h>
+#endif
 #include <stdlib.h>
 
 #include "core/FileStream.h"
@@ -489,8 +492,18 @@ bool CreateGameWindow(GameApp* app, HINSTANCE hInstance, const char* title, int 
         // A resizable window, centred on the monitor's work area.
         app->m_windowStyle |= WS_THICKFRAME;
         bordered = true;
-        int x = work.left + (clientWidth < work.right - work.left ? (work.right - work.left - clientWidth) / 2 : 0);
-        int y = work.top + (clientHeight < work.bottom - work.top ? (work.bottom - work.top - clientHeight) / 2 : 0);
+#if defined(PIRATES_MACOS)
+        // The client size is in pixels and the work area in points: centre with the size in points (SdlPlaceWindow
+        // converts the size the same way); the frame handed on keeps the pixel size.
+        float density = SdlGetMonitorPixelDensity(GetGameMonitor());
+        int pointsWidth = (int)lroundf((float)clientWidth / density);
+        int pointsHeight = (int)lroundf((float)clientHeight / density);
+#else
+        int pointsWidth = clientWidth;
+        int pointsHeight = clientHeight;
+#endif
+        int x = work.left + (pointsWidth < work.right - work.left ? (work.right - work.left - pointsWidth) / 2 : 0);
+        int y = work.top + (pointsHeight < work.bottom - work.top ? (work.bottom - work.top - pointsHeight) / 2 : 0);
         SetRect(&frame, x, y, x + clientWidth, y + clientHeight);
     }
     // A scripted run's window is never shown.
