@@ -685,9 +685,16 @@ FILE* OpenInputLog(const char* option, const char* mode) {
 #endif
     char* name = strtok(arguments + 3, " ");
     if (name != NULL) {
+#if defined(PIRATES_MACOS)
+        // No drive D: here: the bare name in the user folder.
+        String path = GetUserGameDirectory();
+        path += name;
+        g_pFile = fopen(path.m_chars, mode);
+#else
         name -= 3;
         strncpy(name, "D:\\", 3);
         g_pFile = fopen(name, mode);
+#endif
     }
     return (FILE*)g_pFile;
 }

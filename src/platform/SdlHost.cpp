@@ -20,7 +20,9 @@ static int s_quitCode;
 static DWORD s_messageTime;
 
 // Messages made of SDL's events, and the program's own (SdlPostMessage, from any thread).
-static std::mutex s_queueLock;
+// Never destroyed: the global PiratesApp's destructor (Quit) runs after this file's statics at exit, and a destroyed
+// std::mutex is invalid on macOS (glibc tolerates locking one).
+static std::mutex& s_queueLock = *new std::mutex;
 static std::deque<MSG> s_queue;
 
 static SHORT (*s_keyHook)(int virtualKey);
@@ -97,9 +99,21 @@ static const KeyName s_keys[] = {
     {SDL_SCANCODE_RIGHT, VK_RIGHT, 0x4d, true}, {SDL_SCANCODE_END, VK_END, 0x4f, true},
     {SDL_SCANCODE_DOWN, VK_DOWN, 0x50, true}, {SDL_SCANCODE_PAGEDOWN, VK_NEXT, 0x51, true},
     {SDL_SCANCODE_INSERT, VK_INSERT, 0x52, true}, {SDL_SCANCODE_DELETE, VK_DELETE, 0x53, true},
+#if defined(PIRATES_MACOS)
+    // Command is the Control of the game's shortcuts (the Windows key does not exist on a Mac).
+    {SDL_SCANCODE_LGUI, VK_CONTROL, 0x1d, false}, {SDL_SCANCODE_RGUI, VK_CONTROL, 0x1d, true},
+#else
     {SDL_SCANCODE_LGUI, VK_LWIN, 0x5b, true}, {SDL_SCANCODE_RGUI, VK_RWIN, 0x5c, true},
+#endif
     {SDL_SCANCODE_APPLICATION, VK_APPS, 0x5d, true},
 };
+
+// The modifiers that count as Control: Command as well on a Mac.
+#if defined(PIRATES_MACOS)
+static const SDL_Keymod CTRL_MODS = SDL_KMOD_CTRL | SDL_KMOD_GUI;
+#else
+static const SDL_Keymod CTRL_MODS = SDL_KMOD_CTRL;
+#endif
 
 static const KeyName* KeyOfScancode(SDL_Scancode scancode) {
     for (size_t i = 0; i < sizeof(s_keys) / sizeof(s_keys[0]); ++i) {
@@ -128,10 +142,17 @@ static bool VirtualKeyDown(int vk) {
         return ScancodeDown(SDL_SCANCODE_LSHIFT);
     case VK_RSHIFT:
         return ScancodeDown(SDL_SCANCODE_RSHIFT);
+#if defined(PIRATES_MACOS)
+    case VK_LCONTROL:
+        return ScancodeDown(SDL_SCANCODE_LCTRL) || ScancodeDown(SDL_SCANCODE_LGUI);
+    case VK_RCONTROL:
+        return ScancodeDown(SDL_SCANCODE_RCTRL) || ScancodeDown(SDL_SCANCODE_RGUI);
+#else
     case VK_LCONTROL:
         return ScancodeDown(SDL_SCANCODE_LCTRL);
     case VK_RCONTROL:
         return ScancodeDown(SDL_SCANCODE_RCTRL);
+#endif
     case VK_LMENU:
         return ScancodeDown(SDL_SCANCODE_LALT);
     case VK_RMENU:
@@ -277,7 +298,7 @@ static WPARAM MouseKeyFlags() {
     if ((modifiers & SDL_KMOD_SHIFT) != 0) {
         flags |= MK_SHIFT;
     }
-    if ((modifiers & SDL_KMOD_CTRL) != 0) {
+    if ((modifiers & CTRL_MODS) != 0) {
         flags |= MK_CONTROL;
     }
     return flags;
@@ -372,7 +393,7 @@ static void Translate(const SDL_Event* event) {
         } else {
             lParam |= (1 << 30) | (1u << 31);
         }
-        bool system = alt && (event->key.mod & SDL_KMOD_CTRL) == 0;
+        bool system = alt && (event->key.mod & CTRL_MODS) == 0;
         // F10 alone is a system key on Windows too; the game expects it as one.
         if (key->vk == VK_F10) {
             system = true;
@@ -380,7 +401,7 @@ static void Translate(const SDL_Event* event) {
         Post(down ? (system ? WM_SYSKEYDOWN : WM_KEYDOWN) : (system ? WM_SYSKEYUP : WM_KEYUP), key->vk, lParam);
         if (down && !system) {
             // The characters that Windows' TranslateMessage makes of keys that type no text.
-            bool control = (event->key.mod & SDL_KMOD_CTRL) != 0;
+            bool control = (event->key.mod & CTRL_MODS) != 0;
             WPARAM character = 0;
             switch (key->vk) {
             case VK_RETURN: character = '\r'; break;
@@ -592,7 +613,14 @@ HWND SdlCreateWindow(const char* title, const RECT* frame, bool bordered, bool r
         return NULL;
     }
     // SDL_WINDOW_VULKAN: Direct3D is DXVK, which makes its Vulkan surface on this window.
-    SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN;
+#if !defined(PIRATES_MACOS)
+    // Not on macOS: every size the game asks for is in pixels and SDL_SetWindowSize takes points, so on a Retina
+    // display the game's pixel size doubled each time it read the window back. There the drawable is the window's
+    // size in points and the compositor scales it up (render scale 1 of the points; a finer backing is Phase 3's
+    // render scale work).
+    flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#endif
     if (resizable) {
         flags |= SDL_WINDOW_RESIZABLE;
     }

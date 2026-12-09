@@ -1,6 +1,9 @@
 #include "platform/WinMain.h"
 
 #include <float.h>
+#if defined(PIRATES_MACOS)
+#include <shlobj.h>
+#endif
 #include <NiShaderFactory.h>
 #include <stdlib.h>
 #include <string.h>
@@ -294,6 +297,21 @@ static int s_createShortcuts;
 // Picks the config file, once, while the current directory is the exe's folder. A new one is seeded from the
 // original's My Games\<folder>\Config.ini when that exists.
 static void ResolveConfigPath() {
+#if defined(PIRATES_MACOS)
+    // Never in the game's folder (a bundle's is read-only, and the player's install is not ours to write to): beside the
+    // Documents folder, ~/Library/Application Support/pirates64/Config.ini, where the folder picker (winshim/main.cpp)
+    // has already written GameFolder. A file without our settings yet counts as new.
+    String documents;
+    SHGetSpecialFolderPathA(NULL, documents.GetBuffer(MAX_PATH), CSIDL_PERSONAL, TRUE);
+    documents.ReleaseBuffer();
+    documents.TrimEnd('\\');
+    int separator = documents.ReverseFind('\\');
+    s_configPath = (separator >= 0 ? documents.Mid(0, separator) : documents) + "\\" + CONFIG_FILE_NAME;
+    s_bConfigInGameFolder = false;
+    IniFile existing;
+    s_bConfigCreated = !existing.Load(s_configPath.m_chars) || !existing.SetGroup(CONFIG_GROUP);
+    return;
+#endif
     String original = GetUserGameDirectory() + CONFIG_FILE_NAME;
     String local;
     GetCurrentDirectoryA(MAX_PATH, local.GetBuffer(MAX_PATH));
@@ -1606,7 +1624,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 #ifdef PIRATES_MODERN
     OutputMainRemarksF(RL_Info, "Build %s", GetBuildId());
     OutputMainRemarksF(RL_Info, "Config: %s (%s%s)", s_configPath.m_chars,
+#if defined(PIRATES_MACOS)
+                       "user folder",
+#else
                        s_bConfigInGameFolder ? "game folder" : "game folder not writable, My Games",
+#endif
                        s_bConfigCreated ? ", new" : "");
 #endif
     g_bSafeMode = strstr(lpCmdLine, "/SAFEMODE") != NULL;

@@ -7,6 +7,11 @@
 // <windef.h> (they are unusable after <windows.h>; nothing uses them).
 #ifdef __cplusplus
 #include <cstdlib>
+// libc++'s <cwchar> and <cwctype> #undef wcslen, wcscpy, iswdigit and the other wide functions the game's 16-bit wchar_t
+// needs redirected (pirates_crt.h defines them as macros); if they were first included after that, the macros would
+// vanish and the game would call libc's 32-bit wide functions on its 16-bit strings.
+#include <cwchar>
+#include <cwctype>
 #endif
 #include <unistd.h>
 #include <sys/select.h>

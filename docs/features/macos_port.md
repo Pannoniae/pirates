@@ -131,7 +131,23 @@ Changed by the Linux port (user, 2026-12-08), reversing or replacing earlier cho
 - **Shared files touched** (Mac/aarch64 branches only; Windows and Linux preprocessing reasoned unchanged, **not yet verified** by the gate, a Windows build or a Linux build): `src/core/MathUtil.h`, `src/core/String.cpp`, `src/audio/AudioSystem.cpp`, `src/render/SceneModel.cpp`, `linux/winshim/{crt,kernel,misc}.cpp`, `linux/tools/enginepatch.py`, `build.py`.
 - **Side finding (open, Phase 3):** `pirates64 --help` aborts: SDL "Failed to load Vulkan Portability library" (expected: no MoltenVK ICD set up yet), then `std::system_error: mutex lock failed: Invalid argument` (undiagnosed; maybe init order).
 
-## Phase 3 — Platform (1–1.5 weeks)
+## Phase 3 — Platform (1–1.5 weeks): MOSTLY DONE 2026-12-08
+
+**MOSTLY DONE 2026-12-08.** Result first: `build/macos/pirates64` runs under DXVK on MoltenVK (Apple M4 Max) and reaches the title screen (~10 s) and the main menu (~30 s) in a headless script run; screenshots show the full menu (background, text, highlight, version string). Not yet played beyond the menu.
+
+- **Mutex abort, root cause:** at exit the global `PiratesApp`'s destructor → `Quit` → `SdlPostQuit` locked `SdlHost.cpp`'s `static std::mutex s_queueLock` after it was destroyed; glibc tolerates this, macOS throws EINVAL. Fix: a never-destroyed `*new std::mutex` (all OSes; harmless on Linux).
+- **Dev launcher `macos/run.sh`:** sets `SDL_VULKAN_LIBRARY` (vulkan-loader dylib), `VK_DRIVER_FILES` (MoltenVK ICD json), `DXVK_LOG_PATH`=build/macos; inherits `SDL_AUDIO_DRIVER` (tests use `dummy` to mute), `PIRATES64_DEBUG`, `PIRATES_GAME_DIR` (default: repo root).
+- **Window:** `SDL_WINDOW_HIGH_PIXEL_DENSITY` is not set on macOS (the game sizes in pixels, SDL takes points; with the flag the size doubled on each read-back, up to 10240x5760). The game renders at point size and the compositor upscales. **Render scale / full Retina backing resolution: DEFERRED** (needs pixel→point in `SdlPlaceWindow`, mouse scaling, swapchain scaling). This departs from the Display decision's "rendered at full Retina resolution" for now.
+- **Heap corruption** (found with an ASAN build, `build/macos-asan`): with `-fshort-wchar`, clang's loop-idiom pass turned `PiratesWcslen` (`linux/winshim/crt.cpp`) into a libc `wcslen` call (32-bit wchar) → overrun. Fix: `__attribute__((no_builtin("wcslen")))` (clang only; latent on Linux too, same clang). Hardening: `pirates_macos.h` includes `<cwchar>` / `<cwctype>` first so libc++ cannot `#undef` the `wcs*` / `iswdigit` redirect macros. `main.cpp` installs the crash handler for SIGTRAP on macOS. ASAN also flagged a harmless strcpy overlap in the engine's `NiStream::Load` (silenced with `ASAN_OPTIONS=replace_str=0`; not fixed).
+- **Keyboard** (`SdlHost.cpp`, `PIRATES_MACOS`): Cmd (`SDL_KMOD_GUI`, LGUI/RGUI) counts as Control (modifier checks, `MK_CONTROL`, Ctrl+letter chars, `GetAsyncKeyState` `VK_CONTROL` / `VK_LCONTROL` / `VK_RCONTROL`); `TypedCharacter` already drops chars while GUI is held; Cmd+Q via the existing `SDL_EVENT_QUIT`. Built; **UNTESTED by hand**.
+- **Config:** `ResolveConfigPath` (`WinMain.cpp`, macOS) → always `~/Library/Application Support/pirates64/Config.ini`; verified.
+- **Game folder** (`linux/winshim/main.cpp`, `__APPLE__`): `PIRATES_GAME_DIR` → cwd with `Assets/Pak0.FPK` → `[Modern] GameFolder` in the config → folder picker (`SDL_ShowOpenFolderDialog`; accepts the install dir or its `Assets`, checks `Pak0.FPK`, saves to the config, re-prompts). The config route was tested from /tmp; the picker is **UNTESTED** (needs a human); whether the game's own config rewrite preserves `GameFolder` is not checked.
+- **`OpenInputLog`** on macOS: bare name in `GetUserGameDirectory()`; `/So` `/Si` not run.
+- **Open:** MoltenVK warns "Metal does not support disabling primitive restart" x10 (non-fatal, unfixed). DXVK patch unchanged.
+- **Shared files touched:** `src/platform/SdlHost.cpp` (mutex change all OSes; the rest `PIRATES_MACOS`), `linux/winshim/crt.cpp` (clang attribute), `linux/winshim/main.cpp` (`__APPLE__` only). Only the Mac build was compiled; Linux, Windows and the gate were not run.
+- **Remaining work:** manual test of the Cmd keys, Cmd+Q and the folder picker; render scale (Retina backing resolution); the primitive-restart warning.
+
+Plan as written, for reference:
 
 Reuse `SdlHost` and `winshim`; the Mac deltas only:
 

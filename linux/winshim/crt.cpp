@@ -487,6 +487,11 @@ extern "C" void _endthreadex(unsigned result) {
 
 // ---- Wide characters (16-bit)
 
+// no_builtin: clang's loop idiom recognition turns this loop into a call to libc's wcslen, which reads 32-bit
+// characters (a clang-built target: macOS).
+#ifdef __clang__
+__attribute__((no_builtin("wcslen")))
+#endif
 extern "C" size_t PiratesWcslen(const wchar_t* text) {
     size_t length = 0;
     while (text[length] != 0) {
