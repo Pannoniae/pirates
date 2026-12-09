@@ -5,6 +5,9 @@ Sid Meier's Pirates! rebuild: everything that differs from the original game (ne
 Features
 - Added a Field of View slider in Options, Video Settings, for sailing, sea battles, land battles and sneaking into towns: 41 is the original's, up to 70 for a wider view. Also `FieldOfView` in `Config.ini`'s `[Modern]` group. (game, feature)
 
+Fixes (always on)
+- Fixed the game refusing to start when `Config.ini` held an impossible window size: it now starts at your desktop's size. If the graphics device still can't be made, the error names the size it tried and where `Config.ini` is. (game)
+
 == 1.2 (2026-12-09) ==
 
 Features

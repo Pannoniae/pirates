@@ -294,6 +294,41 @@ static bool s_bConfigCreated;  // no config of ours existed: written in full onc
 static int s_registerSaveFiles;
 static int s_createShortcuts;
 
+// The sizes a back buffer can have: the smallest the game lays out, the largest DXVK's swapchain takes.
+static const int MIN_WINDOW_WIDTH = 640;
+static const int MIN_WINDOW_HEIGHT = 480;
+static const int MAX_BACK_BUFFER_SIZE = 16384;
+
+// The desktop's size on the monitor the game runs on (Config.ini's Monitor): its registered mode, whatever the display
+// is at now. *width and *height stay as they are when it cannot be read or is smaller than 640 x 480.
+static void GetDesktopSize(int* width, int* height) {
+#ifdef PIRATES_LINUX
+    int desktopWidth;
+    int desktopHeight;
+    int desktopRate;
+    if (SdlGetDesktopMode(GetGameMonitor(), &desktopWidth, &desktopHeight, &desktopRate) &&
+        desktopWidth >= MIN_WINDOW_WIDTH && desktopHeight >= MIN_WINDOW_HEIGHT) {
+        *width = desktopWidth;
+        *height = desktopHeight;
+    }
+#else
+    MONITORINFOEXA monitor;
+    monitor.cbSize = sizeof(monitor);
+    if (!GetMonitorInfoA(GetGameMonitor(), &monitor)) {
+        monitor.szDevice[0] = '\0';
+    }
+    DEVMODEA desktop;
+    memset(&desktop, 0, sizeof(desktop));
+    desktop.dmSize = sizeof(desktop);
+    if (EnumDisplaySettingsA(monitor.szDevice[0] != '\0' ? monitor.szDevice : NULL, ENUM_REGISTRY_SETTINGS,
+                             &desktop) &&
+        desktop.dmPelsWidth >= (DWORD)MIN_WINDOW_WIDTH && desktop.dmPelsHeight >= (DWORD)MIN_WINDOW_HEIGHT) {
+        *width = (int)desktop.dmPelsWidth;
+        *height = (int)desktop.dmPelsHeight;
+    }
+#endif
+}
+
 // Picks the config file, once, while the current directory is the exe's folder. A new one is seeded from the
 // original's My Games\<folder>\Config.ini when that exists.
 static void ResolveConfigPath() {
@@ -474,34 +509,21 @@ void LoadConfigFile(const char* fileName) {
 #ifdef PIRATES_MODERN
         // Widescreen: the first run takes the desktop's size (the registered mode of the monitor the game runs on,
         // Config.ini's Monitor, whatever the display is at now); vanilla takes 800 x 600.
-#ifdef PIRATES_LINUX
-        int desktopWidth;
-        int desktopHeight;
-        int desktopRate;
-        if (SdlGetDesktopMode(GetGameMonitor(), &desktopWidth, &desktopHeight, &desktopRate) &&
-            desktopWidth >= 640 && desktopHeight >= 480) {
-            g_windowWidth = desktopWidth;
-            g_windowHeight = desktopHeight;
-        }
-#else
-        MONITORINFOEXA monitor;
-        monitor.cbSize = sizeof(monitor);
-        if (!GetMonitorInfoA(GetGameMonitor(), &monitor)) {
-            monitor.szDevice[0] = '\0';
-        }
-        DEVMODEA desktop;
-        memset(&desktop, 0, sizeof(desktop));
-        desktop.dmSize = sizeof(desktop);
-        if (EnumDisplaySettingsA(monitor.szDevice[0] != '\0' ? monitor.szDevice : NULL, ENUM_REGISTRY_SETTINGS,
-                                 &desktop) &&
-            desktop.dmPelsWidth >= 640
-            && desktop.dmPelsHeight >= 480) {
-            g_windowWidth = desktop.dmPelsWidth;
-            g_windowHeight = desktop.dmPelsHeight;
-        }
-#endif
+        GetDesktopSize(&g_windowWidth, &g_windowHeight);
 #endif
     }
+#ifdef PIRATES_MODERN
+    // A size no back buffer can have (a hand edit, or a file written wrong: pirates64 #2 saw 930981460 x -2013197312):
+    // the desktop's, as a first run, instead of failing to make the device. Vanilla passes it on.
+    else if (g_windowWidth < MIN_WINDOW_WIDTH || g_windowHeight < MIN_WINDOW_HEIGHT ||
+             g_windowWidth > MAX_BACK_BUFFER_SIZE || g_windowHeight > MAX_BACK_BUFFER_SIZE) {
+        OutputMainRemarksF(RL_Warning, "Config: WindowWidth / WindowHeight %d x %d is not a usable size; using the "
+                           "desktop's", g_windowWidth, g_windowHeight);
+        g_windowWidth = DEFAULT_WINDOW_WIDTH;
+        g_windowHeight = DEFAULT_WINDOW_HEIGHT;
+        GetDesktopSize(&g_windowWidth, &g_windowHeight);
+    }
+#endif
     g_frustumWindowWidth = g_windowWidth;
 }
 
@@ -1069,14 +1091,19 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
             caption = g_strBuffer;
 #ifdef PIRATES_MODERN
             // Direct3D 9 is DXVK (d3d9x64.dll beside the exe), which needs Vulkan; there is no fallback to Windows' own.
-            g_textFormatter.SetText(
-                "Unable to initialize DirectX.\n\nThis version draws through DXVK (d3d9x64.dll), which needs a "
-                "graphics card and driver with Vulkan 1.4 support. Update the graphics driver and try again.");
+            // The size comes first: DXVK also fails on a size the display cannot take, with Vulkan working.
+            // Formatted here, not by g_textFormatter: the config's path is the player's and may hold its '@' tokens.
+            text.Format("Unable to initialize DirectX at %d x %d.\n\nIf that size is wrong for your screen, change "
+                        "WindowWidth and WindowHeight in\n%s\n(or delete that file to start from your desktop's "
+                        "size) and try again.\n\nOtherwise: this version draws through DXVK (d3d9x64.dll), which "
+                        "needs a graphics card and driver with Vulkan 1.4 support. Update the graphics driver and "
+                        "try again.",
+                        width, height, s_configPath.m_chars);
 #else
             g_textFormatter.SetText(
                 "Unable to initialize DirectX.\n\nView the readme file for possible solutions to this error.");
-#endif
             text = g_strBuffer;
+#endif
 #ifdef PIRATES_LINUX
             SdlMessageBox(text.m_chars, caption.m_chars, MB_OK);
 #else
