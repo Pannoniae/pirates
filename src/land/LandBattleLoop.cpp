@@ -36,7 +36,7 @@
 #include "render/Widescreen.h"
 #include "sailing/SailingLoop.h"
 #include "ui/FxWidgets.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 #ifdef PIRATES_MODERN
@@ -258,7 +258,7 @@ DuelOutcome RunLandBattle(int city)
                     // Right click: the hint about the party's unit in the cell (not with Ctrl), a step or charge into
                     // a cell next to the selected unit, else the target in the cell, or the hint about the enemy.
                     if (g_landUnits[0][own].gridX == gridX && g_landUnits[0][own].gridY == gridY &&
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
                         SdlKeyState(VK_CONTROL) == 0) {
 #else
                         GetAsyncKeyState(VK_CONTROL) == 0) {

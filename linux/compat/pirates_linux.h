@@ -6,8 +6,10 @@
 #define __noop(...) ((void)0)
 #define _alloca __builtin_alloca
 #define __debugbreak() __builtin_trap()
+#ifndef PIRATES_MACOS  // (arm64: the code that tests these is x86-64's; see macos/compat/pirates_macos.h)
 #define _M_X64 100
 #define _M_AMD64 100
+#endif
 #define __assume(x) __builtin_assume(x)
 
 #ifdef __cplusplus

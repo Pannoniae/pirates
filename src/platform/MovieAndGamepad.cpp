@@ -33,7 +33,8 @@
 #include "render/SceneModel.h"
 #include "render/Widescreen.h"
 #include "ui/FFont.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#include "platform/HeadlessScript.h"
 #include "platform/SdlHost.h"
 #endif
 
@@ -354,6 +355,10 @@ bool BinkMovie::ShowFrame() {
         ClearHudNodes(false);
     }
 #endif
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    // The movie never goes through RenderFrame, so a headless `shot` is taken here, before the Present.
+    HeadlessCaptureFrame();
+#endif
     GetD3DDevice()->Present(NULL, NULL, NULL, NULL);
 nextFrame:
     g_bMovieHasMoreFrames = m_bink->FrameNum < m_bink->Frames;
@@ -437,7 +442,7 @@ bool BinkMovie::CreateFrameSurface() {
 CursorHider::~CursorHider() {
     if (m_hideCount > 0) {
         for (unsigned int i = 0; i < m_hideCount; ++i) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlShowCursor(TRUE);
 #else
             ShowCursor(TRUE);
@@ -685,9 +690,16 @@ FILE* OpenInputLog(const char* option, const char* mode) {
 #endif
     char* name = strtok(arguments + 3, " ");
     if (name != NULL) {
+#if defined(PIRATES_MACOS)
+        // No drive D: here: the bare name in the user folder.
+        String path = GetUserGameDirectory();
+        path += name;
+        g_pFile = fopen(path.m_chars, mode);
+#else
         name -= 3;
         strncpy(name, "D:\\", 3);
         g_pFile = fopen(name, mode);
+#endif
     }
     return (FILE*)g_pFile;
 }

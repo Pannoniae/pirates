@@ -37,7 +37,7 @@
 #include "terrain/LandscapeConfig.h"
 #include "ui/HallOfFame.h"
 #include "ui/MessageBox.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 
@@ -81,7 +81,7 @@ void SetNavCursor()
                           entry->container->m_chars[entry->container->Length() - 1] == '\\')) {
         path = (entry->container != NULL ? entry->container : &g_emptyString)->m_chars + entry->name;
     }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     // The game's own arrow is a Windows .cur file: the system's arrow is used.
     SdlSetCursor(SdlLoadCursor(IDC_ARROW));
 #else
@@ -253,13 +253,13 @@ void RunMainMenu()
             // A borderless window is not minimised for the browser: the menu stays drawn behind it, and the game
             // loses the focus as on any other switch.
             if (g_windowMode != WMODE_Borderless) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
                 SdlShowWindow(SW_MINIMIZE);
 #else
                 ShowWindow(g_app.m_hWnd, SW_MINIMIZE);
 #endif
                 while (!g_bQuitting && !g_app.m_bActive) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
                     SdlWaitMessage();
 #else
                     WaitMessage();
@@ -268,13 +268,13 @@ void RunMainMenu()
                 }
             }
 #else
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlShowWindow(SW_MINIMIZE);
 #else
             ShowWindow(g_app.m_hWnd, SW_MINIMIZE);
 #endif
             while (!g_bQuitting && !g_app.m_bActive) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
                 SdlWaitMessage();
 #else
                 WaitMessage();

@@ -44,7 +44,7 @@
 #include "scene/CrewModels.h"
 #include "scene/TownInterior.h"
 #include "ui/MessageBox.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 
@@ -209,13 +209,13 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
 {
     HCURSOR waitCursor = g_hWaitCursor;
     if (waitCursor == NULL) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         waitCursor = SdlLoadCursor(IDC_WAIT);
 #else
         waitCursor = LoadCursorA(NULL, IDC_WAIT);
 #endif
     }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     HCURSOR prevCursor = SdlGetCursor();
     SdlSetCursor(waitCursor);
 #else
@@ -242,7 +242,7 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
     int stepLength = 800;
     if (!bNotTrainer) {
         do {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlSetCursor(prevCursor);
 #else
             SetCursor(prevCursor);
@@ -255,7 +255,7 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
                 PopWorldLights();
                 StopDanceSounds();
                 PopScreenState();
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
                 SdlSetCursor(prevCursor);
 #else
                 SetCursor(prevCursor);
@@ -274,7 +274,7 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
         s_danceBeatsPerBar = (rand1(odds) >= 3) + 3;
     }
     if (g_difficulty == -1) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         SdlSetCursor(prevCursor);
 #else
         SetCursor(prevCursor);
@@ -284,7 +284,7 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
     if (s_danceBeatsPerBar == 4) {
         stepLength = 600;
     }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     SdlSetCursor(waitCursor);
 #else
     SetCursor(waitCursor);
@@ -567,7 +567,7 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
     OutputDanceRemarksF(RL_Info, "start: %d beats a bar, difficulty %d, leniency %d, heard offset %d ms",
                         s_danceBeatsPerBar, g_difficulty, leniency, heardOffsetMs);
 #endif
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     SdlSetCursor(prevCursor);
 #else
     SetCursor(prevCursor);
@@ -1628,7 +1628,7 @@ int Dance(int beauty, BOOL bNotTrainer, int cityIndex)
         g_gameFlags |= GF_FailedDance;
     }
     g_gameFlags &= ~GF_Practice;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     SdlSetCursor(prevCursor);
 #else
     SetCursor(prevCursor);

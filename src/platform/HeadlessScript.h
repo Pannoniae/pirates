@@ -7,7 +7,7 @@
 // Test-harness input for /headlesstest runs (checks/lanes/build.md): /script=<file> names a text file of timed
 // actions that a thread posts to the game's window as window messages, so a run can be driven without a person.
 // One action per line, '#' starts a comment:
-//     <ms> key <name>        WM_KEYDOWN then WM_KEYUP (names: enter escape space up down left right tab f1..f12,
+//     <ms> key <name>        WM_KEYDOWN then WM_KEYUP (names: enter (or return) escape space up down left right tab f1..f12,
 //                            numpad0..numpad9, or one letter / digit)
 //     <ms> hold <name> <ms>  WM_KEYDOWN, the key held for the time, WM_KEYUP
 //     <ms> repeat <name> <ms> a key held since before: auto-repeat WM_KEYDOWNs (previous-state bit set) every 33 ms
@@ -40,7 +40,12 @@
 // The script's gamepad is an SDL virtual pad, attached when the pads start (platform/Gamepad.cpp) and the only pad a
 // /headlesstest run reads (none of the machine's own); its rumble is written as "headless: pad rumble <low> <high>".
 // Key names also take "console" (the console's key, VK_OEM_3).
-// <ms> is the time since the script started; "+<ms>" is the time after the previous action. Each action is
+// A relative /script= path is taken against the folder the game was launched from (the winshim makes it absolute
+// before it enters the game folder); a script that cannot be opened is a script error (exit code 3). The paths
+// inside the script stay relative to the game folder: `shot` files, and /FXSLOAD.
+// <ms> is the time since the script started; "+<ms>" is the time after the previous action. Actions run in file
+// order, so the times must not go backwards (equal is fine): on macOS and Linux a time before the previous line's is
+// a script error naming the line and both times (exit code 3), not a silent wait. Each action is
 // written to the debugger output ("headless: ...").
 // The signals are raised from outside, by a debugger breakpoint at the event waited for, e.g.
 //     bp pirates64!ShowMessageBox "ed pirates64!g_headlessSignals dwo(pirates64!g_headlessSignals)+1; gc"
@@ -52,6 +57,7 @@ bool HeadlessKeyHeld(int virtualKey);
 // /mode=<name> on a /headlesstest command line: the main menu's action (menu/MainMenu.h) to take instead of the
 // first choice made, once; -1 otherwise. Names: duel, sneak, shipbattle, dance, landbattle, quickstart, pedia.
 int HeadlessMainMenuAction();
+int HeadlessExitCode();  // 3 once the script hit an error (unknown key, pad button or verb), else 0
 // Called by RenderFrame before Present: saves the back buffer when a `shot` action asked for it.
 void HeadlessCaptureFrame();
 // Runs the `cmd` lines the script has queued, on the game's thread (cheats/Console.h's RunConsoleIfRequested, from

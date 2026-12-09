@@ -14,7 +14,7 @@
 #include "render/HudDraw.h"
 #include "render/SceneLighting.h"
 #include "ui/FxWidgets.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 #ifdef PIRATES_MODERN
@@ -511,7 +511,7 @@ void Pedia::HandleArticleInput(int input) {
         }
         break;
     case INPUT_KEY_VIRTUAL + VK_PRIOR:
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         if (SdlKeyState(VK_SHIFT)) {
 #else
         if (GetAsyncKeyState(VK_SHIFT)) {
@@ -522,7 +522,7 @@ void Pedia::HandleArticleInput(int input) {
         }
         break;
     case INPUT_KEY_VIRTUAL + VK_HOME:
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         if (SdlKeyState(VK_SHIFT)) {
 #else
         if (GetAsyncKeyState(VK_SHIFT)) {

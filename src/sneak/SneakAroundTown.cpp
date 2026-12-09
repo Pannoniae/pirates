@@ -43,7 +43,7 @@
 #include "sneak/SneakSupport.h"
 #include "ui/MessageBox.h"
 #include "ui/PadGlyphs.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 #ifdef PIRATES_MODERN
@@ -314,7 +314,7 @@ static __forceinline void PlaceSneakPlayer(HCURSOR waitCursor)
 {
     SneakActor& player = g_sneakActors[SNEAK_PLAYER];
     for (;;) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         SdlSetCursor(waitCursor);
 #else
         SetCursor(waitCursor);
@@ -571,13 +571,13 @@ int SneakAroundTown(int cityIndex, eNation nation, int variant, int bEscapingPri
     }
     HCURSOR waitCursor = g_hWaitCursor;
     if (waitCursor == NULL) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         waitCursor = SdlLoadCursor(IDC_WAIT);
 #else
         waitCursor = LoadCursorA(NULL, IDC_WAIT);
 #endif
     }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     HCURSOR previousCursor = SdlGetCursor();
     SdlSetCursor(waitCursor);
 #else
@@ -708,7 +708,7 @@ int SneakAroundTown(int cityIndex, eNation nation, int variant, int bEscapingPri
         int drawMode = SDM_NEAR_CELLS;
         g_sneakLastNearestGuardDistance = 0;
         bool done = false;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         SdlSetCursor(previousCursor);
 #else
         SetCursor(previousCursor);
@@ -882,7 +882,7 @@ int SneakAroundTown(int cityIndex, eNation nation, int variant, int bEscapingPri
         }
         result = g_sneakAlert <= s_sneakAlertPrison;
     }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     SdlSetCursor(previousCursor);
 #else
     SetCursor(previousCursor);

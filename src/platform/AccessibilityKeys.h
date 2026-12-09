@@ -10,7 +10,7 @@ struct AccessibilityKeys {
 
     AccessibilityKeys();
     ~AccessibilityKeys() {
-#ifndef PIRATES_LINUX
+#if !defined(PIRATES_LINUX) && !defined(PIRATES_MACOS)
         if (mouseKeys.cbSize != 0) {
             SystemParametersInfoA(SPI_SETMOUSEKEYS, sizeof(mouseKeys), &mouseKeys, SPIF_SENDCHANGE);
         }

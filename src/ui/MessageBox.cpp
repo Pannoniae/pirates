@@ -25,7 +25,7 @@
 #include "render/Widescreen.h"
 #include "sailing/WorldLocations.h"
 #include "ui/FFont.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 #ifdef PIRATES_MODERN
@@ -457,13 +457,13 @@ int ShowMessageBox(int x, int y, const char* image, unsigned int disabledOptions
 {
     HCURSOR waitCursor = g_hWaitCursor;
     if (waitCursor == NULL) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         waitCursor = SdlLoadCursor(IDC_WAIT);
 #else
         waitCursor = LoadCursorA(NULL, IDC_WAIT);
 #endif
     }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     HCURSOR previousCursor = SdlGetCursor();
     SdlSetCursor(waitCursor);
 #else
@@ -582,7 +582,7 @@ int ShowMessageBox(int x, int y, const char* image, unsigned int disabledOptions
         highlighted = defaultOption;
     }
     FlushInput();
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     SdlSetCursor(previousCursor);
 #else
     SetCursor(previousCursor);
@@ -900,7 +900,7 @@ done:
     FlushInput();
     spBox = NULL;
     spPicture = NULL;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     SdlSetCursor(previousCursor);
 #else
     SetCursor(previousCursor);

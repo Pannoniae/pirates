@@ -48,7 +48,7 @@
 #ifdef PIRATES_MODERN
 #include "ui/ControlsPage.h"
 #include "ui/PadLegend.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 #endif
@@ -339,7 +339,7 @@ int BuildModeList(DisplayMode** table)
         modes[at] = current;
         count++;
     }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     struct {
         int dmPelsWidth;
         int dmPelsHeight;
@@ -601,7 +601,7 @@ void SetOptionLabel(int row)
     case OPT_DuelTiming:
         g_textFormatter.SetText("Duel Timing");
         break;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     case OPT_SteamKeyboard:
         g_textFormatter.SetText("Steam On-screen Keyboard");
         break;
@@ -947,7 +947,7 @@ void ShowOptionRows(int first, int last, int centreX, NiPointer<FxWidget>* widge
             widgets[row] = AddOptionSlider("FieldOfViewSlider", "ScrollThumb.kfm", OPT_FieldOfView, x, y, 118.75f,
                                            FIELD_OF_VIEW_MAX - FIELD_OF_VIEW_MIN);
             break;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         case OPT_SteamKeyboard:
             widgets[row] = AddOptionCheckBox("SteamKeyboardCheckbox", "CheckBox24_24.kfm", OPT_SteamKeyboard,
                                              g_bSteamKeyboard, x, y + 4.0f);
@@ -1122,7 +1122,7 @@ void ApplyOptionRows(int first, int last, NiPointer<FxWidget>* widgets)
                 PlayMenuSound(MNS_MouseOver);
             }
             break;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         case OPT_SteamKeyboard:
             checkBox->SetChecked(g_bSteamKeyboard);
             break;
@@ -1746,7 +1746,7 @@ void RunOptionsPage(bool filesEnabled)
             StepControllerChoice(key - INPUT_KEY_REGION, 1);
             QueuePlaySound2D(S2D_Generic_IFCheckBoxClick, -1, -1, -1, NULL, -1.0f, -1);
             break;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         case INPUT_KEY_REGION + OPT_SteamKeyboard:
             // Taken at the next name entry.
             g_bSteamKeyboard = !g_bSteamKeyboard;

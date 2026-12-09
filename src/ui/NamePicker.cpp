@@ -12,7 +12,7 @@
 #include "render/HudPanel.h"
 #include "render/Widescreen.h"
 #include "ui/PadGlyphs.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 
@@ -21,7 +21,7 @@ static int s_textEntryScopes;
 TextEntryScope::TextEntryScope(int x, int y, int width, int height)
 {
     s_textEntryScopes++;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     RECT area;
     int left;
     int top;
@@ -42,7 +42,7 @@ TextEntryScope::TextEntryScope(int x, int y, int width, int height)
 TextEntryScope::~TextEntryScope()
 {
     s_textEntryScopes--;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     SdlEndTextEntry();
 #endif
 }

@@ -207,3 +207,7 @@ Left open: the helm has three positions a side in the original, so a smaller dea
 ## 2026-12-08: controller settings
 
 The settings the controller work added (the dead zone's size and shape, the rumble's strength, Nintendo pads by label, the dance's and the duel's timing, Linux's Steam keyboard) were globals with no key read and no row. Built (gamepad.md D80 to D83): all read from and written to Config.ini's `[Modern]` group, and a "Controls and Timing" page off the options' main list (the main list's Vibration row moves there; the timing rows are there with the controller off too). An old Config.ini's `GamepadDeadZone = 0.375`, which every file held whether chosen or not, reads as the new 0.2; another value is kept. No descriptions under the rows: the options page has no place for them.
+
+## 2026-12-09: the macOS port merged
+
+User: "Then merge, ok?" (scottso's native macOS arm64 build, PR #3), with its checked-in 	hird_party/macos-arm64/ libraries kept so a clone builds without the dependency script ("we can keep the third_party crap all fine, so anyone cloning wont need the script") and its DXVK moved to the latest release ("yes latest dxvk too while we're at it"). The port's own decisions are in macos_port.md, attributed to it.

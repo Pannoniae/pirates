@@ -53,7 +53,7 @@
 #include "ui/MapScreen.h"
 #include "ui/MessageBox.h"
 #include "ui/PadGlyphs.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 #ifdef PIRATES_MODERN
@@ -358,13 +358,13 @@ int DoShipBattleCore(int forReal)
     g_cameraTargetX = 17000;
     HCURSOR waitCursor = g_hWaitCursor;
     if (waitCursor == NULL) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         waitCursor = SdlLoadCursor(IDC_WAIT);
 #else
         waitCursor = LoadCursorA(NULL, IDC_WAIT);
 #endif
     }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     HCURSOR oldCursor = SdlGetCursor();
     SdlSetCursor(waitCursor);
 #else
@@ -374,7 +374,7 @@ int DoShipBattleCore(int forReal)
     g_bRealShipBattle = forReal;
     if (!forReal) {
         g_windFromHeading = ANGLE_QUARTER_TURN;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         SdlSetCursor(oldCursor);
 #else
         SetCursor(oldCursor);
@@ -428,7 +428,7 @@ int DoShipBattleCore(int forReal)
         g_difficulty = ShowMessageBox(g_hudWidth / 4, g_hudHeight / 2, "outrun.pcx", 0, (unsigned long)-1,
                                              NULL, NULL, -1, 0, 0);
         if (g_difficulty == -1) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlSetCursor(oldCursor);
 #else
             SetCursor(oldCursor);
@@ -450,7 +450,7 @@ int DoShipBattleCore(int forReal)
     int result;
     for (;;) {
         SceneModelPtr spBoardingFade;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         SdlSetCursor(waitCursor);
 #else
         SetCursor(waitCursor);
@@ -664,7 +664,7 @@ int DoShipBattleCore(int forReal)
         }
         g_bKeepBattleModels = 0;
         g_sinkingShipType = ST_None;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         SdlSetCursor(oldCursor);
 #else
         SetCursor(oldCursor);
@@ -2682,7 +2682,7 @@ int DoShipBattleCore(int forReal)
             break;
         }
     }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     SdlSetCursor(oldCursor);
 #else
     SetCursor(oldCursor);

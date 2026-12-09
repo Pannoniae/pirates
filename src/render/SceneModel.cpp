@@ -773,7 +773,10 @@ void SceneModel::Unload() {
     Reset(NULL);
 }
 
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_MACOS)
+#include <mach-o/getsect.h>
+#include <mach-o/ldsyms.h>
+#elif defined(PIRATES_LINUX)
 extern "C" char __executable_start;
 extern "C" char _end;
 #endif
@@ -785,7 +788,22 @@ static bool IsStaticSceneModel(const SceneModel* model) {
     // the linker put every global model before that marker and the heap lies above the image: here neither does
     // (a global model past the marker was deleted, which corrupted the heap at exit). Whether the address lies in
     // the program's image says the same thing without depending on either.
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_MACOS)
+    // The executable's Mach-O header (_mh_execute_header, at its load address, so ASLR's slide is in it) to the end
+    // of its last segment, found through getsegmentdata (which also adds the slide); the heap lies outside.
+    static const char* s_imageStart = (const char*)&_mh_execute_header;
+    static const char* s_imageEnd = [] {
+        const char* end = s_imageStart;
+        for (const char* name : {"__TEXT", "__DATA_CONST", "__DATA"}) {
+            unsigned long size = 0;
+            const char* data = (const char*)getsegmentdata(&_mh_execute_header, name, &size);
+            if (data != NULL && data + size > end) {
+                end = data + size;
+            }
+        }
+        return end;
+    }();
+#elif defined(PIRATES_LINUX)
     // The linker's own marks of where the program's image starts and ends.
     static const char* s_imageStart = &__executable_start;
     static const char* s_imageEnd = &_end;

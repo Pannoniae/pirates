@@ -1,7 +1,7 @@
 #ifndef PLATFORM_SDLHOST_H
 #define PLATFORM_SDLHOST_H
 
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 
 #include <windows.h>
 
@@ -29,6 +29,16 @@ BOOL SdlIsForeground();
 void SdlRaiseWindow();
 BOOL SdlGetClientRect(RECT* rect);  // in pixels, as the back buffer is
 BOOL SdlGetWindowRect(RECT* rect);
+#if defined(PIRATES_MACOS)
+// The window's drawable in pixels as it will be (a desktop full screen asked for counts), and Config.ini's [Modern]
+// RenderScale: the share of that the back buffer is (WinMain.cpp); DXVK's Present stretches it to the drawable.
+bool SdlGetBackingSize(int* width, int* height);
+// Pixels per point of a monitor's desktop mode (2 on a Retina one; 1 if unknown): the game's sizes are pixels, a
+// monitor's rectangles are points.
+float SdlGetMonitorPixelDensity(HMONITOR monitor);
+extern float g_renderScale;
+#endif
+
 BOOL SdlClientToScreen(POINT* point);
 BOOL SdlScreenToClient(POINT* point);
 // Keeps the mouse inside the window, or lets it go.
@@ -43,6 +53,8 @@ bool SdlPollMessage(MSG* msg);
 BOOL SdlWaitMessage();
 // A message from the program itself; from any thread (the scripted runs' input: HeadlessScript.cpp).
 BOOL SdlPostMessage(UINT message, WPARAM wParam, LPARAM lParam);
+// Two messages that no reader can fall between (a script's key and the character TranslateMessage would make of it).
+BOOL SdlPostMessagePair(UINT message, WPARAM wParam, LPARAM lParam, UINT message2, WPARAM wParam2, LPARAM lParam2);
 void SdlPostQuit(int exitCode);
 // When the message SdlPollMessage last gave was made, in GetTickCount's milliseconds.
 LONG SdlMessageTime();
@@ -96,6 +108,6 @@ bool SdlGetMonitorRects(HMONITOR monitor, RECT* whole, RECT* work);
 // The desktop's own mode on a monitor (NULL: the primary).
 bool SdlGetDesktopMode(HMONITOR monitor, int* width, int* height, int* refreshRate);
 
-#endif  // PIRATES_LINUX
+#endif  // PIRATES_LINUX or PIRATES_MACOS
 
 #endif

@@ -1,5 +1,5 @@
 #include "platform/HeadlessScript.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 
@@ -100,7 +100,7 @@ int HeadlessVirtualKey(const char* name) {
         const char* name;
         int key;
     } s_names[] = {
-        {"enter", VK_RETURN}, {"escape", VK_ESCAPE}, {"space", VK_SPACE}, {"up", VK_UP}, {"down", VK_DOWN},
+        {"enter", VK_RETURN}, {"return", VK_RETURN}, {"escape", VK_ESCAPE}, {"space", VK_SPACE}, {"up", VK_UP}, {"down", VK_DOWN},
         {"left", VK_LEFT}, {"right", VK_RIGHT}, {"tab", VK_TAB}, {"shift", VK_SHIFT}, {"control", VK_CONTROL},
         {"pageup", VK_PRIOR}, {"pagedown", VK_NEXT}, {"home", VK_HOME}, {"end", VK_END},
         {"clear", VK_CLEAR}, {"console", VK_OEM_3},
@@ -111,7 +111,12 @@ int HeadlessVirtualKey(const char* name) {
         }
     }
     if ((name[0] == 'f' || name[0] == 'F') && name[1] >= '1' && name[1] <= '9') {
-        return VK_F1 + atoi(name + 1) - 1;
+        char* end;
+        long number = strtol(name + 1, &end, 10);
+        if (*end == '\0' && number >= 1 && number <= 12) {
+            return VK_F1 + (int)number - 1;
+        }
+        return 0;
     }
     if (_strnicmp(name, "numpad", 6) == 0 && name[6] >= '0' && name[6] <= '9') {
         return VK_NUMPAD0 + (name[6] - '0');
@@ -137,15 +142,29 @@ void HeadlessLog(const char* format, ...) {
     OutputDebugStringA(text);
 }
 
+// A script error: said on stderr and in the debug log, the script stopped, the game closed, the exit code non-zero.
+volatile LONG s_bHeadlessFailed;
+void HeadlessFail(const char* what, const char* name) {
+    HeadlessLog("headless: %s %s", what, name);
+    fprintf(stderr, "headless: script error: %s %s\n", what, name);
+    fflush(stderr);
+    InterlockedExchange(&s_bHeadlessFailed, 1);
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    SdlPostMessage(WM_CLOSE, 0, 0);
+#else
+    PostMessageA(s_headlessWindow, WM_CLOSE, 0, 0);
+#endif
+}
+
 void HeadlessKey(int key, bool down) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     UINT scan = SdlMapVirtualKey(key, MAPVK_VK_TO_VSC);
 #else
     UINT scan = MapVirtualKeyA(key, MAPVK_VK_TO_VSC);
 #endif
     LPARAM lParam = 1 | (scan << 16) | (down ? 0 : (3u << 30));
     InterlockedExchange(&s_headlessHeld[key & 0xff], down ? 1 : 0);
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     SdlPostMessage(down ? WM_KEYDOWN : WM_KEYUP, key, lParam);
 #else
     PostMessageA(s_headlessWindow, down ? WM_KEYDOWN : WM_KEYUP, key, lParam);
@@ -183,12 +202,24 @@ DWORD WINAPI HeadlessScriptThread(void*) {
         if (strcmp(action.verb, "key") == 0 || strcmp(action.verb, "hold") == 0) {
             int key = HeadlessVirtualKey(action.arg);
             if (key == 0) {
-                HeadlessLog("headless: unknown key %s", action.arg);
-                continue;
+                HeadlessFail("unknown key", action.arg);
+                return 1;
             }
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+            // The SDL host calls the window procedure with no TranslateMessage, so the character Windows makes of a
+            // key that types no text (as SdlHost does for a real key) comes from here, in one step with the key
+            // down: the menus take their Enter, Escape and Space as characters.
+            WPARAM character = key == VK_RETURN ? '\r' : key == VK_ESCAPE ? 27 : key == VK_TAB ? '\t'
+                : key == VK_SPACE ? ' ' : 0;
+            if (character != 0 && strcmp(action.verb, "key") == 0) {
+                UINT scan = SdlMapVirtualKey(key, MAPVK_VK_TO_VSC);
+                InterlockedExchange(&s_headlessHeld[key & 0xff], 1);
+                SdlPostMessagePair(WM_KEYDOWN, key, 1 | (scan << 16), WM_CHAR, character, 1);
+            } else
+#endif
             HeadlessKey(key, true);
             if (key >= '0' && key <= 'Z' && strcmp(action.verb, "key") == 0) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
                 SdlPostMessage(WM_CHAR, action.arg[0], 1);
 #else
                 PostMessageA(s_headlessWindow, WM_CHAR, action.arg[0], 1);
@@ -201,17 +232,17 @@ DWORD WINAPI HeadlessScriptThread(void*) {
             // bit (30) set, every 33 ms for the time, then WM_KEYUP.
             int key = HeadlessVirtualKey(action.arg);
             if (key == 0) {
-                HeadlessLog("headless: unknown key %s", action.arg);
-                continue;
+                HeadlessFail("unknown key", action.arg);
+                return 1;
             }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             UINT scan = SdlMapVirtualKey(key, MAPVK_VK_TO_VSC);
 #else
             UINT scan = MapVirtualKeyA(key, MAPVK_VK_TO_VSC);
 #endif
             InterlockedExchange(&s_headlessHeld[key & 0xff], 1);
             for (DWORD began = GetTickCount(); GetTickCount() - began < (DWORD)action.x;) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
                 SdlPostMessage(WM_KEYDOWN, key, 1 | (scan << 16) | (1u << 30));
 #else
                 PostMessageA(s_headlessWindow, WM_KEYDOWN, key, 1 | (scan << 16) | (1u << 30));
@@ -220,32 +251,32 @@ DWORD WINAPI HeadlessScriptThread(void*) {
             }
             HeadlessKey(key, false);
         } else if (strcmp(action.verb, "char") == 0) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlPostMessage(WM_CHAR, (unsigned char)action.arg[0], 1);
 #else
             PostMessageA(s_headlessWindow, WM_CHAR, (unsigned char)action.arg[0], 1);
 #endif
         } else if (strcmp(action.verb, "click") == 0) {
             LPARAM point = MAKELPARAM(action.x, action.y);
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlPostMessage(WM_MOUSEMOVE, 0, point);
 #else
             PostMessageA(s_headlessWindow, WM_MOUSEMOVE, 0, point);
 #endif
             Sleep(50);
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlPostMessage(WM_LBUTTONDOWN, MK_LBUTTON, point);
 #else
             PostMessageA(s_headlessWindow, WM_LBUTTONDOWN, MK_LBUTTON, point);
 #endif
             Sleep(50);
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlPostMessage(WM_LBUTTONUP, 0, point);
 #else
             PostMessageA(s_headlessWindow, WM_LBUTTONUP, 0, point);
 #endif
         } else if (strcmp(action.verb, "move") == 0) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlPostMessage(WM_MOUSEMOVE, 0, MAKELPARAM(action.x, action.y));
 #else
             PostMessageA(s_headlessWindow, WM_MOUSEMOVE, 0, MAKELPARAM(action.x, action.y));
@@ -253,14 +284,14 @@ DWORD WINAPI HeadlessScriptThread(void*) {
         } else if (strcmp(action.verb, "wheel") == 0) {
             // WM_MOUSEWHEEL carries the screen point; one notch per message, negative: towards the user (down).
             POINT point = {action.x, action.y};
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlClientToScreen(&point);
 #else
             ClientToScreen(s_headlessWindow, &point);
 #endif
             int notches = atoi(action.arg);
             for (int notch = 0; notch < abs(notches); notch++) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
                 SdlPostMessage(WM_MOUSEWHEEL,
 #else
                 PostMessageA(s_headlessWindow, WM_MOUSEWHEEL,
@@ -272,7 +303,8 @@ DWORD WINAPI HeadlessScriptThread(void*) {
         } else if (strcmp(action.verb, "paddown") == 0 || strcmp(action.verb, "padup") == 0) {
             int button = HeadlessPadButton(action.arg);
             if (button < 0) {
-                HeadlessLog("headless: unknown pad button %s", action.arg);
+                HeadlessFail("unknown pad button", action.arg);
+                return 1;
             } else if (strcmp(action.verb, "paddown") == 0) {
                 InterlockedOr(&s_padButtons, 1 << button);
                 InterlockedOr(&s_padTapped, 1 << button);
@@ -306,8 +338,8 @@ DWORD WINAPI HeadlessScriptThread(void*) {
             }
             int button = HeadlessPadButton(action.arg);
             if (button < 0) {
-                HeadlessLog("headless: unknown pad button %s", action.arg);
-                continue;
+                HeadlessFail("unknown pad button", action.arg);
+                return 1;
             }
             InterlockedOr(&s_padButtons, 1 << button);
             InterlockedOr(&s_padTapped, 1 << button);
@@ -335,7 +367,7 @@ DWORD WINAPI HeadlessScriptThread(void*) {
                 InterlockedExchange(&s_padAxes[axis], SDL_JOYSTICK_AXIS_MIN);
             }
         } else if (strcmp(action.verb, "quit") == 0) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlPostMessage(WM_CLOSE, 0, 0);
 #else
             PostMessageA(s_headlessWindow, WM_CLOSE, 0, 0);
@@ -352,6 +384,9 @@ DWORD WINAPI HeadlessScriptThread(void*) {
                 HeadlessLog("headless: cmd queue full");
             }
             LeaveCriticalSection(&s_shotLock);
+        } else {
+            HeadlessFail("unknown verb", action.verb);
+            return 1;
         }
     }
     HeadlessLog("headless: script done");
@@ -371,7 +406,7 @@ SHORT WINAPI HeadlessGetAsyncKeyState(int key) {
     return s_systemGetAsyncKeyState(key);
 }
 
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 // There is no import to redirect: platform/SdlHost's key state asks the script first.
 SHORT HeadlessHeldKey(int key) {
     return s_headlessHeld[key & 0xff] != 0 ? (SHORT)0x8000 : 0;
@@ -408,6 +443,10 @@ void HookPolledKeys() {
 
 volatile LONG g_headlessSignals[HEADLESS_SIGNAL_COUNT];
 
+int HeadlessExitCode() {
+    return s_bHeadlessFailed != 0 ? 3 : 0;
+}
+
 void StartHeadlessScript(HWND window, const char* commandLine) {
     // Test runs only (render oracle): PIRATES_D3DX_RESYNC=0 leaves the engine's state cache as D3DX's state blocks
     // leave it, as the original does (engine_changes.md 14), to compare the original's accidental states.
@@ -430,14 +469,16 @@ void StartHeadlessScript(HWND window, const char* commandLine) {
     path[length] = '\0';
     FILE* file = fopen(path, "r");
     if (file == NULL) {
-        HeadlessLog("headless: cannot open %s", path);
+        HeadlessFail("cannot open script", path);  // exit code 3, not a silent run without input
         return;
     }
     int capacity = 64;
     s_headlessActions = (HeadlessAction*)malloc(capacity * sizeof(HeadlessAction));
     DWORD previous = 0;
     char line[256];
+    int lineNumber = 0;
     while (fgets(line, sizeof(line), file) != NULL) {
+        lineNumber++;
         char* comment = strchr(line, '#');
         if (comment != NULL) {
             *comment = '\0';
@@ -464,6 +505,18 @@ void StartHeadlessScript(HWND window, const char* commandLine) {
         }
         DWORD time = (DWORD)strtoul(timeText + (timeText[0] == '+'), NULL, 10);
         action.timeMs = timeText[0] == '+' ? previous + time : time;
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+        // Actions run in file order, so a time before the previous one's would only wait (a linger, or a burst
+        // collapsed): a script error instead (equal times are fine).
+        if (action.timeMs < previous) {
+            char what[96];
+            snprintf(what, sizeof(what), "line %d: time %lu ms is before the previous action's %lu ms", lineNumber,
+                     (unsigned long)action.timeMs, (unsigned long)previous);
+            fclose(file);
+            HeadlessFail("timestamp out of order,", what);
+            return;
+        }
+#endif
         previous = action.timeMs;
         if (s_headlessActionCount == capacity) {
             capacity *= 2;

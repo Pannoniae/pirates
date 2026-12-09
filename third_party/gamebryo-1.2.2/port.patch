@@ -1530,6 +1530,18 @@
  
      NiRenderedTexture* pkThis = new NiRenderedTexture;
  
+--- a/CoreLibs/NiMain/NiStream.cpp
++++ b/CoreLibs/NiMain/NiStream.cpp
+@@ -639,7 +639,8 @@
+     // save filename & convert to Mac format if needed
+     assert(pcFileName);
+ 
+-    strcpy(m_acFileName, pcFileName);
++    // PIRATES_BUGFIX: pcFileName may be m_acFileName itself (an overlapping strcpy is undefined)
++    memmove(m_acFileName, pcFileName, strlen(pcFileName) + 1);
+     NiStandardizeFilePath(m_acFileName);
+     m_pkSearchPath->SetReferencePath(m_acFileName);
+ 
 --- a/CoreLibs/NiMain/NiSwitchNode.cpp
 +++ b/CoreLibs/NiMain/NiSwitchNode.cpp
 @@ -143,6 +143,49 @@

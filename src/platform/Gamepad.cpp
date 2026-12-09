@@ -451,7 +451,7 @@ static void StopGamepadBackend() {
     if (s_bSdlStarted) {
         s_headlessPadId = 0;
         SDL_RemoveEventWatch(WatchGamepadButtonEvents, NULL);
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         // SDL also has the window here, which Direct3D (DXVK) still draws into: only the controllers stop.
         SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
 #else
@@ -487,7 +487,7 @@ static void GetGamepadChanges(DWORD* insertions, DWORD* removals) {
     }
     bool portFreed = false;
     SDL_Event event;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     // The window's events are in the same queue here (platform/SdlHost takes those): only pads coming and going.
     SDL_PumpEvents();
     while (SDL_PeepEvents(&event, 1, SDL_GETEVENT, SDL_EVENT_GAMEPAD_ADDED, SDL_EVENT_GAMEPAD_REMOVED) > 0) {

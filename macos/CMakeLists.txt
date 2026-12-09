@@ -1,0 +1,102 @@
+# The native macOS (arm64) build of the modern game: the Linux build's tree (linux/CMakeLists.txt) with Apple clang,
+# ld64 and macOS' own libraries. The same src/ and engine, and linux/winshim, linux/d3dx, linux/miles and linux/bink
+# as they are; what the two builds share is in linux/common.cmake. Plan: docs/features/macos_port.md.
+# Direct3D 9 is DXVK (macos/dxvk-macos.patch) on MoltenVK. Entry: python build.py --mac.
+cmake_minimum_required(VERSION 3.25)
+set(CMAKE_OSX_ARCHITECTURES arm64)
+set(CMAKE_OSX_DEPLOYMENT_TARGET 12.0)
+project(pirates64 C CXX)
+
+get_filename_component(ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+set(LINUX ${ROOT}/linux)
+
+# Third-party libraries: <PIRATES_MAC_DEPS>/<library>/{include,lib}, made by macos/deps/build-deps.sh. A library that is
+# not there is taken from Homebrew when PIRATES_MAC_HOMEBREW is set (headers and shared libraries only; the dev stopgap).
+set(PIRATES_MAC_DEPS ${ROOT}/third_party/macos-arm64 CACHE PATH "arm64 SDL3, FFmpeg, vkd3d-shader, MoltenVK, Vulkan loader")
+set(PIRATES_MAC_HOMEBREW "" CACHE PATH "fallback prefix (e.g. /opt/homebrew) for a library missing from PIRATES_MAC_DEPS; empty for none")
+set(WINE_INCLUDE ${ROOT}/build/macos-deps/wine/include/wine/windows CACHE PATH
+    "Wine's Windows SDK headers (macos/deps/wine-headers.sh)")
+set(BISON_EXECUTABLE /opt/homebrew/opt/bison/bin/bison CACHE FILEPATH "bison 3 (the system's 2.3 fails on Wine's asmshader.y)")
+macro(pirates_dep name dir)
+  if(NOT DEFINED ${name}_PREFIX)
+    if(IS_DIRECTORY ${PIRATES_MAC_DEPS}/${dir})
+      set(${name}_PREFIX ${PIRATES_MAC_DEPS}/${dir})
+    elseif(PIRATES_MAC_HOMEBREW AND IS_DIRECTORY ${PIRATES_MAC_HOMEBREW}/include)
+      message(STATUS "${PIRATES_MAC_DEPS}/${dir} is missing: ${name} from ${PIRATES_MAC_HOMEBREW}")
+      set(${name}_PREFIX ${PIRATES_MAC_HOMEBREW})
+    else()
+      set(${name}_PREFIX ${PIRATES_MAC_DEPS}/${dir})
+      message(WARNING "${PIRATES_MAC_DEPS}/${dir} is missing (macos/deps/build-deps.sh)")
+    endif()
+  endif()
+endmacro()
+pirates_dep(SDL3 SDL3)
+pirates_dep(FFMPEG ffmpeg)
+pirates_dep(VKD3D vkd3d-shader)
+# DXVK is the one patched library: built at build time into build/macos-deps/dxvk (build.py --mac, macos/deps/build-deps.sh dxvk).
+if(NOT DEFINED DXVK_PREFIX)
+  set(DXVK_PREFIX ${ROOT}/build/macos-deps/dxvk)
+endif()
+pirates_dep(MOLTENVK moltenvk)
+pirates_dep(VULKAN vulkan-loader)
+set(DEPS ${PIRATES_MAC_DEPS})
+# FFmpeg is the static Bink-only build when there is one, else shared libraries (Homebrew's, or a full build).
+set(SDL3_LIBRARY ${SDL3_PREFIX}/lib/libSDL3.dylib)
+if(EXISTS ${FFMPEG_PREFIX}/lib/libavformat.a)
+  set(FFMPEG_LIBRARIES ${FFMPEG_PREFIX}/lib/libavformat.a ${FFMPEG_PREFIX}/lib/libavcodec.a
+      ${FFMPEG_PREFIX}/lib/libswscale.a ${FFMPEG_PREFIX}/lib/libswresample.a ${FFMPEG_PREFIX}/lib/libavutil.a)
+else()
+  set(FFMPEG_LIBRARIES ${FFMPEG_PREFIX}/lib/libavformat.dylib ${FFMPEG_PREFIX}/lib/libavcodec.dylib
+      ${FFMPEG_PREFIX}/lib/libswscale.dylib ${FFMPEG_PREFIX}/lib/libswresample.dylib ${FFMPEG_PREFIX}/lib/libavutil.dylib)
+endif()
+
+include(${LINUX}/sources.cmake)
+list(TRANSFORM GAMEBRYO_INCLUDE_DIRS PREPEND ${ROOT}/)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_EXTENSIONS ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
+
+# What every translation unit of the game and the engine gets: Windows' types and keywords (the Linux build's, with
+# macos/compat/pirates_macos.h in front of them). No -ffast-math, -mavx2 or -mfma (the plan's floating point decision).
+add_library(win_compat INTERFACE)
+target_include_directories(win_compat INTERFACE
+  ${CMAKE_CURRENT_SOURCE_DIR}/compat
+  ${LINUX}/compat
+  ${LINUX}/compat/include)
+target_include_directories(win_compat SYSTEM INTERFACE
+  ${WINE_INCLUDE}
+  ${SDL3_PREFIX}/include)
+target_compile_definitions(win_compat INTERFACE
+  WIN32 _WINDOWS _DX9 NDEBUG PIRATES_MACOS
+  WINE_UNICODE_NATIVE "__vectorcall=")
+target_compile_options(win_compat INTERFACE
+  -include ${CMAKE_CURRENT_SOURCE_DIR}/compat/pirates_macos.h
+  -fdeclspec -fshort-wchar -fno-strict-aliasing -fwrapv
+  -ffp-contract=off -fno-math-errno)
+
+set(PIRATES_PLATFORM_ID macos)
+set(PIRATES_PLATFORM_LABEL macOS)
+include(${LINUX}/common.cmake)
+# EXCLUDE_FROM_ALL: the libraries' test programs are Linux's; the libraries themselves are built as pirates64 needs them.
+pirates_add_libraries(EXCLUDE_FROM_ALL)
+
+# linux/winshim's Windows-1252 text narrowing (%S, %C, MultiByteToWideChar): build with --target cp1252check and run.
+add_executable(cp1252check EXCLUDE_FROM_ALL tests/cp1252check.cpp)
+target_include_directories(cp1252check PRIVATE ${LINUX}/winshim)
+target_link_libraries(cp1252check PRIVATE win_compat winshim ${SDL3_LIBRARY})
+set_target_properties(cp1252check PROPERTIES BUILD_RPATH "${SDL3_PREFIX}/lib")
+
+# DXVK's d3d9 (Direct3DCreate9) when it is built; without it the link census lists what is missing.
+set(PIRATES_RPATHS @loader_path/lib ${SDL3_PREFIX}/lib)
+if(EXISTS ${DXVK_PREFIX}/lib/libdxvk_d3d9.dylib)
+  set(PIRATES_DXVK ${DXVK_PREFIX}/lib/libdxvk_d3d9.dylib)
+  list(APPEND PIRATES_RPATHS ${DXVK_PREFIX}/lib)
+else()
+  message(STATUS "${DXVK_PREFIX}/lib/libdxvk_d3d9.dylib is missing: pirates64 is linked without DXVK")
+endif()
+# ld64 resolves archives in any order, so no --start-group; libc++ is dynamic (-static-libstdc++ has no meaning here).
+target_link_libraries(pirates64 PRIVATE win_compat ${ENGINE_LIBS} winshim d3dx miles bink ${SDL3_LIBRARY} ${PIRATES_DXVK})
+set_target_properties(pirates64 PROPERTIES BUILD_RPATH "${PIRATES_RPATHS}" INSTALL_RPATH "@loader_path/lib")

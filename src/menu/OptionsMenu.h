@@ -79,7 +79,7 @@ enum eOptionRow {
     OPT_DuelChordTime,        // g_duelChordMs, a choice
     OPT_DanceTiming,          // dance/Dance.h's g_danceLeniency, a choice
     OPT_DuelTiming,           // duel/Duel.h's g_duelLeniency, a choice
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     OPT_SteamKeyboard,        // platform/SdlHost.h's g_bSteamKeyboard, a check box
 #endif
     OPT_ExitControllerSettings,

@@ -2,7 +2,11 @@
 
 #include <ctype.h>
 #include <locale.h>
+#if defined(PIRATES_MACOS)
+#include <malloc/malloc.h>
+#else
 #include <malloc.h>
+#endif
 #include <new>
 #include <stdio.h>
 #include <stdlib.h>

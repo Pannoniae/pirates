@@ -1,7 +1,11 @@
 #include "audio/AudioSystem.h"
 
 #include <algorithm>
+#if defined(PIRATES_MACOS)
+#include <malloc/malloc.h>
+#else
 #include <malloc.h>
+#endif
 #include <mmsystem.h>
 #include <new>
 #include <stdarg.h>

@@ -1,5 +1,5 @@
 // The Linux build's window, events, keys, mouse cursor and monitors, on SDL3 (platform/SdlHost.h).
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 
 #include "platform/SdlHost.h"
 
@@ -20,12 +20,17 @@ static int s_quitCode;
 static DWORD s_messageTime;
 
 // Messages made of SDL's events, and the program's own (SdlPostMessage, from any thread).
-static std::mutex s_queueLock;
+// Never destroyed: the global PiratesApp's destructor (Quit) runs after this file's statics at exit, and a destroyed
+// std::mutex is invalid on macOS (glibc tolerates locking one).
+static std::mutex& s_queueLock = *new std::mutex;
 static std::deque<MSG> s_queue;
 
 static SHORT (*s_keyHook)(int virtualKey);
 
 bool g_bSteamKeyboard = true;
+#if defined(PIRATES_MACOS)
+float g_renderScale = 1.0f;
+#endif
 // SdlBeginTextEntry calls not yet ended.
 static int s_textEntryDepth;
 
@@ -97,9 +102,21 @@ static const KeyName s_keys[] = {
     {SDL_SCANCODE_RIGHT, VK_RIGHT, 0x4d, true}, {SDL_SCANCODE_END, VK_END, 0x4f, true},
     {SDL_SCANCODE_DOWN, VK_DOWN, 0x50, true}, {SDL_SCANCODE_PAGEDOWN, VK_NEXT, 0x51, true},
     {SDL_SCANCODE_INSERT, VK_INSERT, 0x52, true}, {SDL_SCANCODE_DELETE, VK_DELETE, 0x53, true},
+#if defined(PIRATES_MACOS)
+    // Command is the Control of the game's shortcuts (the Windows key does not exist on a Mac).
+    {SDL_SCANCODE_LGUI, VK_CONTROL, 0x1d, false}, {SDL_SCANCODE_RGUI, VK_CONTROL, 0x1d, true},
+#else
     {SDL_SCANCODE_LGUI, VK_LWIN, 0x5b, true}, {SDL_SCANCODE_RGUI, VK_RWIN, 0x5c, true},
+#endif
     {SDL_SCANCODE_APPLICATION, VK_APPS, 0x5d, true},
 };
+
+// The modifiers that count as Control: Command as well on a Mac.
+#if defined(PIRATES_MACOS)
+static const SDL_Keymod CTRL_MODS = SDL_KMOD_CTRL | SDL_KMOD_GUI;
+#else
+static const SDL_Keymod CTRL_MODS = SDL_KMOD_CTRL;
+#endif
 
 static const KeyName* KeyOfScancode(SDL_Scancode scancode) {
     for (size_t i = 0; i < sizeof(s_keys) / sizeof(s_keys[0]); ++i) {
@@ -128,10 +145,17 @@ static bool VirtualKeyDown(int vk) {
         return ScancodeDown(SDL_SCANCODE_LSHIFT);
     case VK_RSHIFT:
         return ScancodeDown(SDL_SCANCODE_RSHIFT);
+#if defined(PIRATES_MACOS)
+    case VK_LCONTROL:
+        return ScancodeDown(SDL_SCANCODE_LCTRL) || ScancodeDown(SDL_SCANCODE_LGUI);
+    case VK_RCONTROL:
+        return ScancodeDown(SDL_SCANCODE_RCTRL) || ScancodeDown(SDL_SCANCODE_RGUI);
+#else
     case VK_LCONTROL:
         return ScancodeDown(SDL_SCANCODE_LCTRL);
     case VK_RCONTROL:
         return ScancodeDown(SDL_SCANCODE_RCTRL);
+#endif
     case VK_LMENU:
         return ScancodeDown(SDL_SCANCODE_LALT);
     case VK_RMENU:
@@ -277,7 +301,7 @@ static WPARAM MouseKeyFlags() {
     if ((modifiers & SDL_KMOD_SHIFT) != 0) {
         flags |= MK_SHIFT;
     }
-    if ((modifiers & SDL_KMOD_CTRL) != 0) {
+    if ((modifiers & CTRL_MODS) != 0) {
         flags |= MK_CONTROL;
     }
     return flags;
@@ -372,7 +396,7 @@ static void Translate(const SDL_Event* event) {
         } else {
             lParam |= (1 << 30) | (1u << 31);
         }
-        bool system = alt && (event->key.mod & SDL_KMOD_CTRL) == 0;
+        bool system = alt && (event->key.mod & CTRL_MODS) == 0;
         // F10 alone is a system key on Windows too; the game expects it as one.
         if (key->vk == VK_F10) {
             system = true;
@@ -380,7 +404,7 @@ static void Translate(const SDL_Event* event) {
         Post(down ? (system ? WM_SYSKEYDOWN : WM_KEYDOWN) : (system ? WM_SYSKEYUP : WM_KEYUP), key->vk, lParam);
         if (down && !system) {
             // The characters that Windows' TranslateMessage makes of keys that type no text.
-            bool control = (event->key.mod & SDL_KMOD_CTRL) != 0;
+            bool control = (event->key.mod & CTRL_MODS) != 0;
             WPARAM character = 0;
             switch (key->vk) {
             case VK_RETURN: character = '\r'; break;
@@ -512,6 +536,22 @@ BOOL SdlPostMessage(UINT message, WPARAM wParam, LPARAM lParam) {
     return TRUE;
 }
 
+BOOL SdlPostMessagePair(UINT message, WPARAM wParam, LPARAM lParam, UINT message2, WPARAM wParam2, LPARAM lParam2) {
+    MSG msg = {};
+    msg.hwnd = (HWND)s_window;
+    msg.time = GetTickCount();
+    std::lock_guard<std::mutex> lock(s_queueLock);
+    msg.message = message;
+    msg.wParam = wParam;
+    msg.lParam = lParam;
+    s_queue.push_back(msg);
+    msg.message = message2;
+    msg.wParam = wParam2;
+    msg.lParam = lParam2;
+    s_queue.push_back(msg);
+    return TRUE;
+}
+
 void SdlPostQuit(int exitCode) {
     std::lock_guard<std::mutex> lock(s_queueLock);
     s_bQuitPosted = true;
@@ -535,6 +575,14 @@ static bool CoversDisplay(int x, int y, int width, int height) {
     return SDL_GetDisplayBounds(DisplayOfPoint(x + width / 2, y + height / 2), &bounds) && bounds.x == x &&
            bounds.y == y && bounds.w == width && bounds.h == height;
 }
+
+#if defined(PIRATES_MACOS)
+// Pixels per point of the window's display (2 on a Retina one). The game's sizes are pixels, SDL's are points.
+static float PixelDensity() {
+    float density = s_window != NULL ? SDL_GetWindowPixelDensity(s_window) : 0.0f;
+    return density >= 1.0f ? density : 1.0f;
+}
+#endif
 
 void SdlPlaceWindow(int x, int y, int width, int height, bool move, bool resize) {
     if (s_window == NULL) {
@@ -565,6 +613,11 @@ void SdlPlaceWindow(int x, int y, int width, int height, bool move, bool resize)
         s_bFullscreenDesktop = false;
     }
     if (resize) {
+#if defined(PIRATES_MACOS)
+        // A size that is not a monitor's (which is in points already) is the client area in pixels.
+        width = (int)lroundf((float)width / PixelDensity());
+        height = (int)lroundf((float)height / PixelDensity());
+#endif
         SDL_SetWindowSize(s_window, width, height);
     }
     if (move) {
@@ -583,6 +636,11 @@ void SdlSetWindowBorder(bool bordered, bool resizable) {
 
 void SdlSetMinimumSize(int width, int height) {
     if (s_window != NULL) {
+#if defined(PIRATES_MACOS)
+        // The game's sizes are pixels, SDL's points.
+        width = (int)lroundf((float)width / PixelDensity());
+        height = (int)lroundf((float)height / PixelDensity());
+#endif
         SDL_SetWindowMinimumSize(s_window, width, height);
     }
 }
@@ -592,7 +650,10 @@ HWND SdlCreateWindow(const char* title, const RECT* frame, bool bordered, bool r
         return NULL;
     }
     // SDL_WINDOW_VULKAN: Direct3D is DXVK, which makes its Vulkan surface on this window.
-    SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+    SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIDDEN;
+    // On macOS the game's sizes are pixels and SDL's are points: SdlPlaceWindow converts, and SdlGetClientRect and the
+    // mouse are in pixels (the drawable, which DXVK's swapchain takes the size of).
+    flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
     if (resizable) {
         flags |= SDL_WINDOW_RESIZABLE;
     }
@@ -744,6 +805,22 @@ BOOL SdlGetClientRect(RECT* rect) {
     SetRect(rect, 0, 0, width, height);
     return s_window != NULL;
 }
+
+#if defined(PIRATES_MACOS)
+bool SdlGetBackingSize(int* width, int* height) {
+    if (s_window == NULL) {
+        return false;
+    }
+    SDL_Rect bounds;
+    if (s_bFullscreenDesktop && SDL_GetDisplayBounds(SDL_GetDisplayForWindow(s_window), &bounds)) {
+        // The desktop full screen the window has asked for (it may not have arrived yet): the display, not the window.
+        *width = (int)lroundf((float)bounds.w * PixelDensity());
+        *height = (int)lroundf((float)bounds.h * PixelDensity());
+        return true;
+    }
+    return SDL_GetWindowSizeInPixels(s_window, width, height);
+}
+#endif
 
 BOOL SdlGetWindowRect(RECT* rect) {
     int x = 0, y = 0, width = 0, height = 0;
@@ -926,6 +1003,13 @@ bool SdlGetMonitorRects(HMONITOR monitor, RECT* whole, RECT* work) {
     return true;
 }
 
+#if defined(PIRATES_MACOS)
+float SdlGetMonitorPixelDensity(HMONITOR monitor) {
+    const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode((SDL_DisplayID)(uintptr_t)monitor);
+    return mode != NULL && mode->pixel_density >= 1.0f ? mode->pixel_density : 1.0f;
+}
+#endif
+
 bool SdlGetDesktopMode(HMONITOR monitor, int* width, int* height, int* refreshRate) {
     SDL_DisplayID display = monitor != NULL ? (SDL_DisplayID)(uintptr_t)monitor : SDL_GetPrimaryDisplay();
     const SDL_DisplayMode* mode = SDL_GetDesktopDisplayMode(display);
@@ -938,4 +1022,4 @@ bool SdlGetDesktopMode(HMONITOR monitor, int* width, int* height, int* refreshRa
     return true;
 }
 
-#endif  // PIRATES_LINUX
+#endif  // PIRATES_LINUX or PIRATES_MACOS

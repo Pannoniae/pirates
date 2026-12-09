@@ -1,6 +1,9 @@
 #include "platform/WinMain.h"
 
 #include <float.h>
+#if defined(PIRATES_MACOS)
+#include <shlobj.h>
+#endif
 #include <NiShaderFactory.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,7 +48,7 @@
 #include "sailing/SeaLife.h"
 #include "terrain/FLandscapeCells.h"
 #include "ui/FFont.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 
@@ -95,6 +98,14 @@ static const char* const CONFIG_FILE_NAME = "Config.ini";
 static const char* const CONFIG_GROUP = "User Settings";
 static const char* const CONFIG_WINDOW_WIDTH = "WindowWidth";
 static const char* const CONFIG_WINDOW_HEIGHT = "WindowHeight";
+#if defined(PIRATES_MACOS)
+// The windowed size (Config.ini's WindowWidth / WindowHeight), in pixels. g_windowWidth / g_windowHeight are the back
+// buffer's: in a borderless window (and a scripted run's) it is derived from the drawable at start (InitEngine's
+// size), and that is never saved; the user's windowed size is kept here meanwhile.
+static int s_windowedWidth;
+static int s_windowedHeight;
+static bool s_bBackBufferDerived;
+#endif
 static const char* const CONFIG_AUDIO_SYSTEM = "AudioSystem";
 static const char* const CONFIG_FULL_SCREEN = "FullScreen";
 static const char* const CONFIG_GAMESPY = "GameSpy";
@@ -272,9 +283,14 @@ static const float s_deadZoneMatch = 0.0005f;
 // g_duelLeniency (0 the original's).
 static const char* const CONFIG_DANCE_LENIENCY = "DanceLeniency";
 static const char* const CONFIG_DUEL_LENIENCY = "DuelLeniency";
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 // The on-screen keyboard at a name field, in [Modern]: platform/SdlHost.h's g_bSteamKeyboard.
 static const char* const CONFIG_STEAM_KEYBOARD = "SteamKeyboard";
+#endif
+#if defined(PIRATES_MACOS)
+// The back buffer's share of the window's drawable (the Retina backing resolution) in borderless mode, in [Modern]:
+// platform/SdlHost.h's g_renderScale. 1 is the full backing resolution, less is rendered smaller and stretched.
+static const char* const CONFIG_RENDER_SCALE = "RenderScale";
 #endif
 // Steam told the game is Sid Meier's Pirates!, in [Modern]: platform/SteamPresence.h's g_bSteamPresence.
 static const char* const CONFIG_STEAM_PRESENCE = "SteamPresence";
@@ -302,7 +318,7 @@ static const int MAX_BACK_BUFFER_SIZE = 16384;
 // The desktop's size on the monitor the game runs on (Config.ini's Monitor): its registered mode, whatever the display
 // is at now. *width and *height stay as they are when it cannot be read or is smaller than 640 x 480.
 static void GetDesktopSize(int* width, int* height) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     int desktopWidth;
     int desktopHeight;
     int desktopRate;
@@ -332,6 +348,21 @@ static void GetDesktopSize(int* width, int* height) {
 // Picks the config file, once, while the current directory is the exe's folder. A new one is seeded from the
 // original's My Games\<folder>\Config.ini when that exists.
 static void ResolveConfigPath() {
+#if defined(PIRATES_MACOS)
+    // Never in the game's folder (a bundle's is read-only, and the player's install is not ours to write to): beside the
+    // Documents folder, ~/Library/Application Support/pirates64/Config.ini, where the folder picker (winshim/main.cpp)
+    // has already written GameFolder. A file without our settings yet counts as new.
+    String documents;
+    SHGetSpecialFolderPathA(NULL, documents.GetBuffer(MAX_PATH), CSIDL_PERSONAL, TRUE);
+    documents.ReleaseBuffer();
+    documents.TrimEnd('\\');
+    int separator = documents.ReverseFind('\\');
+    s_configPath = (separator >= 0 ? documents.Mid(0, separator) : documents) + "\\" + CONFIG_FILE_NAME;
+    s_bConfigInGameFolder = false;
+    IniFile existing;
+    s_bConfigCreated = !existing.Load(s_configPath.m_chars) || !existing.SetGroup(CONFIG_GROUP);
+    return;
+#endif
     String original = GetUserGameDirectory() + CONFIG_FILE_NAME;
     String local;
     GetCurrentDirectoryA(MAX_PATH, local.GetBuffer(MAX_PATH));
@@ -524,6 +555,21 @@ void LoadConfigFile(const char* fileName) {
         GetDesktopSize(&g_windowWidth, &g_windowHeight);
     }
 #endif
+#if defined(PIRATES_MACOS)
+    // A windowed size larger than the monitor's work area (in pixels) cannot be a window the player chose: older
+    // builds saved the borderless back buffer's size (the whole drawable times RenderScale) here. Back to the default.
+    RECT work;
+    if (SdlGetMonitorRects(GetGameMonitor(), NULL, &work)) {
+        float density = SdlGetMonitorPixelDensity(GetGameMonitor());
+        if ((float)g_windowWidth > (float)(work.right - work.left) * density ||
+            (float)g_windowHeight > (float)(work.bottom - work.top) * density) {
+            g_windowWidth = DEFAULT_WINDOW_WIDTH;
+            g_windowHeight = DEFAULT_WINDOW_HEIGHT;
+        }
+    }
+    s_windowedWidth = g_windowWidth;
+    s_windowedHeight = g_windowHeight;
+#endif
     g_frustumWindowWidth = g_windowWidth;
 }
 
@@ -589,8 +635,17 @@ void WriteConfigFile(const char* fileName) {
     WriteConfigBool(&ini, CONFIG_TRILINEAR_FILTERING, g_bTrilinearFiltering != 0);
     WriteConfigBool(&ini, CONFIG_DISABLE_SHADERS, g_bDisableShaders != 0);
     WriteConfigBool(&ini, CONFIG_ADVANCED_LIGHTING, g_bEnableAdvLighting != 0);
+#if defined(PIRATES_MACOS)
+    if (g_windowMode == WMODE_Windowed && !s_bBackBufferDerived) {
+        s_windowedWidth = g_windowWidth;
+        s_windowedHeight = g_windowHeight;
+    }
+    WriteConfigInt(&ini, CONFIG_WINDOW_WIDTH, s_windowedWidth);
+    WriteConfigInt(&ini, CONFIG_WINDOW_HEIGHT, s_windowedHeight);
+#else
     WriteConfigInt(&ini, CONFIG_WINDOW_WIDTH, g_windowWidth);
     WriteConfigInt(&ini, CONFIG_WINDOW_HEIGHT, g_windowHeight);
+#endif
     WriteConfigInt(&ini, CONFIG_WATER_DETAIL, g_waterDetail);
     WriteConfigInt(&ini, CONFIG_WORLD_DETAIL, g_worldDetail);
     WriteConfigInt(&ini, CONFIG_OBJECT_DETAIL, g_objectDetail);
@@ -906,9 +961,17 @@ static void LoadModernOptions(IniFile* ini, const String& path) {
     } else {
         missing = true;
     }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     if (ini->GetInt(CONFIG_STEAM_KEYBOARD, &value)) {
         g_bSteamKeyboard = value != 0;
+    } else {
+        missing = true;
+    }
+#endif
+#if defined(PIRATES_MACOS)
+    float scale;
+    if (ini->GetFloat(CONFIG_RENDER_SCALE, &scale)) {
+        g_renderScale = scale < 0.25f ? 0.25f : scale > 1.0f ? 1.0f : scale;
     } else {
         missing = true;
     }
@@ -949,8 +1012,11 @@ static void WriteModernOptions(IniFile* ini) {
     WriteConfigInt(ini, CONFIG_DANCE_AUDIO_OFFSET, g_danceAudioOffsetMs);
     WriteConfigInt(ini, CONFIG_DANCE_LENIENCY, g_danceLeniency);
     WriteConfigInt(ini, CONFIG_DUEL_LENIENCY, g_duelLeniency);
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     WriteConfigBool(ini, CONFIG_STEAM_KEYBOARD, g_bSteamKeyboard);
+#endif
+#if defined(PIRATES_MACOS)
+    WriteConfigFloat(ini, CONFIG_RENDER_SCALE, g_renderScale);
 #endif
 }
 
@@ -1024,7 +1090,7 @@ void LoadWaitCursor() {
             path = folder->m_chars + entry->name;
         }
     }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     // The animated wait cursor is a Windows .ani file: the system's own wait cursor is used (InitEngine).
     g_hWaitCursor = NULL;
 #else
@@ -1045,13 +1111,13 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
     LoadWaitCursor();
     HCURSOR waitCursor = g_hWaitCursor;
     if (waitCursor == NULL) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         waitCursor = SdlLoadCursor(IDC_WAIT);
 #else
         waitCursor = LoadCursorA(NULL, IDC_WAIT);
 #endif
     }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     HCURSOR previousCursor = SdlGetCursor();
     SdlSetCursor(waitCursor);
 #else
@@ -1068,7 +1134,7 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
         DWORD directXVersion;
         GetDirectXVersion(&directXVersion);
         if (directXVersion < DIRECTX_VERSION_9_0C) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlMessageBox(
                         g_textFormatter.SetText("Pirates! requires DirectX 9.0c.  Please Install and try again."), NULL,
                         MB_OK);
@@ -1077,7 +1143,7 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
                         g_textFormatter.SetText("Pirates! requires DirectX 9.0c.  Please Install and try again."), NULL,
                         MB_OK);
 #endif
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlSetCursor(previousCursor);
 #else
             SetCursor(previousCursor);
@@ -1104,7 +1170,7 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
                 "Unable to initialize DirectX.\n\nView the readme file for possible solutions to this error.");
             text = g_strBuffer;
 #endif
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             SdlMessageBox(text.m_chars, caption.m_chars, MB_OK);
 #else
             MessageBoxA(hWnd, text.m_chars, caption.m_chars, MB_OK);
@@ -1112,7 +1178,7 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
             ShutdownAssetIndexes();
             DestroyRenderer();
         }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         SdlSetCursor(previousCursor);
 #else
         SetCursor(previousCursor);
@@ -1232,7 +1298,7 @@ bool InitEngine(HWND hWnd, int width, int height, bool fullscreen, bool lockable
     g_shaderChoices[SHADER_CHOICE_ENVIRONMENT_MAP] = new EnvironmentMapShaderChoice;
     LoadWakeSettings("Wake.ini");
     spFog = NULL;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     SdlSetCursor(previousCursor);
 #else
     SetCursor(previousCursor);
@@ -1312,7 +1378,7 @@ static bool s_bInSizeMove;     // the player is dragging the window's border or 
 static void FitWindowToResolution(int width, int height) {
     HWND hWnd = g_app.m_hWnd;
     RECT client;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     SdlGetClientRect(&client);
 #else
     GetClientRect(hWnd, &client);
@@ -1321,7 +1387,7 @@ static void FitWindowToResolution(int width, int height) {
         return;
     }
     s_bFittingWindow = true;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     if (SdlIsMaximized()) {
         SdlShowWindow(SW_RESTORE);
 #else
@@ -1329,7 +1395,7 @@ static void FitWindowToResolution(int width, int height) {
         ShowWindow(hWnd, SW_RESTORE);
 #endif
     }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     SdlPlaceWindow(0, 0, width, height, false, true);
 #else
     SIZE frame;
@@ -1345,7 +1411,10 @@ static void FitWindowToResolution(int width, int height) {
 // during a drag: Windows' modal sizing loop holds the thread.
 static void OnWindowResized(HWND hWnd) {
     if (g_windowMode != WMODE_Windowed || s_bFittingWindow || s_bInSizeMove || g_spRenderer == NULL ||
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_MACOS)
+        g_bHeadlessTest ||
+#endif
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         SdlIsMinimized()) {
 #else
         IsIconic(hWnd)) {
@@ -1353,7 +1422,7 @@ static void OnWindowResized(HWND hWnd) {
         return;
     }
     RECT client;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     SdlGetClientRect(&client);
 #else
     GetClientRect(hWnd, &client);
@@ -1412,7 +1481,7 @@ void SetResolution(int width, int height) {
         if (g_windowMode == WMODE_Windowed) {
             FitWindowToResolution(width, height);
         } else if (g_windowMode == WMODE_Exclusive) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             RECT monitor;
             if (!SdlGetMonitorRects(SdlMonitorOfWindow(), &monitor, NULL)) {
                 SetRect(&monitor, 0, 0, width, height);
@@ -1490,7 +1559,7 @@ static LPARAM ScaleMouseToBackBuffer(HWND hWnd, UINT msg, LPARAM lParam) {
         return lParam;
     }
     RECT client;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     SdlGetClientRect(&client);
 #else
     GetClientRect(hWnd, &client);
@@ -1502,7 +1571,7 @@ static LPARAM ScaleMouseToBackBuffer(HWND hWnd, UINT msg, LPARAM lParam) {
     POINT point = {(short)LOWORD(lParam), (short)HIWORD(lParam)};
     bool onScreen = msg == WM_MOUSEWHEEL || msg == WM_MOUSEHWHEEL;
     if (onScreen) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         SdlScreenToClient(&point);
 #else
         ScreenToClient(hWnd, &point);
@@ -1511,7 +1580,7 @@ static LPARAM ScaleMouseToBackBuffer(HWND hWnd, UINT msg, LPARAM lParam) {
     point.x = MulDiv(point.x, g_windowWidth, client.right);
     point.y = MulDiv(point.y, g_windowHeight, client.bottom);
     if (onScreen) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         SdlClientToScreen(&point);
 #else
         ClientToScreen(hWnd, &point);
@@ -1603,7 +1672,7 @@ void PiratesApp::OnSessionLogon() {
 // ---- The program
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nShowCmd) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     bool numLockOn = (SdlKeyToggle(VK_NUMLOCK) & 1) != 0 && SdlKeyState(VK_NUMLOCK) == 0;
 #else
     bool numLockOn = (GetKeyState(VK_NUMLOCK) & 1) != 0 && GetAsyncKeyState(VK_NUMLOCK) == 0;
@@ -1621,7 +1690,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 #ifdef PIRATES_MODERN
     // The release is unpacked into the game's folder; everything below reads the install's Assets\ from here.
     if (GetFileAttributesA("Assets\\Pak0.FPK") == INVALID_FILE_ATTRIBUTES) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         SdlMessageBox(
                     "Assets\\Pak0.FPK was not found beside this program.\n\nUnpack this release into the folder of "
                     "an installed Sid Meier's Pirates! (the one that holds Pirates!.exe and Assets) and run it from "
@@ -1642,7 +1711,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 #ifdef PIRATES_MODERN
     OutputMainRemarksF(RL_Info, "Build %s", GetBuildId());
     OutputMainRemarksF(RL_Info, "Config: %s (%s%s)", s_configPath.m_chars,
+#if defined(PIRATES_MACOS)
+                       "user folder",
+#else
                        s_bConfigInGameFolder ? "game folder" : "game folder not writable, My Games",
+#endif
                        s_bConfigCreated ? ", new" : "");
 #endif
     g_bSafeMode = strstr(lpCmdLine, "/SAFEMODE") != NULL;
@@ -1650,6 +1723,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         g_windowWidth = DEFAULT_WINDOW_WIDTH;
         g_frustumWindowWidth = DEFAULT_WINDOW_WIDTH;
         g_windowHeight = DEFAULT_WINDOW_HEIGHT;
+#if defined(PIRATES_MACOS)
+        s_windowedWidth = DEFAULT_WINDOW_WIDTH;
+        s_windowedHeight = DEFAULT_WINDOW_HEIGHT;
+#endif
         WriteConfigFile(CONFIG_FILE_NAME);
     }
     const char* breakOption = strstr(lpCmdLine, BREAK_OPTION);
@@ -1664,7 +1741,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         g_bClipCursor = false;
     }
 #endif
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     HICON icon = NULL;
 #else
     HICON icon = LoadIconA(hInstance, "PiratesIcon");
@@ -1688,6 +1765,22 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 #endif
     g_versionText = g_app.m_version.text;
     g_bUpdate = strstr(lpCmdLine, "/UPDATE") != NULL;
+#if defined(PIRATES_MACOS)
+    // (A scripted run's hidden window is windowed, its drawable the Config.ini size: the scale applies there too, so
+    // that it can be tested.)
+    if (g_windowMode == WMODE_Borderless || g_bHeadlessTest) {
+        // The back buffer is the drawable (Retina backing pixels) times RenderScale, whatever Config.ini's size was.
+        int backingWidth, backingHeight;
+        if (SdlGetBackingSize(&backingWidth, &backingHeight) && backingWidth > 0 && backingHeight > 0) {
+            g_windowWidth = (int)lroundf((float)backingWidth * g_renderScale);
+            g_windowHeight = (int)lroundf((float)backingHeight * g_renderScale);
+            g_frustumWindowWidth = g_windowWidth;
+            s_bBackBufferDerived = true;
+        }
+        OutputMainRemarksF(RL_Info, "Render scale %.2f: drawable %d x %d, back buffer %d x %d", g_renderScale,
+                           backingWidth, backingHeight, g_windowWidth, g_windowHeight);
+    }
+#endif
 #ifdef PIRATES_MODERN
     StartSteamPresence();
     // Borderless is a popup window (g_bFullscreen) over a windowed device: only exclusive mode makes a full-screen one.
@@ -1732,7 +1825,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         // Every other way out puts Num Lock back as it was.
         SetNumLock(numLockOn);
 #endif
+#ifdef PIRATES_MODERN
+        return HeadlessExitCode();  // 0 unless a /headlesstest script hit an error
+#else
         return 0;
+#endif
     }
     if (g_textFormatter.m_language == LANGUAGE_ENGLISH_US || g_textFormatter.m_language == LANGUAGE_ENGLISH_CANADA) {
         int width = DESIGN_WIDTH;
@@ -1769,6 +1866,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 #endif
     g_commandLineSaveFile = GetCommandLineSaveFile();
     int exitCode = g_app.Run();
+#ifdef PIRATES_MODERN
+    if (exitCode == 0) {
+        exitCode = HeadlessExitCode();
+    }
+#endif
     DestroyWorldScene();
     ShutdownEngine();
     SetNumLock(numLockOn);

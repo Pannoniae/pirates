@@ -12,11 +12,19 @@
 // multiply and divide there is rounded to a float's mantissa. Wrap each such operation whose result must match.
 // Intrinsics, because /fp:fast may drop a (double)(float) round trip.
 #ifdef PIRATES_MODERN
+#if defined(__aarch64__)
+// No SSE: the same rounding (to nearest even) as cvtsd2ss / cvtss2sd; the macOS build has no fast-math
+// (-ffp-contract=off), so the round trip stays.
+__forceinline double X87Single(double value) {
+    return (double)(float)value;
+}
+#else
 #include <emmintrin.h>
 __forceinline double X87Single(double value) {
     __m128d d = _mm_set_sd(value);
     return _mm_cvtsd_f64(_mm_cvtss_sd(d, _mm_cvtsd_ss(_mm_setzero_ps(), d)));
 }
+#endif
 #else
 __forceinline double X87Single(double value) {
     return value;  // the x87 does it
@@ -32,7 +40,14 @@ __forceinline double X87Single(double value) {
 // a NaN must pass a compare as it did in the original. False (and folded away) in the matching build.
 #ifdef PIRATES_MODERN
 __forceinline int X87Ftol(double value) {
-#ifdef _M_X64
+#if defined(__aarch64__)
+    // arm64's conversion saturates; cvttsd2si 64-bit gives 0x8000000000000000 (low half 0) for NaN and for
+    // anything outside [-2^63, 2^63).
+    if (!(value >= -9223372036854775808.0 && value < 9223372036854775808.0)) {
+        return 0;
+    }
+    return (int)(unsigned int)(unsigned long long)(long long)value;
+#elif defined(_M_X64)
     return (int)_mm_cvttsd_si64(_mm_set_sd(value));
 #else
     return (int)(long long)value;

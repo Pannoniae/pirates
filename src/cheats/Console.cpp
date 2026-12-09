@@ -1,5 +1,5 @@
 #include "cheats/Console.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 
@@ -271,13 +271,13 @@ bool RunConsoleIfRequested(const char* inputType) {
     while (s_bConsoleOpen && !g_bQuitting) {
         DWORD frameStart = GetTickCount();
         MSG msg;
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         while (SdlPollMessage(&msg)) {
 #else
         while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
 #endif
             if (msg.message == WM_QUIT) {
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
                 SdlPostQuit((int)msg.wParam);
 #else
                 PostQuitMessage((int)msg.wParam);
@@ -285,7 +285,7 @@ bool RunConsoleIfRequested(const char* inputType) {
                 s_bConsoleOpen = false;
                 break;
             }
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             WndProc(msg.hwnd, msg.message, msg.wParam, msg.lParam);
 #else
             TranslateMessage(&msg);

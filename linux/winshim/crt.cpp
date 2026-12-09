@@ -5,9 +5,16 @@
 #include <fcntl.h>
 #include <io.h>
 #include <limits.h>
+#if defined(PIRATES_MACOS)
+#include <malloc/malloc.h>
+#else
 #include <malloc.h>
+#endif
 #include <string>
 #include <unistd.h>
+#if defined(PIRATES_MACOS)
+#include <mach-o/dyld.h>
+#endif
 
 #include "winshim.h"
 
@@ -51,6 +58,22 @@ static bool FindNameInDirectory(const std::string& directory, const char* name, 
     return SDL_EnumerateDirectory(directory.empty() ? "." : directory.c_str(), MatchName, &search) && !found->empty();
 }
 
+// The program's own file, which opens to read it. Linux: the system's link to it; macOS has none, so the path dyld
+// holds (a relative or symlinked one is resolved).
+static std::string ExecutablePath() {
+#if defined(PIRATES_MACOS)
+    char buffer[4096];
+    uint32_t size = sizeof(buffer);
+    char resolved[4096];
+    if (_NSGetExecutablePath(buffer, &size) == 0 && realpath(buffer, resolved) != NULL) {
+        return resolved;
+    }
+    return "";
+#else
+    return "/proc/self/exe";
+#endif
+}
+
 std::string UnixPath(const char* windowsPath) {
     std::string path(windowsPath != NULL ? windowsPath : "");
     for (char& c : path) {
@@ -67,7 +90,7 @@ std::string UnixPath(const char* windowsPath) {
     // The program itself, as GetModuleFileName names it (kernel.cpp): the game opens it for its build time. SDL
     // knows the program's folder (SDL_GetBasePath) but not its name; the system's link to it has both.
     if (path == g_gameFolder + "/pirates64.exe") {
-        return "/proc/self/exe";
+        return ExecutablePath();
     }
     std::string result = path[0] == '/' ? "/" : "";
     size_t start = path[0] == '/' ? 1 : 0;
@@ -389,7 +412,11 @@ extern "C" void _makepath(char* path, const char* drive, const char* dir, const 
 // ---- Memory, floating point, bits
 
 extern "C" size_t _msize(void* block) {
+#if defined(PIRATES_MACOS)
+    return malloc_size(block);
+#else
     return malloc_usable_size(block);
+#endif
 }
 
 extern "C" void* _aligned_malloc(size_t size, size_t alignment) {
@@ -460,6 +487,33 @@ extern "C" void _endthreadex(unsigned result) {
 
 // ---- Wide characters (16-bit)
 
+// Windows-1252 0x80-0x9F as Unicode (0 = undefined there; Windows maps those bytes to themselves).
+static const unsigned short s_windows1252High[32] = {
+    0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0,
+    0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178,
+};
+
+char WideToWindows1252(unsigned int c) {
+    if (c < 0x80 || (c >= 0xA0 && c < 0x100)) {
+        return (char)c;
+    }
+    for (int i = 0; i < 32; ++i) {
+        if (s_windows1252High[i] == c) {
+            return (char)(0x80 + i);
+        }
+    }
+    return c >= 0x80 && c < 0xA0 ? (char)c : '?';
+}
+
+unsigned int Windows1252ToWide(unsigned char c) {
+    return c >= 0x80 && c < 0xA0 && s_windows1252High[c - 0x80] != 0 ? s_windows1252High[c - 0x80] : c;
+}
+
+// no_builtin: clang's loop idiom recognition turns this loop into a call to libc's wcslen, which reads 32-bit
+// characters (a clang-built target: macOS).
+#ifdef __clang__
+__attribute__((no_builtin("wcslen")))
+#endif
 extern "C" size_t PiratesWcslen(const wchar_t* text) {
     size_t length = 0;
     while (text[length] != 0) {
@@ -811,7 +865,7 @@ static int FormatMicrosoft(char* buffer, size_t size, const char* format, va_lis
                     narrowed = "(null)";
                 } else {
                     for (; *wideText != 0; ++wideText) {
-                        narrowed += *wideText < 256 ? (char)*wideText : '?';
+                        narrowed += WideToWindows1252(*wideText);
                     }
                 }
                 value = narrowed.c_str();
@@ -834,7 +888,7 @@ static int FormatMicrosoft(char* buffer, size_t size, const char* format, va_lis
         case 'C': {
             int value = va_arg(args, int);
             strcat(spec, "c");
-            made = snprintf(text, sizeof(text), spec, value < 256 ? value : '?');
+            made = snprintf(text, sizeof(text), spec, value < 256 ? value : (unsigned char)WideToWindows1252((unsigned int)value));
             break;
         }
         case 'd':

@@ -10,7 +10,7 @@
 #include "menu/PauseMenu.h"
 #include "pedia/PediaText.h"
 #include "render/HudDraw.h"
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include "platform/SdlHost.h"
 #endif
 
@@ -108,7 +108,7 @@ void Pedia::HandleIndexInput(int input) {
         }
         break;
     case INPUT_KEY_VIRTUAL + VK_PRIOR:
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         if (SdlKeyState(VK_SHIFT)) {
 #else
         if (GetAsyncKeyState(VK_SHIFT)) {
@@ -119,7 +119,7 @@ void Pedia::HandleIndexInput(int input) {
         }
         break;
     case INPUT_KEY_VIRTUAL + VK_HOME:
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
         if (SdlKeyState(VK_SHIFT)) {
 #else
         if (GetAsyncKeyState(VK_SHIFT)) {

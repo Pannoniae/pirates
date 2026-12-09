@@ -70,7 +70,7 @@ int __cdecl CompareVariableNamesDescending(const void* a, const void* b);
 // for a language other than the one the text is written in, it then translates: the arguments are first left out
 // as numbered placeholders (@CITYNAME__FEMALE0, @__NUM1), the text with placeholders is looked up by its hash, and
 // the placeholders of the translation are filled in again.
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
 #include <type_traits>
 inline const NameRecord* PassTextArgument(const NameRecord& record) {
     return &record;
@@ -101,7 +101,7 @@ public:
     void Reset();
 
     // Format into the text (and the output buffer, when one is set); return the text.
-#ifdef PIRATES_LINUX
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
     // A NameRecord argument cannot go through "..." here (it has a destructor). The Windows x64 convention hands such
     // an argument over as the address of a copy; these do the same with the address of the caller's own.
     template <class... Args> char* SetText(const char* format, const Args&... args) {

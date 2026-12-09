@@ -12,3 +12,9 @@ std::string WindowsPath(const std::string& unixPath);
 // The names in a directory that match a pattern as FindFirstFile and _findfirst take one ("Saves\*.sav"), and the
 // directory on disk. False when the directory cannot be read.
 bool FindFiles(const char* windowsPattern, std::string* directory, std::vector<std::string>* names);
+
+// A 16-bit character as Windows-1252 narrows it (the code page the game's 8-bit text is in): Latin-1 as it is, U+2019
+// and the rest of 0x80-0x9F's punctuation to their bytes, anything else '?'.
+char WideToWindows1252(unsigned int c);
+// The reverse: a Windows-1252 byte as the 16-bit character it stands for.
+unsigned int Windows1252ToWide(unsigned char c);
