@@ -264,6 +264,12 @@ int main(int argc, char** argv) {
     setenv("DXVK_WSI_DRIVER", "SDL3", 0);
 #ifdef __APPLE__
     SetMacEnvironment();
+    // A scripted run has nobody to press OK: DXVK's device-lost exit (macos/dxvk-macos.patch) then skips its alert.
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "/headlesstest") == 0) {
+            setenv("PIRATES_NO_DIALOG", "1", 0);
+        }
+    }
 #endif
     // DXVK draws into the window with Vulkan and the game reads controllers with SDL: one SDL for all three.
     SDL_SetAppMetadata("Sid Meier's Pirates!", PIRATES_BUILD_ID, "pirates64");

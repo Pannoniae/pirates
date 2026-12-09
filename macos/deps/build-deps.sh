@@ -212,7 +212,7 @@ build_dxvk() {
     meson setup b --buildtype=release --prefix="$dest" --libdir=lib \
       -Dnative_sdl3=enabled -Dnative_sdl2=disabled -Dnative_glfw=disabled \
       -Denable_d3d8=false -Denable_d3d9=true -Denable_d3d10=false -Denable_d3d11=false -Denable_dxgi=false \
-      -Dc_args="$MINVER" -Dcpp_args="$MINVER -DPIRATES_DXVK_KEY=\\\"$pkey\\\"" -Dc_link_args="$MINVER" -Dcpp_link_args="$MINVER"
+      -Dc_args="$MINVER" -Dcpp_args="$MINVER -DPIRATES_DXVK_KEY=\\\"$pkey\\\"" -Dc_link_args="$MINVER" -Dcpp_link_args="$MINVER -framework CoreFoundation"
     ninja -C b
     ninja -C b install )
   for f in "$dest"/lib/*.dylib; do [ -L "$f" ] || fix_id "$f"; done

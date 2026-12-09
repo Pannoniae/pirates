@@ -307,6 +307,75 @@ index 1b0263e..258aa08 100644
      VkExtensionProperties khrSurface                  = vk::makeExtension(VK_KHR_SURFACE_EXTENSION_NAME);
      VkExtensionProperties khrSurfaceMaintenance1      = vk::makeExtension(VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
    };
+diff --git a/src/dxvk/dxvk_queue.cpp b/src/dxvk/dxvk_queue.cpp
+index e705ed9..045e284 100644
+--- a/src/dxvk/dxvk_queue.cpp
++++ b/src/dxvk/dxvk_queue.cpp
+@@ -1,7 +1,42 @@
+ #include "dxvk_device.h"
+ #include "dxvk_queue.h"
+ 
++#ifdef __APPLE__
++#include <CoreFoundation/CoreFoundation.h>
++#include <cstdio>
++#include <cstdlib>
++#include <unistd.h>
++#endif
++
+ namespace dxvk {
++
++#ifdef __APPLE__
++  // PIRATES_MACOS (not the original's): a lost Vulkan device cannot be reset (the D3D9 front end has no way to build
++  // a new VkDevice under a live IDirect3DDevice9), and everything that waits on the GPU afterwards (the staging
++  // buffer fence in D3D9DeviceEx::PrepareDraw, queries, locks) waits forever. So say what happened and leave.
++  // The alert is CFUserNotification, not SDL: SDL's Cocoa message box runs on the main thread, which is the one
++  // blocked on the dead GPU. Exit code 4. PIRATES_NO_DIALOG (set by the game for scripted runs) skips the alert.
++  static void dxvkExitOnDeviceLoss(VkResult result) {
++    static std::atomic<bool> once = { false };
++    if (once.exchange(true))
++      return;
++
++    Logger::err("The Vulkan device was lost (VK_ERROR_DEVICE_LOST). The game cannot continue and will exit.");
++    std::fprintf(stderr, "pirates64: the graphics device was lost (%d); exiting. See the DXVK and MoltenVK log lines above.\n", int(result));
++    std::fflush(stderr);
++
++    if (!std::getenv("PIRATES_NO_DIALOG")) {
++      CFStringRef header = CFStringCreateWithCString(nullptr, "Pirates! stopped: the graphics device was lost", kCFStringEncodingUTF8);
++      CFStringRef message = CFStringCreateWithCString(nullptr,
++        "The GPU driver reported an error and Metal reset the graphics device, which the game cannot recover from. "
++        "Restart the game. The details are in the logs in ~/Library/Logs/pirates64.", kCFStringEncodingUTF8);
++      CFOptionFlags response = 0;
++      CFUserNotificationDisplayAlert(0, kCFUserNotificationStopAlertLevel, nullptr, nullptr, nullptr, header, message, nullptr, nullptr, nullptr, &response);
++    }
++    ::_exit(4);
++  }
++#endif
++
+   
+   DxvkSubmissionQueue::DxvkSubmissionQueue(DxvkDevice* device, const DxvkQueueCallback& callback)
+   : m_device        (device),
+@@ -212,6 +247,10 @@ namespace dxvk {
+ 
+           if (m_lastError != VK_ERROR_DEVICE_LOST)
+             m_device->waitForIdle();
++#ifdef __APPLE__
++          else
++            dxvkExitOnDeviceLoss(entry.result);
++#endif
+         }
+ 
+         m_submitQueue.pop();
+@@ -279,6 +318,10 @@ namespace dxvk {
+ 
+           if (status != VK_ERROR_DEVICE_LOST)
+             m_device->waitForIdle();
++#ifdef __APPLE__
++          else
++            dxvkExitOnDeviceLoss(status);
++#endif
+         }
+       } else if (entry.present.presenter != nullptr) {
+         // Signal the frame and then immediately destroy the reference.
 diff --git a/src/dxvk/dxvk_shader_cache.cpp b/src/dxvk/dxvk_shader_cache.cpp
 index 0bec839..85eaebf 100644
 --- a/src/dxvk/dxvk_shader_cache.cpp
