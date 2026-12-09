@@ -1718,7 +1718,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
         // Every other way out puts Num Lock back as it was.
         SetNumLock(numLockOn);
 #endif
+#ifdef PIRATES_MODERN
+        return HeadlessExitCode();  // 0 unless a /headlesstest script hit an error
+#else
         return 0;
+#endif
     }
     if (g_textFormatter.m_language == LANGUAGE_ENGLISH_US || g_textFormatter.m_language == LANGUAGE_ENGLISH_CANADA) {
         int width = DESIGN_WIDTH;
@@ -1755,6 +1759,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 #endif
     g_commandLineSaveFile = GetCommandLineSaveFile();
     int exitCode = g_app.Run();
+#ifdef PIRATES_MODERN
+    if (exitCode == 0) {
+        exitCode = HeadlessExitCode();
+    }
+#endif
     DestroyWorldScene();
     ShutdownEngine();
     SetNumLock(numLockOn);

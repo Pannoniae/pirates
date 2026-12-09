@@ -43,6 +43,8 @@ bool SdlPollMessage(MSG* msg);
 BOOL SdlWaitMessage();
 // A message from the program itself; from any thread (the scripted runs' input: HeadlessScript.cpp).
 BOOL SdlPostMessage(UINT message, WPARAM wParam, LPARAM lParam);
+// Two messages that no reader can fall between (a script's key and the character TranslateMessage would make of it).
+BOOL SdlPostMessagePair(UINT message, WPARAM wParam, LPARAM lParam, UINT message2, WPARAM wParam2, LPARAM lParam2);
 void SdlPostQuit(int exitCode);
 // When the message SdlPollMessage last gave was made, in GetTickCount's milliseconds.
 LONG SdlMessageTime();

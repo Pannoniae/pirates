@@ -100,7 +100,7 @@ int HeadlessVirtualKey(const char* name) {
         const char* name;
         int key;
     } s_names[] = {
-        {"enter", VK_RETURN}, {"escape", VK_ESCAPE}, {"space", VK_SPACE}, {"up", VK_UP}, {"down", VK_DOWN},
+        {"enter", VK_RETURN}, {"return", VK_RETURN}, {"escape", VK_ESCAPE}, {"space", VK_SPACE}, {"up", VK_UP}, {"down", VK_DOWN},
         {"left", VK_LEFT}, {"right", VK_RIGHT}, {"tab", VK_TAB}, {"shift", VK_SHIFT}, {"control", VK_CONTROL},
         {"pageup", VK_PRIOR}, {"pagedown", VK_NEXT}, {"home", VK_HOME}, {"end", VK_END},
         {"clear", VK_CLEAR}, {"console", VK_OEM_3},
@@ -111,7 +111,12 @@ int HeadlessVirtualKey(const char* name) {
         }
     }
     if ((name[0] == 'f' || name[0] == 'F') && name[1] >= '1' && name[1] <= '9') {
-        return VK_F1 + atoi(name + 1) - 1;
+        char* end;
+        long number = strtol(name + 1, &end, 10);
+        if (*end == '\0' && number >= 1 && number <= 12) {
+            return VK_F1 + (int)number - 1;
+        }
+        return 0;
     }
     if (_strnicmp(name, "numpad", 6) == 0 && name[6] >= '0' && name[6] <= '9') {
         return VK_NUMPAD0 + (name[6] - '0');
@@ -135,6 +140,20 @@ void HeadlessLog(const char* format, ...) {
     text[sizeof(text) - 2] = '\0';
     strcat(text, "\n");
     OutputDebugStringA(text);
+}
+
+// A script error: said on stderr and in the debug log, the script stopped, the game closed, the exit code non-zero.
+volatile LONG s_bHeadlessFailed;
+void HeadlessFail(const char* what, const char* name) {
+    HeadlessLog("headless: %s %s", what, name);
+    fprintf(stderr, "headless: script error: %s %s\n", what, name);
+    fflush(stderr);
+    InterlockedExchange(&s_bHeadlessFailed, 1);
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    SdlPostMessage(WM_CLOSE, 0, 0);
+#else
+    PostMessageA(s_headlessWindow, WM_CLOSE, 0, 0);
+#endif
 }
 
 void HeadlessKey(int key, bool down) {
@@ -183,9 +202,21 @@ DWORD WINAPI HeadlessScriptThread(void*) {
         if (strcmp(action.verb, "key") == 0 || strcmp(action.verb, "hold") == 0) {
             int key = HeadlessVirtualKey(action.arg);
             if (key == 0) {
-                HeadlessLog("headless: unknown key %s", action.arg);
-                continue;
+                HeadlessFail("unknown key", action.arg);
+                return 1;
             }
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+            // The SDL host calls the window procedure with no TranslateMessage, so the character Windows makes of a
+            // key that types no text (as SdlHost does for a real key) comes from here, in one step with the key
+            // down: the menus take their Enter, Escape and Space as characters.
+            WPARAM character = key == VK_RETURN ? '\r' : key == VK_ESCAPE ? 27 : key == VK_TAB ? '\t'
+                : key == VK_SPACE ? ' ' : 0;
+            if (character != 0 && strcmp(action.verb, "key") == 0) {
+                UINT scan = SdlMapVirtualKey(key, MAPVK_VK_TO_VSC);
+                InterlockedExchange(&s_headlessHeld[key & 0xff], 1);
+                SdlPostMessagePair(WM_KEYDOWN, key, 1 | (scan << 16), WM_CHAR, character, 1);
+            } else
+#endif
             HeadlessKey(key, true);
             if (key >= '0' && key <= 'Z' && strcmp(action.verb, "key") == 0) {
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
@@ -201,8 +232,8 @@ DWORD WINAPI HeadlessScriptThread(void*) {
             // bit (30) set, every 33 ms for the time, then WM_KEYUP.
             int key = HeadlessVirtualKey(action.arg);
             if (key == 0) {
-                HeadlessLog("headless: unknown key %s", action.arg);
-                continue;
+                HeadlessFail("unknown key", action.arg);
+                return 1;
             }
 #if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
             UINT scan = SdlMapVirtualKey(key, MAPVK_VK_TO_VSC);
@@ -272,7 +303,8 @@ DWORD WINAPI HeadlessScriptThread(void*) {
         } else if (strcmp(action.verb, "paddown") == 0 || strcmp(action.verb, "padup") == 0) {
             int button = HeadlessPadButton(action.arg);
             if (button < 0) {
-                HeadlessLog("headless: unknown pad button %s", action.arg);
+                HeadlessFail("unknown pad button", action.arg);
+                return 1;
             } else if (strcmp(action.verb, "paddown") == 0) {
                 InterlockedOr(&s_padButtons, 1 << button);
                 InterlockedOr(&s_padTapped, 1 << button);
@@ -306,8 +338,8 @@ DWORD WINAPI HeadlessScriptThread(void*) {
             }
             int button = HeadlessPadButton(action.arg);
             if (button < 0) {
-                HeadlessLog("headless: unknown pad button %s", action.arg);
-                continue;
+                HeadlessFail("unknown pad button", action.arg);
+                return 1;
             }
             InterlockedOr(&s_padButtons, 1 << button);
             InterlockedOr(&s_padTapped, 1 << button);
@@ -352,6 +384,9 @@ DWORD WINAPI HeadlessScriptThread(void*) {
                 HeadlessLog("headless: cmd queue full");
             }
             LeaveCriticalSection(&s_shotLock);
+        } else {
+            HeadlessFail("unknown verb", action.verb);
+            return 1;
         }
     }
     HeadlessLog("headless: script done");
@@ -407,6 +442,10 @@ void HookPolledKeys() {
 }  // namespace
 
 volatile LONG g_headlessSignals[HEADLESS_SIGNAL_COUNT];
+
+int HeadlessExitCode() {
+    return s_bHeadlessFailed != 0 ? 3 : 0;
+}
 
 void StartHeadlessScript(HWND window, const char* commandLine) {
     // Test runs only (render oracle): PIRATES_D3DX_RESYNC=0 leaves the engine's state cache as D3DX's state blocks

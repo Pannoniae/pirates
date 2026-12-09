@@ -172,7 +172,13 @@ Reuse `SdlHost` and `winshim`; the Mac deltas only:
 - **Fixes:** `linux/miles/CMakeLists.txt` (`miles_test` uses `SDL3_PREFIX`, falling back to `DEPS`; `BUILD_RPATH`; shared with Linux, Linux unchanged); `src/platform/MovieAndGamepad.cpp` (`BinkMovie::ShowFrame` calls `HeadlessCaptureFrame()` before `Present`, Linux and Mac only, so headless `shot` works during movies).
 - **Notes:** the SDL3 environment variable is `SDL_AUDIO_DRIVER` (not `SDL_AUDIODRIVER`, which the tests use and SDL3 ignores); `SDL_AUDIO_DISK_OUTPUT_FILE` sets the disk driver's path (default `sdlaudio.raw` in the cwd: point it under `build/`).
 - **Untested:** by ear; real CoreAudio (including the sync lag); in-game 3D sound; in-game playback of the movies not shown at startup (`PiratesOpening1/2`, `Pirates!.bik`).
-- **Open:** headless scripts cannot get past the main menu (Return and click do not start a game), which blocks testing 3D audio, in-game movies and the hang; a way to start a game from a script is needed.
+- **Open (resolved 2026-12-08, see below):** ~~headless scripts cannot get past the main menu~~. They can now; details in the note that follows.
+- **Headless scripts reach gameplay (RESOLVED 2026-12-08):**
+  - Root cause: the script's `key enter` posted only WM_KEYDOWN/WM_KEYUP; on SDL builds nothing runs TranslateMessage, so the WM_CHAR('\r') the menus read as MI_Enter never arrived. Fix (PIRATES_LINUX/PIRATES_MACOS only): `key` posts key-down + WM_CHAR (Enter, Escape, Tab, Space) together under one queue lock (`SdlPostMessagePair`); `hold` does not generate the char. `m_bActive` was not involved.
+  - `/mode=quickstart` does NOT skip the main menu; it applies only after a menu choice. Working script (timings machine-dependent): `9000 key enter`, `12000 key enter`, `18000 key down`, `20000 key enter` -> new career in Curacao town (town menu, shipwright and governor scenes render 3D). A third early Enter selects what the hidden window's cursor hovers (Quit). PiratesOpening1/2 did not play on quickstart. Sailing not reached yet.
+  - Script robustness (shared, under PIRATES_MODERN; Windows compiles HeadlessScript.cpp/WinMain.cpp, not compile-checked there): `return` alias of `enter`; an unknown key / pad button / verb writes to stderr and the debug log, stops the script, posts WM_CLOSE and exits with code 3 (`HeadlessExitCode()`, checked in WinMain after `g_app.Run()` and on the early-quit path); `f1`..`f12` parsed with strtol (f10-f12 were unreachable).
+  - `shot` paths are relative to the game dir and limited to 31 chars.
+  - **New open item, rendering defect in town scenes:** the shipwright backdrop is drawn as flat tan blocks, and the dock/crates/mansion room look grey and untextured while ship and characters have colour (screens `build/macos/script/qs/s034.png`, `t064.png`, local only). Suspected unbound/null textures under DXVK on MoltenVK (Phase 0 listed null image views as untested); under investigation.
 
 Plan as written, for reference:
 
@@ -217,6 +223,7 @@ Fact (user, 2026-12-08): no GOG exe, no Windows machine or VM. The only original
 ## Follow-ups for the Linux and Windows builds
 
 - The `NiStream::Load` strcpy overlap fix (`memmove`, above) belongs in `linux/gamebryo-linux.patch` and the Windows `third_party/gamebryo-1.2.2/port.patch` too: it is undefined behaviour on every platform and is applied only in the Mac patch so far.
+- NOTES.md's "headless, quickstart to the tavern" claim, that quickstart skips the main menu, does not hold for the current code: `/mode=quickstart` applies only after a menu choice (see Phase 4). NOTES.md is not edited here.
 - Also check `NiStream::Save` and `BackgroundLoadBegin`'s `strcpy` on `m_acFileName` for the same overlap (not checked).
 
 ## Cross-platform verification of the shared changes
@@ -237,14 +244,15 @@ Can affect Linux:
 Can affect Windows:
 
 - `build.py`: `parse_known_args`; non-mac still errors on unknown args.
+- `src/platform/HeadlessScript.cpp` / `.h`, `src/platform/WinMain.cpp`: `return` alias, `f10`-`f12`, unknown key/verb exits 3 (`HeadlessExitCode()`); Windows compiles these, not compile-checked.
 - `src/core/MathUtil.h`: `#ifdef _M_X64` became `#elif defined(_M_X64)` after the new `__aarch64__` branch.
 
 To run:
 
-- **Windows:** cl 13.10 compile of the changed `src/` files (`MathUtil.h` first); `python build.py --dev -p x64 --compile`; `python build.py --help` and `--matching`.
+- **Windows:** cl 13.10 compile of the changed `src/` files (`MathUtil.h` first), including `HeadlessScript.cpp` and `WinMain.cpp`; a valid headless script runs unchanged; an invalid script (unknown key) exits 3; `python build.py --dev -p x64 --compile`; `python build.py --help` and `--matching`.
 - **Linux:** clean configure + build; `/headlesstest` with a `quit` script (clean exit); a Bink movie; `bink_test`.
 
 ## Open questions
 
-- Headless scripts cannot start a game (Return and click on the main menu do nothing): needed to test 3D audio, in-game movies and the hang.
+- Town-scene rendering defect (flat tan / grey untextured backdrops under DXVK on MoltenVK): see the Phase 4 note; cause not found.
 - Signing flow in Phase 6: Xcode project vs scripted `codesign`/`notarytool` (Xcode was the earlier choice, from before the Linux CMake base).

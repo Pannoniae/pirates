@@ -533,6 +533,22 @@ BOOL SdlPostMessage(UINT message, WPARAM wParam, LPARAM lParam) {
     return TRUE;
 }
 
+BOOL SdlPostMessagePair(UINT message, WPARAM wParam, LPARAM lParam, UINT message2, WPARAM wParam2, LPARAM lParam2) {
+    MSG msg = {};
+    msg.hwnd = (HWND)s_window;
+    msg.time = GetTickCount();
+    std::lock_guard<std::mutex> lock(s_queueLock);
+    msg.message = message;
+    msg.wParam = wParam;
+    msg.lParam = lParam;
+    s_queue.push_back(msg);
+    msg.message = message2;
+    msg.wParam = wParam2;
+    msg.lParam = lParam2;
+    s_queue.push_back(msg);
+    return TRUE;
+}
+
 void SdlPostQuit(int exitCode) {
     std::lock_guard<std::mutex> lock(s_queueLock);
     s_bQuitPosted = true;
