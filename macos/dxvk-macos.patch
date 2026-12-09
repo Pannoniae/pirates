@@ -1,3 +1,45 @@
+diff --git a/src/d3d9/d3d9_shader.cpp b/src/d3d9/d3d9_shader.cpp
+index e0f77eb..1e9a715 100644
+--- a/src/d3d9/d3d9_shader.cpp
++++ b/src/d3d9/d3d9_shader.cpp
+@@ -939,8 +939,14 @@ namespace dxvk {
+           } break;
+ 
+           case ir::LegacySamplerStateLayout::eUseDepthCompare: {
++#ifdef __APPLE__
++            // MoltenVK/Metal: an image that is also sampled with depth compare becomes a depth2d and then every
++            // ordinary sample returns .xxxx (red only). No D3D9 depth-compare sampling on this platform.
++            resultOp.addOperand(m_builder.makeConstant(false));
++#else
+             resultOp.addOperand(m_builder.addBefore(ref, ir::Op::UGe(ir::ScalarType::eBool,
+               samplerMode, m_builder.makeConstant(uint32_t(D3D9SamplerMode::Dref)))));
++#endif
+           } break;
+ 
+           case ir::LegacySamplerStateLayout::eUseProjection: {
+@@ -965,14 +971,22 @@ namespace dxvk {
+               // Not a thing in VS
+               resultOp.addOperand(m_builder.makeConstant(false));
+             } else {
++#ifdef __APPLE__
++              resultOp.addOperand(m_builder.makeConstant(false));
++#else
+               resultOp.addOperand(m_builder.addBefore(ref, ir::Op::IEq(ir::ScalarType::eBool,
+                 samplerMode, m_builder.makeConstant(uint32_t(D3D9SamplerMode::Fetch4)))));
++#endif
+             }
+           } break;
+ 
+           case ir::LegacySamplerStateLayout::eDrefClamp: {
++#ifdef __APPLE__
++            resultOp.addOperand(m_builder.makeConstant(false));
++#else
+             resultOp.addOperand(m_builder.addBefore(ref, ir::Op::IEq(ir::ScalarType::eBool,
+               samplerMode, m_builder.makeConstant(uint32_t(D3D9SamplerMode::DrefClamp)))));
++#endif
+           } break;
+ 
+           case ir::LegacySamplerStateLayout::eDrefScale: {
 diff --git a/src/d3d9/meson.build b/src/d3d9/meson.build
 index 53d23a6..387ff4c 100644
 --- a/src/d3d9/meson.build
@@ -11,6 +53,44 @@ index 53d23a6..387ff4c 100644
    d3d9_ld_args      += [ '-Wl,--version-script', join_paths(meson.current_source_dir(), 'd3d9.sym') ]
    d3d9_link_depends += files('d3d9.sym')
  endif
+diff --git a/src/d3d9/shaders/d3d9_fixed_function_frag.glsl b/src/d3d9/shaders/d3d9_fixed_function_frag.glsl
+index 182c665..5f311d2 100644
+--- a/src/d3d9/shaders/d3d9_fixed_function_frag.glsl
++++ b/src/d3d9/shaders/d3d9_fixed_function_frag.glsl
+@@ -1,3 +1,4 @@
++#define DXVK_NO_DREF 1
+ #extension GL_GOOGLE_include_directive : enable
+ #extension GL_EXT_scalar_block_layout : require
+ #extension GL_EXT_spirv_intrinsics : require
+@@ -303,20 +304,28 @@ vec4 sampleTexture(uint stage, vec4 texcoord, vec4 previousStageTextureVal) {
+ 
+     switch (state.type) {
+         case TEXTURE_TYPE_2D:
++#ifdef DXVK_NO_DREF
++            texVal = texture(sampler2D(t2d[stage], sampler_heap[loadSamplerHeapIndex(stage)]), texcoord.xy);
++#else
+             if (state.mode >= SAMPLER_MODE_DREF) {
+                 texcoord.z = adjustDref(texcoord.z, state);
+                 texVal = texture(sampler2DShadow(t2d[stage], sampler_heap[loadSamplerHeapIndex(stage)]), texcoord.xyz).xxxx;
+             } else {
+                 texVal = texture(sampler2D(t2d[stage], sampler_heap[loadSamplerHeapIndex(stage)]), texcoord.xy);
+             }
++#endif
+             break;
+         case TEXTURE_TYPE_CUBE:
++#ifdef DXVK_NO_DREF
++            texVal = texture(samplerCube(tcube[stage], sampler_heap[loadSamplerHeapIndex(stage)]), texcoord.xyz);
++#else
+             if (state.mode >= SAMPLER_MODE_DREF) {
+                 texcoord.w = adjustDref(texcoord.w, state);
+                 texVal = texture(samplerCubeShadow(tcube[stage], sampler_heap[loadSamplerHeapIndex(stage)]), texcoord).xxxx;
+             } else {
+                 texVal = texture(samplerCube(tcube[stage], sampler_heap[loadSamplerHeapIndex(stage)]), texcoord.xyz);
+             }
++#endif
+             break;
+         case TEXTURE_TYPE_3D:
+             texVal = texture(sampler3D(t3d[stage], sampler_heap[loadSamplerHeapIndex(stage)]), texcoord.xyz);
 diff --git a/src/dxvk/dxvk_context.cpp b/src/dxvk/dxvk_context.cpp
 index 7c6a4c8..91db033 100644
 --- a/src/dxvk/dxvk_context.cpp
