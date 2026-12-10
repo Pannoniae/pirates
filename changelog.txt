@@ -1,6 +1,6 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
-== 1.2.4 (unreleased) ==
+== 1.2.4 (2026-12-10) ==
 
 Fixes (always on)
 - Sounds start as soon after the game plays them as they did before 1.2.3: the longer mix-ahead did not fix the crackles it was meant for, so it is undone.
