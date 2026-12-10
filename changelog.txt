@@ -1,6 +1,6 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
-== 1.3 (2026-12-10) ==
+== 1.2.1 (2026-12-10) ==
 
 Features
 - Added a Field of View slider in Options, Video Settings, for sailing, sea battles, land battles and sneaking into towns: 41 is the original's, up to 70 for a wider view. Also `FieldOfView` in `Config.ini`'s `[Modern]` group. (game, feature)
