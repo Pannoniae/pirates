@@ -211,3 +211,7 @@ The settings the controller work added (the dead zone's size and shape, the rumb
 ## 2026-12-09: the macOS port merged
 
 User: "Then merge, ok?" (scottso's native macOS arm64 build, PR #3), with its checked-in 	hird_party/macos-arm64/ libraries kept so a clone builds without the dependency script ("we can keep the third_party crap all fine, so anyone cloning wont need the script") and its DXVK moved to the latest release ("yes latest dxvk too while we're at it"). The port's own decisions are in macos_port.md, attributed to it.
+
+## 2026-12-10: version numbers
+
+User: "OK, that's a shit numbering." (a minor bump per release, 1.1 and 1.2 a day apart) / "ye 1.2.1 is fine." Minor numbers are for milestones, everything else is a patch release (proposed by Claude, accepted with that answer; which milestone is next, e.g. the uncap, not decided). The FOV slider and the window-size fallback ship as 1.2.1.
