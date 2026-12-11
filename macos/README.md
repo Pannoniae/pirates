@@ -173,6 +173,8 @@ For debugging:
 | `PIRATES_D3D9METAL_TRACE` | set: the log lists events once each with counts at exit (translated pixel shaders with their hash, render targets, depth formats, `StretchRect` paths, fog); `draws` adds a line per draw |
 | `PIRATES_D3D9METAL_SKIP_PS` | hash (hex, from the trace) of a translated pixel shader whose draws are dropped |
 | `PIRATES_D3D9METAL_SERIAL` | `1`: wait for the GPU after every frame |
+| `PIRATES_D3D9METAL_NOPREWARM` | `1`: no background build of the pipelines in `prewarm.inc` at device creation |
+| `PIRATES_D3D9METAL_KEYS` | file: the row of each new fixed-function pipeline is appended (input of `macos/prewarm_cover.py`) |
 | `PIRATES_D3D9METAL_FRAMETIME` | set: frame and GPU times are logged; a value other than `1` is also the path of a CSV file for them |
 | `PIRATES_D3D9METAL_STRIPSCAN` | set: scans triangle strips for 0xFFFF indices (a check for the strip-restart case) |
 | `PIRATES_D3D9METAL_DUMP_STRETCH` | folder: each `StretchRect` source that has a CPU copy (the movie frame) is written there as `s<n>.raw` |
