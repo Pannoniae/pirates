@@ -5,6 +5,7 @@ Sid Meier's Pirates! rebuild: everything that differs from the original game (ne
 Features
 - macOS: the game now draws with Metal directly, no more DXVK or MoltenVK in between. Steadier and lighter on the GPU. (game, feature)
 - macOS: Water Detail starts at the highest setting, and the first-run speed test no longer marks a Mac as slow. (game, feature)
+- macOS: the spyglass lens (the flag or ship shown beside a message box) is drawn at higher resolution, so it is sharp on Retina displays. (game, feature)
 
 Fixes (always on)
 - Fixed options never being saved after a first run on macOS that chose the game folder in the dialog (the speed test re-ran at every start and the window size, volume and the rest were lost). A Config.ini left that way is repaired at the next save. (game)
