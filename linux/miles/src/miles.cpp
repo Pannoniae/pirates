@@ -91,6 +91,9 @@ struct _SAMPLE {
     float elevation = 0.0f;
     // The back end's bus this voice is on while it is mixed, -1 when none.
     int spatialBus = -1;
+    // Which start of the sample this is (AIL_start_sample counts them): a back end with per-voice state takes a new one for
+    // a new voice, though the handle and its bus are the same.
+    uint32_t startId = 0;
     // For a spatial back end: the part of the voice that goes to the reverb (times the scene's amount), the gain the
     // last block ended on, and whether it is an ambience bed (a 2D voice).
     float reverbSend = 0.0f;
@@ -191,6 +194,7 @@ struct Miles {
     AILMEMALLOCCB alloc = NULL;
     AILMEMFREECB free = NULL;
     bool manualMixing = false;
+    uint32_t startCounter = 0;
     int headphoneMode = 0;
     // The scene's room and amount (MilesSetHeadphoneRoom): kept here, not in the driver, so the driver can be opened after.
     int headphoneRoom = -1;
@@ -628,6 +632,7 @@ bool MixVoiceSpatial(_DIG_DRIVER* dig, HSAMPLE s, float* out, int frames, miless
             spatial->reverbActive = true;
         }
         SpatialDirection(dig, s, &spatial->azimuth[bus], &spatial->elevation[bus]);
+        spatial->start[bus] = s->startId;
         spatial->active[bus] = true;
         busUsed[bus] = true;
     } else {
@@ -1295,6 +1300,7 @@ void AILCALL AIL_start_sample(HSAMPLE S) {
     }
     SeekSample(S, 0);
     S->gainsSet = false;
+    S->startId = ++State().startCounter;
     S->status = SMP_PLAYING;
 }
 

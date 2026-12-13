@@ -22,6 +22,8 @@ const int TILE = 16;
 // A voice's direction must move this far (degrees, in azimuth or elevation) before its filter is changed: well under
 // what the 4.5 degree grid and its interpolation resolve, and it keeps a slow source from crossfading every block.
 const float MOVE_THRESHOLD = 0.5f;
+// A change of filter ramps over this many frames (11.6 ms), whatever the size of the cycles asking for them.
+const int FADE = 256;
 
 // The energy white noise straight ahead should carry, both ears together: the constant-power pan's 0.5 + 0.5.
 const float FRONT_ENERGY = 1.0f;
@@ -108,9 +110,18 @@ struct Pair {
 
 struct Voice {
     bool started = false;
+    // The start of the sample this voice is (Block::start); another one on the same bus is a new voice.
+    uint32_t id = 0;
+    // Draining: the bus went quiet, and the last HISTORY frames still ring out of the filter on zero input.
+    bool draining = false;
+    int drainLeft = 0;
+    // The direction the filter in use (cur) was made for.
     float azimuth = 0.0f;
     float elevation = 0.0f;
-    Pair filter;
+    Pair cur;
+    // While fadeLeft > 0 the output moves from old to cur, a linear ramp of FADE frames, carried across calls.
+    Pair old;
+    int fadeLeft = 0;
     // The last HISTORY input frames of the voice.
     float history[HISTORY];
 };
@@ -119,7 +130,7 @@ struct Renderer {
     Voice voices[milesspatial::VOICE_BUSES];
     // The history, then the chunk's input, then zeros up to a whole tile.
     float work[HISTORY + CHUNK + TILE];
-    // The chunk's output of the old filter while it crossfades, per ear.
+    // The chunk's output of the old and of the current filter, per ear.
     float oldLeft[CHUNK + TILE];
     float oldRight[CHUNK + TILE];
     float newLeft[CHUNK + TILE];
@@ -166,47 +177,74 @@ float AngleDifference(float a, float b) {
     return d > 180.0f ? 360.0f - d : d;
 }
 
-// One voice's chunk (n <= CHUNK frames of its input) into out.
+void ResetVoice(Voice* v) {
+    v->started = false;
+    v->draining = false;
+    v->drainLeft = 0;
+    v->fadeLeft = 0;
+    memset(v->history, 0, sizeof(v->history));
+}
+
+// One voice's chunk (n <= CHUNK frames of its input; NULL is silence, for the tail) into out. A voice whose direction
+// moved gets a new filter, and the output ramps from the filter it had to the new one over FADE frames, however the
+// frames are split into calls; a direction that changes in the middle of a ramp starts the next one from what the
+// ramp had reached.
 void RenderVoice(Renderer* r, Voice* v, const float* input, float azimuth, float elevation, int n, float* out) {
-    bool crossfade = false;
     if (!v->started) {
-        MakePair(azimuth, elevation, &v->filter);
+        MakePair(azimuth, elevation, &v->cur);
         v->azimuth = azimuth;
         v->elevation = elevation;
+        v->fadeLeft = 0;
         v->started = true;
-    }
-    Pair next;
-    if (AngleDifference(azimuth, v->azimuth) >= MOVE_THRESHOLD || fabsf(elevation - v->elevation) >= MOVE_THRESHOLD) {
-        MakePair(azimuth, elevation, &next);
-        crossfade = true;
+    } else if (input != NULL && (AngleDifference(azimuth, v->azimuth) >= MOVE_THRESHOLD ||
+                                 fabsf(elevation - v->elevation) >= MOVE_THRESHOLD)) {
+        if (v->fadeLeft > 0) {
+            float w = 1.0f - (float)v->fadeLeft / (float)FADE;
+            for (int k = 0; k < TAPS; k++) {
+                v->old.left[k] += (v->cur.left[k] - v->old.left[k]) * w;
+                v->old.right[k] += (v->cur.right[k] - v->old.right[k]) * w;
+            }
+        } else {
+            v->old = v->cur;
+        }
+        MakePair(azimuth, elevation, &v->cur);
+        v->azimuth = azimuth;
+        v->elevation = elevation;
+        v->fadeLeft = FADE;
     }
 
     float* work = r->work;
     memcpy(work, v->history, sizeof(float) * HISTORY);
-    memcpy(work + HISTORY, input, sizeof(float) * (size_t)n);
+    if (input != NULL) {
+        memcpy(work + HISTORY, input, sizeof(float) * (size_t)n);
+    } else {
+        memset(work + HISTORY, 0, sizeof(float) * (size_t)n);
+    }
     int padded = (n + TILE - 1) / TILE * TILE;
     memset(work + HISTORY + n, 0, sizeof(float) * (size_t)(padded - n + TILE));
 
-    if (!crossfade) {
-        Convolve(work, v->filter, n, r->oldLeft, r->oldRight);
+    int ramp = v->fadeLeft < n ? v->fadeLeft : n;
+    if (ramp == 0) {
+        Convolve(work, v->cur, n, r->newLeft, r->newRight);
         for (int i = 0; i < n; i++) {
-            out[i * 2] += r->oldLeft[i];
-            out[i * 2 + 1] += r->oldRight[i];
+            out[i * 2] += r->newLeft[i];
+            out[i * 2 + 1] += r->newRight[i];
         }
     } else {
-        Convolve(work, v->filter, n, r->oldLeft, r->oldRight);
-        Convolve(work, next, n, r->newLeft, r->newRight);
-        // One chunk from the old filter to the new: a linear ramp, so a moving source never steps.
-        float step = 1.0f / (float)n;
-        float w = step;
-        for (int i = 0; i < n; i++) {
+        Convolve(work, v->old, ramp, r->oldLeft, r->oldRight);
+        Convolve(work, v->cur, n, r->newLeft, r->newRight);
+        float step = 1.0f / (float)FADE;
+        float w = (float)(FADE - v->fadeLeft + 1) * step;
+        for (int i = 0; i < ramp; i++) {
             out[i * 2] += r->oldLeft[i] + (r->newLeft[i] - r->oldLeft[i]) * w;
             out[i * 2 + 1] += r->oldRight[i] + (r->newRight[i] - r->oldRight[i]) * w;
             w += step;
         }
-        v->filter = next;
-        v->azimuth = azimuth;
-        v->elevation = elevation;
+        for (int i = ramp; i < n; i++) {
+            out[i * 2] += r->newLeft[i];
+            out[i * 2 + 1] += r->newRight[i];
+        }
+        v->fadeLeft -= ramp;
     }
     // The next chunk's history: the last HISTORY frames of history + input.
     memcpy(v->history, work + n, sizeof(float) * HISTORY);
@@ -245,10 +283,29 @@ void Render(Renderer* renderer, const milesspatial::Block* block, float* out) {
     for (int bus = 0; bus < milesspatial::VOICE_BUSES; bus++) {
         Voice* v = &renderer->voices[bus];
         if (!block->active[bus]) {
-            v->started = false;
-            memset(v->history, 0, sizeof(v->history));
+            if (!v->started) {
+                continue;
+            }
+            if (!v->draining) {
+                // The sound stopped (or was cut): what the filter still holds rings out on silence, so it does not
+                // end in a step.
+                v->draining = true;
+                v->drainLeft = HISTORY;
+            }
+            int n = block->frames < v->drainLeft ? block->frames : v->drainLeft;
+            RenderVoice(renderer, v, NULL, v->azimuth, v->elevation, n, out);
+            v->drainLeft -= n;
+            if (v->drainLeft <= 0) {
+                ResetVoice(v);
+            }
             continue;
         }
+        if (!v->started || v->id != block->start[bus]) {
+            // A new voice (another start of the handle, or the bus' first): nothing of the last one is kept.
+            ResetVoice(v);
+            v->id = block->start[bus];
+        }
+        v->draining = false;
         for (int done = 0; done < block->frames; done += CHUNK) {
             int n = block->frames - done < CHUNK ? block->frames - done : CHUNK;
             RenderVoice(renderer, v, block->voice[bus] + done, block->azimuth[bus], block->elevation[bus], n,

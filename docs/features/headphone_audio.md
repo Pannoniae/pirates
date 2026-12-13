@@ -28,7 +28,7 @@ below; on the Mac it is the A/B mode). Options, Audio Settings, "3D Headphone Au
   post-render notify, as the stereo output's clamp does. The whole mix runs on Core Audio's IO thread, so the device buffer
   is raised to at least 1024 frames (best effort, logged when refused). A panned overflow voice (all 32 buses taken) moves
   onto a bus once one frees.
-- **Distance falloff, cones and doppler are the game's** (`Attenuate3D` / `DopplerPitch`, the code the pan uses; the
+- **Distance falloff, cones and doppler are the game's** (`Attenuate3D` / `DopplerPitch`, the split twins of the pan's `Gains3D` arithmetic, which stays verbatim for the stereo path; the
   mixer's own distance is held at its reference; unity gain, a bus carries the same energy as the panned voice, checked
   in `miles_test`). The level still changes with direction, because that is what the HRTF does. Re-measured offline
   (2026-12-13, `macos/tests/audio/miles_spatial_offline.cpp`, the real mixer configuration, white noise, the energy of both
@@ -146,7 +146,7 @@ SDL coreaudio)` and the Apple line. NOT checked: the sound itself (no listening 
 - **Where it sits.** `linux/miles/src/hrtf.cpp` (plain C++, no platform calls) consumes the same `Block` the Apple back end
   does: the positioned voices are on the voice buses with their azimuth and elevation (`SpatialDirection`: the listener's
   frame, the game's real heights, the per-script elevations), at the game's loudness (`Attenuate3D`, cones, doppler: the
-  code the pan and the Apple path use). `MixHrtf` in `miles.cpp` runs the mix with such a block, convolves every active bus
+  Apple path's code, the twin of the pan's `Gains3D`, which stays verbatim). `MixHrtf` in `miles.cpp` runs the mix with such a block, convolves every active bus
   and adds the two ears to the stereo mix (2D voices, streams, the music, the interface and the Bink movies' sound are in
   it, untouched), clamps, and hands it to the SDL stereo stream as the plain output does. So it works on any SDL audio
   device and has no head tracking. Stereo 3D sources are downmixed to mono, as for the Apple buses. The 32 voice buses are
@@ -165,10 +165,13 @@ SDL coreaudio)` and the Apple line. NOT checked: the sound itself (no listening 
   `THIRD_PARTY_LINUX.txt` and `THIRD_PARTY_MACOS.txt`.
 - **Rendering.** Per voice, the filter for its direction is the bilinear interpolation of the four nearest measured
   responses (ring and azimuth; above the last ring toward the pole; below -45 degrees the lowest ring), time-domain
-  FIR convolution in a 16-output tile kernel the compiler vectorises, history of 127 frames per voice bus (in the
-  renderer, reset when a bus is not used in a cycle). A direction that moved by half a degree or more since the filter in use
-  gets a new filter, crossfaded linearly from the old over the cycle (up to 1024 frames, 46 ms; two convolutions that
-  cycle), so a moving source never steps; a still one costs one convolution. The table is the head's free field only:
+  FIR convolution in a 16-output tile kernel the compiler vectorises, history of 127 frames per voice bus. A direction that
+  moved by half a degree or more since the filter in use gets a new filter, and the output ramps linearly from the old one
+  to it over a fixed 256 frames (11.6 ms), carried across cycles of any size (a direction that changes mid-ramp starts the
+  next ramp from what the last had reached; two convolutions while ramping, one otherwise), so a moving source never steps.
+  A voice is identified by the start of its sample (`Block::start`, counted by `AIL_start_sample`): a handle started again on
+  the bus it had gets fresh state, not the last sound's filter and history. When a bus stops being used the filter's last
+  127 frames ring out on silence before the state is dropped, so a stopped sound does not end in a step. The table is the head's free field only:
   no room, no reverb, no distance filtering beyond the game's own.
 - **Loudness.** The game's attenuation is unchanged. One global gain (2.45 on the table's scale) is set so that white noise
   straight ahead carries the energy of the constant-power pan's: the two ears together equal 0.5 + 0.5 of the input's
@@ -181,6 +184,8 @@ SDL coreaudio)` and the Apple line. NOT checked: the sound itself (no listening 
   HRTF, so the two can be compared by ear. The log line names it: `pirates64: audio back end: Software HRTF (SADIE II D1, SDL
   <driver>)`. A muted SDL driver (dummy, disk) and manual mixing keep the stereo pan whatever the mode;
   `MilesMixHrtfForTest` is how `miles_test` runs the HRTF output offline.
+- **Speakers.** The HRTF path is binaural whatever the output is: on speakers it still sounds as on headphones (Apple's
+  mode 1 switches its output type with the device; this one does not). It is meant for headphones.
 - **Not on the HRTF path (future work).** The scene reverb sends and the ambience beds (macOS' Apple back end only): with the
   HRTF the beds play as plain stereo on the bypass and nothing is sent to a reverb, so a tavern or courtyard is dry. A reverb
   for it (a feedback delay network or a short convolution per scene) and a bed rendered as a rotating field are possible;
@@ -191,9 +196,12 @@ SDL coreaudio)` and the Apple line. NOT checked: the sound itself (no listening 
 - **Checks** (`linux/miles/test/miles_test.cpp`, `TestHrtf`): the off-path hash is the old one (macOS `a018ab581211e981`,
   Linux `81ac5bfaf2d9f33d`); the filters are calibrated, a source on the left gives the left ear 11.8 dB more energy (right: 13.4
   dB); ahead the ears are within 2 dB (1.5 measured: the dummy head is not exactly symmetric); front and back, up and down, the
-  front-left and back-left spectra differ by up to 3.9, 17.0, 9.5 and 8.7 dB across seven bands; a direction step every
-  23 ms and a fast 180 degree turn between cycles make steps no larger than a still source's (the fast turn fails the check
-  without the crossfade: 0.348 against 0.079); level straight ahead against the pan; no NaN or subnormal; 32 moving voices
+  front-left and back-left spectra differ by up to 4.0, 13.4, 9.7 and 8.5 dB across seven bands (band means); a source 3 above
+  the listener at 4 ahead has the table's +36.9 degree spectrum (1.0 dB off, against 12.3 dB from the -36.9 one), 3 below the
+  -30 degree one; a direction step every 23 ms and a fast 180 degree turn between cycles, also in cycles of 7, 13 and 64
+  frames, make steps no larger than a still source's (the fast turn fails the check without the ramp: 0.348 against 0.079);
+  a handle restarted on its bus has the new side from the first frame (right 31.3 against left 1.1 in energy); a stopped voice
+  rings out 127 frames and is then silent, in cycles of 8 frames too; level straight ahead against the pan; no NaN or subnormal; 32 moving voices
   in time; a 33rd still plays; a 2D voice is bit-identical through the HRTF output and the stereo one.
 
 ## Seams (spatial back ends)
