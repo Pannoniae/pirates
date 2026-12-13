@@ -104,11 +104,13 @@ resolution, vertical sync and the other settings are in the game's Options scree
 - `RenderScale` (`[Modern]`, 0.25 to 1.0, default 1.0): in borderless full screen the game renders at this share of the
   display's full (Retina) pixel size and the result is scaled to the window.
 - `VSync`, `FrameRateLimit`, `TextureFiltering` and `Monitor` (`[Modern]`) are also Options entries.
-- `HeadphoneAudio` (`[Modern]`, 0 or 1, default 0; 2 is accepted and means 1 until our own HRTF exists): 3D sounds are
-  rendered by Apple's Spatial Audio mixer (HRTF for headphones, and head tracking with AirPods on macOS 12.3 or newer)
-  instead of the stereo pan. Music, the interface and the movies stay in the head. Options, Audio Settings has a "3D
-  Headphone Audio" row (it applies at the next start). Off is the default and is the stereo mix as it was. A muted
-  run (`SDL_AUDIO_DRIVER=dummy`, the headless runner) stays on the stereo output whatever the setting; the log line
+- `HeadphoneAudio` (`[Modern]`, 0 to 2, default 0): 3D sounds are rendered for headphones instead of the stereo pan. 1 is
+  Apple's Spatial Audio mixer (HRTF for headphones, and head tracking with AirPods on macOS 12.3 or newer; our own HRTF
+  if it cannot open); 2 is our own software HRTF (SADIE II subject D1, `linux/miles/src/hrtf.cpp`) on the ordinary stereo
+  output, to compare by ear: no head tracking, no reverb or room, the ambience beds as plain stereo. Music, the interface and
+  the movies stay in the head in all modes. Options, Audio Settings has a "3D Headphone Audio" row (Off, Apple Spatial,
+  HRTF; it applies at the next start). Off is the default and is the stereo mix as it was. A muted run
+  (`SDL_AUDIO_DRIVER=dummy`, the headless runner) stays on the stereo output whatever the setting; the log line
   `pirates64: audio back end: ...` at start names the output in use. See `docs/features/headphone_audio.md`.
 
 ### Files
