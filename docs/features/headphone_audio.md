@@ -178,7 +178,7 @@ SDL coreaudio)` and the Apple line. NOT checked: the sound itself (no listening 
   (`hrtf::Calibration`; measured in `miles_test` through the mixer: -0.03 dB against the stereo pan, tolerance 1 dB).
   Other directions differ, as a head does (offline, white noise, both ears against the pan, dB): 90 degrees right +2.9 (the
   near ear +5.7, the far ear -7.7), 45 degrees right +2.0, behind -2.1, 90 degrees left +1.9.
-- **Cost.** 32 voices, every one changing direction every cycle (every filter crossfading), 1 s of audio: 14 ms on an
+- **Cost.** 32 voices, every one changing direction every cycle (every filter crossfading), 1 s of audio: 12 ms on an
   Apple M-series core (`miles_test` has a 500 ms budget, half of real time).
 - **Modes.** Linux: 1 and 2 are the HRTF. macOS: 1 is Apple Spatial Audio and, if it cannot open or start, the HRTF; 2 is the
   HRTF, so the two can be compared by ear. The log line names it: `pirates64: audio back end: Software HRTF (SADIE II D1, SDL
