@@ -66,12 +66,12 @@ start because the back end is chosen when the audio driver opens. Linux (no back
 
 ## Follow-up (macOS): personalized HRTF, reverb, ambience beds
 
-**Status: implemented 2026-12-13, NOT listened to.** Checked: the macOS build (0 warnings), `miles_test` (seam tests for the
+**Status: implemented 2026-12-13; accepted by listening 2026-12-13 with AirPods Max (personalized HRTF, scene reverb send bus, head-tracked ambience beds, the -1.55 dB voice trim, the distance-faded send; the first version was accepted earlier with AirPods Pro 3).** Checked: the macOS build (0 warnings), `miles_test` (seam tests for the
 send, the beds and the resets, off-path hashes unchanged: macOS `a018ab581211e981`, Linux `81ac5bfaf2d9f33d`), the Linux
 build and `miles_test` in the container, the offline harness `macos/tests/audio/miles_spatial_offline.cpp` (the real
 `BuildUnits` configuration rendered by hand: the send bus gives a tail, a voice bus gives none, the bed bus carries audio,
-the room is switched), and a muted headless run (the stereo back end, nothing played through the Apple one). NOT checked:
-any of it by ear, the personalized HRTF with a real profile, the room switch on a device, head tracking with the bed.
+the room is switched), and a muted headless run (the stereo back end, nothing played through the Apple one). Not checked
+by the harness (covered by the listening test above): the personalized HRTF with a real profile, the room switch on a device, head tracking with the bed.
 
 - **Personalized HRTF.** `BuildUnits` sets `kAudioUnitProperty_SpatialMixerPersonalizedHRTFMode` to Auto (follow System
   Settings, which is also the default) on macOS 13+. After the initialisation `AnyInputIsUsingPersonalizedHRTF` (macOS 14+)
@@ -124,7 +124,7 @@ any of it by ear, the personalized HRTF with a real profile, the room switch on 
   `PIRATES_HP_NO_REVERB=1` (no send bus, no internal reverb), `PIRATES_HP_NO_BEDS=1` (beds stay on the bypass). The
   blend fix has no switch.
 - **The tables as coded** are in `DECISIONS.md` (2026-12-13, reverb and beds).
-- **Open:** the amounts are unlistened guesses (a send is `multiplier x amount` as a linear gain into a reverb at
+- **Open:** the amounts were guesses, accepted by listening 2026-12-13 (a send is `multiplier x amount` as a linear gain into a reverb at
   0 dB): 0.25 is -12 dB. The duel captains' and pirates' Hit and Miss voices (not the weapons' cues) are light, the
   town sneak's Mice, Distract and CrewSneak are dry (unlisted), the tavern duel uses MediumRoom, the deck duels and the
   rampart no room. The Indian village pushes `AS_Carib`, so it gets the Caribbean town's room (LargeRoom 0.05), which is
