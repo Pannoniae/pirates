@@ -69,7 +69,8 @@ static const ScriptElevation s_scriptElevations[] = {
 
 // How much of a 3D sound goes to the scene's reverb, as a multiplier of the scene's amount (AudioManager.cpp), by its
 // script: wet 1.0, light 0.4; a script not here is dry. The duel's hit, parry and miss cues (the weapons, the
-// reactions, the swooshes), the stealth alerts, the animals outdoors and the sea are all dry; the 2D scripts are in
+// reactions, the swooshes), the stealth alerts, the animals outdoors and the sea are all dry, and the town sneak's
+// crew loop (CrewSneak) was decided dry; the 2D scripts are in
 // Sound.cpp.
 static const float REVERB_WET = 1.0f;
 static const float REVERB_LIGHT = 0.4f;
@@ -87,9 +88,14 @@ static const ScriptReverb3D s_reverb3DScripts[] = {
     {S3D_Carib_Hammer, REVERB_LIGHT},
     {S3D_Carib_Saw, REVERB_LIGHT},
     {S3D_Carib_ShipwrightCreak, REVERB_LIGHT},
+    {S3D_Carib_MerchantPulley, REVERB_LIGHT},
+    {S3D_Carib_ShipwrightPulley, REVERB_LIGHT},
+    {S3D_Carib_ShipwrightVox, REVERB_LIGHT},
     // The duels at the courtyard, the fountain and the tavern: the fountain, the props and the movement wet, birds,
     // fire and voices light.
     {S3D_Duel_Fountain, REVERB_WET},
+    {S3D_Duel_RopeCreak, REVERB_WET},
+    {S3D_Duel_PMissed, REVERB_LIGHT},
     {S3D_Duel_Chair, REVERB_WET},
     {S3D_Duel_Bottle, REVERB_WET},
     {S3D_Duel_Cough, REVERB_WET},

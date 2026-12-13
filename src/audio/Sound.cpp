@@ -468,7 +468,9 @@ struct ScriptReverb {
 };
 
 static const ScriptReverb s_reverb2DScripts[] = {
-    // The dance: the baton wet, the daughter's cheers and sighs half, the tuning and the outros a third.
+    // The dance: the baton wet, the daughter's cheers and sighs half, the tuning and the outros a third. The tuning and
+    // the outro rows are dead: the music path plays them and forces them dry (SetHeadphoneDry), kept at the dance's
+    // weights in case that changes. The stumble footsteps (FootHard, FootNorm, FootSoft, FootSlide) were decided dry.
     {S2D_Dance_ConductBaton, S2D_Dance_ConductBaton, REVERB_WET},
     {S2D_Dance_FemaleNeg1, S2D_Dance_FemalePos3, 0.5f},
     {S2D_Dance_Tuning, S2D_Dance_Tuning, 0.33f},
@@ -479,6 +481,13 @@ static const ScriptReverb s_reverb2DScripts[] = {
     // The merchant's and shipwright's foley.
     {S2D_Carib_MShipBagCatch, S2D_Carib_MShipPencil3, REVERB_LIGHT},
     {S2D_Carib_MShipSWRepair, S2D_Carib_MShipSWUpgrade, REVERB_LIGHT},
+    {S2D_Carib_MShipMerchFarsight, S2D_Carib_MShipMerchFarsight, REVERB_WET},
+    {S2D_Carib_MShipMerchPCGives, S2D_Carib_MShipMerchPCRecvs, REVERB_WET},
+    // The shops' room tones: light, and ordinary stereo (not in the bed list).
+    {S2D_Carib_MerchantAmbBed, S2D_Carib_ShipwrightAmbBed, REVERB_LIGHT},
+    // Decided dry (no row): the interface sounds (S2D_Generic_ IF*, PriceUp, Boing, Pencil), ShipBell, CoinLoop,
+    // CoinsEnd, the fame sting, the Caribbean leaders' speeches (Chief, Monk, HavenMustache, HavenKnife), the opening
+    // narration (OpenBart, OpenPC, OpenPoints, OpenChoice) and the dance stumble footsteps.
     // The courtyard and tavern duels: the room tones and the stage cues wet, the cheers and the ship's bed light.
     {S2D_Duel_TavDuelUpstairs, S2D_Duel_TavDuelEnemyFallsAlt, REVERB_WET},
     {S2D_Duel_ShipDuelSFXBed, S2D_Duel_ShipDuelSFXBed, REVERB_LIGHT},
