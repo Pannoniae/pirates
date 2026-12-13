@@ -10,7 +10,7 @@ hills terrain, any scene with a ranked player outside the mansion. Gain seen at 
 emblems; the painted characters' coats look the same (the source art is flat).
 
 `[Modern] HighResAssets = 1` in `Config.ini` (or `/HIGHRES` on the command line, for one run) makes the game load
-world textures from a `High Res Assets/` folder in the game folder, falling back to the normal lookup for any
+world textures from a `High Res Assets/` folder in the game folder (also the Options, Video Settings row "High Res Textures", a check box shown only when the folder holds a texture; it writes the key when the page closes and applies at the next start, because the folder is mounted at start-up and loaded textures are cached by name), falling back to the normal lookup for any
 texture not in it. Off (the default), no folder is read and no index is made. A log line at start says how many
 textures the folder holds and from where, or that it is missing; a hit is logged at the detail level.
 

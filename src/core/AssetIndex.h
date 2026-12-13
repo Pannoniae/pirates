@@ -156,6 +156,8 @@ DWORD CALLBACK ProgressRoutine(LARGE_INTEGER totalSize, LARGE_INTEGER transferre
 extern bool g_bHighResAssets;
 // Scans dir into g_pHighResAssetIndex and logs how many textures it holds. Does nothing when it is already mounted.
 void MountHighResAssets(const char* dir);
+// True when the High Res Assets folder in the game folder holds a texture (the options page's row; scanned once).
+bool HasHighResAssets();
 // True when the High Res Assets folder would serve this texture name to the engine (the option is on, the folder holds
 // the file and nothing else overrides it): the texture is then denser than the original and wants mipmaps.
 bool IsHighResAsset(const char* path);

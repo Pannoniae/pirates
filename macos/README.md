@@ -105,7 +105,7 @@ resolution, vertical sync and the other settings are in the game's Options scree
   display's full (Retina) pixel size and the result is scaled to the window.
 - `VSync`, `FrameRateLimit`, `TextureFiltering` and `Monitor` (`[Modern]`) are also Options entries.
 - `HighResAssets` (`[Modern]`, 0 or 1, default 0; `/HIGHRES` forces it for one run): world textures come from a
-  `High Res Assets/` folder in the game folder, built by `tools/highres/build_highres.py`. Not an Options entry. See
+  `High Res Assets/` folder in the game folder, built by `tools/highres/build_highres.py`. Options, Video Settings has a High Res Textures check box (shown only when the folder holds textures; it applies at the next start). See
   `docs/features/high_res_assets.md`.
 
 ### Files

@@ -369,22 +369,37 @@ static bool IsTextureName(const char* name) {
                                  _stricmp(extension, ".bmp") == 0 || _stricmp(extension, ".jpg") == 0);
 }
 
+static int CountTextures(AssetMap* map) {
+    int textures = 0;
+    NiTMapIterator pos = map->m_entries.GetFirstPos();
+    while (pos != NULL) {
+        unsigned int key;
+        AssetEntry* entry;
+        map->m_entries.GetNext(pos, key, entry);
+        if (IsTextureName(entry->name.m_chars)) {
+            textures++;
+        }
+    }
+    return textures;
+}
+
+bool HasHighResAssets() {
+    static int s_has = -1;
+    if (s_has < 0) {
+        AssetMap map(ASSET_MAP_HASH_SIZE);
+        map.ScanFolder("High Res Assets", false, NULL);
+        s_has = CountTextures(&map) > 0;
+    }
+    return s_has != 0;
+}
+
 void MountHighResAssets(const char* dir) {
     if (g_pHighResAssetIndex != NULL) {
         return;
     }
     g_pHighResAssetIndex = new AssetMap(ASSET_MAP_HASH_SIZE);
     g_pHighResAssetIndex->ScanFolder(dir, false, NULL);
-    int textures = 0;
-    NiTMapIterator pos = g_pHighResAssetIndex->m_entries.GetFirstPos();
-    while (pos != NULL) {
-        unsigned int key;
-        AssetEntry* entry;
-        g_pHighResAssetIndex->m_entries.GetNext(pos, key, entry);
-        if (IsTextureName(entry->name.m_chars)) {
-            textures++;
-        }
-    }
+    int textures = CountTextures(g_pHighResAssetIndex);
     String full;
     GetCurrentDirectoryA(MAX_PATH, full.GetBuffer(MAX_PATH));
     full.ReleaseBuffer();

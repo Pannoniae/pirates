@@ -5,6 +5,7 @@ Sid Meier's Pirates! rebuild: everything that differs from the original game (ne
 Features
 - macOS: the game now draws with Metal directly, no more DXVK or MoltenVK in between. Steadier and lighter on the GPU. (game, feature)
 - Added optional High Res Assets: sharper world textures (terrain, ocean, ships, props, crew) from a `High Res Assets` folder next to the game (built from your own install by `tools/highres/build_highres.py`), switched on with `HighResAssets = 1` in `[Modern]` or `/HIGHRES` for one run. Off by default. Menus, fonts and the HUD are unchanged. (game, feature)
+- Added a High Res Textures check box to Options, Video Settings (shown when a `High Res Assets` folder with textures is present; applies at the next start). (game, feature)
 
 Fixes (always on)
 - Fixed the abbot at a Jesuit mission sometimes ending your visit without saying a word. He now tells you nothing much has happened. (game)
