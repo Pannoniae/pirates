@@ -136,7 +136,7 @@ by the harness (covered by the listening test above): the personalized HRTF with
 
 ## Our HRTF (Linux mode 1 and 2, macOS mode 2)
 
-**Status: implemented 2026-12-13, proposed, pending the user's listening test.** Checked: the macOS build (0 warnings),
+**Status: implemented 2026-12-13; accepted by listening 2026-12-13 (macOS, AirPods, mode 2 against mode 1 Apple Spatial: "Listen test sounds good."). Heard on macOS only; Linux hardware and the Steam Deck have not been tried yet.** Checked: the macOS build (0 warnings),
 `miles_test` on macOS and in the Linux container (off-path hash unchanged on both: `a018ab581211e981`, `81ac5bfaf2d9f33d`; all
 the HRTF checks below pass on both), the full Linux build (the container, x86-64 under emulation), a muted headless menu run on
 the Mac with `HeadphoneAudio = 2` (stereo output, the row draws "HRTF"), and a scratch program that opened the real CoreAudio
