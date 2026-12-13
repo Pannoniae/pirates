@@ -91,6 +91,10 @@ Settings and saves
   duel and the dance keep the original's.
 - The lines other ships hail you with at sea can stay up longer: Options, "Ship Hails" (Normal is the original's
   time; or ShipHailTime = 100 to 400 in the [Modern] group of Config.ini, in percent of it).
+- Land battles: the defenders wear the town's nation's uniform (English, French, Dutch; Spanish and every other
+  town keep the Spanish one). It is one of the Gameplay Fixes ("Land battle: nation uniforms", or NationUniforms in
+  the [Fixes] group of Config.ini); off is the original's, the Spanish uniform at every town. Read when a battle
+  starts.
 - In a window (Display Mode "Window", or WindowMode = 0), drag the window's edges or maximise it: the game takes
   the new size as its resolution once you let go (the picture is frozen while you drag) and remembers it.
 

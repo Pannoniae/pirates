@@ -215,3 +215,7 @@ User: "Then merge, ok?" (scottso's native macOS arm64 build, PR #3), with its ch
 ## 2026-12-10: version numbers
 
 User: "OK, that's a shit numbering." (a minor bump per release, 1.1 and 1.2 a day apart) / "ye 1.2.1 is fine." Minor numbers are for milestones, everything else is a patch release (proposed by Claude, accepted with that answer; which milestone is next, e.g. the uncap, not decided). The FOV slider and the window-size fallback ship as 1.2.1.
+
+## 2026-12-13: nation uniforms in land battles
+
+An asset audit found complete per-nation land-battle soldiers the game never loads: `musk_`, `cav_`, `art_` and `land_battle_cpt_grd_` with `_e`, `_f` and `_d` (see nation_uniforms.md). The original hard-codes the `_s` (Spanish) models, so every defender wears Spanish uniform. User: "Default it to on." Built as a gameplay fix, `FIX_NationUniforms` (`[Fixes] NationUniforms`, on like every fix by default; off is the original's exact behaviour; listed in Options, "Gameplay Fixes..." as "Land battle: nation uniforms"; the user asked for it there rather than on the main list); read when a battle is set up, so a change shows from the next battle. The nation is the town's, chosen by the same switch as the town model (English, French, Dutch; every other owner, and the native village, keep `_s`; the native village is Montalban's hideout, city 44). The artillery model (`art_`) is loaded but no unit is ever placed with it, so it is left as the original loads it.

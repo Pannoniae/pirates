@@ -1,5 +1,10 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== 2026-12-13 ==
+
+Features
+- Land battles: a town's defenders now wear their own nation's uniform (English, French, Dutch), as do the officers and cavalry, where the original dressed every defender in Spanish black. The art was in the game all along and never used. On by default; turn it off in Options, "Gameplay Fixes...", for the original's look (`NationUniforms` in `Config.ini`'s `[Fixes]` group). (game, feature)
+
 == 2026-12-12 ==
 
 Features
