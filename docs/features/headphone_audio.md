@@ -29,9 +29,14 @@ start because the back end is chosen when the audio driver opens. Linux (no back
   onto a bus once one frees.
 - **Distance falloff, cones and doppler are the game's** (`Attenuate3D` / `DopplerPitch`, the code the pan uses; the
   mixer's own distance is held at its reference; unity gain, a bus carries the same energy as the panned voice, checked
-  in `miles_test`). The level still changes with direction, because that is what the HRTF does. Measured offline with white
-  noise against the mixer's input: straight ahead about -0.9 dB, the near ear to the side about +1.3 dB, behind about
-  -3.5 dB, -30 degrees elevation about -2.1 dB (so the overhead battle should come out about 2 dB quieter).
+  in `miles_test`). The level still changes with direction, because that is what the HRTF does. Re-measured offline
+  (2026-12-13, `macos/tests/audio/miles_spatial_offline.cpp`, the real mixer configuration, white noise, the energy of both
+  ears against the input's, dB; the voice buses now have `ReverbBlend` 0, see Reverb): straight ahead -1.5, the near ear to
+  the side +1.2 (both ears +1.4 / +1.6), behind -3.9, ahead and 30 degrees below -1.8, ahead and 45 degrees above -1.3
+  (so the overhead battle comes out about 0.3 dB quieter than the horizon, not 2). The mixer's default blend of 30 had been
+  lowering every voice by 1.55 dB at every angle (measured the same way); that is fixed, so 3D voices are 1.55 dB louder
+  than in the version the user accepted. The figures written here on 2026-12-13 before the fix (-0.9, +1.3, -3.5, -2.1) came
+  from another method of measuring and are not reproduced by this one; only the 1.55 dB difference is certain.
 - **Direction** (`SpatialDirection` in `miles.cpp`, shared by every spatial back end): the listener's frame is `listenerFace`
   and the right axis `Gains3D` already uses (the game passes `-up`, a flipped up; the real up is derived from the same
   cross product). Azimuth is 0 ahead, positive to the right; elevation positive above. The source's z is the height
@@ -56,6 +61,66 @@ start because the back end is chosen when the audio driver opens. Linux (no back
   mixer's output type and head tracking follow the device; a failed rebuild is logged and leaves silence until the next one
   succeeds.
 
+## Follow-up (macOS): personalized HRTF, reverb, ambience beds
+
+**Status: implemented 2026-12-13, NOT listened to.** Checked: the macOS build (0 warnings), `miles_test` (seam tests for the
+send, the beds and the resets, off-path hashes unchanged: macOS `a018ab581211e981`, Linux `81ac5bfaf2d9f33d`), the Linux
+build and `miles_test` in the container, the offline harness `macos/tests/audio/miles_spatial_offline.cpp` (the real
+`BuildUnits` configuration rendered by hand: the send bus gives a tail, a voice bus gives none, the bed bus carries audio,
+the room is switched), and a muted headless run (the stereo back end, nothing played through the Apple one). NOT checked:
+any of it by ear, the personalized HRTF with a real profile, the room switch on a device, head tracking with the bed.
+
+- **Personalized HRTF.** `BuildUnits` sets `kAudioUnitProperty_SpatialMixerPersonalizedHRTFMode` to Auto (follow System
+  Settings, which is also the default) on macOS 13+. After the initialisation `AnyInputIsUsingPersonalizedHRTF` (macOS 14+)
+  is read into the back-end log line (`personalized HRTF yes/no/unknown`), and asked again once after about 200 cycles
+  (a line of its own), because the answer straight after init can be a not-yet. Offline, with nothing playing, it says no.
+- **The blend fix.** A `UseOutputType` bus produces no wet signal; its `ReverbBlend` (default 30) only lowers the dry. All
+  voice buses and the bed now have blend 0: +1.55 dB on every 3D voice (see What it does).
+- **Reverb.** One more mono bus (the send) with the algorithm HRTFHQ, straight ahead at the reference distance, blend 100,
+  next to the voice buses; `UsesInternalReverb` is on for the mixer. A scene's room (`AUReverbRoomType`) is a property, set
+  off the audio thread (the back end's queue, under the graph lock) while the global reverb gain (a parameter) is at -40 dB:
+  when the scene wants another room the level falls to the floor (800 dB/s), the room is set, and the level comes back
+  (200 dB/s). A scene with no room leaves the room as it is and sends nothing. The mixer starts in MediumRoom.
+  - The scene: `AudioManager::PushScene` / `PopScene` call `MilesSetHeadphoneRoom(room, amount)` from the top of the scene
+    stack (`s_sceneReverbs`, `AudioManager.cpp`); an empty stack is none. The room never comes from the loaded sound
+    contexts.
+  - A sound's send is its own multiplier (`MilesSetSampleReverb`; wet 1.0, light 0.4, dry 0, by script id) times the
+    scene's amount, in the mixer (`MixVoiceSpatial`, `Mix`), ramped across the block. A 3D voice sends its volume without the
+    distance falloff (far sounds are relatively wetter; muted at its maximum distance, it sends nothing), the mono of its
+    source. A 2D voice stays on the stereo bypass for its dry part and also sends the mono of what it plays, (L+R)/2.
+    The Bink movies' sound and anything played through `PrepareMusic` (`g_musicSound`: the narration, leaders'
+    speeches, stingers, the jail bed) are dry (`Sound2D::SetHeadphoneDry`, set by `AudioManager::PlayStreamed2D`); other
+    streams follow the tables.
+  - The tables: 3D in `Sound3D.cpp` (`s_reverb3DScripts`), 2D in `Sound.cpp` (`s_reverb2DScripts`), next to
+    `s_scriptElevations`. Text-key sounds (`PlaySoundByName`) are scripts, so the id tables cover them. A script not in a
+    table is dry. Duel hit, parry and miss cues, stealth alerts, the interface, music and the fame sting are in no table.
+- **Ambience beds.** A stereo bus in the mode AmbienceBed with the algorithm `UseOutputType` (set explicitly: left at its default, equal-power panning, it was a crude pan and 1.8 dB louder than the bypass), blend 0: rotated with the head's yaw, unlike the
+  bypass, fixed in the world's orientation, not position. The 2D scripts SmoothWind 97, SSWindRampart 132, OceanWaves 100,
+  BeachWaves 101, WindStream 94, RainStorm 91, Rumble 93, ShipDuelSFXBed 119, DuelCourtAmb 124, DuelTavernAmb 125,
+  LandBattle_AmbientBed 164 and TavernAmbBed 301 are marked after every open in `Sound2D` (also the re-open in
+  `UpdateDelay`) through `AudioDriver::SetAmbience2D`, which resolves to the sample or the stream's sample
+  (`s_ambienceScripts`, `Sound.cpp`). `RumbleAmb` 105 is a one-shot: it stays on the bypass. Volume, pan and pitch
+  are applied before the routing, as for the bypass. Measured offline (the real configuration): stereo noise in the bed bus comes out 0.01 dB from the
+  bypass; for a left-only signal the left ear is 0.8 dB lower than the bypass and the right ear gets it 8 dB down.
+- **Shim.** `miles_ext.h`: `MilesSetHeadphoneRoom`, `MilesSetSampleReverb`, `MilesSetSampleAmbience`. `spatial_backend.h`:
+  `Block` has an optional stereo `ambience` and a mono `reverb` (NULL: the back end has none, and the voices go where
+  they went), `room` and `reverbAmount`. The send and bed fields of a sample are reset when it is loaded again, like the
+  elevation (so the game sets them after every open). All of it is in `MixVoiceSpatial` and `Mix`'s spatial branch: the
+  original `MixVoice` / `Gains3D` are untouched.
+- **Switches for A/B (environment, read when the back end opens):** `PIRATES_HP_NO_PERSONAL=1` (personalized HRTF Off),
+  `PIRATES_HP_NO_REVERB=1` (no send bus, no internal reverb), `PIRATES_HP_NO_BEDS=1` (beds stay on the bypass). The
+  blend fix has no switch.
+- **The tables as coded** are in `DECISIONS.md` (2026-12-13, reverb and beds).
+- **Open:** the amounts are unlistened guesses (a send is `multiplier x amount` as a linear gain into a reverb at
+  0 dB): 0.25 is -12 dB. The duel captains' and pirates' Hit and Miss voices (not the weapons' cues) are light, the
+  town sneak's Mice, Distract and CrewSneak are dry (unlisted), the tavern duel uses MediumRoom, the deck duels and the
+  rampart no room. The Indian village pushes `AS_Carib`, so it gets the Caribbean town's room (LargeRoom 0.05), which is
+  within the approved "none or faint". The 3D voices are 1.55 dB louder than in the version the user accepted (the blend
+  fix): pending the user's decision.
+- **Threading.** The audio thread allocates and dispatches nothing: it leaves the room to switch and the one-off
+  personalized check in atomics, and a 20 ms timer on the back end's queue picks them up. A refused room is remembered
+  and not asked for again until the device is rebuilt.
+
 ## Seams for the HRTF work (PR 2)
 
 `linux/miles/src/spatial_backend.h` is the interface: a `Block` per cycle (stereo plus 32 mono voice buses with azimuth and
@@ -66,6 +131,9 @@ Windows links RAD's Miles 9.3). `MilesMixSpatialForTest` runs a block offline.
 
 ## Checks
 
+- `clang++ -std=c++17 -Wall -Wextra -Ilinux/miles/src macos/tests/audio/miles_spatial_offline.cpp -framework AudioToolbox
+  -framework CoreAudio -framework CoreFoundation -o <out>` and run it (no device; about a minute): the real mixer
+  configuration of `BuildUnits`, with the loudness table above, the send, the bed and the room switch.
 - `cmake --build build/macos --target miles_test && SDL_AUDIO_DRIVER=dummy build/macos/miles/miles_test <game folder>`:
   "off path unchanged" hashes a fixed scene of moving, turning, cone, doppler, stereo and 2D voices against the value taken
   from the mixer before the seam was cut; "spatial seam" checks azimuth and elevation (signs, the turned listener, the

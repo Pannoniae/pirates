@@ -238,6 +238,10 @@ public:
     // The elevation (degrees above the listener's horizon) a 3D sample is heard from by the headphone audio, whatever
     // its height; not a slot of the original's.
     bool SetElevation3D(int type, int index, float degrees);
+    // The headphone audio's routing of a sample or stream (a 3D sample too): whether it is an ambience bed, and how much
+    // of it goes to the reverb (before the scene's amount). Set after every open: a loaded voice starts with neither.
+    bool SetAmbience2D(int type, int index, bool bed);
+    bool SetReverbSend(int type, int index, float send);
 #endif
     virtual void Reset();
     virtual bool CountVoices();

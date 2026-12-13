@@ -15,6 +15,18 @@ struct Block {
     bool active[VOICE_BUSES];
     float azimuth[VOICE_BUSES];    // degrees, 0 ahead of the listener, positive to its right
     float elevation[VOICE_BUSES];  // degrees, positive above its horizon
+
+    // Optional: NULL when the back end has no such bus (the voices then go where they went without it).
+    // The ambience beds (the game's wind, waves and room tones), stereo like the stereo buffer, but rendered by the
+    // back end as a bed that turns with the head instead of an in-head bypass.
+    float* ambience;
+    bool ambienceActive;
+    // The reverb send: mono, the sum of the voices' sends at the scene's amount already applied (the back end only
+    // feeds it to its reverb), and what the scene asks of the reverb.
+    float* reverb;
+    bool reverbActive;
+    int room;            // the scene's room, -1 none (the back end keeps the one it has: the send is silent then)
+    float reverbAmount;  // 0..1, the scene's amount (already in the reverb buffer)
 };
 
 // Called on the back end's own audio thread once per cycle.

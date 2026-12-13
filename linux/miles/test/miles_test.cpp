@@ -459,13 +459,16 @@ static void TestOffPathUnchanged(HDIGDRIVER dig, const std::vector<unsigned char
 // loudness is the pan's, and that a voice keeps its bus.
 struct SpatialBuffers {
     static const int FRAMES = 2048;
-    std::vector<float> storage = std::vector<float>((size_t)FRAMES * (2 + milesspatial::VOICE_BUSES), 0.0f);
+    // stereo (2), the beds (2), the reverb (1), then the voices.
+    std::vector<float> storage = std::vector<float>((size_t)FRAMES * (5 + milesspatial::VOICE_BUSES), 0.0f);
     milesspatial::Block block;
-    SpatialBuffers() {
+    SpatialBuffers(bool withBedsAndReverb = true) {
         block.frames = FRAMES;
         block.stereo = storage.data();
+        block.ambience = withBedsAndReverb ? &storage[(size_t)FRAMES * 2] : NULL;
+        block.reverb = withBedsAndReverb ? &storage[(size_t)FRAMES * 4] : NULL;
         for (int bus = 0; bus < milesspatial::VOICE_BUSES; bus++) {
-            block.voice[bus] = &storage[(size_t)FRAMES * (2 + bus)];
+            block.voice[bus] = &storage[(size_t)FRAMES * (5 + bus)];
         }
         Clear();
     }
@@ -474,6 +477,26 @@ struct SpatialBuffers {
         for (int bus = 0; bus < milesspatial::VOICE_BUSES; bus++) {
             block.active[bus] = false;
         }
+        block.ambienceActive = false;
+        block.reverbActive = false;
+        block.room = -2;
+        block.reverbAmount = -1.0f;
+    }
+    static double Energy(const float* from, int count) {
+        double sum = 0.0;
+        for (int i = 0; i < count; i++) {
+            sum += from[i] * from[i];
+        }
+        return sum;
+    }
+    double StereoEnergy() const {
+        return Energy(block.stereo, FRAMES * 2);
+    }
+    double BedEnergy() const {
+        return block.ambience != NULL ? Energy(block.ambience, FRAMES * 2) : 0.0;
+    }
+    double ReverbEnergy() const {
+        return block.reverb != NULL ? Energy(block.reverb, FRAMES) : 0.0;
     }
     void Mix() {
         Clear();
@@ -615,6 +638,193 @@ static void TestSpatialSeam(HDIGDRIVER dig, const std::vector<unsigned char>& wa
     AIL_release_sample_handle(plain);
 }
 
+// Mixes one block of the voice from its start, after one block that lets the scene's amount settle: every measurement
+// below is of the same stretch of the sound, so energies compare.
+static void MixFromStart(HSAMPLE sample, SpatialBuffers* buffers) {
+    SpatialBuffers settle;
+    settle.Mix();
+    AIL_start_sample(sample);
+    buffers->Mix();
+}
+
+// The reverb send and the ambience beds, as a back end sees them (the Apple one is not run here).
+static void TestReverbAndBeds(HDIGDRIVER dig, const std::vector<unsigned char>& wav) {
+    printf("-- reverb send and ambience beds\n");
+    AIL_set_3D_doppler_factor(dig, 0.0f);
+    AIL_set_listener_3D_position(dig, 0, 0, 5.0f);
+    AIL_set_listener_3D_orientation(dig, 0, 1, 0, 0, 0, -1);
+    MilesSetHeadphoneRoom(-1, 0.0f);
+
+    // A 2D voice: on the stereo bypass whatever it sends, and the send is its mono at multiplier x amount.
+    HSAMPLE plain = AIL_allocate_sample_handle(dig);
+    AIL_set_sample_file(plain, wav.data(), 0);
+    AIL_set_sample_loop_count(plain, 0);
+    AIL_set_sample_volume_pan(plain, 1.0f, 0.5f);
+    SpatialBuffers dry;
+    MixFromStart(plain, &dry);
+    AIL_start_sample(plain);
+    dry.Mix();
+    double bypass = dry.StereoEnergy();
+    CHECK(bypass > 0.0 && dry.ReverbEnergy() == 0.0 && !dry.block.reverbActive && dry.block.room == -1 &&
+              dry.block.reverbAmount == 0.0f,
+          "no room, no send: stereo %.4f, reverb %.4f, room %d", bypass, dry.ReverbEnergy(), dry.block.room);
+
+    MilesSetHeadphoneRoom(MILES_ROOM_MediumRoom, 0.5f);
+    SpatialBuffers noSend;
+    MixFromStart(plain, &noSend);
+    CHECK(noSend.block.room == MILES_ROOM_MediumRoom && fabsf(noSend.block.reverbAmount - 0.5f) < 1e-6f &&
+              noSend.ReverbEnergy() == 0.0,
+          "a room without a send for the voice: room %d, amount %.2f, reverb %.4f", noSend.block.room,
+          noSend.block.reverbAmount, noSend.ReverbEnergy());
+
+    MilesSetSampleReverb(plain, 0.4f);
+    SpatialBuffers sending;
+    MixFromStart(plain, &sending);
+    // The send is the mono of the two channels at multiplier x amount = 0.2: (L + R) / 2 * 0.2.
+    double expected = 0.0;
+    for (int i = 0; i < SpatialBuffers::FRAMES; i++) {
+        double mono = (sending.block.stereo[i * 2] + sending.block.stereo[i * 2 + 1]) * 0.5 * 0.2;
+        expected += mono * mono;
+    }
+    CHECK(sending.block.reverbActive && fabs(sending.ReverbEnergy() / expected - 1.0) < 0.001,
+          "2D send: reverb %.5f, expected %.5f (multiplier 0.4 x amount 0.5)", sending.ReverbEnergy(), expected);
+    CHECK(fabs(sending.StereoEnergy() / bypass - 1.0) < 0.001,
+          "the voice keeps its dry signal on the bypass (%.4f vs %.4f)", sending.StereoEnergy(), bypass);
+
+    // The send is linear in the amount.
+    MilesSetHeadphoneRoom(MILES_ROOM_MediumRoom, 0.25f);
+    SpatialBuffers half;
+    MixFromStart(plain, &half);
+    CHECK(fabs(half.ReverbEnergy() / sending.ReverbEnergy() - 0.25) < 0.002,
+          "half the amount: a quarter of the energy (%.4f)", half.ReverbEnergy() / sending.ReverbEnergy());
+    MilesSetHeadphoneRoom(-1, 0.0f);
+    SpatialBuffers ramp;
+    AIL_start_sample(plain);
+    ramp.Mix();  // ramps from 0.25 to 0 across the block
+    SpatialBuffers gone;
+    MixFromStart(plain, &gone);
+    CHECK(ramp.ReverbEnergy() > 0.0 && gone.ReverbEnergy() == 0.0 && !gone.block.reverbActive,
+          "the amount ramps out over a block, then nothing is sent");
+
+    // A back end without a reverb bus gets no send, and loses nothing else.
+    MilesSetHeadphoneRoom(MILES_ROOM_MediumRoom, 0.5f);
+    SpatialBuffers noBus(false);
+    noBus.block.reverb = NULL;
+    MixFromStart(plain, &noBus);
+    CHECK(noBus.block.reverb == NULL && fabs(noBus.StereoEnergy() / bypass - 1.0) < 0.001,
+          "without a reverb bus: unchanged");
+    AIL_end_sample(plain);
+
+    // A 3D voice: its send is its volume without the distance, so a far one is relatively wetter.
+    HSAMPLE voice3D = AIL_allocate_sample_handle(dig);
+    AIL_set_sample_file(voice3D, wav.data(), 0);
+    AIL_set_sample_loop_count(voice3D, 0);
+    AIL_set_sample_volume_pan(voice3D, 0.8f, 0.5f);
+    AIL_set_sample_3D_distances(voice3D, 200.0f, 5.0f, 1);
+    AIL_set_sample_3D_position(voice3D, 3.0f, 4.0f, 0.0f);
+    MilesSetSampleReverb(voice3D, 1.0f);
+    SpatialBuffers close3D;
+    MixFromStart(voice3D, &close3D);
+    double closeVoice = close3D.VoiceEnergy(close3D.ActiveBus());
+    double closeSend = close3D.ReverbEnergy();
+    AIL_set_sample_3D_position(voice3D, 60.0f, 80.0f, 0.0f);
+    SpatialBuffers far3D;
+    MixFromStart(voice3D, &far3D);
+    double farVoice = far3D.VoiceEnergy(far3D.ActiveBus());
+    double farSend = far3D.ReverbEnergy();
+    CHECK(closeSend > 0.0 && fabs(farSend / closeSend - 1.0) < 0.02 && farVoice < closeVoice * 0.1,
+          "3D send does not fall with distance: %.4f near, %.4f far (voice %.4f -> %.4f)", closeSend, farSend,
+          closeVoice, farVoice);
+    // Inside the minimum distance the voice is at unity: the send is the voice's energy x amount^2 (multiplier 1).
+    AIL_set_sample_volume_pan(voice3D, 1.0f, 0.5f);
+    AIL_set_sample_3D_distances(voice3D, 200.0f, 50.0f, 1);
+    AIL_set_sample_3D_position(voice3D, 0.0f, 1.0f, 0.0f);
+    SpatialBuffers unity;
+    MixFromStart(voice3D, &unity);
+    double voiceEnergy = unity.VoiceEnergy(unity.ActiveBus());
+    CHECK(fabs(unity.ReverbEnergy() / (voiceEnergy * 0.25) - 1.0) < 0.001,
+          "3D send = voice x multiplier 1 x amount 0.5: %.5f vs %.5f", unity.ReverbEnergy(), voiceEnergy * 0.25);
+    // Past the maximum distance the voice is muted, and so is its send.
+    AIL_set_sample_3D_position(voice3D, 0.0f, 500.0f, 0.0f);
+    SpatialBuffers muted;
+    MixFromStart(voice3D, &muted);
+    CHECK(muted.ReverbEnergy() == 0.0, "a voice muted at its maximum distance sends nothing");
+    // After the scene's amount has ramped to 0 a positioned voice sends nothing: no block of its unscaled send.
+    AIL_set_sample_3D_position(voice3D, 0.0f, 1.0f, 0.0f);
+    SpatialBuffers wetBlock;
+    MixFromStart(voice3D, &wetBlock);
+    MilesSetHeadphoneRoom(-1, 0.0f);
+    SpatialBuffers rampOut, afterRamp, later;
+    rampOut.Mix();
+    afterRamp.Mix();
+    later.Mix();
+    CHECK(wetBlock.ReverbEnergy() > 0.0 && rampOut.ReverbEnergy() > 0.0 && afterRamp.ReverbEnergy() == 0.0 &&
+              !afterRamp.block.reverbActive && later.ReverbEnergy() == 0.0,
+          "3D send after the amount went to 0: %.5f, ramp %.5f, then %.5f and %.5f", wetBlock.ReverbEnergy(),
+          rampOut.ReverbEnergy(), afterRamp.ReverbEnergy(), later.ReverbEnergy());
+    MilesSetHeadphoneRoom(MILES_ROOM_MediumRoom, 0.5f);
+    // Loading the sample again resets its send and its bed mark.
+    MilesSetSampleAmbience(voice3D, 1);
+    AIL_set_sample_file(voice3D, wav.data(), 0);
+    AIL_set_sample_loop_count(voice3D, 0);
+    AIL_set_sample_3D_distances(voice3D, 200.0f, 50.0f, 1);
+    AIL_set_sample_3D_position(voice3D, 0.0f, 1.0f, 0.0f);
+    SpatialBuffers reloaded;
+    MixFromStart(voice3D, &reloaded);
+    CHECK(reloaded.VoiceEnergy(reloaded.ActiveBus()) > 0.0 && reloaded.ReverbEnergy() == 0.0 &&
+              !reloaded.block.ambienceActive,
+          "a positioned voice is never a bed, and loading it again resets its send");
+    AIL_release_sample_handle(voice3D);
+
+    // Beds: a marked 2D voice is in the bed bus and not the stereo bypass, with its pan and volume.
+    MilesSetHeadphoneRoom(-1, 0.0f);
+    AIL_set_sample_file(plain, wav.data(), 0);
+    AIL_set_sample_loop_count(plain, 0);
+    AIL_set_sample_volume_pan(plain, 1.0f, 0.5f);
+    SpatialBuffers unmarked;
+    MixFromStart(plain, &unmarked);
+    double plainEnergy = unmarked.StereoEnergy();
+    MilesSetSampleAmbience(plain, 1);
+    SpatialBuffers bed;
+    MixFromStart(plain, &bed);
+    CHECK(bed.block.ambienceActive && bed.StereoEnergy() == 0.0 && fabs(bed.BedEnergy() / plainEnergy - 1.0) < 0.001,
+          "a bed is in the bed bus (%.4f), the bypass is empty (%.4f); unmarked it was %.4f", bed.BedEnergy(),
+          bed.StereoEnergy(), plainEnergy);
+    SpatialBuffers noBeds;
+    noBeds.block.ambience = NULL;
+    MixFromStart(plain, &noBeds);
+    CHECK(!noBeds.block.ambienceActive && fabs(noBeds.StereoEnergy() / plainEnergy - 1.0) < 0.001,
+          "a back end without a bed bus: the bed is on the bypass as before");
+    // A bed can send too: the reverb gets its mono, the bypass stays empty.
+    MilesSetHeadphoneRoom(MILES_ROOM_LargeRoom, 1.0f);
+    MilesSetSampleReverb(plain, 1.0f);
+    SpatialBuffers wetBed;
+    MixFromStart(plain, &wetBed);
+    double bedMono = 0.0;
+    for (int i = 0; i < SpatialBuffers::FRAMES; i++) {
+        double m = (wetBed.block.ambience[i * 2] + wetBed.block.ambience[i * 2 + 1]) * 0.5;
+        bedMono += m * m;
+    }
+    CHECK(wetBed.block.ambienceActive && wetBed.StereoEnergy() == 0.0 && fabs(wetBed.ReverbEnergy() / bedMono - 1.0) < 0.001,
+          "a bed that sends feeds the reverb its mono (%.5f vs %.5f)", wetBed.ReverbEnergy(), bedMono);
+    // Loading it again clears the mark and the send.
+    AIL_set_sample_file(plain, wav.data(), 0);
+    AIL_set_sample_loop_count(plain, 0);
+    SpatialBuffers back;
+    MixFromStart(plain, &back);
+    CHECK(!back.block.ambienceActive && back.StereoEnergy() > 0.0 && back.ReverbEnergy() == 0.0,
+          "loading the sample again resets the bed mark and the send");
+    // The room is clamped to the rooms there are.
+    MilesSetHeadphoneRoom(99, 7.0f);
+    SpatialBuffers clamped;
+    clamped.Mix();
+    CHECK(clamped.block.room == -1 && clamped.block.reverbAmount == 1.0f, "room 99 is none, amount 7 is 1");
+    MilesSetHeadphoneRoom(-1, 0.0f);
+    SpatialBuffers settled;
+    settled.Mix();
+    AIL_release_sample_handle(plain);
+}
+
 // The game ships no .mp3, but its sound loader takes them: any one will do here.
 static void TestMp3(HDIGDRIVER dig, const char* path, int rate) {
     printf("-- mp3 sample %s\n", path);
@@ -708,6 +918,7 @@ int main(int argc, char** argv) {
     Test3D(dig, wav, RATE);
     TestOffPathUnchanged(dig, wav, stereoPcm, RATE);
     TestSpatialSeam(dig, wav);
+    TestReverbAndBeds(dig, wav);
     if (argc > 2) {
         TestMp3(dig, argv[2], RATE);
     }
