@@ -1301,6 +1301,15 @@ SceneModelAnimation* SceneModel::GetAnimation(int animation) {
             return spAnimation;
         }
     }
+#ifdef PIRATES_BUGFIX
+    // The English governors' .kfm file the 2710 suitor scene under code 38.
+    if (animation == 2710) {
+        SceneModelAnimation* misfiled = GetAnimation(38);
+        if (misfiled != NULL && strcmp(misfiled->m_spName->m_pcName, "suitor_forshadow_ec2710") == 0) {
+            return misfiled;
+        }
+    }
+#endif
     return NULL;
 }
 
