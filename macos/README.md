@@ -104,6 +104,12 @@ resolution, vertical sync and the other settings are in the game's Options scree
 - `RenderScale` (`[Modern]`, 0.25 to 1.0, default 1.0): in borderless full screen the game renders at this share of the
   display's full (Retina) pixel size and the result is scaled to the window.
 - `VSync`, `FrameRateLimit`, `TextureFiltering` and `Monitor` (`[Modern]`) are also Options entries.
+- `HeadphoneAudio` (`[Modern]`, 0 or 1, default 0; 2 is accepted and means 1 until our own HRTF exists): 3D sounds are
+  rendered by Apple's Spatial Audio mixer (HRTF for headphones, and head tracking with AirPods on macOS 12.3 or newer)
+  instead of the stereo pan. Music, the interface and the movies stay in the head. Options, Audio Settings has a "3D
+  Headphone Audio" row (it applies at the next start). Off is the default and is the stereo mix as it was. A muted
+  run (`SDL_AUDIO_DRIVER=dummy`, the headless runner) stays on the stereo output whatever the setting; the log line
+  `pirates64: audio back end: ...` at start names the output in use. See `docs/features/headphone_audio.md`.
 
 ### Files
 

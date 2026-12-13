@@ -8,13 +8,19 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <algorithm>
 #include <atomic>
 #include <string>
 #include <vector>
 
 #include <SDL3/SDL.h>
 
+#include <miles_ext.h>
+
 #include "miles_internal.h"
+
+// Set once from the mixer before it changed (see TestOffPathUnchanged).
+static const uint64_t EXPECTED_OFF_HASH = 0xa018ab581211e981ull;
 
 static std::string s_gameFolder;
 static int s_failures;
@@ -387,6 +393,223 @@ static void Test3D(HDIGDRIVER dig, const std::vector<unsigned char>& wav, int ra
     AIL_release_sample_handle(sample);
 }
 
+// Mixes a fixed scene (moving and turning 3D voices of both channel counts, cones, doppler, a panned 2D voice,
+// ramps) and hashes every output byte. The expected value was taken from the mixer as it was before the output stage
+// became a seam (a plain stereo pan): the default, headphone mode off, must stay byte for byte what it was.
+static void TestOffPathUnchanged(HDIGDRIVER dig, const std::vector<unsigned char>& wav, const char* stereoPcm,
+                                 int rate) {
+    printf("-- off path unchanged\n");
+    std::vector<unsigned char> stereo = ReadFile(stereoPcm);
+    HSAMPLE mono3D = AIL_allocate_sample_handle(dig);
+    HSAMPLE stereo3D = AIL_allocate_sample_handle(dig);
+    HSAMPLE plain = AIL_allocate_sample_handle(dig);
+    AIL_set_sample_file(mono3D, wav.data(), 0);
+    AIL_set_sample_file(stereo3D, stereo.data(), 0);
+    AIL_set_sample_file(plain, wav.data(), 0);
+    AIL_set_3D_rolloff_factor(dig, 1.0f);
+    AIL_set_3D_distance_factor(dig, 1.0f);
+    AIL_set_3D_doppler_factor(dig, 1.0f);
+    AIL_set_listener_3D_position(dig, 1.0f, -2.0f, 0.5f);
+    AIL_set_listener_3D_orientation(dig, 0, 0, 1, 0, 1, 0);
+    AIL_set_sample_3D_distances(mono3D, 100.0f, 3.0f, 1);
+    AIL_set_sample_3D_distances(stereo3D, 100.0f, 3.0f, 1);
+    AIL_set_sample_3D_cone(mono3D, 90.0f, 200.0f, 0.4f);
+    AIL_set_sample_3D_orientation(mono3D, 1, 0, 0, 0, 1, 0);
+    AIL_set_sample_3D_velocity_vector(mono3D, 0.01f, 0, -0.02f);
+    AIL_set_sample_loop_count(mono3D, 0);
+    AIL_set_sample_loop_count(stereo3D, 0);
+    AIL_set_sample_loop_count(plain, 0);
+    AIL_set_sample_volume_pan(mono3D, 0.9f, 0.5f);
+    AIL_set_sample_volume_pan(stereo3D, 0.6f, 0.5f);
+    AIL_set_sample_volume_pan(plain, 0.7f, 0.2f);
+    AIL_set_sample_3D_position(mono3D, -6.0f, 1.0f, 4.0f);
+    AIL_set_sample_3D_position(stereo3D, 8.0f, -3.0f, 2.0f);
+    AIL_start_sample(mono3D);
+    AIL_start_sample(stereo3D);
+    AIL_start_sample(plain);
+    uint64_t hash = 14695981039346656037ull;
+    float block[500 * 2];
+    for (int step = 0; step < 40; step++) {
+        float t = (float)step;
+        AIL_set_sample_3D_position(mono3D, -6.0f + 0.4f * t, 1.0f + 0.1f * t, 4.0f - 0.2f * t);
+        AIL_set_sample_3D_position(stereo3D, 8.0f - 0.5f * t, -3.0f, 2.0f + 0.3f * t);
+        AIL_set_listener_3D_orientation(dig, sinf(t * 0.1f), 0, cosf(t * 0.1f), 0, 1, 0);
+        if (step == 20) {
+            AIL_set_sample_volume_pan(plain, 0.3f, 0.8f);
+        }
+        MilesMixForTest(block, 500);
+        const unsigned char* bytes = (const unsigned char*)block;
+        for (size_t i = 0; i < sizeof(block); i++) {
+            hash = (hash ^ bytes[i]) * 1099511628211ull;
+        }
+    }
+    CHECK(hash == EXPECTED_OFF_HASH, "output hash %016llx", (unsigned long long)hash);
+    AIL_release_sample_handle(mono3D);
+    AIL_release_sample_handle(stereo3D);
+    AIL_release_sample_handle(plain);
+    (void)rate;
+}
+
+// The spatial seam, as a back end sees it (the Apple one is not run here): where each voice is heard from, that the
+// loudness is the pan's, and that a voice keeps its bus.
+struct SpatialBuffers {
+    static const int FRAMES = 2048;
+    std::vector<float> storage = std::vector<float>((size_t)FRAMES * (2 + milesspatial::VOICE_BUSES), 0.0f);
+    milesspatial::Block block;
+    SpatialBuffers() {
+        block.frames = FRAMES;
+        block.stereo = storage.data();
+        for (int bus = 0; bus < milesspatial::VOICE_BUSES; bus++) {
+            block.voice[bus] = &storage[(size_t)FRAMES * (2 + bus)];
+        }
+        Clear();
+    }
+    void Clear() {
+        std::fill(storage.begin(), storage.end(), 0.0f);
+        for (int bus = 0; bus < milesspatial::VOICE_BUSES; bus++) {
+            block.active[bus] = false;
+        }
+    }
+    void Mix() {
+        Clear();
+        MilesMixSpatialForTest(&block);
+    }
+    double VoiceEnergy(int bus) const {
+        double sum = 0.0;
+        for (int i = 0; i < FRAMES; i++) {
+            sum += block.voice[bus][i] * block.voice[bus][i];
+        }
+        return sum;
+    }
+    int ActiveBus() const {
+        for (int bus = 0; bus < milesspatial::VOICE_BUSES; bus++) {
+            if (block.active[bus]) {
+                return bus;
+            }
+        }
+        return -1;
+    }
+};
+
+static void TestSpatialSeam(HDIGDRIVER dig, const std::vector<unsigned char>& wav) {
+    printf("-- spatial seam\n");
+    HSAMPLE sample = AIL_allocate_sample_handle(dig);
+    AIL_set_sample_file(sample, wav.data(), 0);
+    AIL_set_sample_loop_count(sample, 0);
+    AIL_set_sample_volume_pan(sample, 1.0f, 0.5f);
+    AIL_set_sample_3D_distances(sample, 200.0f, 100.0f, 1);
+    AIL_set_3D_doppler_factor(dig, 0.0f);
+    // The game's listener: x right, y ahead, z up (the orientation's up is passed as -up), 5 above the sea.
+    AIL_set_listener_3D_position(dig, 0, 0, 5.0f);
+    AIL_set_listener_3D_orientation(dig, 0, 1, 0, 0, 0, -1);
+    AIL_start_sample(sample);
+
+    struct Case {
+        float x, y, height, azimuth, elevation;
+    };
+    const Case cases[] = {
+        {4, 0, 5, 90, 0},     {-4, 0, 5, -90, 0},  {0, 4, 5, 0, 0},     {0, -4, 5, 180, 0},
+        {0, 4, 9, 0, 45},     {0, 4, 1, 0, -30 /* from -45 */}, {0, 1, 105, 0, 60 /* from 89 */},
+        {3, 3, 5, 45, 0},
+        {0, 0, 9, 0, 60 /* straight above: from 90 */},
+        {0.0001f, 0, 5.5f, 0, 60 /* all but straight above */},
+        {0, 0, 5, 0, 0 /* on the listener */},
+    };
+    for (const Case& c : cases) {
+        AIL_set_sample_3D_position(sample, c.x, c.y, 0.0f);
+        MilesSetSample3DHeight(sample, c.height);
+        SpatialBuffers buffers;
+        buffers.Mix();
+        int bus = buffers.ActiveBus();
+        CHECK(bus >= 0 && fabsf(buffers.block.azimuth[bus] - c.azimuth) < 0.01f &&
+                  fabsf(buffers.block.elevation[bus] - c.elevation) < 0.01f,
+              "(%g, %g, height %g): azimuth %.2f, elevation %.2f", c.x, c.y, c.height,
+              bus >= 0 ? buffers.block.azimuth[bus] : -999.0f, bus >= 0 ? buffers.block.elevation[bus] : -999.0f);
+    }
+
+    // The listener turned to face +x: a sound on +y is now to its left.
+    AIL_set_listener_3D_orientation(dig, 1, 0, 0, 0, 0, -1);
+    AIL_set_sample_3D_position(sample, 0, 4, 0.0f);
+    MilesSetSample3DHeight(sample, 5.0f);
+    SpatialBuffers turned;
+    turned.Mix();
+    CHECK(turned.ActiveBus() >= 0 && fabsf(turned.block.azimuth[turned.ActiveBus()] + 90.0f) < 0.01f,
+          "facing +x, a sound on +y is at azimuth %.2f", turned.block.azimuth[turned.ActiveBus()]);
+    AIL_set_listener_3D_orientation(dig, 0, 1, 0, 0, 0, -1);
+
+    // An elevation set for the sound overrides its height, and is clamped like it.
+    AIL_set_sample_3D_position(sample, 0, 4, 0.0f);
+    MilesSetSample3DHeight(sample, 5.0f);
+    MilesSetSample3DElevation(sample, 30.0f);
+    SpatialBuffers lifted;
+    lifted.Mix();
+    CHECK(fabsf(lifted.block.elevation[lifted.ActiveBus()] - 30.0f) < 0.01f &&
+              fabsf(lifted.block.azimuth[lifted.ActiveBus()]) < 0.01f,
+          "elevation 30 set: %.2f, azimuth %.2f", lifted.block.elevation[lifted.ActiveBus()],
+          lifted.block.azimuth[lifted.ActiveBus()]);
+    MilesSetSample3DElevation(sample, 80.0f);
+    lifted.Mix();
+    CHECK(fabsf(lifted.block.elevation[lifted.ActiveBus()] - 60.0f) < 0.01f, "elevation 80 set: %.2f",
+          lifted.block.elevation[lifted.ActiveBus()]);
+
+    // The loudness is the pan's: the bus carries as much energy as the two channels of the panned voice.
+    AIL_set_sample_3D_distances(sample, 200.0f, 5.0f, 1);
+    AIL_set_sample_3D_position(sample, 3.0f, 30.0f, 0.0f);
+    AIL_set_sample_volume_pan(sample, 0.8f, 0.5f);
+    AIL_start_sample(sample);
+    SpatialBuffers spatial;
+    spatial.Mix();
+    spatial.Mix();
+    double onBus = spatial.VoiceEnergy(spatial.ActiveBus());
+    AIL_start_sample(sample);
+    MilesMixForTest(spatial.block.stereo, SpatialBuffers::FRAMES);
+    MilesMixForTest(spatial.block.stereo, SpatialBuffers::FRAMES);
+    double panned = 0.0;
+    for (int i = 0; i < SpatialBuffers::FRAMES * 2; i++) {
+        panned += spatial.block.stereo[i] * spatial.block.stereo[i];
+    }
+    CHECK(onBus > 0.0 && fabs(onBus / panned - 1.0) < 0.02, "energy on the bus %.4f, panned %.4f", onBus, panned);
+
+    // A voice keeps its bus from block to block, another voice takes another, and a bus freed is used again.
+    HSAMPLE other = AIL_allocate_sample_handle(dig);
+    AIL_set_sample_file(other, wav.data(), 0);
+    AIL_set_sample_loop_count(other, 0);
+    AIL_set_sample_3D_distances(other, 200.0f, 5.0f, 1);
+    AIL_set_sample_3D_position(other, -3.0f, 10.0f, 0.0f);
+    AIL_start_sample(other);
+    SpatialBuffers two;
+    two.Mix();
+    int first = -1, second = -1, count = 0;
+    for (int bus = 0; bus < milesspatial::VOICE_BUSES; bus++) {
+        if (two.block.active[bus]) {
+            count++;
+            (first < 0 ? first : second) = bus;
+        }
+    }
+    two.Mix();
+    CHECK(count == 2 && two.block.active[first] && two.block.active[second], "two voices on buses %d and %d", first,
+          second);
+    AIL_end_sample(sample);
+    two.Mix();
+    CHECK(!two.block.active[first] && two.block.active[second],
+          "the voice that ended left its bus, the other stayed on %d", second);
+    AIL_release_sample_handle(sample);
+    AIL_release_sample_handle(other);
+    // Unspatialised voices do not touch the buses.
+    HSAMPLE plain = AIL_allocate_sample_handle(dig);
+    AIL_set_sample_file(plain, wav.data(), 0);
+    AIL_start_sample(plain);
+    SpatialBuffers flat;
+    flat.Mix();
+    CHECK(flat.ActiveBus() == -1, "a 2D voice is on no bus");
+    double sum = 0.0;
+    for (int i = 0; i < SpatialBuffers::FRAMES * 2; i++) {
+        sum += flat.block.stereo[i] * flat.block.stereo[i];
+    }
+    CHECK(sum > 0.0, "it is in the stereo bus");
+    AIL_release_sample_handle(plain);
+}
+
 // The game ships no .mp3, but its sound loader takes them: any one will do here.
 static void TestMp3(HDIGDRIVER dig, const char* path, int rate) {
     printf("-- mp3 sample %s\n", path);
@@ -478,6 +701,8 @@ int main(int argc, char** argv) {
     TestStream(dig, music, RATE);
     TestStream(dig, stereoPcm, RATE);
     Test3D(dig, wav, RATE);
+    TestOffPathUnchanged(dig, wav, stereoPcm, RATE);
+    TestSpatialSeam(dig, wav);
     if (argc > 2) {
         TestMp3(dig, argv[2], RATE);
     }

@@ -438,6 +438,12 @@ public:
     bool m_playing;
     bool m_paused;
     float m_playTime;
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    // The elevation the headphone audio renders a script-placed sound from, when its script is in the table of
+    // Sound3D.cpp.
+    bool m_hasElevation;
+    float m_elevation;
+#endif
 
 private:
     // The driver's type and handle of the sound: its 3D stream or its 3D sample (AudioDriver::Open).

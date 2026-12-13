@@ -3,10 +3,81 @@
 #include <string.h>
 
 #include "audio/AudioDriver.h"
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+#include "audio/AudioScripts.h"
+#endif
 #include "audio/AudioSystem.h"
 #include "audio/SharedSoundData.h"
 #include "core/MathUtil.h"
 #include "game/GameGlobals.h"
+
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+// The elevation (degrees above the listener's horizon, negative below) the headphone audio hears a script-placed
+// sound from. GetPlacement puts these sounds level with the listener, so without a row they come from the horizon;
+// the gulls, birds and creaks are not there. The ship battle's splashes and sail sounds sit on the listener by
+// decision (0). A row with two values is a random one in the range, drawn for every play.
+struct ScriptElevation {
+    int script;  // eScript3D
+    float minDegrees;
+    float maxDegrees;
+};
+
+static const ScriptElevation s_scriptElevations[] = {
+    {S3D_Sailing_SeagullsGroup, 20.0f, 45.0f},
+    {S3D_Sailing_SeagullSingle, 20.0f, 45.0f},
+    {S3D_Sailing_SeagullSingleAmb, 20.0f, 45.0f},
+    {S3D_Sailing_Birds, 20.0f, 45.0f},
+    {S3D_LandBattle_Birds, 20.0f, 45.0f},
+    {S3D_Duel_Bird, 20.0f, 45.0f},
+    {S3D_LandBattle_BirdsDisperse1, 30.0f, 45.0f},
+    {S3D_LandBattle_BirdsDisperse2, 30.0f, 45.0f},
+    {S3D_LandBattle_BirdsDisperse3, 30.0f, 45.0f},
+    {S3D_LandBattle_BirdsDisperse4, 30.0f, 45.0f},
+    {S3D_LandBattle_BirdsSquak, 25.0f, 40.0f},
+    {S3D_Sailing_ThunderStorm, 20.0f, 20.0f},
+    {S3D_Town_Owl, 25.0f, 25.0f},
+    {S3D_Sailing_WindInSail, 10.0f, 10.0f},
+    {S3D_ShipBattle_WindAgainst, 10.0f, 10.0f},
+    {S3D_Sailing_ToFullSail, 10.0f, 10.0f},
+    {S3D_Sailing_FromFullSail, 10.0f, 10.0f},
+    {S3D_Sailing_SailsStorm, 10.0f, 10.0f},
+    {S3D_Sailing_GustStorm, 10.0f, 10.0f},
+    {S3D_Carib_MerchantPulley, 10.0f, 10.0f},
+    {S3D_Carib_ShipwrightPulley, 10.0f, 10.0f},
+    {S3D_Sailing_ShipWake, -10.0f, -10.0f},
+    {S3D_ShipBattle_Wake, -10.0f, -10.0f},
+    {S3D_Sailing_SplashLeft, -10.0f, -10.0f},
+    {S3D_Sailing_SplashRight, -10.0f, -10.0f},
+    {S3D_Sailing_SplashLeftChase, -10.0f, -10.0f},
+    {S3D_Sailing_SplashRightChase, -10.0f, -10.0f},
+    {S3D_Sailing_Reef, -10.0f, -10.0f},
+    {S3D_Sailing_SplashStorm, -10.0f, -10.0f},
+    {S3D_Town_Crickets, -10.0f, -10.0f},
+    {S3D_Town_Mice, -15.0f, -15.0f},
+    // Level by decision: they sit on the listener, and without a row a raised battle listener would hear them below.
+    {S3D_ShipBattle_SplashLeft, 0.0f, 0.0f},
+    {S3D_ShipBattle_SplashRight, 0.0f, 0.0f},
+    {S3D_ShipBattle_SailUp, 0.0f, 0.0f},
+    {S3D_ShipBattle_SailDown, 0.0f, 0.0f},
+    {S3D_Sailing_Creak, -5.0f, -5.0f},
+    {S3D_Sailing_CreakChase, -5.0f, -5.0f},
+    {S3D_Sailing_CreakStorm, -5.0f, -5.0f},
+    {S3D_Carib_Chickens, -5.0f, -5.0f},
+    {S3D_Carib_Pigs, -5.0f, -5.0f},
+    {S3D_Carib_Sheep, -5.0f, -5.0f},
+};
+
+// A generator of its own, so that choosing a bird's height never takes a number from the game's (g_audioRandomSeed
+// and rand): a seeded run plays the same with or without the headphone audio.
+static unsigned int s_elevationRandom = 0x2545f491u;
+
+static float NextElevationFraction() {
+    s_elevationRandom ^= s_elevationRandom << 13;
+    s_elevationRandom ^= s_elevationRandom >> 17;
+    s_elevationRandom ^= s_elevationRandom << 5;
+    return (float)(s_elevationRandom >> 8) * (1.0f / 16777216.0f);
+}
+#endif
 
 Sound3D::Sound3D() {
     m_hasParams = false;
@@ -18,6 +89,10 @@ Sound3D::Sound3D() {
     m_playing = false;
     m_playTime = 0.0f;
     m_initialised = false;
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    m_hasElevation = false;
+    m_elevation = 0.0f;
+#endif
 }
 
 Sound3D::~Sound3D() {
@@ -123,6 +198,9 @@ void Sound3D::Clear() {
     m_playing = false;
     m_playTime = 0.0f;
     m_initialised = false;
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    m_hasElevation = false;
+#endif
 }
 
 void Sound3D::Destroy() {
@@ -420,6 +498,19 @@ Script3D* Sound3D::GetScript3D() {
 
 void Sound3D::ApplyScript() {
     if (m_params.script != NULL) {
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+        // Before the placement: a sound the caller placed (the wake, the sails, the reef) gets its elevation by id too.
+        m_hasElevation = false;
+        if (g_headphoneAudio != HEADPHONE_AUDIO_Off) {
+            for (const ScriptElevation& row : s_scriptElevations) {
+                if (row.script == m_params.script->id) {
+                    m_hasElevation = true;
+                    m_elevation = row.minDegrees + (row.maxDegrees - row.minDegrees) * NextElevationFraction();
+                    break;
+                }
+            }
+        }
+#endif
         RandomizePlacement();
         RandomizeDistances();
         RandomizeVolume();
@@ -628,6 +719,11 @@ float Sound3D::GetPriority() {
 bool Sound3D::SetPosition3D(const NiPoint3& position) {
     m_params.settings.position = position;
     g_audioSystem.m_driver->SetPosition3D(GetDriverType(), GetDriverHandle(), position);
+#if defined(PIRATES_LINUX) || defined(PIRATES_MACOS)
+    if (m_hasElevation) {
+        g_audioSystem.m_driver->SetElevation3D(GetDriverType(), GetDriverHandle(), m_elevation);
+    }
+#endif
     return true;
 }
 
