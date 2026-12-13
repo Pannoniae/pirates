@@ -138,7 +138,12 @@ void AudioManager::PlaySoundByName(bool queued, const char* name, NiPoint3 posit
             PlaySound3D(queued, S3D_Duel_Klink, NULL, position, -1, -1, -1, -1, -1, NULL, -1.0f);
         } else if (SoundNameIs(name, "DUEL_FEETLAND")) {
             PlaySound3D(queued, S3D_Duel_FeetLand, NULL, position, -1, -1, -1, -1, -1, NULL, -1.0f);
-        } else if (SoundNameIs(name, "DUEL_VOICE_PTHRUST")) {
+        } else if (SoundNameIs(name, "DUEL_VOICE_PTHRUST")
+#ifdef PIRATES_BUGFIX
+                   // The tavern stairs-retreat animations spell the key "DUEL_PTHRUST", which the original never matches.
+                   || SoundNameIs(name, "DUEL_PTHRUST")
+#endif
+        ) {
             PlaySound3D(queued, S3D_Duel_PHitVoice, NULL, position, -1, -1, -1, -1, -1, NULL, -1.0f);
         } else if (SoundNameIs(name, "DUEL_VOICE_OTHRUST")) {
             PlaySound3D(queued, opponentVoice + S3D_Duel_Capt1Hit, NULL, position, -1, -1, -1, -1, -1, NULL, -1.0f);
