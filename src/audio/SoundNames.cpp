@@ -288,9 +288,19 @@ void AudioManager::PlaySoundByName(bool queued, const char* name, NiPoint3 posit
             script = S2D_Mansion_GovFootSlide;
         } else if (SoundNameIs(name, "Jump_Hard")) {
             script = S2D_Mansion_GovJumpHard;
-        } else if (SoundNameIs(name, "GruntBut_1")) {
+        } else if (SoundNameIs(name, "GruntBut_1")
+#ifdef PIRATES_BUGFIX
+                   // The butler's animations spell the key "Grunt_But1", which the original's handler never matches.
+                   || SoundNameIs(name, "Grunt_But1")
+#endif
+        ) {
             script = S2D_Mansion_GovGruntBut1;
-        } else if (SoundNameIs(name, "GruntBut_2")) {
+        } else if (SoundNameIs(name, "GruntBut_2")
+#ifdef PIRATES_BUGFIX
+                   // The butler's animations spell the key "Grunt_But2", which the original's handler never matches.
+                   || SoundNameIs(name, "Grunt_But2")
+#endif
+        ) {
             script = S2D_Mansion_GovGruntBut2;
         } else if (SoundNameIs(name, "Body_FallBut")) {
             script = S2D_Mansion_GovBodyFallBut;
