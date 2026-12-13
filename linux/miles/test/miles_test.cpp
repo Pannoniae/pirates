@@ -19,8 +19,13 @@
 
 #include "miles_internal.h"
 
-// Set once from the mixer before it changed (see TestOffPathUnchanged).
-static const uint64_t EXPECTED_OFF_HASH = 0xa018ab581211e981ull;
+// Set once from the mixer before the spatial back end (see TestOffPathUnchanged). The mixer is compiled with different
+// float flags per platform (-ffast-math on Linux), so each platform's value is taken from that mixer on its own flags.
+#ifdef __APPLE__
+static const uint64_t EXPECTED_OFF_HASH = 0xa018ab581211e981ull;  // pre-spatial mixer (45aeabf4^), macOS build
+#else
+static const uint64_t EXPECTED_OFF_HASH = 0x81ac5bfaf2d9f33dull;  // pre-spatial mixer (45aeabf4^), Linux -O2 -mavx2 -mfma -ffast-math
+#endif
 
 static std::string s_gameFolder;
 static int s_failures;

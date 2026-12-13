@@ -134,7 +134,7 @@ struct _DIG_DRIVER {
     // Not NULL when a spatial back end does the output: then there is no SDL stream.
     milesspatial::Backend* spatial = NULL;
     HSAMPLE busOwner[milesspatial::VOICE_BUSES] = {};
-    // What MixVoice renders before it is panned or sent to a bus: frames of mono or stereo.
+    // What MixVoiceSpatial renders before it is panned or sent to a bus: frames of mono or stereo.
     std::vector<float> scratch;
     char backend[192] = "SDL stereo";
 };
@@ -341,18 +341,6 @@ Vec3 ListenerRight(_DIG_DRIVER* dig) {
     return rightAxis;
 }
 
-// The gains and pitch factor of a positioned voice: the attenuation, constant-power panning by how far to the
-// listener's right the sound is, and doppler.
-void Gains3D(_DIG_DRIVER* dig, HSAMPLE s, float* left, float* right, float* pitch) {
-    Attenuation a = Attenuate3D(dig, s);
-    Vec3 rightAxis = ListenerRight(dig);
-    float side = a.distance > 1e-6f ? Dot(a.toSound, rightAxis) : 0.0f;
-    float angle = (0.5f + 0.5f * side) * (PI * 0.5f);
-    *left = a.volume * cosf(angle);
-    *right = a.volume * sinf(angle);
-    *pitch = DopplerPitch(dig, s, a.toSound);
-}
-
 // The direction a spatial back end renders a positioned voice from, in the listener's frame: azimuth 0 ahead and
 // positive to the right, elevation positive above. The game's listener is x right, y ahead, z up, and it passes -up
 // as the orientation's up (the matrix' convention), so the axes come from the same cross product Gains3D pans by.
@@ -409,6 +397,107 @@ int RenderVoice(_DIG_DRIVER* dig, HSAMPLE s, float pitch, float* scratch, int fr
     return frames;
 }
 
+// The two functions below (Gains3D and MixVoice) are the mixer as it was before the spatial back end, verbatim, and
+// they are what runs whenever no spatial back end is active (SDL stereo, tests, all of Linux). They are kept apart from
+// the split Attenuate3D / RenderVoice versions the spatial path uses because the Linux build is compiled with
+// -ffast-math: restructuring this arithmetic changes its rounding there (diffs of ~1e-8), and the normal stereo
+// output must stay bit-identical to what it always was.
+// The gains and pitch factor of a positioned voice: Miles' default falloff (full volume inside the minimum
+// distance, inverse distance beyond it, silent past the maximum), the DirectSound cone, constant-power panning by
+// how far to the listener's right the sound is, and doppler shift from the sound's velocity (the game never gives
+// the listener one).
+void Gains3D(_DIG_DRIVER* dig, HSAMPLE s, float* left, float* right, float* pitch) {
+    Vec3 toSound = Sub(s->position, dig->listenerPosition);
+    float distance = Normalise(&toSound);
+
+    float volume = powf(s->volume, 10.0f / 6.0f);
+    if (distance > s->maxDistance && State().preferences[DIG_3D_MUTE_AT_MAX] != 0) {
+        volume = 0.0f;
+    } else if (distance > s->minDistance) {
+        float beyond = (distance < s->maxDistance ? distance : s->maxDistance) - s->minDistance;
+        volume *= s->minDistance / (s->minDistance + dig->rolloffFactor * beyond);
+    }
+
+    if (s->coneInner < 360.0f && distance > 1e-6f) {
+        Vec3 face = s->face;
+        Normalise(&face);
+        float cosine = -Dot(face, toSound);
+        float angle = acosf(cosine < -1.0f ? -1.0f : cosine > 1.0f ? 1.0f : cosine) * (180.0f / PI);
+        float inner = s->coneInner * 0.5f;
+        float outer = s->coneOuter * 0.5f;
+        if (angle >= outer) {
+            volume *= s->coneOuterVolume;
+        } else if (angle > inner) {
+            float t = (angle - inner) / (outer - inner);
+            volume *= 1.0f + t * (s->coneOuterVolume - 1.0f);
+        }
+    }
+
+    // Miles' axes are left-handed: with y up and z ahead, up x face points right.
+    Vec3 rightAxis = Cross(dig->listenerUp, dig->listenerFace);
+    Normalise(&rightAxis);
+    float side = distance > 1e-6f ? Dot(toSound, rightAxis) : 0.0f;
+    float angle = (0.5f + 0.5f * side) * (PI * 0.5f);
+    *left = volume * cosf(angle);
+    *right = volume * sinf(angle);
+
+    // Positive when the sound moves towards the listener.
+    float approach = -Dot(s->velocity, toSound) * 1000.0f * dig->distanceFactor * dig->dopplerFactor;
+    float limit = SPEED_OF_SOUND * 0.5f;
+    approach = approach < -limit ? -limit : approach > limit ? limit : approach;
+    *pitch = SPEED_OF_SOUND / (SPEED_OF_SOUND - approach);
+}
+
+// Adds the voice's next frames to out. True when the sound reached its end in this block.
+bool MixVoice(_DIG_DRIVER* dig, HSAMPLE s, float* out, int frames) {
+    float left, right;
+    float pitch = 1.0f;
+    if (s->is3D) {
+        Gains3D(dig, s, &left, &right, &pitch);
+    } else {
+        Gains2D(s, &left, &right);
+    }
+    if (!s->gainsSet) {
+        s->gainLeft = left;
+        s->gainRight = right;
+        s->gainsSet = true;
+    }
+    float gainLeft = s->gainLeft;
+    float gainRight = s->gainRight;
+    float leftStep = (left - gainLeft) / frames;
+    float rightStep = (right - gainRight) / frames;
+    s->gainLeft = left;
+    s->gainRight = right;
+
+    double step = s->rate > 0 ? (double)s->rate * pitch / dig->rate : 0.0;
+    bool stereo = s->decoder->channels == 2;
+    for (int i = 0; i < frames; i++) {
+        int index = (int)s->bufferPos;
+        // Interpolating needs the frame after the play head too.
+        while (index + 1 >= s->bufferFrames) {
+            if (!Refill(s)) {
+                return true;
+            }
+            index = (int)s->bufferPos;
+        }
+        float t = (float)(s->bufferPos - index);
+        if (stereo) {
+            const float* f = &s->buffer[(size_t)index * 2];
+            out[i * 2] += (f[0] + (f[2] - f[0]) * t) * gainLeft;
+            out[i * 2 + 1] += (f[1] + (f[3] - f[1]) * t) * gainRight;
+        } else {
+            const float* f = &s->buffer[index];
+            float value = f[0] + (f[1] - f[0]) * t;
+            out[i * 2] += value * gainLeft;
+            out[i * 2 + 1] += value * gainRight;
+        }
+        gainLeft += leftStep;
+        gainRight += rightStep;
+        s->bufferPos += step;
+    }
+    return false;
+}
+
 // Frees the bus of a voice that is no longer mixed through it.
 void ReleaseSpatialBus(_DIG_DRIVER* dig, int bus) {
     if (dig->busOwner[bus] != NULL && dig->busOwner[bus]->spatialBus == bus) {
@@ -432,9 +521,9 @@ int SpatialBusOf(_DIG_DRIVER* dig, HSAMPLE s) {
     return -1;
 }
 
-// Adds the voice's next frames to out (or, for a positioned voice with a bus, to the bus). True when the sound
-// reached its end in this block.
-bool MixVoice(_DIG_DRIVER* dig, HSAMPLE s, float* out, int frames, milesspatial::Block* spatial,
+// The mixer when an Apple spatial back end is active: adds the voice's next frames to out (or, for a positioned voice
+// with a bus, to the bus). True when the sound reached its end in this block.
+bool MixVoiceSpatial(_DIG_DRIVER* dig, HSAMPLE s, float* out, int frames, milesspatial::Block* spatial,
               bool* busUsed) {
     int bus = spatial != NULL && s->is3D ? SpatialBusOf(dig, s) : -1;
     float left, right;
@@ -447,7 +536,7 @@ bool MixVoice(_DIG_DRIVER* dig, HSAMPLE s, float* out, int frames, milesspatial:
         pitch = DopplerPitch(dig, s, a.toSound);
         left = right = a.volume;
     } else if (s->is3D) {
-        Gains3D(dig, s, &left, &right, &pitch);
+        Gains3D(dig, s, &left, &right, &pitch);  // an overflow voice (no free bus) is panned
     } else {
         Gains2D(s, &left, &right);
     }
@@ -534,7 +623,12 @@ void Mix(_DIG_DRIVER* dig, float* out, int frames, milesspatial::Block* spatial 
     bool busUsed[milesspatial::VOICE_BUSES] = {};
     for (int i = 0; i < MAX_SAMPLES; i++) {
         HSAMPLE s = &m.samples[i];
-        if (s->status == SMP_PLAYING && s->decoder != NULL && MixVoice(dig, s, out, frames, spatial, busUsed)) {
+        if (s->status != SMP_PLAYING || s->decoder == NULL) {
+            continue;
+        }
+        bool reachedEnd = spatial != NULL ? MixVoiceSpatial(dig, s, out, frames, spatial, busUsed)
+                                          : MixVoice(dig, s, out, frames);
+        if (reachedEnd) {
             s->status = SMP_DONE;
             ended[endedCount++] = s;
         }
