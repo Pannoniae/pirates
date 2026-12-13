@@ -300,6 +300,7 @@ void Gains2D(HSAMPLE s, float* left, float* right) {
 // full inside the minimum distance, inverse distance beyond it, silent past the maximum) and the way to it.
 struct Attenuation {
     float volume;
+    float rolloff;  // the distance's part of it alone: 1 inside the minimum distance, 0 past the maximum when muted
     float distance;
     Vec3 toSound;  // a unit vector, or as it was when the distance is too short to have a direction
 };
@@ -312,11 +313,14 @@ Attenuation Attenuate3D(_DIG_DRIVER* dig, HSAMPLE s) {
     Vec3 toSound = a.toSound;
 
     float volume = powf(s->volume, 10.0f / 6.0f);
+    a.rolloff = 1.0f;
     if (distance > s->maxDistance && State().preferences[DIG_3D_MUTE_AT_MAX] != 0) {
         volume = 0.0f;
+        a.rolloff = 0.0f;
     } else if (distance > s->minDistance) {
         float beyond = (distance < s->maxDistance ? distance : s->maxDistance) - s->minDistance;
-        volume *= s->minDistance / (s->minDistance + dig->rolloffFactor * beyond);
+        a.rolloff = s->minDistance / (s->minDistance + dig->rolloffFactor * beyond);
+        volume *= a.rolloff;
     }
 
     if (s->coneInner < 360.0f && distance > 1e-6f) {
@@ -542,8 +546,9 @@ bool MixVoiceSpatial(_DIG_DRIVER* dig, HSAMPLE s, float* out, int frames, miless
     int bus = spatial != NULL && s->is3D ? SpatialBusOf(dig, s) : -1;
     float left, right;
     float pitch = 1.0f;
-    // What a positioned voice sends: its volume without the distance (so a far voice is relatively wetter), the
-    // distance's mute at the maximum still applying.
+    // What a positioned voice sends: its volume times the square root of the distance's rolloff (half the dry signal's
+    // falloff in dB, so a far voice is relatively wetter without becoming all reverb; no cone, no pan), and nothing
+    // where the distance mutes it.
     float sendTarget = 0.0f;
     if (bus >= 0) {
         // One gain, ramped as the pan's are; the pan is the back end's work. Unity: Apple's binaural mixer leaves white
@@ -552,8 +557,8 @@ bool MixVoiceSpatial(_DIG_DRIVER* dig, HSAMPLE s, float* out, int frames, miless
         Attenuation a = Attenuate3D(dig, s);
         pitch = DopplerPitch(dig, s, a.toSound);
         left = right = a.volume;
-        if (reverbOn && s->reverbSend > 0.0f && a.volume > 0.0f) {
-            sendTarget = powf(s->volume, 10.0f / 6.0f) * s->reverbSend;
+        if (reverbOn && s->reverbSend > 0.0f && a.rolloff > 0.0f) {
+            sendTarget = powf(s->volume, 10.0f / 6.0f) * sqrtf(a.rolloff) * s->reverbSend;
         }
     } else if (s->is3D) {
         Gains3D(dig, s, &left, &right, &pitch);  // an overflow voice (no free bus) is panned

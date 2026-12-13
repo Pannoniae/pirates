@@ -732,9 +732,11 @@ static void TestReverbAndBeds(HDIGDRIVER dig, const std::vector<unsigned char>& 
     MixFromStart(voice3D, &far3D);
     double farVoice = far3D.VoiceEnergy(far3D.ActiveBus());
     double farSend = far3D.ReverbEnergy();
-    CHECK(closeSend > 0.0 && fabs(farSend / closeSend - 1.0) < 0.02 && farVoice < closeVoice * 0.1,
-          "3D send does not fall with distance: %.4f near, %.4f far (voice %.4f -> %.4f)", closeSend, farSend,
-          closeVoice, farVoice);
+    // The send falls at half the dry signal's dB: the ratio of the sends (energy) is the square root of the voices'.
+    CHECK(closeSend > 0.0 && farVoice < closeVoice * 0.1 &&
+              fabs(farSend / closeSend / sqrt(farVoice / closeVoice) - 1.0) < 0.01,
+          "3D send falls at half the dry dB: sends %.4f near, %.4f far (ratio %.4f), voices %.4f -> %.4f (sqrt %.4f)",
+          closeSend, farSend, farSend / closeSend, closeVoice, farVoice, sqrt(farVoice / closeVoice));
     // Inside the minimum distance the voice is at unity: the send is the voice's energy x amount^2 (multiplier 1).
     AIL_set_sample_volume_pan(voice3D, 1.0f, 0.5f);
     AIL_set_sample_3D_distances(voice3D, 200.0f, 50.0f, 1);

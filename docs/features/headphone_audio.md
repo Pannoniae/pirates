@@ -31,12 +31,15 @@ start because the back end is chosen when the audio driver opens. Linux (no back
   mixer's own distance is held at its reference; unity gain, a bus carries the same energy as the panned voice, checked
   in `miles_test`). The level still changes with direction, because that is what the HRTF does. Re-measured offline
   (2026-12-13, `macos/tests/audio/miles_spatial_offline.cpp`, the real mixer configuration, white noise, the energy of both
-  ears against the input's, dB; the voice buses now have `ReverbBlend` 0, see Reverb): straight ahead -1.5, the near ear to
-  the side +1.2 (both ears +1.4 / +1.6), behind -3.9, ahead and 30 degrees below -1.8, ahead and 45 degrees above -1.3
-  (so the overhead battle comes out about 0.3 dB quieter than the horizon, not 2). The mixer's default blend of 30 had been
-  lowering every voice by 1.55 dB at every angle (measured the same way); that is fixed, so 3D voices are 1.55 dB louder
-  than in the version the user accepted. The figures written here on 2026-12-13 before the fix (-0.9, +1.3, -3.5, -2.1) came
-  from another method of measuring and are not reproduced by this one; only the 1.55 dB difference is certain.
+  ears against the input's, dB; the voice buses have `ReverbBlend` 0 and the trim below, see Reverb): straight ahead -3.0, the
+  near ear to the side -0.4 (both ears -0.2 / -0.0), behind -5.4, ahead and 30 degrees below -3.4, ahead and 45 degrees above
+  -2.8 (so the overhead battle comes out about 0.3 dB quieter than the horizon, not 2). The mixer's default blend of 30
+  had been lowering every voice by 1.55 dB at every angle; with the blend at 0 they would be 1.55 dB louder than in the
+  version the user accepted, so every voice bus is turned down by exactly that (`VOICE_BUS_TRIM` = 10^(-1.55/20) = 0.8366,
+  applied where `BusInput` copies a voice bus to the mixer in `macos/miles_spatial.cpp`; not the bed, the bypass or the
+  send; the shim and the stereo path are untouched). Offline the trimmed blend-0 figures equal the old blend-30 ones to
+  0.01 dB. The figures written here before the fix (-0.9, +1.3, -3.5, -2.1) came from another method of measuring and are
+  not reproduced by this one.
 - **Direction** (`SpatialDirection` in `miles.cpp`, shared by every spatial back end): the listener's frame is `listenerFace`
   and the right axis `Gains3D` already uses (the game passes `-up`, a flipped up; the real up is derived from the same
   cross product). Azimuth is 0 ahead, positive to the right; elevation positive above. The source's z is the height
@@ -75,7 +78,7 @@ any of it by ear, the personalized HRTF with a real profile, the room switch on 
   is read into the back-end log line (`personalized HRTF yes/no/unknown`), and asked again once after about 200 cycles
   (a line of its own), because the answer straight after init can be a not-yet. Offline, with nothing playing, it says no.
 - **The blend fix.** A `UseOutputType` bus produces no wet signal; its `ReverbBlend` (default 30) only lowers the dry. All
-  voice buses and the bed now have blend 0: +1.55 dB on every 3D voice (see What it does).
+  voice buses and the bed now have blend 0; the voice buses are trimmed by -1.55 dB to keep the accepted loudness (see What it does).
 - **Reverb.** One more mono bus (the send) with the algorithm HRTFHQ, straight ahead at the reference distance, blend 100,
   next to the voice buses; `UsesInternalReverb` is on for the mixer. A scene's room (`AUReverbRoomType`) is a property, set
   off the audio thread (the back end's queue, under the graph lock) while the global reverb gain (a parameter) is at -40 dB:
@@ -85,9 +88,9 @@ any of it by ear, the personalized HRTF with a real profile, the room switch on 
     stack (`s_sceneReverbs`, `AudioManager.cpp`); an empty stack is none. The room never comes from the loaded sound
     contexts.
   - A sound's send is its own multiplier (`MilesSetSampleReverb`; wet 1.0, light 0.4, dry 0, by script id) times the
-    scene's amount, in the mixer (`MixVoiceSpatial`, `Mix`), ramped across the block. A 3D voice sends its volume without the
-    distance falloff (far sounds are relatively wetter; muted at its maximum distance, it sends nothing), the mono of its
-    source. A 2D voice stays on the stereo bypass for its dry part and also sends the mono of what it plays, (L+R)/2.
+    scene's amount, in the mixer (`MixVoiceSpatial`, `Mix`), ramped across the block. A 3D voice sends its mono source at its sample volume times the square root of the distance rolloff (the game's
+    distance law, `Attenuation::rolloff`, no cone, no pan): half the dry signal's falloff in dB, so far sounds are
+    relatively wetter, a distance cue, without becoming all reverb; muted at its maximum distance, it sends nothing. A 2D voice stays on the stereo bypass for its dry part and also sends the mono of what it plays, (L+R)/2.
     The Bink movies' sound and anything played through `PrepareMusic` (`g_musicSound`: the narration, leaders'
     speeches, stingers, the jail bed) are dry (`Sound2D::SetHeadphoneDry`, set by `AudioManager::PlayStreamed2D`); other
     streams follow the tables.
@@ -115,8 +118,7 @@ any of it by ear, the personalized HRTF with a real profile, the room switch on 
   0 dB): 0.25 is -12 dB. The duel captains' and pirates' Hit and Miss voices (not the weapons' cues) are light, the
   town sneak's Mice, Distract and CrewSneak are dry (unlisted), the tavern duel uses MediumRoom, the deck duels and the
   rampart no room. The Indian village pushes `AS_Carib`, so it gets the Caribbean town's room (LargeRoom 0.05), which is
-  within the approved "none or faint". The 3D voices are 1.55 dB louder than in the version the user accepted (the blend
-  fix): pending the user's decision.
+  within the approved "none or faint". The 3D voices' loudness is the accepted one (the 1.55 dB the blend fix adds is trimmed off).
 - **Threading.** The audio thread allocates and dispatches nothing: it leaves the room to switch and the one-off
   personalized check in atomics, and a 20 ms timer on the back end's queue picks them up. A refused room is remembered
   and not asked for again until the device is rebuilt.

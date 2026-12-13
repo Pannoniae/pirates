@@ -39,6 +39,9 @@ const int STEREO_BUS = VOICE_BUSES;
 const int AMBIENCE_BUS = VOICE_BUSES + 1;
 const int REVERB_BUS = VOICE_BUSES + 2;
 const int BUS_COUNT = VOICE_BUSES + 3;
+// Every voice bus is turned down by this (-1.55 dB): the mixer's default reverb blend had lowered the voices by that
+// much, and the blend is now 0, which would make them louder than in the version the user accepted.
+const float VOICE_BUS_TRIM = 0.83660f;  // 10^(-1.55 / 20)
 // The room the mixer starts in, until a scene asks for another.
 const int DEFAULT_ROOM = kReverbRoomType_MediumRoom;
 // The reverb's level (dB) while a room changes, and how fast it falls to it and comes back (dB per second): the room
@@ -301,7 +304,11 @@ OSStatus BusInput(void* refCon, AudioUnitRenderActionFlags* flags, const AudioTi
             memset(to, 0, (size_t)frames * sizeof(float));
             *flags |= kAudioUnitRenderAction_OutputIsSilence;
         } else {
-            memcpy(to, b->block.voice[ref->bus], (size_t)frames * sizeof(float));
+            // The voice buses are trimmed (VOICE_BUS_TRIM); the bed, the bypass and the send are not.
+            const float* from = b->block.voice[ref->bus];
+            for (UInt32 i = 0; i < frames; i++) {
+                to[i] = from[i] * VOICE_BUS_TRIM;
+            }
         }
     } else if (ref->bus == REVERB_BUS) {
         float* to = (float*)io->mBuffers[0].mData;
