@@ -4,7 +4,7 @@
 stereo output is byte-identical to before with the option off; the direction, bus and loudness checks of the spatial
 seam), a headless menu run with the option on and the muted driver (stereo output, log line, row drawn, setting
 saved). NOT checked: any sound through the Apple back end (no run opened an audio device), head tracking, the default-device
-rebuild, the Linux build. Waiting for the user's listening test with AirPods; nothing is in the changelog yet.**
+rebuild, the Linux build. The user listened with AirPods Pro 3 on 2026-12-13 and accepted it (head tracking works); it is in the changelog.**
 
 `[Modern] HeadphoneAudio` in `Config.ini`: 0 (default) the stereo mix the game always had; 1 the best 3D back end the
 platform has (macOS: Apple Spatial Audio); 2 our own HRTF only (not written yet: it means 1 on the Mac for now). Options,
@@ -75,9 +75,7 @@ Windows links RAD's Miles 9.3). `MilesMixSpatialForTest` runs a block offline.
 
 ## Open
 
-- The listening test (sailing, a ship battle close and overhead, a duel, a land battle; front and back, cannonballs arcing
-  over, gulls above, the wake below, head tracking, the music and interface not rotating, level changes within the figures above), and the
-  comparison with AirPods' "Spatialize Stereo" with the option off: if it is not clearly better it is dropped.
+- Listening test done 2026-12-13 (AirPods Pro 3, accepted, head tracking works). Control Center shows Spatial Audio "Not available" for the game, so the comparison with "Spatialize Stereo" was not possible; it was option off against on.
 - One cycle of delay in a new voice's direction (the mixer reads a parameter set during a render on its next render);
-  whether it is audible is for the listening test.
-- Linux and the HRTF mode (PR 2); the changelog bullet.
+  nothing was reported about it in the listening test.
+- Linux and the HRTF mode (PR 2).
