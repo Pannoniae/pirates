@@ -3,9 +3,8 @@
 The original builds a land battle's defenders from `musk_s`, `cav_s`, `art_s` and `land_battle_cpt_grd_s` (Spanish)
 whatever the town's nation. The assets also hold the same four sets for England (`_e`), France (`_f`) and the
 Netherlands (`_d`), which the original never loads. With the gameplay fix `FIX_NationUniforms` on (the default, like every fix; Options, "Gameplay Fixes...", "Land battle:
-nation uniforms"; `[Fixes] NationUniforms`) `SetUpLandBattle` (land/LandBattleScene.cpp) loads the original's Spanish models as before and then, inside the
-`PIRATES_MODERN` guard, replaces the soldiers', cavalry and captain's guard's with the town's nation's, by the town's
-nation as the town model is chosen: English `_e`, French `_f`, Dutch `_d`; any other owner, and the native village
+nation uniforms"; `[Fixes] NationUniforms`) `SetUpLandBattle` (land/LandBattleScene.cpp) picks the soldiers', cavalry's and captain's guard's model files,
+inside the `PIRATES_MODERN` guard, before it builds them, by the town's nation as the town model is chosen: English `_e`, French `_f`, Dutch `_d`; any other owner, and the native village
 (Montalban's hideout, city 44), keep `_s`. The artillery model is loaded but no unit is ever placed with it (the
 defenders are soldiers, cavalry and guards), so `art_e/f/d` stay unused. Off is the original's behaviour. The party's own troops (`land_battle_crew_*`, the captain) are unchanged.
 
