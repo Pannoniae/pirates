@@ -324,8 +324,8 @@ void SpyGlass::SetCamera(NiPointer<NiCamera> viewCamera) {
 }
 
 void SpyGlass::CreateTexture() {
-#if defined(PIRATES_MACOS)
-    // A sharper lens on Retina: 1024, within the device's largest texture.
+#ifdef PIRATES_MODERN
+    // A sharper lens at modern resolutions: 1024 (the original's 256), within the device's largest texture.
     unsigned int lensSize = 1024;
     const D3DCAPS9* caps = g_spRenderer->GetDeviceCaps();
     if (caps != NULL) {

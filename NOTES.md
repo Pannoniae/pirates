@@ -4951,3 +4951,11 @@ an LTO experiment (macOS, ThinLTO) inlined the constructor into `Profiler::Get`,
 removed the `new Profiler` branch, so `Get` returned NULL and `Profiler::Begin` crashed on the first battle frame
 (from `FShadowManager::Render`). It works today only because the constructor is in another translation unit. Class 1,
 `PIRATES_BUGFIX`: `m_enabled = false` before the call. The matching build and the gate see the original's code.
+
+## 2026-12-14: PR #14's settings changes on every platform
+
+User: "ye all platforms" / "max water detail is a good change" / "I like the benchmark change its smart". The water
+default 3, no benchmark timing verdict, a saved `IsSlowMachine` 1 dropped and the 1024 spyglass lens are `PIRATES_MODERN`
+(DXVK compiles its pipelines on first use like Metal, so the cold-cache argument holds on Windows too); the
+`WriteConfigFile` group fix is `PIRATES_BUGFIX` (an original bug: a Config.ini without `[User Settings]` saves
+nothing). The shim's folder-picker change stays macOS-only, where the picker is.
