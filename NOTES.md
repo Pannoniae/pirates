@@ -4928,3 +4928,13 @@ multisampling, which the AA work, pirates64 #3, will meet first); the `/seed=` h
 4. The career screen's Letter of Marque row shows no bounty when that nation is hostile (`CareerScreen.cpp`, the
    map icon is where the bounty text goes). Confirmed; left as it is (user: no change).
    Item 2 of the issue (the artifact's town type) is `FIX_ArtifactVillages` already.
+
+## 2026-12-13: Profiler constructor read an unset m_enabled
+
+`Profiler::Profiler` calls `SetEnabled(false)`, which tests `m_enabled != enabled` before the constructor has stored
+anything (the original does the same, 11ffd0). With heap garbage the result is the same either way: nonzero stores
+false, zero is equal and stays false; nothing else happens in `SetEnabled`. It is undefined to the compiler, though:
+an LTO experiment (macOS, ThinLTO) inlined the constructor into `Profiler::Get`, treated the read as undefined and
+removed the `new Profiler` branch, so `Get` returned NULL and `Profiler::Begin` crashed on the first battle frame
+(from `FShadowManager::Render`). It works today only because the constructor is in another translation unit. Class 1,
+`PIRATES_BUGFIX`: `m_enabled = false` before the call. The matching build and the gate see the original's code.
