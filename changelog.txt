@@ -1,5 +1,12 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== 2026-12-13 ==
+
+Fixes (always on)
+- Fixed the butler's grunts in the governor's mansion (when the governor turns down your rescue), which never played. (game)
+- Fixed the captain's grunt when knocked up the tavern stairs in a duel, which never played. (game)
+- Fixed one rival captain's victory taunt after a lost duel, which never played. (game)
+
 == 2026-12-12 ==
 
 Features
