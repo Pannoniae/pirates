@@ -6,6 +6,8 @@ Fixes (always on)
 - Fixed the butler's grunts in the governor's mansion (when the governor turns down your rescue), which never played. (game)
 - Fixed the captain's grunt when knocked up the tavern stairs in a duel, which never played. (game)
 - Fixed one rival captain's victory taunt after a lost duel, which never played. (game)
+- Fixed English governors skipping the scene that hints at their daughter's suitor. (game)
+- Fixed one of the governors' daughters never looking disappointed when you miss a step in a waltz-time dance. The governor and butler now frown too. (game)
 
 == 2026-12-12 ==
 
