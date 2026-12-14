@@ -2,6 +2,10 @@ Sid Meier's Pirates! rebuild: everything that differs from the original game (ne
 
 == 2026-12-13 ==
 
+Features
+- macOS: added antialiasing, 4x MSAA by default, so the edges of ships, rigging and foliage come out smooth. (game, feature)
+- Added every key to `README.txt`, the number pad and WASD schemes side by side, scene by scene. (game, feature)
+
 Fixes (always on)
 - Fixed the butler's grunts in the governor's mansion (when the governor turns down your rescue), which never played. (game)
 - Fixed the captain's grunt when knocked up the tavern stairs in a duel, which never played. (game)
