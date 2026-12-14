@@ -225,9 +225,13 @@ void BenchmarkSystem() {
         delete copies[i];
     }
     g_pShadowManager->m_pShadows->RemoveAll();
+#if !defined(PIRATES_MACOS)
+    // (macOS: no timing verdict. The first run compiles the Metal pipelines on a cold cache, which inflates the time,
+    // and the verdict would be saved to Config.ini for good. The no-pixel-shader return above stays.)
     if (elapsed > BENCHMARK_SLOW_MS) {
         g_bIsSlowMachine = true;
         g_waterDetail = 1;
         g_objectDetail = 0;
     }
+#endif
 }

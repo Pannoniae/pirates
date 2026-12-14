@@ -100,10 +100,12 @@ static std::string ReadConfiguredGameFolder(const std::string& config) {
     return result;
 }
 
-// Sets (or adds) GameFolder in [Modern], keeping every other line.
+// Sets (or adds) GameFolder in [Modern], keeping every other line. The file also gets a [User Settings] section when it
+// has none: the game's WriteConfigFile loads the file and writes its options into that group, and with no such group it
+// drops them all (nothing is ever saved, and every start re-runs the speed test).
 static void SaveConfiguredGameFolder(const std::string& config, const std::string& folder) {
     std::string out;
-    bool inModern = false, hasModern = false, written = false;
+    bool inModern = false, hasModern = false, hasUserSettings = false, written = false;
     if (FILE* file = fopen(config.c_str(), "r")) {
         char line[4096];
         while (fgets(line, sizeof(line), file) != NULL) {
@@ -115,6 +117,7 @@ static void SaveConfiguredGameFolder(const std::string& config, const std::strin
                 }
                 inModern = strncasecmp(text.c_str(), "[Modern]", 8) == 0;
                 hasModern |= inModern;
+                hasUserSettings |= strncasecmp(text.c_str(), "[User Settings]", 15) == 0;
             } else if (inModern) {
                 size_t equals = text.find('=');
                 if (equals != std::string::npos && strcasecmp(Trim(text.substr(0, equals)).c_str(), "GameFolder") == 0) {
@@ -134,6 +137,9 @@ static void SaveConfiguredGameFolder(const std::string& config, const std::strin
             out += "\n[Modern]\n";
         }
         out += "GameFolder = " + folder + "\n";
+    }
+    if (!hasUserSettings) {
+        out += "\n[User Settings]\n";
     }
     if (FILE* file = fopen(config.c_str(), "w")) {
         fwrite(out.data(), 1, out.size(), file);
