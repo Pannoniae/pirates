@@ -17,6 +17,9 @@ Fixes (always on)
 - Fixed English governors skipping the scene that hints at their daughter's suitor. (game)
 - Fixed one of the governors' daughters never looking disappointed when you miss a step in a waltz-time dance. The governor and butler now frown too. (game)
 
+Gameplay fixes (on by default; each has a Config.ini key to turn it off)
+- Land battles: a town's defenders, cavalry and officers now wear their own nation's uniform (English red, French blue, Dutch orange). Vanilla dressed every garrison in Spanish black. (game, gameplay fix: `NationUniforms`)
+
 == 2026-12-12 ==
 
 Features

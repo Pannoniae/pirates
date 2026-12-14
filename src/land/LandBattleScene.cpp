@@ -581,6 +581,33 @@ void SetUpLandBattle(int city)
         new SceneModel("indian_scout.kfm", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
     g_landUnitModels[LUT_Officers][0] =
         new SceneModel("land_battle_cpt_grd_s.kfm", 0, g_spActorRoot, 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0);
+#ifdef PIRATES_MODERN
+    // Gameplay fix FIX_NationUniforms: the defenders (and the captain's guard) wear the town's nation's uniform, not
+    // the Spanish one built above. The assets hold a complete set of each for England, France and the Netherlands
+    // that the original never loads. The native village (and a town of another owner) keeps the Spanish models.
+    if (IsFixEnabled(FIX_NationUniforms) && !g_landNativeVillage) {
+        static const char* const s_nationModels[][3] = {
+            {"musk_e.kfm", "cav_e.kfm", "land_battle_cpt_grd_e.kfm"},  // NAT_English
+            {"musk_f.kfm", "cav_f.kfm", "land_battle_cpt_grd_f.kfm"},  // NAT_French
+            {"musk_d.kfm", "cav_d.kfm", "land_battle_cpt_grd_d.kfm"},  // NAT_Dutch
+        };
+        int set = g_cityStats[city].nation == NAT_English  ? 0
+                  : g_cityStats[city].nation == NAT_French ? 1
+                  : g_cityStats[city].nation == NAT_Dutch  ? 2
+                                                           : -1;
+        if (set >= 0) {
+            delete g_landUnitModels[LUT_Soldiers][0];
+            delete g_landUnitModels[LUT_Cavalry][0];
+            delete g_landUnitModels[LUT_Officers][0];
+            g_landUnitModels[LUT_Soldiers][0] = new SceneModel(s_nationModels[set][0], 0, g_spActorRoot, 0, 0, 0, 0,
+                                                               MODEL_WHITE, 0, 0, 0, 0);
+            g_landUnitModels[LUT_Cavalry][0] = new SceneModel(s_nationModels[set][1], 0, g_spActorRoot, 0, 0, 0, 0,
+                                                              MODEL_WHITE, 0, 0, 0, 0);
+            g_landUnitModels[LUT_Officers][0] = new SceneModel(s_nationModels[set][2], 0, g_spActorRoot, 0, 0, 0, 0,
+                                                               MODEL_WHITE, 0, 0, 0, 0);
+        }
+    }
+#endif
     // The captain: one model and four copies, each in its own clothes.
     g_landUnitModels[LUT_Captain][0] =
         LoadCharacterModel(g_spActorRoot, "land_battle_pc.kfm", 0, 0, 0, 0, MODEL_WHITE, 0, 0, 0, 0, 0);
