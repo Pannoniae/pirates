@@ -16,6 +16,7 @@
 #include "render/SceneModel.h"
 #ifdef PIRATES_MODERN
 #include "core/FrameTime.h"
+#include "sailing/Dolphins.h"
 #include "sailing/SailingLoop.h"
 #endif
 
@@ -30,8 +31,15 @@ SceneModel* SeaGull::ms_pModel;
 static NiPoint3 s_flagshipForward;
 static NiPoint3 s_flagshipSide;
 
-// Both drawn at this size (percent).
+// The dolphins and their splash are drawn at this size (percent).
+#ifdef PIRATES_MODERN
+// Fixed, not tested against FIX_SeaLife: a dolphin that dives when it is turned off keeps its size.
+static const int s_seaLifeModelSize = DOLPHIN_MODERN_SIZE;
+// A gull is drawn larger still: at the original's size it is a speck.
+static const int s_gullModelSize = 450;
+#else
 static const int s_seaLifeModelSize = 150;
+#endif
 // A leap's splash: started this far (ms) into its animation, drawn until this far.
 static const int s_dolphinSplashLeadMs = 500;
 static const int s_dolphinSplashEndMs = 1690;
@@ -129,6 +137,7 @@ void UpdateSeaLife(int* unused)
 
     if (SeaDolphin::ms_count < g_maxDolphins && GetFlagshipDistanceFromLand() > g_dolphinsStartAt
 #ifdef PIRATES_MODERN
+        && IsFixEnabled(FIX_SeaLife)
         // The original's odds a tick (the sea life steps a tick a frame), over the frame's ticks.
         && (g_dolphinFreq <= 0 || ChanceOverFrame(1.0 / g_dolphinFreq, SailingFrameTicks()))) {
 #else
@@ -140,6 +149,7 @@ void UpdateSeaLife(int* unused)
     }
     if (SeaGull::ms_count < g_maxGulls && GetFlagshipDistanceFromLand() <= g_gullsEndAt
 #ifdef PIRATES_MODERN
+        && IsFixEnabled(FIX_SeaLife)
         && (g_gullFreq <= 0 || ChanceOverFrame(1.0 / g_gullFreq, SailingFrameTicks()))) {
 #else
         && (g_gullFreq <= 0 || rand() % g_gullFreq == 0)) {
@@ -199,6 +209,10 @@ void SeaDolphin::Start()
 #ifdef PIRATES_BUGFIX
     // Update reads it before any leap sets it: an uninitialised value drew a stray splash or none.
     m_splashStartMs = 0;
+    // Read before its own first Update sets it (SDS_Surface steers from it), and by the dolphins listed before it.
+    m_position.x = g_ships[0].xPosHi / HI_PER_MED + m_offset.x;
+    m_position.y = g_ships[0].yPosHi / HI_PER_MED + m_offset.y;
+    m_position.z = 0.0f;
 #endif
 }
 
@@ -225,7 +239,11 @@ void SeaDolphin::Update()
         float ahead = toward * s_flagshipForward;
         NiPoint3 lateral = s_flagshipSide * (s_flagshipSide * away);
         if ((unsigned int)(g_currentScaledInputLogTimeMs - m_startMs) > m_lifetimeMs
-            || distance > s_dolphinLeftBehindDistance || GetFlagshipDistanceFromLand() < s_dolphinNearLandCells) {
+            || distance > s_dolphinLeftBehindDistance || GetFlagshipDistanceFromLand() < s_dolphinNearLandCells
+#ifdef PIRATES_MODERN
+            || !IsFixEnabled(FIX_SeaLife)  // off: dives once swimming; a surfacing or leaping one finishes first
+#endif
+            ) {
             m_state = SDS_Dive;
             m_stateStartMs = g_currentScaledInputLogTimeMs;
             elapsed = 0;
@@ -507,7 +525,9 @@ void SeaGull::Update()
 #endif
         } else {
 #ifdef PIRATES_MODERN
-            if (GetFlagshipDistanceFromLand() > s_gullOutAtSeaCells && ChanceOverFrame(1.0 / 20, ticks)) {
+            // Switched off: goes home at once, as out at sea; near land a gull would never leave.
+            if (!IsFixEnabled(FIX_SeaLife)
+                || (GetFlagshipDistanceFromLand() > s_gullOutAtSeaCells && ChanceOverFrame(1.0 / 20, ticks))) {
 #else
             if (GetFlagshipDistanceFromLand() > s_gullOutAtSeaCells && rand() % 20 == 0) {
 #endif
@@ -601,5 +621,10 @@ void SeaGull::Update()
     // X87Ftol: the product is 270 to 630 degrees' worth, past an int.
     int angle = X87Ftol((7.85398149f - atan2(m_direction.y, m_direction.x)) * 57.2957764f * -(4294967296.0 / 360.0));
     DrawModelAt(ms_pModel, (int)m_position.x, (int)m_position.y, (int)m_position.z, ANGLE_HALF_TURN - angle, 0, 0,
-        m_state, elapsed, s_seaLifeModelSize);
+        m_state, elapsed,
+#ifdef PIRATES_MODERN
+        s_gullModelSize);
+#else
+        s_seaLifeModelSize);
+#endif
 }
