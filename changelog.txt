@@ -1,5 +1,10 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== 2026-12-14 ==
+
+Fixes (always on)
+- Fixed the corner pieces of forts in the sailing view all facing the same way. (game)
+
 == 2026-12-13 ==
 
 Features
