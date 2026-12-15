@@ -3485,6 +3485,8 @@ None of the four items was a render fault; no game, engine or port.patch change 
   under precise, along 0 / finite under fast) and the same values as before on the following points.
 - Wider: every `(int)` of a float in the game code is x64's 32-bit conversion, not __ftol2's; they differ for NaN and
   |x| >= 2^31 (the original wraps modulo 2^32 up to 2^63). Not audited.
+- Audited since (2026-12-14): the degrees-to-binary-angle conversions (`X87Ftol` / `DegreesToHeading`; ranges per site in
+  the commit that added them). Still not audited: every other float-to-int conversion.
 
 ## 2026-11-13: user decisions on fixes (after the bug-fix audit; docs/features/DECISIONS.md has his words)
 

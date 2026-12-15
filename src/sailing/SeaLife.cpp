@@ -8,6 +8,7 @@
 #include <stdlib.h>
 
 #include "core/Angles.h"
+#include "core/MathUtil.h"
 #include "game/CityQueries.h"
 #include "game/GameGlobals.h"
 #include "game/GameState.h"
@@ -597,7 +598,8 @@ void SeaGull::Update()
 #else
     m_position += m_direction * m_speed;
 #endif
-    int angle = (int)((7.85398149f - atan2(m_direction.y, m_direction.x)) * 57.2957764f * -(4294967296.0 / 360.0));
+    // X87Ftol: the product is 270 to 630 degrees' worth, past an int.
+    int angle = X87Ftol((7.85398149f - atan2(m_direction.y, m_direction.x)) * 57.2957764f * -(4294967296.0 / 360.0));
     DrawModelAt(ms_pModel, (int)m_position.x, (int)m_position.y, (int)m_position.z, ANGLE_HALF_TURN - angle, 0, 0,
         m_state, elapsed, s_seaLifeModelSize);
 }
