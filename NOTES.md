@@ -5051,3 +5051,23 @@ Report: the Linux build segfaults loading a mod that ships its own FPK; `NiStrea
 - Looked at on Windows at 1280x720: ship battle (4x, 8x, supersampling 4x), land battle, ship duel, dance, intro movies,
   the options row switching live, the screenshot key. Not checked: 2x, full screen, resolution change, frame rate, Linux,
   macOS.
+
+## 2026-12-17: landing near towns, Barbados (FIX_BarbadosLanding)
+
+- `CheckIfOffTheMap` (60f50), original's bug: on land the eastern limit is x 437300 (0x6ac34, the sea's south-eastern
+  notch), at sea 451200. Barbados is at x 442000, so a party landed there was clamped into the water west of the island,
+  with "You have strayed too far", again and again. The fix uses the sea's edge on land too, the notch kept. Run
+  headless: landed on the east point, walked to the town, got the approach menu.
+- A shore within 2000 med (two map cells) of a visible town always enters its port (`MoveShip`, GetClosestCityMed 2000),
+  so there is no landing party there. Measured over the loaded terrain (shore samples every 100 med, only those over 2000
+  from any town): **none at St. Eustatius and Cartagena, one sample of 72 at Santa Catalina** (town-relative
+  -1700, -600), 11 of 65 at Nevis, 18 at St. Martin, 22 at Tortuga, 28 at Montserrat, 35 at Curacao; Barbados 47 of
+  98, the east coast and the north tip (y grows north). By sea such a town gives the attack choice only when hostile:
+  nation favour + town favour < difficulty - 4, or the town's anger >= (town favour + rank - difficulty + 5) * 50.
+  Bombarding adds 5 anger a shot and takes a town favour one time in three; 18 shots did it at Santa Catalina at no
+  rank. Attack is greyed below 7 men for every 20 soldiers.
+- FIX_SmallIslandLanding: at those three (Santa Catalina, St. Eustatius, Cartagena) the shore asks "Sail into port / Form a
+  landing party / Sail away" (user: "just always ask"). The party lands ahead of the flagship, or, where the port is
+  reached over open water, on the first land towards the town. Within 1000 med of the town it walks straight in
+  (MapCells), which brings up the approach menu with the attack. Run headless: landing at all three, the walk back
+  aboard and an attack at Santa Catalina up to the troop placement.

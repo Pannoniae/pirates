@@ -1,5 +1,15 @@
 Sid Meier's Pirates! rebuild: everything that differs from the original game (newest first).
 
+== 1.3.1 (2026-12-17) ==
+
+Fixes (always on)
+- Controller: fixed the spyglass not moving. The right stick moves it, at sea and on land. (game)
+- The cheat console takes names with spaces, so `garrison Santa Catalina 80` works. (game)
+
+Gameplay fixes (on by default; each has a Config.ini key to turn it off)
+- You can land on Barbados and march on the town. Vanilla put your landing party in the sea every time. (game, gameplay fix: `BarbadosLanding`)
+- Santa Catalina, St. Eustatius and Cartagena now ask whether to sail into port or land a party, so you can march on them too. Vanilla always sailed you into port. (game, gameplay fix: `SmallIslandLanding`)
+
 == 1.3 (2026-12-17) ==
 
 Features
