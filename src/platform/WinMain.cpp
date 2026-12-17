@@ -256,6 +256,10 @@ static const char* const CONFIG_SCENE_FADES = "SceneFades";
 // anisotropic). It takes over from TrilinearFiltering, which is still written to agree with it (0 for bilinear only).
 // A file without it gets anisotropic 16x, whatever TrilinearFiltering says.
 static const char* const CONFIG_TEXTURE_FILTERING = "TextureFiltering";
+// Antialiasing, in [Modern]: render/Renderer.h's g_antialiasing (0 off, 2 / 4 / 8 samples a pixel) and g_bSupersampling.
+// A file without them gets 4, multisampled.
+static const char* const CONFIG_ANTIALIASING = "Antialiasing";
+static const char* const CONFIG_SUPERSAMPLING = "Supersampling";
 // Frame pacing, in [Modern] (render/FramePacing.h): VSync 1 waits for the display's refresh (in a window too), and
 // FrameRateLimit is the most frames a second (0 none). A file without them gets vertical sync and no limit.
 static const char* const CONFIG_VSYNC = "VSync";
@@ -896,7 +900,18 @@ static void LoadModernOptions(IniFile* ini, const String& path) {
         missing = true;
     }
     g_bTrilinearFiltering = g_textureFiltering != TEXFILTER_Bilinear;
-    // Applied when the renderer is made (render/Renderer's CreateRenderer).
+    // Applied when the renderer is made (render/Renderer's CreateRenderer), as are the next two.
+    if (ini->GetInt(CONFIG_ANTIALIASING, &value)) {
+        g_antialiasing = ToAntialiasing(value);
+    } else {
+        missing = true;
+    }
+    if (ini->GetInt(CONFIG_SUPERSAMPLING, &value)) {
+        g_bSupersampling = value != 0;
+    } else {
+        missing = true;
+    }
+    ApplySupersampling();
     if (ini->GetInt(CONFIG_VSYNC, &value)) {
         g_bVsync = value != 0;
     } else {
@@ -1030,6 +1045,8 @@ static void WriteModernOptions(IniFile* ini) {
     WriteConfigBool(ini, CONFIG_HUD_ANCHOR, g_bHudAnchor);
     WriteConfigBool(ini, CONFIG_SCENE_FADES, g_bSceneFades);
     WriteConfigInt(ini, CONFIG_TEXTURE_FILTERING, g_textureFiltering);
+    WriteConfigInt(ini, CONFIG_ANTIALIASING, g_antialiasing);
+    WriteConfigBool(ini, CONFIG_SUPERSAMPLING, g_bSupersampling);
     WriteConfigBool(ini, CONFIG_VSYNC, g_bVsync);
     WriteConfigInt(ini, CONFIG_FRAME_RATE_LIMIT, g_frameRateLimit);
     WriteConfigInt(ini, CONFIG_FIELD_OF_VIEW, g_fieldOfView);
