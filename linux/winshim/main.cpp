@@ -267,6 +267,11 @@ int main(int argc, char** argv) {
     // DXVK is told which of its window systems to use; the HWND it gets is the SDL window.
     setenv("DXVK_WSI_DRIVER", "SDL3", 0);
 #endif
+#ifndef __APPLE__
+    // Wayland with display scaling: sizes in points by default; the game's sizes (Config.ini, the options list, the
+    // desktop mode) are pixels throughout. With this SDL measures windows and display modes in pixels.
+    SDL_SetHint(SDL_HINT_VIDEO_WAYLAND_SCALE_TO_DISPLAY, "1");
+#endif
     // Direct3D draws into the window and the game reads controllers with SDL: one SDL for both.
     SDL_SetAppMetadata("Sid Meier's Pirates!", PIRATES_BUILD_ID, "pirates64");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
