@@ -110,6 +110,7 @@ bool CreateBackBuffer(Device* d, int width, int height, unsigned samples) {
 extern "C" void* objc_autoreleasePoolPush(void);
 extern "C" void objc_autoreleasePoolPop(void*);
 
+// The pool is a stack: one device at a time, and never call Present/Release from inside another autorelease pool.
 void PoolPush(Device* d) {
     if (d->pool == nullptr) {
         d->pool = objc_autoreleasePoolPush();

@@ -93,6 +93,9 @@ id<MTLTexture> NewTexture(Device* d, const TextureDesc& desc) {
     descriptor.mipmapLevelCount = desc.levels;
     descriptor.storageMode = MTLStorageModePrivate;
     descriptor.usage = MTLTextureUsageShaderRead | (desc.renderTarget ? MTLTextureUsageRenderTarget : 0);
+    if (desc.renderTarget && desc.swizzle != Swizzle::None) {
+        descriptor.usage |= MTLTextureUsagePixelFormatView;  // the swizzled sample view (NewSampleView) needs it
+    }
     // A swizzle cannot be part of a render target's descriptor: those are sampled through a view (SampleView).
     if (desc.swizzle != Swizzle::None && !desc.renderTarget) {
         descriptor.swizzle = SwizzleOf(desc.swizzle);
