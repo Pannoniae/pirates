@@ -378,6 +378,29 @@ static unsigned int FindGameMonitorAdapter() {
 }
 #endif
 
+#if defined(PIRATES_MACOS) && defined(PIRATES_MODERN)
+// The Metal device has no 8x (Apple GPUs stop at 4x), and the engine makes the back buffer without multisampling when it
+// is asked for a count the device lacks. A Config.ini from another machine can say 8: the row would then show "8x" while
+// the game ran unsmoothed. So the highest supported count at or below the setting is taken before the device is made
+// (the same formats as IsAntialiasingSupported). Only on the Mac: on Windows and Linux the choice goes to Direct3D as it
+// is. Config.ini keeps its value until the options page writes the setting.
+static void ClampAntialiasingToDevice(unsigned int adapter) {
+    IDirect3D9* d3d = Direct3DCreate9(D3D_SDK_VERSION);
+    if (d3d == NULL) {
+        return;
+    }
+    while (g_antialiasing != 0) {
+        D3DMULTISAMPLE_TYPE type = (D3DMULTISAMPLE_TYPE)g_antialiasing;
+        if (SUCCEEDED(d3d->CheckDeviceMultiSampleType(adapter, D3DDEVTYPE_HAL, D3DFMT_X8R8G8B8, TRUE, type, NULL))
+            && SUCCEEDED(d3d->CheckDeviceMultiSampleType(adapter, D3DDEVTYPE_HAL, D3DFMT_D24S8, TRUE, type, NULL))) {
+            break;
+        }
+        g_antialiasing = g_antialiasing == 2 ? 0 : g_antialiasing / 2;
+    }
+    d3d->Release();
+}
+#endif
+
 int CreateRenderer(NiDX9Renderer* renderer, int fullscreen, HWND hWnd, int width, int height,
     bool lockableBackBuffer) {
     NiStaticDataManager::Init();
@@ -397,6 +420,9 @@ int CreateRenderer(NiDX9Renderer* renderer, int fullscreen, HWND hWnd, int width
         if (fullscreen != 0) {
             adapter = fullscreen - 1;
         }
+#endif
+#if defined(PIRATES_MACOS) && defined(PIRATES_MODERN)
+        ClampAntialiasingToDevice(adapter);
 #endif
         unsigned int flags = NiDX9Renderer::USE_STENCIL | NiDX9Renderer::USE_MULTITHREADED;
         if (fullscreen != 0) {
