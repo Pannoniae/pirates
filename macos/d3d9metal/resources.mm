@@ -104,14 +104,12 @@ id<MTLTexture> NewSampleView(id<MTLTexture> texture, const TextureDesc& desc) {
     if (!desc.renderTarget || desc.swizzle == Swizzle::None) {
         return nil;
     }
-    if (@available(macOS 13.0, *)) {
-        return [texture newTextureViewWithPixelFormat:texture.pixelFormat
-                                          textureType:MTLTextureType2D
-                                               levels:NSMakeRange(0, desc.levels)
-                                               slices:NSMakeRange(0, 1)
-                                              swizzle:SwizzleOf(desc.swizzle)];
-    }
-    return nil;
+    // Since macOS 10.15 (the deployment target is 12.0): no availability check.
+    return [texture newTextureViewWithPixelFormat:texture.pixelFormat
+                                      textureType:MTLTextureType2D
+                                           levels:NSMakeRange(0, desc.levels)
+                                           slices:NSMakeRange(0, 1)
+                                          swizzle:SwizzleOf(desc.swizzle)];
 }
 
 Texture* TextureCreate(Device* d, const TextureDesc& desc) {
