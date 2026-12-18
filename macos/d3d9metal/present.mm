@@ -66,6 +66,7 @@ void PresentBackBuffer(Device* d) {
 
 void Present(Device* d) {
     PresentBackBuffer(d);
+    PoolCycle(d);
 }
 
 }  // namespace d3d9metal::mtl

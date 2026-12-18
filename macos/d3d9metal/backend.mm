@@ -107,6 +107,28 @@ bool CreateBackBuffer(Device* d, int width, int height, unsigned samples) {
     return true;
 }
 
+extern "C" void* objc_autoreleasePoolPush(void);
+extern "C" void objc_autoreleasePoolPop(void*);
+
+void PoolPush(Device* d) {
+    if (d->pool == nullptr) {
+        d->pool = objc_autoreleasePoolPush();
+        d->poolThread = pthread_self();
+    }
+}
+
+void PoolPop(Device* d) {
+    if (d->pool != nullptr && pthread_equal(d->poolThread, pthread_self())) {
+        objc_autoreleasePoolPop(d->pool);
+        d->pool = nullptr;
+    }
+}
+
+void PoolCycle(Device* d) {
+    PoolPop(d);
+    PoolPush(d);
+}
+
 void EndEncoder(Device* d) {
     if (d->encoder != nil) {
         [d->encoder endEncoding];
@@ -179,6 +201,7 @@ Device* Create(void* sdlWindow, int width, int height, unsigned samples, unsigne
             Log("SSAA (PIRATES_D3D9METAL_SSAA): requested, but the back buffer is not multisampled: off");
         }
     }
+    PoolPush(d.get());  // from here every call up to the Present is drained with it
     return d.release();
 }
 
@@ -190,6 +213,7 @@ void Destroy(Device* d) {
     d->frames.WaitIdle();
     d->frames.ReportFrameTimes();
     SDL_Metal_DestroyView(d->view);
+    PoolPop(d);
     delete d;
 }
 

@@ -7,6 +7,8 @@
 
 #include <SDL3/SDL.h>
 
+#include <pthread.h>
+
 #include <atomic>
 #include <memory>
 #include <string>
@@ -175,11 +177,22 @@ struct Device {
     size_t bufferPoolBytes = 0;
     Stats stats = {};
     uint64_t presented = 0;
+    // The autorelease pool of the frame being recorded (objc_autoreleasePoolPush's token) and the thread that pushed it:
+    // nothing else drains a pool on the game thread, so the command buffers, encoders and drawables of every frame
+    // would pile up in the thread's root pool. Cycled by Present; see PoolCycle.
+    void* pool = nullptr;
+    pthread_t poolThread = {};
     bool stripScan = false;
 };
 
 // frame.mm / backend.mm
 void EndEncoder(Device* d);
+// Autorelease pool of the frame (the game thread calls everything between two Presents): PoolCycle drains it and opens the
+// next. The strong ivars (encoder, command buffers, upload ring) keep their objects across the drain. A pool can only be
+// popped on the thread that pushed it: another thread's call leaves it alone.
+void PoolPush(Device* d);
+void PoolCycle(Device* d);
+void PoolPop(Device* d);
 bool CreateBackBuffer(Device* d, int width, int height, unsigned samples);
 
 // draw.mm
