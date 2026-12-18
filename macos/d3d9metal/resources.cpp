@@ -664,26 +664,38 @@ HRESULT StateBlock::Capture() {
     if (m_lights) {
         // Every light the device defines is copied, the enable state only of the recorded indices (DXVK's Capture).
         std::map<DWORD, LightEntry> device = std::move(m_state.lights);
-        m_state.lights = std::move(held);
-        for (const auto& at : device) {
-            if (at.second.defined) {
-                LightEntry& entry = m_state.lights[at.first];
-                entry.light = at.second.light;
-                entry.defined = true;
+        bool fresh = false;
+        if (held.empty()) {
+            // Nothing recorded before: the device's lights are the block's (the enable states are set below).
+            m_state.lights = std::move(device);
+            device.clear();
+            fresh = true;
+        } else {
+            m_state.lights = std::move(held);
+            for (const auto& at : device) {
+                if (at.second.defined) {
+                    LightEntry& entry = m_state.lights[at.first];
+                    entry.light = at.second.light;
+                    entry.defined = true;
+                }
             }
         }
-        for (size_t index = 0; index < m_lightCeiling; index++) {
-            auto at = device.find((DWORD)index);
-            bool enabled = at != device.end() && at->second.enabled;
-            LightEntry& entry = m_state.lights[(DWORD)index];
-            entry.enabled = enabled;
-            if (enabled) {
-                entry.defined = true;
+        // The recorded indices below the ceiling take the device's enable state (an index with no entry is off, and
+        // no entry is made for it).
+        for (auto& at : m_state.lights) {
+            if (at.first < m_lightCeiling) {
+                if (!fresh) {  // (a block taken whole from the device already has its enable states)
+                    auto found = device.find(at.first);
+                    at.second.enabled = found != device.end() && found->second.enabled;
+                }
+            } else if (fresh) {
+                at.second.enabled = false;
             }
         }
     } else {
         m_state.lights.clear();
     }
+    m_state.enabledLights.clear();
     m_captured = true;
     return D3D_OK;
 }

@@ -308,8 +308,12 @@ void BuildFFConstants(const DeviceState& state, const VertexFlags& vertex, FFCon
         c->materialEmissive = {{m.Emissive.r, m.Emissive.g, m.Emissive.b, m.Power}};
         Color(rs[D3DRS_AMBIENT], &c->globalAmbient);
         unsigned slot = 0;
-        for (const auto& lightAt : state.lights) {
-            const LightEntry& entry = lightAt.second;
+        for (DWORD index : state.enabledLights) {
+            auto lightAt = state.lights.find(index);
+            if (lightAt == state.lights.end()) {
+                continue;
+            }
+            const LightEntry& entry = lightAt->second;
             if (!entry.enabled || entry.light.Type < D3DLIGHT_POINT || entry.light.Type > D3DLIGHT_DIRECTIONAL) {
                 continue;
             }
