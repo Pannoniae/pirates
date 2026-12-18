@@ -5044,7 +5044,12 @@ Report: the Linux build segfaults loading a mod that ships its own FPK; `NiStrea
   is not lockable, so `TakeScreenShot` (the screenshot key, "SHOT") and the headless shots resolve it first.
 - **Supersampling**: DXVK's `d3d9.forceSampleRateShading` through DXVK_CONFIG, set before Direct3D is made, so from the
   next start; `d3d9.samplerLodBias` -0.5 / -1 / -1.5 with it, since derivatives stay per pixel. Chosen over a bigger
-  render target: staggered samples, the HUD needs nothing. Not on the Mac (no DXVK) nor Win32.
+  render target: staggered samples, the HUD needs nothing. Not on Win32. The Mac has no DXVK: it has its own, next.
+- **Mac supersampling (Mac port)**: libd3d9metal's `PIRATES_D3D9METAL_SSAA=1` (per-sample fragment shading in the
+  multisampled pass, LOD bias -0.5 / -1 / -1.5 at 2x / 4x / 8x, alpha to coverage off). `ApplySupersampling` sets it
+  before the renderer is made unless the player already set it. The row offers Supersampling 2x and 4x (the GPU has no 8x,
+  `IsAntialiasingSupported`; `CreateRenderer` lowers a Config.ini's 8 to what the device has, on the Mac only). 2x to 4x applies live (the
+  selector is worked out on each Reset), only supersampling on or off needs a start. Costs about 1.9 ms a frame at 1440p, 4x, on an M4 Max (MSAA 4x 1.1 ms).
 - **Tried and dropped**: alpha to coverage (ATOC) for alpha-tested unblended draws: no difference seen on foliage or
   rigging.
 - The Mac's `PIRATES_D3D9METAL_MSAA=4` at start-up is gone (linux/winshim/main.cpp), so the setting rules there too.

@@ -140,7 +140,13 @@ bool SetAntialiasing(const AntialiasingChoice& choice) {
     }
     g_antialiasing = choice.samples;
     g_bSupersampling = choice.supersampling;
+#if defined(PIRATES_MACOS)
+    // libd3d9metal reads PIRATES_D3D9METAL_SSAA once (ApplySupersampling), but works out the per-sample variant and the
+    // texture bias for every pass: 2x to 4x and back is live, only supersampling on or off needs a start.
+    return (g_bSupersampling && g_antialiasing != 0) != (s_supersamplingStarted != 0);
+#else
     return (g_bSupersampling ? g_antialiasing : 0) != s_supersamplingStarted;
+#endif
 }
 
 void ApplySupersampling() {
@@ -149,6 +155,14 @@ void ApplySupersampling() {
     if (s_supersamplingStarted == 0) {
         return;
     }
+#if defined(PIRATES_MACOS)
+    // libd3d9metal reads PIRATES_D3D9METAL_SSAA once, when it first needs it (the device or a shader, after this), and
+    // sets the texture bias itself. A value the player has already set there rules over Config.ini.
+    if (getenv("PIRATES_D3D9METAL_SSAA") == NULL) {
+        setenv("PIRATES_D3D9METAL_SSAA", "1", 1);
+    }
+    return;
+#else
     // The textures' detail goes by the pixel, not the sample: the bias asks for what a screen of that many more pixels
     // would (half a mipmap level for each doubling).
     const char* bias = g_antialiasing == 8 ? "-1.5" : g_antialiasing == 4 ? "-1.0" : "-0.5";
@@ -168,6 +182,7 @@ void ApplySupersampling() {
     }
     _snprintf_s(config, _TRUNCATE, "%s%s%s", own, own[0] != '\0' ? ";" : "", s_option);
     SetEnvironmentVariableA("DXVK_CONFIG", config);
+#endif
 #endif
 #endif
 }
@@ -383,7 +398,8 @@ static unsigned int FindGameMonitorAdapter() {
 // is asked for a count the device lacks. A Config.ini from another machine can say 8: the row would then show "8x" while
 // the game ran unsmoothed. So the highest supported count at or below the setting is taken before the device is made
 // (the same formats as IsAntialiasingSupported). Only on the Mac: on Windows and Linux the choice goes to Direct3D as it
-// is. Config.ini keeps its value until the options page writes the setting.
+// is. Config.ini keeps its value only until the game next writes the file (any WriteConfigFile: closing the options or
+// pause menu, a window resize, the first-start benchmark), which writes the clamped value.
 static void ClampAntialiasingToDevice(unsigned int adapter) {
     IDirect3D9* d3d = Direct3DCreate9(D3D_SDK_VERSION);
     if (d3d == NULL) {
@@ -396,6 +412,9 @@ static void ClampAntialiasingToDevice(unsigned int adapter) {
             break;
         }
         g_antialiasing = g_antialiasing == 2 ? 0 : g_antialiasing / 2;
+    }
+    if (s_supersamplingStarted != 0) {
+        s_supersamplingStarted = g_antialiasing;   // ApplySupersampling ran with the setting as read
     }
     d3d->Release();
 }
