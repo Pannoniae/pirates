@@ -83,6 +83,9 @@ public:
     void Retire(id object);
     // Commits the frame's command buffers and hands the retire list to the completion handler.
     void Commit();
+    // The Present's own command buffer (the back buffer onto the drawable), committed after the frame's, once the drawable
+    // is there: commits it, and makes it what WaitIdle waits for. `index` is the frame it presents.
+    void CommitPresent(id<MTLCommandBuffer> commands, uint64_t index);
     // Commits and waits for everything submitted so far.
     void WaitIdle();
     uint64_t Index() const { return m_index; }

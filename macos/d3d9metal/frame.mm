@@ -165,7 +165,9 @@ void FrameRing::Commit() {
       }
       if (times != nullptr) {
           std::lock_guard<std::mutex> guard(times->lock);
-          times->gpu[index] = {{uploads.GPUStartTime, uploads.GPUEndTime}, {finished.GPUStartTime, finished.GPUEndTime}};
+          auto& spans = times->gpu[index];  // (the Present's command buffer adds its own)
+          spans.push_back({uploads.GPUStartTime, uploads.GPUEndTime});
+          spans.push_back({finished.GPUStartTime, finished.GPUEndTime});
       }
       retired->clear();
       completed->store(index + 1);
@@ -179,6 +181,23 @@ void FrameRing::Commit() {
     m_index++;
     if (m_serial) {
         [m_last waitUntilCompleted];
+    }
+}
+
+void FrameRing::CommitPresent(id<MTLCommandBuffer> commands, uint64_t index) {
+    auto times = m_times;
+    if (times != nullptr) {
+        // The present pass is part of its frame's GPU time (the frame's own command buffers have recorded theirs by now:
+        // they complete before this one).
+        [commands addCompletedHandler:^(id<MTLCommandBuffer> finished) {
+          std::lock_guard<std::mutex> guard(times->lock);
+          times->gpu[index].push_back({finished.GPUStartTime, finished.GPUEndTime});
+        }];
+    }
+    [commands commit];
+    m_last = commands;
+    if (m_serial) {
+        [commands waitUntilCompleted];
     }
 }
 
