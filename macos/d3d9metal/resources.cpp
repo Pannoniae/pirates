@@ -329,10 +329,13 @@ bool Texture::Matches(REFIID riid) const {
 }
 
 mtl::Texture* Texture::Gpu() {
-    if (m_gpu != nullptr && m_keepShadow) {
+    if (m_anyDirty && m_gpu != nullptr && m_keepShadow) {
+        bool left = false;
         for (size_t i = 0; i < m_levels.size(); i++) {
             UploadLevel(m_link, m_gpu, *m_info, m_levels[i], (unsigned)i, m_freeable);
+            left = left || m_levels[i].dirty;  // (a level that is locked stays dirty)
         }
+        m_anyDirty = left;
     }
     return m_gpu;
 }
@@ -353,6 +356,7 @@ void Texture::UpdateLevelRect(UINT level, const RECT& rect, const uint8_t* sourc
     if (store.shadow != nullptr) {
         CopyRect(*m_info, store, rect, source, sourcePitch, store.shadow);
         store.dirty = true;
+        m_anyDirty = true;
     } else if (m_gpu != nullptr && m_link->metal != nullptr) {
         mtl::TextureUpload(m_link->metal, m_gpu, level, rect.left, rect.top, rect.right - rect.left,
                            rect.bottom - rect.top, source, sourcePitch, m_info->conv);
@@ -410,6 +414,7 @@ HRESULT Texture::UnlockRect(UINT level) {
     store.locked = false;
     if (!(store.lockFlags & D3DLOCK_READONLY)) {
         store.dirty = true;
+        m_anyDirty = true;
     }
     return D3D_OK;
 }
@@ -417,6 +422,7 @@ HRESULT Texture::UnlockRect(UINT level) {
 HRESULT Texture::AddDirtyRect(const RECT*) {
     for (LevelStore& level : m_levels) {
         level.dirty = level.dirty || level.shadow != nullptr;
+        m_anyDirty = m_anyDirty || level.dirty;
     }
     return D3D_OK;
 }

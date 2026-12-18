@@ -166,6 +166,11 @@ struct Device {
         id<MTLFunction> function;
     };
     std::unordered_map<uint64_t, FunctionEntry> vertexFunctions, fragmentFunctions;
+    PsoKey lastPsoKey = {};          // GetPipeline's last hit (nil: none)
+    id<MTLRenderPipelineState> lastPso = nil;
+    // The sampler state of each stage as of its last draw (GetSampler's memo).
+    SamplerDesc lastSamplerDesc[8] = {};
+    id<MTLSamplerState> lastSampler[8] = {};
     id<MTLRenderPipelineState> presentPipeline = nil;
     id<MTLSamplerState> presentLinear = nil;
     id<MTLSamplerState> presentNearest = nil;
