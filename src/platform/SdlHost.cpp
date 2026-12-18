@@ -5,6 +5,9 @@
 #include "platform/SdlKeys.h"
 
 #include <SDL3/SDL.h>
+#if defined(PIRATES_LINUX)
+#include <SDL3/SDL_vulkan.h>
+#endif
 
 #include <stdio.h>
 #include <string.h>
@@ -626,6 +629,55 @@ void SdlSetMinimumSize(int width, int height) {
         SDL_SetWindowMinimumSize(s_window, width, height);
     }
 }
+
+#if defined(PIRATES_LINUX)
+// Whether Vulkan has a loader, makes an instance and shows a physical device: DXVK throws out of Direct3DCreate9 when it
+// has none (and the game has no exception handling), so this asks first. Only what the loader's entry points need is
+// declared here (the Vulkan headers are not a build dependency).
+bool SdlVulkanUsable() {
+    typedef int (*CreateInstanceFn)(const void* info, const void* allocator, void** instance);
+    typedef int (*EnumerateFn)(void* instance, unsigned int* count, void* devices);
+    typedef void (*DestroyInstanceFn)(void* instance, const void* allocator);
+    typedef void* (*GetProcFn)(void* instance, const char* name);
+    struct InstanceInfo {  // VkInstanceCreateInfo
+        int sType;
+        const void* pNext;
+        unsigned int flags;
+        const void* applicationInfo;
+        unsigned int layerCount;
+        const char* const* layers;
+        unsigned int extensionCount;
+        const char* const* extensions;
+    };
+    if (!SDL_Vulkan_LoadLibrary(NULL)) {
+        fprintf(stderr, "pirates64: Vulkan: %s\n", SDL_GetError());
+        return false;
+    }
+    bool usable = false;
+    GetProcFn getProc = (GetProcFn)SDL_Vulkan_GetVkGetInstanceProcAddr();
+    CreateInstanceFn create = getProc != NULL ? (CreateInstanceFn)getProc(NULL, "vkCreateInstance") : NULL;
+    if (create != NULL) {
+        InstanceInfo info = {};
+        info.sType = 1;  // VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO
+        void* instance = NULL;
+        if (create(&info, NULL, &instance) == 0 && instance != NULL) {
+            EnumerateFn enumerate = (EnumerateFn)getProc(instance, "vkEnumeratePhysicalDevices");
+            DestroyInstanceFn destroy = (DestroyInstanceFn)getProc(instance, "vkDestroyInstance");
+            unsigned int count = 0;
+            usable = enumerate != NULL && enumerate(instance, &count, NULL) == 0 && count > 0;
+            if (destroy != NULL) {
+                destroy(instance, NULL);
+            }
+        }
+    }
+    SDL_Vulkan_UnloadLibrary();
+    if (!usable) {
+        fprintf(stderr, "pirates64: Vulkan: no loader, instance or graphics device\n");
+    }
+    return usable;
+}
+
+#endif
 
 HWND SdlCreateWindow(const char* title, const RECT* frame, bool bordered, bool resizable, bool hidden) {
     if (s_window != NULL) {
