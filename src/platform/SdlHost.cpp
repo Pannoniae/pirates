@@ -230,6 +230,12 @@ static WPARAM MouseKeyFlags() {
     if ((buttons & SDL_BUTTON_MMASK) != 0) {
         flags |= MK_MBUTTON;
     }
+    if ((buttons & SDL_BUTTON_X1MASK) != 0) {
+        flags |= MK_XBUTTON1;
+    }
+    if ((buttons & SDL_BUTTON_X2MASK) != 0) {
+        flags |= MK_XBUTTON2;
+    }
     if ((modifiers & SDL_KMOD_SHIFT) != 0) {
         flags |= MK_SHIFT;
     }
@@ -286,6 +292,11 @@ static WPARAM TypedCharacter(const SDL_KeyboardEvent* key) {
     return 0;
 }
 
+// The window's size is still changing (a drag, or the compositor's steps): until it has been steady this long.
+static const Uint64 SIZE_SETTLE_MS = 200;
+static bool s_bSizeSettling;
+static Uint64 s_sizeSettleAt;
+
 // Turns one SDL event into the game's messages (none, one or two), at the end of the queue.
 static void Translate(const SDL_Event* event) {
     switch (event->type) {
@@ -302,6 +313,17 @@ static void Translate(const SDL_Event* event) {
         Post(WM_ACTIVATEAPP, FALSE, 0);
         break;
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+        // A drag of the border sends a size per frame; Windows' size-move messages bracket it, so the game
+        // applies the size once, when it has settled (PumpEvents).
+        if ((SDL_GetWindowFlags(s_window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN)) == 0) {
+            if (!s_bSizeSettling) {
+                s_bSizeSettling = true;
+                Post(WM_ENTERSIZEMOVE, 0, 0);
+            }
+            s_sizeSettleAt = SDL_GetTicks() + SIZE_SETTLE_MS;
+        }
+        PostSize();
+        break;
     case SDL_EVENT_WINDOW_MINIMIZED:
     case SDL_EVENT_WINDOW_MAXIMIZED:
     case SDL_EVENT_WINDOW_RESTORED:
@@ -393,6 +415,11 @@ static void Translate(const SDL_Event* event) {
             break;
         case SDL_BUTTON_X1:
         case SDL_BUTTON_X2:
+            // Windows' key-state word has the pressed X button set on the down, clear on the up.
+            flags &= ~(WPARAM)(MK_XBUTTON1 | MK_XBUTTON2);
+            if (down) {
+                flags |= event->button.button == SDL_BUTTON_X1 ? MK_XBUTTON1 : MK_XBUTTON2;
+            }
             Post(down ? WM_XBUTTONDOWN : WM_XBUTTONUP,
                  MAKEWPARAM(flags, event->button.button == SDL_BUTTON_X1 ? XBUTTON1 : XBUTTON2), point);
             break;
@@ -402,10 +429,16 @@ static void Translate(const SDL_Event* event) {
         break;
     }
     case SDL_EVENT_MOUSE_WHEEL: {
-        int delta = (int)(event->wheel.y * WHEEL_DELTA);
+        // Whole notches only: touchpads and hi-res wheels send fractions (SDL accumulates them in integer_y), and the
+        // game takes every message as one step.
+        int delta = (int)event->wheel.integer_y * WHEEL_DELTA;
         if (delta != 0) {
+            // Windows gives the wheel's point in screen coordinates (the other mouse messages' are the client's).
+            LPARAM client = MousePoint(event->wheel.mouse_x, event->wheel.mouse_y);
+            POINT point = {(short)LOWORD(client), (short)HIWORD(client)};
+            SdlClientToScreen(&point);
             Post(WM_MOUSEWHEEL, MAKEWPARAM(MouseKeyFlags(), (WORD)(short)delta),
-                 MousePoint(event->wheel.mouse_x, event->wheel.mouse_y));
+                 MAKELPARAM((WORD)(short)point.x, (WORD)(short)point.y));
         }
         break;
     }
@@ -424,6 +457,10 @@ static void PumpEvents() {
         if (s_window != NULL) {
             Translate(&event);
         }
+    }
+    if (s_bSizeSettling && SDL_GetTicks() >= s_sizeSettleAt) {
+        s_bSizeSettling = false;
+        Post(WM_EXITSIZEMOVE, 0, 0);
     }
 }
 
