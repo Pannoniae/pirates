@@ -111,7 +111,8 @@ private:
 };
 
 // Bump allocation from per-frame slots of shared buffers: DrawPrimitiveUP data, texture staging. A slot is reset when
-// its frame starts (the frame three before it has finished by then); chunks are kept for the device's life.
+// its frame starts (the frame three before it has finished by then). A slot keeps the chunks its frames use; the ones past
+// those are freed when they have gone unused for kIdleResets resets (one texture-heavy frame does not pin its volume).
 class UploadRing {
 public:
     // A pointer to `size` bytes in *buffer at *offset (aligned), valid until the frame is done with it.
@@ -125,7 +126,9 @@ private:
     struct Slot {
         std::vector<Chunk> chunks;
         size_t chunk = 0, cursor = 0;
+        unsigned idle = 0;  // resets in a row that left chunks beyond the ones used unused
     };
+    static constexpr unsigned kIdleResets = 60;
     Slot m_slots[kFramesInFlight];
     uint64_t m_frame = kNoFrame;
 };

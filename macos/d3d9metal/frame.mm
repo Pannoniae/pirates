@@ -194,6 +194,19 @@ void* UploadRing::Alloc(Device* d, size_t size, size_t align, id<MTLBuffer>* buf
     if (m_frame != d->frames.Index()) {
         m_frame = d->frames.Index();
         Slot& fresh = m_slots[m_frame % kFramesInFlight];
+        // The frame that last used this slot has completed on the GPU (Current() waited for its semaphore), so a chunk
+        // can be freed here. The first chunk always stays; the later ones go when the last kIdleResets resets did not
+        // reach them.
+        size_t used = std::max<size_t>(1, fresh.chunk + (fresh.cursor > 0 ? 1 : 0));
+        if (fresh.chunks.size() > used) {
+            if (++fresh.idle >= kIdleResets) {
+                Log("upload ring: %zu idle chunk(s) freed from slot %zu", fresh.chunks.size() - used, (size_t)(m_frame % kFramesInFlight));
+                fresh.chunks.resize(used);
+                fresh.idle = 0;
+            }
+        } else {
+            fresh.idle = 0;
+        }
         fresh.chunk = 0;
         fresh.cursor = 0;
     }
