@@ -18,6 +18,9 @@
 extern std::string g_gameFolder;
 void SetCommandLine(int argc, char** argv);
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR commandLine, int show);
+#if defined(__linux__) && defined(__x86_64__)
+void CpuCheckAnchor();  // cpucheck.cpp
+#endif
 
 const char* GetBuildId() {
     return PIRATES_BUILD_ID;
@@ -214,6 +217,9 @@ static bool EnterGameFolder() {
 #endif
 
 int main(int argc, char** argv) {
+#if defined(__linux__) && defined(__x86_64__)
+    CpuCheckAnchor();
+#endif
     static const int s_crashSignals[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT
 #ifdef __APPLE__
                                          // macOS's allocator reports a corrupted heap with a trap
