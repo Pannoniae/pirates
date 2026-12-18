@@ -6,6 +6,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+// pirates_linux.h (force-included) redirects snprintf to winshim code, which is built with AVX2; this file must not call it.
+#undef snprintf
+
 // SDL3's, declared here to keep SDL's headers (and their inline code) out of a file built without AVX2.
 extern "C" bool SDL_ShowSimpleMessageBox(unsigned int flags, const char* title, const char* message, void* window);
 
