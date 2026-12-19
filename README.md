@@ -36,6 +36,9 @@ You need:
 
 The `README.txt` in the archive covers settings, controls, saves and what to send when it crashes.
 
+There are also Linux (x86-64) and macOS (Apple silicon, arm64) builds, which use SDL3 instead of the Windows APIs; how to build
+and run them is in [`linux/README.md`](linux/README.md) and [`macos/README.md`](macos/README.md).
+
 ## Building it
 
 Needs Visual Studio 2022 or newer with the C++ desktop workload, Python 3.11 or newer, and Git on the `PATH`.
